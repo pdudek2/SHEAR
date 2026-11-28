@@ -65,14 +65,16 @@ function exact(name: string, groups: MatchCandidate[][]): MatchCandidate | null 
 }
 
 // typo: edit distance to the closest name; rank also counts a name that contains the other, for suggestions.
-function nearest(name: string, candidates: MatchCandidate[], limit: number): { candidate: MatchCandidate; typo: number; rank: number }[] {
+// A whole-word hit goes first: "row" means Barbell Row before "rower", the Polish stationary bike.
+function nearest(name: string, candidates: MatchCandidate[]): { candidate: MatchCandidate; typo: number; rank: number; word: boolean }[] {
   const scored = candidates.map((candidate) => {
     const names = namesOf(candidate)
     const typo = Math.min(...names.map((known) => distance(name, known)))
     const contains = Math.min(...names.map((known) => (known.includes(name) || name.includes(known) ? Math.abs(known.length - name.length) / 4 : Infinity)))
-    return { candidate, typo, rank: Math.min(typo, contains) }
+    const word = names.some((known) => ` ${known} `.includes(` ${name} `))
+    return { candidate, typo, rank: Math.min(typo, contains), word }
   })
-  return scored.sort((a, b) => a.rank - b.rank || a.typo - b.typo).slice(0, limit)
+  return scored.sort((a, b) => Number(b.word) - Number(a.word) || a.rank - b.rank || a.typo - b.typo)
 }
 
 export function matchExerciseName(raw: string, userExercises: MatchCandidate[] = [], candidates = catalogueCandidates): NameMatch {
@@ -128,6 +130,6 @@ export function matchExerciseName(raw: string, userExercises: MatchCandidate[] =
   if (best && best.typo <= allowed && (!runnerUp || runnerUp.typo > best.typo)) {
     return matched(best.candidate, 'typo', variantInParens)
   }
-  const ranked = nearest(name, all, 6)
-  return { status: 'unknown', suggestions: ranked.filter((entry) => entry.rank <= Math.max(3, name.length / 2)).map((entry) => toRef(entry.candidate)) }
+  const ranked = nearest(name, all).filter((entry) => entry.rank <= Math.max(3, name.length / 2)).slice(0, 6)
+  return { status: 'unknown', suggestions: ranked.map((entry) => toRef(entry.candidate)) }
 }

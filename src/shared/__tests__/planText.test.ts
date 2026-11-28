@@ -334,6 +334,13 @@ describe('matchExerciseName', () => {
     expect(matchExerciseName('Wiosłowanie').status).toBe('unknown')
   })
 
+  it('suggests whole-word matches before names that only contain the word', () => {
+    const row = (matchExerciseName('Row') as { suggestions: { exerciseId: string }[] }).suggestions.map(({ exerciseId }) => exerciseId)
+    expect(row).toContain('barbell-row')
+    expect(row).not.toContain('stationary-bike')
+    expect(matchedId('Rower 20 min')).toBe('stationary-bike')
+  })
+
   it('prefers the user\'s own exercise of that name', () => {
     const own = { exerciseId: 'u1', exerciseSource: 'user' as const, name: 'Biceps' }
     expect(matchExerciseName('biceps', [own])).toMatchObject({ status: 'matched', exercise: { exerciseId: 'u1', exerciseSource: 'user' } })
