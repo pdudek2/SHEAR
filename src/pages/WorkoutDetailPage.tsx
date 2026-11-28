@@ -37,6 +37,7 @@ import { selectOnRetap } from '../components/workout/sessionHelpers'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import { ActionFeedback } from '../components/ActionFeedback'
+import { pluralize } from '../lib/pluralize'
 import { readWorkoutResult, savedWorkoutEntry } from '../lib/savedWorkoutView'
 import { WorkoutDetailMobileActions } from '../components/WorkoutDetailMobileActions'
 import WorkoutProjectionStatus, {
@@ -726,11 +727,11 @@ export default function WorkoutDetailPage() {
             </div>
           )}
           <div>
-            <dt>Sets</dt>
+            <dt>{pluralize(totalSets, 'Set', 'Sets')}</dt>
             <dd>{totalSets}</dd>
           </div>
           <div>
-            <dt aria-label="Reps">Reps</dt>
+            <dt aria-label={pluralize(totalReps, 'Rep', 'Reps')}>{pluralize(totalReps, 'Rep', 'Reps')}</dt>
             <dd>{totalReps}</dd>
           </div>
           <div>

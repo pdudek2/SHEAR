@@ -271,7 +271,10 @@ describe('HistoryPage range state', () => {
   })
 
   it('keeps each workout row compact by truncating exercise names and removing duplicate row metadata blocks', async () => {
-    const startedAt = new Date(2026, 7, 30, 18, 0).getTime()
+    const sunday = new Date()
+    sunday.setDate(sunday.getDate() - 7 - sunday.getDay())
+    sunday.setHours(18, 0, 0, 0)
+    const startedAt = sunday.getTime()
 
     mocks.getWorkoutHistory.mockResolvedValue({
       workouts: [{
@@ -298,7 +301,7 @@ describe('HistoryPage range state', () => {
     expect(within(row).queryByText(/Martwy ciąg/)).not.toBeInTheDocument()
     expect(within(row).queryByLabelText('Exercise categories')).not.toBeInTheDocument()
     expect(within(row).getByText('Sun')).toBeInTheDocument()
-    expect(within(row).getByText('30')).toBeInTheDocument()
+    expect(within(row).getByText(String(sunday.getDate()))).toBeInTheDocument()
     expect(within(row).getByText('1 h')).toBeInTheDocument()
     expect(within(row).getByText('1,780 kg')).toBeInTheDocument()
     expect(within(row).getByText('5 sets')).toBeInTheDocument()
