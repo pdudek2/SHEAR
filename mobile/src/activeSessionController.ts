@@ -117,6 +117,8 @@ export class ActiveSessionController {
   private currentState: ActiveSessionState = INITIAL_SESSION_STATE
   // Each returns true once it has settled on a published state; null means the runtime was reset.
   private savedWaiters: ((state: ActiveSessionState | null) => boolean)[] = []
+  // Set while log-all waits for the server before a finish: edits are refused so the finish closes what was asked.
+  private finishing = false
   private unitsError: unknown = null
   private journalReady = false
   private latestSnapshot: SessionSnapshot | null = null
@@ -327,14 +329,21 @@ export class ActiveSessionController {
     this.mutate((session) => prefillWeights(session, exerciseId, weightKg))
   }
 
-  /** Logs every open set as it stands; resolves with the session once the server holds it, or null when it does not get there. */
+  /** Logs every open set as it stands and refuses edits until the server holds it; resolves with that session, or null when it does not get there. */
   logOpenSets(): Promise<ActiveWorkout | null> {
     const sessionId = this.currentState.session?.sessionId
-    if (!sessionId) return Promise.resolve(null)
+    if (!sessionId || !this.uid || this.finishing) return Promise.resolve(null)
     return new Promise((resolve) => {
       let applied = false
       let settled = false
-      const settle = (session: ActiveWorkout | null) => { if (!settled) resolve(session); settled = true; return true }
+      const settle = (session: ActiveWorkout | null) => {
+        if (!settled) {
+          settled = true
+          this.finishing = false
+          resolve(session)
+        }
+        return true
+      }
       this.savedWaiters.push((state) => {
         if (settled) return true
         if (!state || state.status !== 'ready' || state.session.sessionId !== sessionId || ['failed', 'conflict', 'storage-error'].includes(state.syncStatus)) return settle(null)
@@ -346,6 +355,9 @@ export class ActiveSessionController {
         else applied = true
         return next
       })
+      // Queued after the edit: one that never ran must not leave edits refused.
+      this.enqueue(() => { if (!applied) settle(null) })
+      this.finishing = !settled
     })
   }
 
@@ -408,7 +420,7 @@ export class ActiveSessionController {
   private mutate(change: (session: ActiveWorkout) => ActiveWorkout): void {
     const uid = this.uid
     const generation = this.generation
-    if (!uid) return
+    if (!uid || this.finishing) return
     this.enqueue(async () => {
       if (!this.isCurrent(uid, generation) || !this.journalReady) return
       const current = this.draft?.session ?? this.authoritative ?? this.cachedSession
@@ -662,6 +674,7 @@ export class ActiveSessionController {
   private resetRuntime(): void {
     this.savedWaiters.forEach((settle) => settle(null))
     this.savedWaiters = []
+    this.finishing = false
     this.stopListener()
     this.cancelSave()
     this.saveToken += 1

@@ -870,6 +870,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const [cutOpen, setCutOpen] = useState(false)
   const [finishPrompt, setFinishPrompt] = useState<string | null>(null)
   const [finishEmptyPrompt, setFinishEmptyPrompt] = useState<string | null>(null)
+  const [loggingAll, setLoggingAll] = useState<string | null>(null)
+  const finishGate = useRef<() => boolean>(() => false)
   const [picking, setPicking] = useState(false)
   const [exerciseMenu, setExerciseMenu] = useState<string | null>(null)
   const [replacing, setReplacing] = useState<string | null>(null)
@@ -885,13 +887,16 @@ function SessionScreen({ user }: { user: AuthUser }) {
     setRest(next)
   }
   const insets = useSafeAreaInsets()
-  const { closure, completed, locked, handingOff, canEdit: canEditClosure, start: startClosure, retry: retryClosure, dismiss: dismissClosure } = closureRuntime
+  const { closure, completed, locked: closureLocked, handingOff, canEdit: canEditClosure, start: startClosure, retry: retryClosure, dismiss: dismissClosure } = closureRuntime
+  // Log all and finish holds the session like a finish while its sets reach the server.
+  const loggingAllNow = loggingAll !== null && state.status === 'ready' && state.session.sessionId === loggingAll
+  const locked = closureLocked || loggingAllNow
   const sessionClosed = state.status === 'ready' && completed?.action === 'finish'
     && completed.workoutId === state.session.sessionId
   const launch = useOptionalLaunchRuntime()
   const replacementLocked = !!launch?.state.replacing
   const sessionLocked = locked || sessionClosed || replacementLocked
-  const canEditCurrentSession = () => !sessionClosed && !replacementLocked && canEditClosure()
+  const canEditCurrentSession = () => !sessionClosed && !replacementLocked && !loggingAllNow && canEditClosure()
 
 
   const doLogout = async () => {
@@ -978,9 +983,16 @@ function SessionScreen({ user }: { user: AuthUser }) {
     if (sets.every((set) => set.done)) return startClosure('finish', session)
     setFinishPrompt(session.sessionId)
   })
-  // The finish waits for the logged sets to reach the server, so it closes on their revision.
+  // The finish waits for the logged sets to reach the server and closes on their revision; a failed save leaves them logged.
   const logAllAndFinish = guardClosureInteraction(canEditCurrentSession, () => {
-    void logOpenSets().then((saved) => { if (saved) void startClosure('finish', saved) })
+    if (!session) return
+    const sessionId = session.sessionId
+    setLoggingAll(sessionId)
+    void logOpenSets().then((saved) => {
+      const finish = saved?.sessionId === sessionId && finishGate.current()
+      setLoggingAll(null)
+      if (finish && saved) void startClosure('finish', saved)
+    })
   })
   const finishEmptySession = finishEmptyPrompt && session?.sessionId === finishEmptyPrompt ? session : null
   const loggableSets = finishEmptySession ? loggableSetCount(finishEmptySession.exercises) : 0
@@ -998,6 +1010,10 @@ function SessionScreen({ user }: { user: AuthUser }) {
   )
 
   const liveSession = state.status === 'ready' && !sessionClosed && !resumePrompt ? state.session : null
+  useEffect(() => {
+    finishGate.current = () => isFocused && !sessionClosed && !replacementLocked && !resumePrompt
+    return () => { finishGate.current = () => false }
+  })
   const menuExercise = liveSession?.exercises.find((exercise) => exercise.clientId === exerciseMenu) ?? null
   const manual = manualExercise?.sessionId === liveSession?.sessionId ? manualExercise?.id ?? null : null
   const panelIndex = liveSession ? currentExerciseIndex(liveSession, manual) : -1
@@ -1155,7 +1171,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={locked} onPress={finish}
               style={({ pressed }) => [styles.finishButton, locked && styles.buttonDisabled, pressed && styles.buttonPressed]}>
-              <Text accessibilityLiveRegion="polite" style={styles.finishButtonText}>{closure.status === 'submitting' ? closure.intent.action === 'finish' ? 'Saving…' : 'Discarding…' : 'Finish'}</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.finishButtonText}>{closure.status === 'submitting' ? closure.intent.action === 'finish' ? 'Saving…' : 'Discarding…' : loggingAllNow ? 'Saving…' : 'Finish'}</Text>
             </Pressable>
           </View>
         </View>
