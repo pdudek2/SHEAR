@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -1016,7 +1016,8 @@ describe('WorkoutPage exercise removal identity', () => {
       renderStaleSessionPage()
       fireEvent.click(screen.getByRole('button', { name: /^y/ }))
       fireEvent.click(await screen.findByRole('button', { name: 'Remove exercise y' }))
-      await screen.findByRole('dialog', { name: 'Remove y?' })
+      fireEvent.click(within(await screen.findByRole('dialog', { name: 'y' })).getByRole('button', { name: /Remove exercise/ }))
+      const confirm = await screen.findByRole('dialog', { name: 'Remove y?' })
       mocks.active = {
         ...mocks.active!,
         sessionId: change === 'session replaced' ? 'replacement' : 'original',
@@ -1025,7 +1026,7 @@ describe('WorkoutPage exercise removal identity', () => {
             : change === 'client IDs replaced' ? exercises.map((exercise) => ({ ...exercise, clientId: `${exercise.clientId}-new` }))
               : exercises,
       }
-      fireEvent.click(screen.getByRole('button', { name: 'Remove exercise' }))
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Remove exercise' }))
       if (change === 'preceding removed') expect(mocks.removeExercise).toHaveBeenCalledWith(0)
       else expect(mocks.removeExercise).not.toHaveBeenCalled()
     },

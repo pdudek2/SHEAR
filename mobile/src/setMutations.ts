@@ -1,6 +1,7 @@
 import type { ActiveWorkout, WorkoutExercise, WorkoutSet } from './session'
 import { createLocalId } from './session'
-import { clampSetValue, completedSetError, isValidCompletedSet, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../../src/shared/workoutLimits'
+import { clampSetValue, completedSetError, isValidCompletedSet, logOpenSets as logOpenSetsOf, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../../src/shared/workoutLimits'
+import { NEW_EXERCISE_SETS, prefillSets as prefillSetsOf, prefillWeights as prefillWeightsOf } from '../../src/shared/setInput'
 import { applyCorrection, applyOverload as applyOverloadToSets, carryLoggedWeight, startCorrection, type WeightCorrection } from '../../src/shared/nextSessionRecommendation'
 
 export { MAX_SESSION_EXERCISES }
@@ -62,16 +63,25 @@ export function applyOverload(session: ActiveWorkout, exerciseId: string, values
   }
 }
 
-export function prefillFirstSet(session: ActiveWorkout, exerciseId: string, weightKg: number, reps: number): ActiveWorkout {
+function editSets(session: ActiveWorkout, exerciseId: string, edit: (sets: WorkoutSet[]) => WorkoutSet[]): ActiveWorkout {
   return {
     ...session,
-    exercises: session.exercises.map((exercise) => {
-      const first = exercise.sets[0]
-      if (exercise.clientId !== exerciseId || !first || first.weight || first.reps) return exercise
-      return { ...exercise, sets: [{ ...first, weight: String(weightKg), reps: reps > 0 ? String(reps) : '' }, ...exercise.sets.slice(1)] }
-    }),
+    exercises: session.exercises.map((exercise) => exercise.clientId === exerciseId ? { ...exercise, sets: edit(exercise.sets) } : exercise),
   }
 }
+
+export const prefillSets = (session: ActiveWorkout, exerciseId: string, weightKg: number, reps: number): ActiveWorkout => (
+  editSets(session, exerciseId, (sets) => prefillSetsOf(sets, weightKg, reps))
+)
+
+export const prefillWeights = (session: ActiveWorkout, exerciseId: string, weightKg: number): ActiveWorkout => (
+  editSets(session, exerciseId, (sets) => prefillWeightsOf(sets, weightKg))
+)
+
+export const logOpenSets = (session: ActiveWorkout, now: number): ActiveWorkout => ({
+  ...session,
+  exercises: session.exercises.map((exercise) => ({ ...exercise, sets: logOpenSetsOf(exercise.sets, now) })),
+})
 
 function adjustedValue(value: string, field: SetField, delta: number): string {
   const parsed = field === 'weight' ? Number.parseFloat(value) : Number.parseInt(value, 10)
@@ -159,8 +169,26 @@ export function addExercise(
     ...session,
     exercises: [...session.exercises, {
       ...exercise,
-      sets: [{ clientId: createLocalId('set'), weight: '', reps: '', done: false }],
+      sets: Array.from({ length: NEW_EXERCISE_SETS }, () => ({ clientId: createLocalId('set'), weight: '', reps: '', done: false })),
     }],
+  }
+}
+
+// Same slot, pair and set count with the planned reps; weights belonged to the old exercise. Logged sets block it.
+export function replaceExercise(
+  session: ActiveWorkout,
+  exerciseId: string,
+  replacement: Pick<WorkoutExercise, 'clientId' | 'exerciseId' | 'exerciseSource' | 'name'>,
+): ActiveWorkout {
+  const old = session.exercises.find((exercise) => exercise.clientId === exerciseId)
+  if (!old || old.sets.some((set) => set.done)) return session
+  return {
+    ...session,
+    exercises: session.exercises.map((exercise): WorkoutExercise => exercise !== old ? exercise : {
+      ...(old.group ? { group: old.group } : {}),
+      ...replacement,
+      sets: old.sets.map((set) => ({ clientId: createLocalId('set'), weight: '', reps: set.reps, done: false })),
+    }),
   }
 }
 

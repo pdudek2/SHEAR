@@ -34,3 +34,18 @@ export function weightSlip(weightKg: string | number, referenceKg: number | unde
 
 // The heaviest set of the last finished session; 0 when there is none.
 export const lastSessionBest = (sessions: readonly { sets: readonly { weight: number }[] }[]): number => Math.max(0, ...(sessions[0]?.sets.map((set) => set.weight) ?? []))
+
+export const NEW_EXERCISE_SETS = 3
+
+type EditableSet = { weight: string; reps: string; done: boolean }
+
+// An exercise just added takes last time's best set in every set, unless one was touched before history arrived.
+export function prefillSets<T extends EditableSet>(sets: T[], weightKg: number, reps: number): T[] {
+  if (sets.some((set) => set.done || set.weight || set.reps)) return sets
+  return sets.map((set) => ({ ...set, weight: String(weightKg), reps: reps > 0 ? String(reps) : '' }))
+}
+
+// A swapped-in exercise keeps its planned reps; only open sets without a weight take its own last best.
+export const prefillWeights = <T extends EditableSet>(sets: T[], weightKg: number): T[] => (
+  sets.map((set) => (set.done || set.weight ? set : { ...set, weight: String(weightKg) }))
+)

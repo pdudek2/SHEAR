@@ -21,12 +21,13 @@ const PICKER_CATEGORIES: { value: Category | 'all'; label: string }[] = [
 
 type PickerResult = { id: string; name: string; category: string; equipment: string; source: ExerciseSource }
 
-export default function ExercisePicker({ userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', onRetryUserExercises, onSelect, onClose }: {
+export default function ExercisePicker({ userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory, onRetryUserExercises, onSelect, onClose }: {
   userExercises: ReadState<ExerciseMetadata[]>
   recent?: RecentExercisePick[]
   // Closest matches for a pasted line, listed first.
   suggestions?: ExerciseRef[]
   title?: string
+  initialCategory?: string
   onRetryUserExercises: () => void
   onSelect: (id: string, name: string, source: ExerciseSource) => void
   // With it, taps tick exercises and one button adds them all, in tap order.
@@ -36,7 +37,7 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
   const insets = useSafeAreaInsets()
   const [picks, setPicks] = useState<ExercisePick[]>([])
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<Category | 'all'>('all')
+  const [category, setCategory] = useState<Category | 'all'>(PICKER_CATEGORIES.find(({ value }) => value === initialCategory)?.value ?? 'all')
   const list = useRef<FlatList<PickerResult>>(null)
   const filtered = query.trim() !== '' || category !== 'all'
   // Matches web ordering: the user's own exercises first, then the shared library.

@@ -446,6 +446,24 @@ test('label-only and exercise add/remove edits are saved as draft changes', asyn
   assert.deepEqual(ready(h.states).session.exercises.map(({ clientId }) => clientId), [addedId])
 })
 
+test('log all hands back the session only once the server holds the logged sets, and nothing when none can be logged', async () => {
+  const h = harness()
+  await loadServer(h)
+  const saved: (ActiveWorkout | null)[] = []
+  void h.controller.logOpenSets().then((value) => { saved.push(value) })
+  await wait()
+  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
+  h.controller.retrySave()
+  await wait()
+  assert.equal(saved.length, 0)
+  h.saves[0]!.result.resolve()
+  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+  await wait(30)
+  assert.equal(saved[0]?.sessionRevision, 'request-1')
+  assert.equal(saved[0]?.exercises[0]!.sets[0]!.done, true)
+  assert.equal(await h.controller.logOpenSets(), null)
+})
+
 test('a cut that changes only the compression record is saved, not dropped as unchanged content', async () => {
   const h = harness()
   await loadServer(h)

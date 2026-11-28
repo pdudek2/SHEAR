@@ -84,6 +84,8 @@ describe('workoutStore set steppers', () => {
     const store = () => useWorkoutStore.getState()
     store().startWorkout()
     store().addExercise('squat', 'Squat', 'global')
+    store().removeSet(0, 2)
+    store().removeSet(0, 1)
     store().updateSet(0, 0, 'weight', '100')
     store().updateSet(0, 0, 'reps', '5')
     store().toggleSetDone(0, 0)
@@ -105,6 +107,8 @@ describe('workoutStore set steppers', () => {
     const store = () => useWorkoutStore.getState()
     store().startWorkout()
     store().addExercise('squat', 'Squat', 'global')
+    store().removeSet(0, 2)
+    store().removeSet(0, 1)
     store().updateSet(0, 0, 'weight', '100')
     store().updateSet(0, 0, 'reps', '5')
     store().addSet(0)
@@ -516,7 +520,48 @@ describe('workoutStore client IDs', () => {
     const exercise = useWorkoutStore.getState().active?.exercises[0]
 
     expect(exercise?.clientId).toMatch(/^exercise-/)
+    expect(exercise?.sets).toHaveLength(3)
+    expect(new Set(exercise?.sets.map((set) => set.clientId)).size).toBe(3)
     expect(exercise?.sets[0]?.clientId).toMatch(/^set-/)
+  })
+
+  it('replaces an exercise in its slot and pair with the planned reps, never once a set is logged', () => {
+    useWorkoutStore.getState().hydrateFromDoc({
+      sessionId: 'session-1',
+      startedAt: 1,
+      exercises: [
+        { exerciseId: 'squat', exerciseSource: 'global', name: 'Squat', sets: [{ weight: '100', reps: '5', done: false }] },
+        { exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', group: 'a', sets: [{ weight: '80', reps: '6', done: false }, { weight: '80', reps: '8', done: false }] },
+        { exerciseId: 'barbell-row', exerciseSource: 'global', name: 'Barbell Row', group: 'a', sets: [{ weight: '60', reps: '8', done: false }] },
+      ],
+    })
+    const before = useWorkoutStore.getState().active!.exercises[1]!
+    useWorkoutStore.getState().replaceExercise(1, 'u1', 'My Press', 'user')
+    const replaced = useWorkoutStore.getState().active!.exercises
+    expect(replaced.map((exercise) => exercise.exerciseId)).toEqual(['squat', 'u1', 'barbell-row'])
+    expect(replaced[1]).toMatchObject({ exerciseSource: 'user', name: 'My Press', group: 'a' })
+    expect(replaced[1]!.clientId).not.toBe(before.clientId)
+    expect(replaced[1]!.sets.map(({ weight, reps, done }) => [weight, reps, done])).toEqual([['', '6', false], ['', '8', false]])
+
+    useWorkoutStore.getState().toggleSetDone(0, 0)
+    const logged = useWorkoutStore.getState().active
+    useWorkoutStore.getState().replaceExercise(0, 'front-squat', 'Front Squat', 'global')
+    expect(useWorkoutStore.getState().active).toBe(logged)
+  })
+
+  it('logs every open set as it stands in one step and leaves no rest to bring back', () => {
+    useWorkoutStore.setState({ restTimer: null })
+    useWorkoutStore.getState().hydrateFromDoc({
+      sessionId: 'session-1',
+      startedAt: 1,
+      exercises: [
+        { exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight: '60', reps: '8', done: false }, { weight: '65', reps: '6', done: false }, { weight: '', reps: '', done: false }] },
+      ],
+    })
+    useWorkoutStore.getState().logOpenSets()
+    const { active, restTimer } = useWorkoutStore.getState()
+    expect(active!.exercises[0]!.sets.map(({ weight, reps, done }) => [weight, reps, done])).toEqual([['60', '8', true], ['65', '6', true], ['', '', false]])
+    expect(restTimer).toBeNull()
   })
 
   it('assigns one stable session ID when starting and editing a workout', () => {

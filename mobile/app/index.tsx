@@ -55,7 +55,7 @@ import { bestSet, EQUIPMENT_LABELS, removeSetMessage, exerciseTargetLabel, focus
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { planCut } from '../../src/shared/sessionCut'
-import { needsWeightConfirm } from '../../src/shared/workoutLimits'
+import { loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
 import { acceptSetInput, lastSessionBest, weightSlip } from '../../src/shared/setInput'
 import { weightStep } from '../../src/shared/weightUnits'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from '../src/runtime'
@@ -347,12 +347,14 @@ interface EditingActions {
   updateSet(exerciseId: string, setId: string, field: 'weight' | 'reps', value: string): void
   adjustSet(exerciseId: string, setId: string, field: 'weight' | 'reps', delta: number): void
   applyOverload(exerciseId: string, values: { weight?: number; reps?: number }): void
-  prefillFirstSet(exerciseId: string, weightKg: number, reps: number): void
+  prefillSets(exerciseId: string, weightKg: number, reps: number): void
+  prefillWeights(exerciseId: string, weightKg: number): void
   setDone(exerciseId: string, setId: string, done: boolean): void
   addSet(exerciseId: string): void
   removeSet(exerciseId: string, setId: string): void
   addExercise(exerciseId: string, name: string, source: ExerciseSource): string
   removeExercise(exerciseId: string): void
+  replaceExercise(exerciseId: string, replacementId: string, name: string, source: ExerciseSource): string
 }
 
 function PlusIcon({ color = colors.text }: { color?: string }) {
@@ -605,14 +607,15 @@ function currentExerciseIndex(session: ActiveWorkout, manual: string | null) {
   return picked >= 0 ? picked : focusExerciseIndex(session.exercises)
 }
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, onRemoveExercise, picking, onPicking, drawnSetId }: {
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
   onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: (event: LayoutChangeEvent) => void; onCurrentRow: (event: LayoutChangeEvent) => void
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
+  replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
 }) {
   const loadMetadata = useCallback(() => readExerciseMetadata(uid), [uid])
   const hasCustom = session.exercises.some((exercise) => exercise.exerciseSource === 'user')
-  const catalog = useSessionRead(JSON.stringify([uid, sessionKey]), loadMetadata, hasCustom || picking)
+  const catalog = useSessionRead(JSON.stringify([uid, sessionKey]), loadMetadata, hasCustom || picking || replacing !== null)
   const openPicker = () => { catalog.retry(); onPicking(true) }
   const loadRecent = useCallback(() => readRecentWorkouts(uid, 10), [uid])
   const recent = useSessionRead(`recent-exercises:${uid}`, loadRecent, session.exercises.length === 0 || picking)
@@ -636,13 +639,30 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
     onGoTo(added)
     void readExerciseHistory(uid, id, source).then(({ data }) => {
       const best = bestSet(data.sets)
-      if (best && best.weight > 0) editing.prefillFirstSet(added, best.weight, best.reps)
+      if (best && best.weight > 0) editing.prefillSets(added, best.weight, best.reps)
+    }).catch(() => undefined)
+  }
+  const replaceAndPrefill = (old: WorkoutExercise, id: string, name: string, source: ExerciseSource) => {
+    const replaced = editing.replaceExercise(old.clientId, id, name, source)
+    if (!replaced) return
+    onReplaced(old.clientId, replaced)
+    void readExerciseHistory(uid, id, source).then(({ data }) => {
+      const best = bestSet(data.sets)
+      if (best && best.weight > 0) editing.prefillWeights(replaced, best.weight)
     }).catch(() => undefined)
   }
   const picker = picking && <ExercisePicker userExercises={catalog.state} recent={quickPicks} onRetryUserExercises={catalog.retry} onClose={() => onPicking(false)}
     onSelect={(id, name, source) => {
       onPicking(false)
       addAndPrefill(id, name, source)
+    }} />
+  const replacingCategory = replacing && (replacing.exerciseSource === 'global' ? exerciseCatalog.find(({ id }) => id === replacing.exerciseId)
+    : catalog.state.status === 'ready' ? catalog.state.data.find(({ id }) => id === replacing.exerciseId) : undefined)?.category
+  const replacePicker = replacing && <ExercisePicker key={replacing.clientId} title={`Replace ${replacing.name}`} initialCategory={replacingCategory ?? undefined}
+    userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => onReplacing(null)}
+    onSelect={(id, name, source) => {
+      onReplacing(null)
+      replaceAndPrefill(replacing, id, name, source)
     }} />
   if (session.exercises.length === 0) return <View style={styles.exerciseStack}>
     <View accessibilityLabel="No exercises yet" style={styles.emptyWorkout}>
@@ -668,6 +688,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
       </View>
     </View>}
     {picker}
+    {replacePicker}
   </View>
   const metadataOf = (exercise: WorkoutExercise) => exercise.exerciseSource === 'global' ? exerciseCatalog.find(({ id }) => id === exercise.exerciseId)
     : catalog.state.status === 'ready' ? catalog.state.data.find(({ id }) => id === exercise.exerciseId) : undefined
@@ -705,6 +726,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
       <PlusIcon color={colors.muted} /><Text style={styles.addSetText}>Add exercise</Text>
     </Pressable>
     {picker}
+    {replacePicker}
   </View>
 }
 
@@ -842,12 +864,15 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const closureRuntime = useClosureRuntime()
   const {
     state, retry, retrySave, discardLocalChanges,
-    updateSet, adjustSet, applyOverload, prefillFirstSet, setDone, addSet, removeSet, addExercise, removeExercise, setLabel, cutRest, refreshStart,
+    updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
   const [sheet, setSheet] = useState<'options' | 'type' | null>(null)
   const [cutOpen, setCutOpen] = useState(false)
   const [finishPrompt, setFinishPrompt] = useState<string | null>(null)
+  const [finishEmptyPrompt, setFinishEmptyPrompt] = useState<string | null>(null)
   const [picking, setPicking] = useState(false)
+  const [exerciseMenu, setExerciseMenu] = useState<string | null>(null)
+  const [replacing, setReplacing] = useState<string | null>(null)
   const [logoutError, setLogoutError] = useState<string | null>(null)
   const [manualExercise, setManualExercise] = useState<{ sessionId: string; id: string } | null>(null)
   const rest = useRest()
@@ -926,7 +951,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
     }
     action()
   }
-  // The exercise's ⋯: removing is the one action there, and it always asks.
+  // The exercise's ⋯ offers Replace while nothing is logged; removing always asks.
+  const exerciseMore = (exercise: WorkoutExercise) => exercise.sets.some((set) => set.done) ? removePanelExercise(exercise) : setExerciseMenu(exercise.clientId)
   const removePanelExercise = (exercise: WorkoutExercise) => showDialog(exercise.name, exerciseHasEnteredSets(exercise)
     ? 'Remove this exercise and its sets from the active session?' : 'Remove this exercise from the active session?', [
     { text: 'Keep', style: 'cancel' },
@@ -944,7 +970,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const finish = closable(() => {
     if (!session) return
     const sets = session.exercises.flatMap((exercise) => exercise.sets)
-    if (!sets.some((set) => set.done)) return discardEmpty()
+    if (!sets.some((set) => set.done)) return loggableSetCount(session.exercises) > 0 ? setFinishEmptyPrompt(session.sessionId) : discardEmpty()
     if (!session.sessionRevision) {
       showDialog('Waiting for sync', 'This workout has not been saved from this app yet. Change any set, then try again.')
       return
@@ -952,6 +978,12 @@ function SessionScreen({ user }: { user: AuthUser }) {
     if (sets.every((set) => set.done)) return startClosure('finish', session)
     setFinishPrompt(session.sessionId)
   })
+  // The finish waits for the logged sets to reach the server, so it closes on their revision.
+  const logAllAndFinish = guardClosureInteraction(canEditCurrentSession, () => {
+    void logOpenSets().then((saved) => { if (saved) void startClosure('finish', saved) })
+  })
+  const finishEmptySession = finishEmptyPrompt && session?.sessionId === finishEmptyPrompt ? session : null
+  const loggableSets = finishEmptySession ? loggableSetCount(finishEmptySession.exercises) : 0
   const finishSession = finishPrompt && session?.sessionId === finishPrompt ? session : null
   const finishSets = finishSession?.exercises.flatMap((exercise) => exercise.sets) ?? []
   const loggedSets = finishSets.filter((set) => set.done).length
@@ -966,6 +998,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   )
 
   const liveSession = state.status === 'ready' && !sessionClosed && !resumePrompt ? state.session : null
+  const menuExercise = liveSession?.exercises.find((exercise) => exercise.clientId === exerciseMenu) ?? null
   const manual = manualExercise?.sessionId === liveSession?.sessionId ? manualExercise?.id ?? null : null
   const panelIndex = liveSession ? currentExerciseIndex(liveSession, manual) : -1
   const panelExercise = panelIndex >= 0 ? liveSession?.exercises[panelIndex] : undefined
@@ -1079,12 +1112,14 @@ function SessionScreen({ user }: { user: AuthUser }) {
     updateSet: guardClosureInteraction(canEditCurrentSession, updateSet),
     adjustSet: guardClosureInteraction(canEditCurrentSession, adjustSet),
     applyOverload: guardClosureInteraction(canEditCurrentSession, applyOverload),
-    prefillFirstSet: guardClosureInteraction(canEditCurrentSession, prefillFirstSet),
+    prefillSets: guardClosureInteraction(canEditCurrentSession, prefillSets),
+    prefillWeights: guardClosureInteraction(canEditCurrentSession, prefillWeights),
     setDone: toggleSet,
     addSet: guardClosureInteraction(canEditCurrentSession, (exerciseId: string) => { resumeRest(); addSet(exerciseId) }),
     removeSet: guardClosureInteraction(canEditCurrentSession, removeSet),
     addExercise: guardClosureInteraction(canEditCurrentSession, (exerciseId: string, name: string, source: ExerciseSource) => { resumeRest(); return addExercise(exerciseId, name, source) }, ''),
     removeExercise: guardClosureInteraction(canEditCurrentSession, removeExercise),
+    replaceExercise: guardClosureInteraction(canEditCurrentSession, replaceExercise, ''),
   }
   const rejectedEditState = state.status === 'ready' && state.syncStatus === 'storage-error' ? state : null
   const allSets = session?.exercises.flatMap((exercise) => exercise.sets) ?? []
@@ -1221,7 +1256,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </View>}
           <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : state.syncStatus === 'local' && !state.stale ? 'Saved on device' : ''}</Text>
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
-            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={scrollToCurrent} onCurrentRow={revealRow} onRemoveExercise={removePanelExercise} picking={picking} onPicking={setPicking} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
+            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={scrollToCurrent} onCurrentRow={revealRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
+            replacing={state.session.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
+            onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
         </>)}
       </ScrollView>
@@ -1256,6 +1293,31 @@ function SessionScreen({ user }: { user: AuthUser }) {
       </BottomSheet>}
       {cutOpen && liveSession && <BottomSheet title="Short on time" onClose={() => setCutOpen(false)}>
         {(close) => <SessionCut uid={user.uid} session={liveSession} disabled={locked} onCut={cutRest} onFinish={finish} close={close} />}
+      </BottomSheet>}
+      {menuExercise && <BottomSheet title={menuExercise.name} onClose={() => setExerciseMenu(null)}>
+        {(close) => <>
+          <Pressable accessibilityRole="button" onPress={() => close(() => setReplacing(menuExercise.clientId))} style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
+            <Text style={[styles.sheetRowText, styles.flex]}>Replace</Text><Icon name="arrow-left-right" size={16} />
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => close(() => removePanelExercise(menuExercise))} style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
+            <Text style={[styles.sheetRowQuiet, styles.flex]}>Remove exercise</Text><Icon name="trash" size={16} />
+          </Pressable>
+        </>}
+      </BottomSheet>}
+      {finishEmptySession && <BottomSheet title="Finish workout?" onClose={() => setFinishEmptyPrompt(null)}>
+        {(close) => <>
+          <Text style={styles.sheetCopy}>No sets are marked complete.</Text>
+          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(logAllAndFinish)}
+            style={({ pressed }) => [styles.sheetAction, styles.buttonPrimary, styles.buttonFlat, sessionLocked && styles.buttonDisabled, pressed && styles.buttonPressed]}>
+            <Text style={styles.buttonText}>Log {loggableSets} {pluralize(loggableSets, 'set', 'sets')} and finish</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => startClosure('discard', finishEmptySession))} style={({ pressed }) => [styles.sheetAction, styles.sheetActionQuiet, pressed && styles.buttonPressed]}>
+            <Text style={[styles.buttonText, styles.buttonSecondaryText]}>Discard session</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => close()} style={({ pressed }) => [styles.sheetAction, styles.sheetActionQuiet, pressed && styles.buttonPressed]}>
+            <Text style={[styles.buttonText, styles.buttonSecondaryText]}>Keep training</Text>
+          </Pressable>
+        </>}
       </BottomSheet>}
       {finishSession && <BottomSheet title="Finish workout?" onClose={() => setFinishPrompt(null)}>
         {(close) => <>
