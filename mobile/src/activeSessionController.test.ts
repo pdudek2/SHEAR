@@ -66,7 +66,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function harness(options: { units?: Units; slots?: MemorySlots; readUnits?: () => Promise<Units> } = {}) {
+function harness(options: { units?: Units; slots?: MemorySlots; readUnits?: () => Promise<Units>; finishWaitMs?: number } = {}) {
   const listeners: Listener[] = []
   const states: ActiveSessionState[] = []
   const saves: Array<{ uid: string; session: ActiveWorkout; expected: string | null; requested: string; result: ReturnType<typeof deferred<void>> }> = []
@@ -84,6 +84,7 @@ function harness(options: { units?: Units; slots?: MemorySlots; readUnits?: () =
     createRevision: () => `request-${++revision}`,
     isConflictError: (error) => error instanceof ConflictError,
     isTransientError: (error) => typeof error === 'object' && error !== null && 'transient' in error,
+    finishWaitMs: options.finishWaitMs,
     save: (uid, value, expected, requested) => {
       const result = deferred<void>()
       saves.push({ uid, session: value, expected, requested, result })
@@ -523,6 +524,24 @@ test('log all whose save answer is lost still hands back the session once, on th
   assert.equal(saved.length, 1)
   assert.equal(saved[0]?.sessionRevision, 'request-1')
   assert.equal(h.saves.length, 1)
+})
+
+test('log all whose save never settles gives up after its wait, and a late acknowledgement does not finish', async () => {
+  const h = harness({ finishWaitMs: 60 })
+  await loadServer(h)
+  const saved: (ActiveWorkout | null)[] = []
+  void h.controller.logOpenSets().then((value) => { saved.push(value) })
+  await wait()
+  h.controller.retrySave()
+  await wait(80)
+  assert.deepEqual(saved, [null])
+  h.controller.setLabel('Pull')
+  await wait()
+  assert.equal(ready(h.states).session.label, 'Pull')
+  h.saves[0]!.result.resolve()
+  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+  await wait(30)
+  assert.deepEqual(saved, [null])
 })
 
 test('a cut that changes only the compression record is saved, not dropped as unchanged content', async () => {

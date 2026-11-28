@@ -76,6 +76,8 @@ export interface ActiveSessionControllerDependencies {
   isConflictError: (error: unknown) => boolean
   isTransientError: (error: unknown) => boolean
   journal: TwoSlotSessionJournal
+  // How long log all and finish holds the session for its save; a finish request gives up after the same 15 s.
+  finishWaitMs?: number
 }
 
 function errorMessage(error: unknown): string {
@@ -339,11 +341,13 @@ export class ActiveSessionController {
       const settle = (session: ActiveWorkout | null) => {
         if (!settled) {
           settled = true
+          clearTimeout(giveUp)
           this.finishing = false
           resolve(session)
         }
         return true
       }
+      const giveUp = setTimeout(() => settle(null), this.dependencies.finishWaitMs ?? 15_000)
       this.savedWaiters.push((state) => {
         if (settled) return true
         if (!state || state.status !== 'ready' || state.session.sessionId !== sessionId || ['failed', 'conflict', 'storage-error'].includes(state.syncStatus)) return settle(null)
