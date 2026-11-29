@@ -465,7 +465,7 @@ function ExerciseLedger({ history, exercise, units, metadata, target, lowReadine
       <ProgressionHint history={history} exercise={exercise} metadata={metadata} target={target} lowReadiness={lowReadiness} units={units} editing={editing} />
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
         <Text style={[styles.setHeaderCell, styles.setToggleColumn, styles.setHeaderCentered]}>Set</Text>
-        <Text style={[styles.setHeaderCell, styles.setValue]}>{lastColumnLabel([history.state.status === 'ready' ? history.state.data.sessions[0]?.finishedAt : null])}</Text>
+        <Text style={[styles.setHeaderCell, styles.setValue]}>{lastColumnLabel([history.state.status === 'ready' ? history.state.data.sessions[0]?.startedAt : null])}</Text>
         <Text style={[styles.setHeaderCell, styles.setValue]}>Today</Text>
         <View style={styles.setTrailingColumn} />
       </View>
@@ -562,7 +562,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
     {hint}
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
       <Text style={[styles.setHeaderCell, styles.setToggleColumn, styles.setHeaderCentered]}>Set</Text>
-      <Text style={[styles.setHeaderCell, styles.setValue]}>{lastColumnLabel(members.map((_, position) => history.state.status === 'ready' ? history.state.data[position]?.sessions[0]?.finishedAt : null))}</Text>
+      <Text style={[styles.setHeaderCell, styles.setValue]}>{lastColumnLabel(members.map((_, position) => history.state.status === 'ready' ? history.state.data[position]?.sessions[0]?.startedAt : null))}</Text>
       <Text style={[styles.setHeaderCell, styles.setValue]}>Today</Text>
       <View style={styles.setTrailingColumn} />
     </View>
@@ -992,9 +992,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
       const setId = exercise.sets[unweighted.setIndex]!.clientId
       // As for one set: Back and the backdrop run the cancel button, and onDismiss undoes it.
       showDialog('No weight entered', 'Log this set without weight?', [
-        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); setWeightFocus(Date.now()) } },
+        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); pendingScroll.current = true; setWeightFocus(Date.now()) } },
         { text: 'Log without weight', onPress: () => latestLogAll.current(true) },
-      ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
+      ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0); pendingScroll.current = false } })
       return
     }
     const sessionId = session.sessionId

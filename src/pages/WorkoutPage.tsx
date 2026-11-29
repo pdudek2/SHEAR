@@ -157,9 +157,12 @@ function revealClosureAlert(alert: HTMLDivElement | null) {
 }
 
 // The log questions wait for an answer, so they go whenever the set they ask about may be gone
+const LOG_ALL_QUESTION = 'log-all-without-weight'
+
 function dismissLogQuestions() {
   toast.dismiss('log-without-weight')
   toast.dismiss('log-weight-slip')
+  toast.dismiss(LOG_ALL_QUESTION)
 }
 
 function getExerciseClientId(exercise: WorkoutExercise, exerciseIndex: number): string {
@@ -248,6 +251,9 @@ export default function WorkoutPage() {
   // Leaving the page, a finish or discard starting, or another session taking over ends any open log question
   const activeSessionId = active?.sessionId
   useEffect(() => () => dismissLogQuestions(), [activeSessionId, closureState])
+  // Log all's answer covers the sets as they were asked about; any edit to the sets or exercises takes the question back.
+  const loggedContent = JSON.stringify(active?.exercises.map((exercise) => [exercise.exerciseId, exercise.exerciseSource, exercise.sets.map((set) => [set.weight, set.reps, set.done])]))
+  useEffect(() => () => { toast.dismiss(LOG_ALL_QUESTION) }, [loggedContent])
   const [showPicker, setShowPicker] = useState(false)
   const [exerciseMenu, setExerciseMenu] = useState<string | null>(null)
   const [replacingClientId, setReplacingClientId] = useState<string | null>(null)
@@ -590,7 +596,7 @@ export default function WorkoutPage() {
       const exerciseKey = getExerciseClientId(exercise, unweighted.exerciseIndex)
       const setKey = exercise.sets[unweighted.setIndex]?.clientId ?? String(unweighted.setIndex)
       toast('No weight entered. Log this set without weight?', {
-        id: 'log-without-weight',
+        id: LOG_ALL_QUESTION,
         duration: Infinity,
         action: { label: 'Log without weight', onClick: () => handleLogAllAndFinish(true) },
         cancel: { label: 'Enter weight', onClick: () => focusSetWeight(exerciseKey, setKey) },

@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   toastDismiss: vi.fn(),
+  toast: vi.fn(),
   uid: 'user-1' as string | null,
 }))
 
@@ -154,7 +155,7 @@ vi.mock('../../components/workout/WorkoutExerciseLedgerItem', () => ({
 }))
 
 vi.mock('sonner', () => ({
-  toast: { error: mocks.toastError, success: mocks.toastSuccess, dismiss: mocks.toastDismiss },
+  toast: Object.assign(mocks.toast, { error: mocks.toastError, success: mocks.toastSuccess, dismiss: mocks.toastDismiss }),
 }))
 
 vi.mock('framer-motion', () => {
@@ -793,6 +794,29 @@ describe('WorkoutPage stale-session feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep training' }))
     expect(mocks.beginClosure).not.toHaveBeenCalled()
     expect(mocks.active.exercises[0].sets).toHaveLength(2)
+  })
+
+  it('takes the log-all weight question back once a set changes before it is answered', async () => {
+    mocks.staleSession = null
+    mocks.toast.mockReset()
+    const sets = (weight: string) => [{ clientId: 's1', weight, reps: '8', done: false }]
+    const workout = (weight: string): ActiveWorkout => ({
+      sessionId: 'log-all-question', startedAt: Date.now(), templateId: null,
+      exercises: [{ clientId: 'bench', exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: sets(weight) }],
+    })
+    mocks.active = workout('')
+    const view = renderStaleSessionPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Log 1 set and finish' }))
+    expect(mocks.beginClosure).not.toHaveBeenCalled()
+    const id = (mocks.toast.mock.calls[0]?.[1] as { id: string }).id
+    mocks.toastDismiss.mockReset()
+
+    view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
+    expect(mocks.toastDismiss).not.toHaveBeenCalledWith(id)
+    mocks.active = workout('60')
+    view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
+    expect(mocks.toastDismiss).toHaveBeenCalledWith(id)
   })
 
   it('keeps an incomplete workout after Escape cancellation', async () => {
