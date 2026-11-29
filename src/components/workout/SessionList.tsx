@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { MEMBER_LETTERS, usePreviousSets } from './sessionHelpers'
+import { MEMBER_LETTERS, usePreviousSessions } from './sessionHelpers'
 import OverloadHint from '../OverloadHint'
 import type { SessionHint } from '../../shared/progression'
 import { Check, ChevronDown, Ellipsis, Plus, X } from 'lucide-react'
@@ -10,7 +10,7 @@ import { pluralize } from '../../lib/pluralize'
 import { planCut } from '../../shared/sessionCut'
 import { groupRestSec } from '../../shared/compression'
 import { sessionRoles, type ExerciseMeta } from '../../shared/nextSessionRecommendation'
-import { exerciseTargetLabel, formatPreviousSet, roundRows, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
+import { exerciseTargetLabel, formatPreviousSet, lastColumnLabel, roundRows, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 
@@ -89,7 +89,8 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
   onAddRound: (indices: number[]) => void
 }) {
   const members = indices.map((index) => session.exercises[index]!)
-  const previous = usePreviousSets(userId, members)
+  const previousSessions = usePreviousSessions(userId, members)
+  const previous = previousSessions.map((session) => session?.sets ?? [])
   const rows = roundRows(session.exercises, indices)
   const rounds = Math.max(...members.map((member) => member.sets.length))
   const roles = sessionRoles(session.exercises, userExercises)
@@ -174,7 +175,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
       )}
       <div className="workout-set-header" aria-hidden="true">
         <span>Set</span>
-        <span>Last</span>
+        <span>{lastColumnLabel(previousSessions.map((session) => session?.startedAt))}</span>
         <span>Today</span>
         <span />
       </div>

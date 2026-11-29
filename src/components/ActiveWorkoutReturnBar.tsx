@@ -5,9 +5,9 @@ import { ChevronRight } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useWorkoutStore } from '../store/workoutStore'
 
-import { formatElapsedTime } from '../shared/workoutDisplay'
+import { formatElapsedTime, formatSessionLength } from '../shared/workoutDisplay'
 
-export function ElapsedSessionTimer({ startedAt, className = '' }: { startedAt: number; className?: string }) {
+export function ElapsedSessionTimer({ startedAt, className = '', minutes = false }: { startedAt: number; className?: string; minutes?: boolean }) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -15,7 +15,7 @@ export function ElapsedSessionTimer({ startedAt, className = '' }: { startedAt: 
     return () => window.clearInterval(interval)
   }, [startedAt])
 
-  return <span className={className} data-testid="elapsed-session-timer">{formatElapsedTime(startedAt, now)}</span>
+  return <span className={className} data-testid="elapsed-session-timer">{minutes ? formatSessionLength(startedAt, now) : formatElapsedTime(startedAt, now)}</span>
 }
 
 const restLeftMs = (rest: { startedAt: number; totalSec: number } | null, now: number) => (

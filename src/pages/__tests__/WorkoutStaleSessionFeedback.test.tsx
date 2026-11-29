@@ -421,7 +421,7 @@ describe('WorkoutPage stale-session feedback', () => {
 
     renderStaleSessionPage()
 
-    expect(screen.getByTestId('elapsed-session-timer')).toHaveTextContent('00:00')
+    expect(screen.getByTestId('elapsed-session-timer')).toHaveTextContent('0m')
     nowSpy.mockRestore()
   })
 

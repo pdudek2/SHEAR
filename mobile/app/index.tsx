@@ -35,7 +35,7 @@ import { login, logout, readExerciseHistory, register, sendPasswordReset, readEx
 import { recentExercisePicks } from '../../src/shared/recentExercises'
 import { getStaleSessionAgeLabel, isActiveSessionStale } from '../../src/shared/sessionDuration'
 import {
-  formatElapsed,
+  formatSessionLength,
   type ActiveWorkout,
   type ExerciseSource,
   type Units,
@@ -51,7 +51,7 @@ import {
   storedValueToSetInput,
 } from '../src/setInput'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
-import { bestSet, EQUIPMENT_LABELS, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelRestLabel, setPanelStatus, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
+import { bestSet, EQUIPMENT_LABELS, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelRestLabel, setPanelStatus, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { planCut } from '../../src/shared/sessionCut'
@@ -258,7 +258,7 @@ function Elapsed({ session }: { session: ActiveWorkout }) {
     }
   }, [session.startedAt])
 
-  return <>{formatElapsed(session.startedAt, now)}</>
+  return <>{formatSessionLength(session.startedAt, now)}</>
 }
 
 // Under the header: the time the rest takes and the one way into Short on time.
@@ -465,7 +465,7 @@ function ExerciseLedger({ history, exercise, units, metadata, target, lowReadine
       <ProgressionHint history={history} exercise={exercise} metadata={metadata} target={target} lowReadiness={lowReadiness} units={units} editing={editing} />
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
         <Text style={[styles.setHeaderCell, styles.setToggleColumn, styles.setHeaderCentered]}>Set</Text>
-        <Text style={[styles.setHeaderCell, styles.setValue]}>Last</Text>
+        <Text style={[styles.setHeaderCell, styles.setValue]}>{lastColumnLabel([history.state.status === 'ready' ? history.state.data.sessions[0]?.finishedAt : null])}</Text>
         <Text style={[styles.setHeaderCell, styles.setValue]}>Today</Text>
         <View style={styles.setTrailingColumn} />
       </View>
@@ -562,7 +562,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
     {hint}
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
       <Text style={[styles.setHeaderCell, styles.setToggleColumn, styles.setHeaderCentered]}>Set</Text>
-      <Text style={[styles.setHeaderCell, styles.setValue]}>Last</Text>
+      <Text style={[styles.setHeaderCell, styles.setValue]}>{lastColumnLabel(members.map((_, position) => history.state.status === 'ready' ? history.state.data[position]?.sessions[0]?.finishedAt : null))}</Text>
       <Text style={[styles.setHeaderCell, styles.setValue]}>Today</Text>
       <View style={styles.setTrailingColumn} />
     </View>

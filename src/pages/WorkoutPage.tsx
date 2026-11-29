@@ -1060,7 +1060,7 @@ export default function WorkoutPage() {
       <span className="workout-session-title">
         <strong>{activeLabel}</strong>
         <small className="tabular-nums">
-          <ElapsedSessionTimer startedAt={active.startedAt} />
+          <ElapsedSessionTimer startedAt={active.startedAt} minutes />
           {totalSets > 0 && ` · ${completedSets} of ${totalSets} ${pluralize(totalSets, 'set', 'sets')}`}
         </small>
       </span>
