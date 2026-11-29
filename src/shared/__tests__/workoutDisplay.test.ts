@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { focusExerciseIndex, nextGroupMember, reconcileRest, restAfterSet, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
+import { focusExerciseIndex, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
 import type { Role } from '../compression'
 
 it('dates training from the first workout when imported history is older than the account', () => {
@@ -20,6 +20,26 @@ function walk(exercises: ReturnType<typeof exercise>[]): number[] {
   }
   return order
 }
+
+it('shows a running workout in minutes, then hours and minutes', () => {
+  const start = 1_000_000
+  const at = (minutes: number, seconds = 0) => formatSessionLength(start, start + minutes * 60_000 + seconds * 1000)
+  expect(at(0, 40)).toBe('0m')
+  expect(at(10, 12)).toBe('10m')
+  expect(at(59, 59)).toBe('59m')
+  expect(at(60)).toBe('1h')
+  expect(at(65)).toBe('1h 5m')
+  expect(formatSessionLength(start, start - 5_000)).toBe('0m')
+})
+
+it('names the Last column by the day of the session it shows', () => {
+  const nov23 = new Date(2026, 10, 23, 18).getTime()
+  expect(lastColumnLabel([nov23])).toBe('Nov 23')
+  expect(lastColumnLabel([nov23, new Date(2026, 10, 23, 9).getTime()])).toBe('Nov 23')
+  expect(lastColumnLabel([nov23, new Date(2026, 10, 20).getTime()])).toBe('Last')
+  expect(lastColumnLabel([null])).toBe('Last')
+  expect(lastColumnLabel([nov23, undefined])).toBe('Last')
+})
 
 describe('session flow', () => {
   it('runs a session without groups exercise by exercise, as before', () => {

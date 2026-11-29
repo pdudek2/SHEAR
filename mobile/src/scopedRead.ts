@@ -45,7 +45,8 @@ export function readStateForKey<T>(key: string, stored: { key: string; state: Re
 }
 
 export type PreviousSet = { weight: number; reps: number }
-export type ExerciseHistory = { sets: PreviousSet[]; sessions: ProgressionSession[] }
+// startedAt names the day in Last, as History and web do; finishedAt orders progression.
+export type ExerciseHistory = { sets: PreviousSet[]; sessions: (ProgressionSession & { startedAt: number })[] }
 export type ExerciseMetadata = { id: string; name: string; category: string; equipment: string; muscles: string[] }
 export function parsePreviousSets(data: Record<string, unknown>, uid: string, id: string, source: string): PreviousSet[] {
   if (data.userId !== uid || data.exerciseId !== id || data.exerciseSource !== source || !Array.isArray(data.sets)) {
@@ -62,6 +63,7 @@ export function parsePreviousSets(data: Record<string, unknown>, uid: string, id
 export function parseExerciseHistory(sessions: Record<string, unknown>[], uid: string, id: string, source: string): ExerciseHistory {
   const parsed = sessions.map((session) => ({
     finishedAt: typeof session.finishedAt === 'number' ? session.finishedAt : 0,
+    startedAt: typeof session.startedAt === 'number' ? session.startedAt : 0,
     shortened: session.shortened === true,
     sets: parsePreviousSets(session, uid, id, source),
   }))

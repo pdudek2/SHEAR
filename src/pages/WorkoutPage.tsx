@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Check, ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useWorkoutStore, type WorkoutExercise } from '../store/workoutStore'
 import { useAuthStore } from '../store/authStore'
@@ -37,7 +37,7 @@ import { exercises as exerciseDb } from '../data/exercises'
 import { isActiveSessionStale } from '../lib/sessionDuration'
 import WorkoutSetPanel from '../components/workout/WorkoutSetPanel'
 import { formatCompactVolume, kgToDisplayWeight } from '../lib/weightUnits'
-import { completedSetError, MAX_SESSION_EXERCISES, needsWeightConfirm } from '../shared/workoutLimits'
+import { completedSetError, firstUnweightedOpenSet, loggableSetCount, MAX_SESSION_EXERCISES, needsWeightConfirm } from '../shared/workoutLimits'
 import { lastSessionBest, weightSlip } from '../shared/setInput'
 import {
   EXERCISE_CATEGORY_LABELS,
@@ -157,9 +157,12 @@ function revealClosureAlert(alert: HTMLDivElement | null) {
 }
 
 // The log questions wait for an answer, so they go whenever the set they ask about may be gone
+const LOG_ALL_QUESTION = 'log-all-without-weight'
+
 function dismissLogQuestions() {
   toast.dismiss('log-without-weight')
   toast.dismiss('log-weight-slip')
+  toast.dismiss(LOG_ALL_QUESTION)
 }
 
 function getExerciseClientId(exercise: WorkoutExercise, exerciseIndex: number): string {
@@ -248,7 +251,12 @@ export default function WorkoutPage() {
   // Leaving the page, a finish or discard starting, or another session taking over ends any open log question
   const activeSessionId = active?.sessionId
   useEffect(() => () => dismissLogQuestions(), [activeSessionId, closureState])
+  // Log all's answer covers the sets as they were asked about; any edit to the sets or exercises takes the question back.
+  const loggedContent = JSON.stringify(active?.exercises.map((exercise) => [exercise.exerciseId, exercise.exerciseSource, exercise.sets.map((set) => [set.weight, set.reps, set.done])]))
+  useEffect(() => () => { toast.dismiss(LOG_ALL_QUESTION) }, [loggedContent])
   const [showPicker, setShowPicker] = useState(false)
+  const [exerciseMenu, setExerciseMenu] = useState<string | null>(null)
+  const [replacingClientId, setReplacingClientId] = useState<string | null>(null)
   const [closureRejection, setClosureRejection] = useState<string | null>(null)
   const addExerciseRef = useRef<HTMLButtonElement>(null)
   const [handlingStaleSession, setHandlingStaleSession] = useState(false)
@@ -290,6 +298,17 @@ export default function WorkoutPage() {
     if (shouldStartFromRoute && !active) void startNewSession()
   }, [active, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
 
+  const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
+    flushSync(() => {
+      setManualExerciseClientId(exerciseKey)
+      setSelectedSet({ exerciseId: exerciseKey, setId })
+    })
+    // Sonner hands focus back to the element from before the toast when focus leaves it; let that happen first.
+    const inToast = document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-sonner-toaster]')
+    if (inToast) (document.activeElement as HTMLElement).blur()
+    document.querySelector<HTMLInputElement>('.workout-set-panel input[role="spinbutton"]')?.focus()
+  }, [])
+
   const handleToggleSet = useCallback(function toggleSet(exerciseIndex: number, setIndex: number, confirmed = false) {
     const { active: currentActive, toggleSetDone } = useWorkoutStore.getState()
     const currentSet = currentActive?.exercises[exerciseIndex]?.sets[setIndex]
@@ -321,16 +340,7 @@ export default function WorkoutPage() {
         const setAt = at >= 0 ? exercises[at]!.sets.findIndex((set, index) => (setKey ? set.clientId === setKey : index === setIndex)) : -1
         if (setAt >= 0) toggleSet(at, setAt, true)
       }
-      const enterWeight = () => {
-        flushSync(() => {
-          setManualExerciseClientId(exerciseKey)
-          setSelectedSet({ exerciseId: exerciseKey, setId: setKey ?? String(setIndex) })
-        })
-        // Sonner hands focus back to the element from before the toast when focus leaves it; let that happen first.
-        const inToast = document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-sonner-toaster]')
-        if (inToast) (document.activeElement as HTMLElement).blur()
-        document.querySelector<HTMLInputElement>('.workout-set-panel input[role="spinbutton"]')?.focus()
-      }
+      const enterWeight = () => focusSetWeight(exerciseKey, setKey ?? String(setIndex))
       // A question waits for its answer; a timed toast vanished before slower readers could tap it
       if (unweighted) toast('No weight entered. Log this set without weight?', {
         id: 'log-without-weight',
@@ -375,7 +385,7 @@ export default function WorkoutPage() {
         setSelectedSet({ exerciseId: clientId, setId: currentSet.clientId ?? String(setIndex) })
       }
     }
-  }, [histories, units, userExercises])
+  }, [focusSetWeight, histories, units, userExercises])
 
   const handleAddRestTime = useCallback((deltaSec: number) => {
     useWorkoutStore.getState().addRestTimerSeconds(deltaSec)
@@ -476,10 +486,7 @@ export default function WorkoutPage() {
       // The same exercise can be in the session twice; the prefill belongs to the one just added.
       const idx = state.active.exercises.findIndex((ex) => ex.clientId === addedExercise?.clientId)
       if (idx === -1) return
-      const firstSet = state.active.exercises[idx].sets[0]
-      if (!firstSet || firstSet.weight || firstSet.reps) return
-      state.updateSet(idx, 0, 'weight', String(last.bestSetWeight))
-      if (last.bestSetReps > 0) state.updateSet(idx, 0, 'reps', String(last.bestSetReps))
+      state.prefillSets(idx, last.bestSetWeight, last.bestSetReps)
     } catch { /* silent */ }
   }
 
@@ -578,6 +585,30 @@ export default function WorkoutPage() {
     if (intent) await submitFinish(intent)
   }
 
+  function handleLogAllAndFinish(confirmed = false) {
+    setConfirmFinishEmpty(false)
+    const current = useWorkoutStore.getState().active
+    if (!current || !user || closureLocked) return
+    const userMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
+    const unweighted = confirmed ? null : firstUnweightedOpenSet(current.exercises, (exercise) => catalogueMeta(exercise.exerciseId, exercise.exerciseSource, userMeta))
+    if (unweighted) {
+      const exercise = current.exercises[unweighted.exerciseIndex]!
+      const exerciseKey = getExerciseClientId(exercise, unweighted.exerciseIndex)
+      const setKey = exercise.sets[unweighted.setIndex]?.clientId ?? String(unweighted.setIndex)
+      toast('No weight entered. Log this set without weight?', {
+        id: LOG_ALL_QUESTION,
+        duration: Infinity,
+        action: { label: 'Log without weight', onClick: () => handleLogAllAndFinish(true) },
+        cancel: { label: 'Enter weight', onClick: () => focusSetWeight(exerciseKey, setKey) },
+      })
+      return
+    }
+    useWorkoutStore.getState().logOpenSets()
+    const logged = useWorkoutStore.getState().active
+    const intent = logged && beginClosure('finish', logged)
+    if (intent) void submitFinish(intent)
+  }
+
   function handleFinish() {
     if (!active || !user || closureLocked) return
     const hasSets = active.exercises.some((exercise) => exercise.sets.some((set) => set.done))
@@ -620,7 +651,7 @@ export default function WorkoutPage() {
     setConfirmDiscard(true)
   }
 
-  // The exercise's ⋯: removing is the one action there, and it always asks.
+  // The exercise's ⋯ offers Replace while nothing is logged; removing always asks.
   const handleRemoveExercise = useCallback((exerciseIndex: number) => {
     const currentActive = useWorkoutStore.getState().active
     const exercise = currentActive?.exercises[exerciseIndex]
@@ -629,8 +660,36 @@ export default function WorkoutPage() {
       toast.error('Could not prepare to safely remove this exercise. Refresh the view and try again.')
       return
     }
-    setPendingExerciseRemoval({ sessionId: currentActive.sessionId, exerciseClientId: exercise.clientId, sets: JSON.stringify(exercise.sets) })
+    if (!exercise.sets.some((set) => set.done)) setExerciseMenu(exercise.clientId)
+    else setPendingExerciseRemoval({ sessionId: currentActive.sessionId, exerciseClientId: exercise.clientId, sets: JSON.stringify(exercise.sets) })
   }, [])
+
+  function askRemoveExercise(clientId: string) {
+    const currentActive = useWorkoutStore.getState().active
+    const exercise = currentActive?.exercises.find((candidate) => candidate.clientId === clientId)
+    if (currentActive && exercise) setPendingExerciseRemoval({ sessionId: currentActive.sessionId, exerciseClientId: clientId, sets: JSON.stringify(exercise.sets) })
+  }
+
+  async function handleReplaceExercise(clientId: string, id: string, name: string, source: 'global' | 'user') {
+    const store = useWorkoutStore.getState()
+    const index = store.active?.exercises.findIndex((exercise) => exercise.clientId === clientId) ?? -1
+    if (index < 0) return
+    dismissLogQuestions()
+    store.replaceExercise(index, id, name, source)
+    const replacement = useWorkoutStore.getState().active?.exercises[index]
+    if (!replacement?.clientId || replacement.exerciseId !== id) return
+    if (manualExerciseClientId === clientId) setManualExerciseClientId(replacement.clientId)
+    setSelectedSet(null)
+    if (!user) return
+    fetchSuggestion(id, source, user.uid)
+    try {
+      const last = (await getExerciseSessions(user.uid, id, source, 1))[0]
+      if (!last || last.bestSetWeight <= 0) return
+      const state = useWorkoutStore.getState()
+      const idx = state.active?.exercises.findIndex((exercise) => exercise.clientId === replacement.clientId) ?? -1
+      if (idx >= 0) state.prefillWeights(idx, last.bestSetWeight)
+    } catch { /* silent */ }
+  }
 
   function handleConfirmRemoveExercise() {
     if (!pendingExerciseRemoval) return
@@ -835,6 +894,9 @@ export default function WorkoutPage() {
   }
 
   const exerciseCatalog = new Map([...exerciseDb, ...userExercises].map((exercise) => [exercise.id, exercise]))
+  const menuExercise = exerciseMenu ? active.exercises.find((exercise) => exercise.clientId === exerciseMenu) ?? null : null
+  const replacing = replacingClientId ? active.exercises.find((exercise) => exercise.clientId === replacingClientId) ?? null : null
+  const loggableSets = loggableSetCount(active.exercises)
   const totalSets = active.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
   const unfinishedSets = active.exercises.reduce((sum, exercise) => (
     sum + exercise.sets.filter((set) => !set.done).length
@@ -1004,7 +1066,7 @@ export default function WorkoutPage() {
       <span className="workout-session-title">
         <strong>{activeLabel}</strong>
         <small className="tabular-nums">
-          <ElapsedSessionTimer startedAt={active.startedAt} />
+          <ElapsedSessionTimer startedAt={active.startedAt} minutes />
           {totalSets > 0 && ` · ${completedSets} of ${totalSets} ${pluralize(totalSets, 'set', 'sets')}`}
         </small>
       </span>
@@ -1347,6 +1409,34 @@ export default function WorkoutPage() {
         onRetryUserExercises={retryUserExercises}
       />
 
+      <ExercisePicker
+        open={replacing !== null}
+        title={replacing ? `Replace ${replacing.name}` : undefined}
+        initialCategory={replacing ? (replacing.exerciseSource === 'user' ? userExercises : exerciseDb).find(({ id }) => id === replacing.exerciseId)?.category : undefined}
+        onSelect={(id, name, source) => {
+          setReplacingClientId(null)
+          if (replacing?.clientId) void handleReplaceExercise(replacing.clientId, id, name, source)
+        }}
+        onClose={() => setReplacingClientId(null)}
+        userExercisesState={userExercisesState}
+        onRetryUserExercises={retryUserExercises}
+      />
+
+      <AnimatePresence>
+        {menuExercise?.clientId && (
+          <BottomSheet key="exercise-menu" title={menuExercise.name} onClose={() => setExerciseMenu(null)}>
+            <button type="button" className="bottom-sheet-row" onClick={() => { setExerciseMenu(null); setReplacingClientId(menuExercise.clientId!) }}>
+              <span>Replace</span>
+              <ArrowLeftRight size={16} aria-hidden="true" />
+            </button>
+            <button type="button" className="bottom-sheet-row" data-quiet onClick={() => { setExerciseMenu(null); askRemoveExercise(menuExercise.clientId!) }}>
+              <span>Remove exercise</span>
+              <Trash2 size={16} aria-hidden="true" />
+            </button>
+          </BottomSheet>
+        )}
+      </AnimatePresence>
+
       {confirmDiscard && (
         <ConfirmDialog
           title="Discard workout?"
@@ -1361,7 +1451,7 @@ export default function WorkoutPage() {
         />
       )}
 
-      {confirmFinishEmpty && (
+      {confirmFinishEmpty && loggableSets === 0 && (
         <ConfirmDialog
           title="Finish without saving?"
           message="No sets are marked complete. The session will be discarded without saving a workout."
@@ -1375,6 +1465,36 @@ export default function WorkoutPage() {
           onCancel={() => setConfirmFinishEmpty(false)}
         />
       )}
+
+      <AnimatePresence>
+        {confirmFinishEmpty && loggableSets > 0 && (
+          <BottomSheet
+            key="finish-empty-sheet"
+            title="Finish workout?"
+            description="No sets are marked complete."
+            initialFocusRef={keepTrainingRef}
+            onClose={() => setConfirmFinishEmpty(false)}
+          >
+            <div className="finish-sheet-actions">
+              <button type="button" className="dialog-action" disabled={closureLocked} onClick={() => handleLogAllAndFinish()}>
+                Log {loggableSets} {pluralize(loggableSets, 'set', 'sets')} and finish
+              </button>
+              <button
+                type="button"
+                className="dialog-action"
+                data-quiet
+                disabled={closureLocked}
+                onClick={() => { setConfirmFinishEmpty(false); void handleConfirmDiscard() }}
+              >
+                Discard session
+              </button>
+              <button ref={keepTrainingRef} type="button" className="dialog-action" data-quiet onClick={() => setConfirmFinishEmpty(false)}>
+                Keep training
+              </button>
+            </div>
+          </BottomSheet>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {pendingFinishMatches && (

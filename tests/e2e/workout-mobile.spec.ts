@@ -251,8 +251,6 @@ test.describe('Active workout shell reduction', () => {
     expect(readyLayout.maxScroll).toBeLessThanOrEqual(1)
     expect(readyLayout.sessionGridBottomPadding).toBeLessThanOrEqual(1)
 
-    // The last open set of a session has no rest after it, so the rest needs a second set.
-    await page.getByRole('button', { name: /Add set/i }).click()
     await fillCurrentSet(page, '60', '8')
     await page.getByRole('button', { name: 'Mark set 1 for Squat' }).click()
 
@@ -282,8 +280,10 @@ test.describe('Active workout shell reduction', () => {
     expect(fixedUiGeometry.panelBottom).toBeLessThanOrEqual(fixedUiGeometry.viewportHeight)
     expect(fixedUiGeometry.restTimerHeight).toBeLessThanOrEqual(84)
     expect(fixedUiGeometry.restTimerPadding).toBe(0)
-    await fillCurrentSet(page, '60', '8')
-    await page.getByRole('button', { name: 'Mark set 2 for Squat' }).click()
+    for (const set of [2, 3]) {
+      await fillCurrentSet(page, '60', '8')
+      await page.getByRole('button', { name: `Mark set ${set} for Squat` }).click()
+    }
     await page.setViewportSize({ width: 390, height: 844 })
     await addExercise(page, 'Bench Press')
     const onlyCard = page.locator('.workout-exercise-card')
@@ -447,11 +447,12 @@ test.describe('Active workout shell reduction', () => {
     await addExercise(page, 'Squat')
 
     const setRows = page.locator('.workout-set-row')
-    await page.getByRole('button', { name: /Add set/i }).click()
-    await expect(setRows).toHaveCount(2)
+    await expect(setRows).toHaveCount(3)
 
-    await page.getByRole('button', { name: /^Edit set 2/ }).click()
-    await page.getByRole('button', { name: 'Remove set 2' }).click()
+    for (const set of [3, 2]) {
+      await page.getByRole('button', { name: new RegExp(`^Edit set ${set}`) }).click()
+      await page.getByRole('button', { name: `Remove set ${set}` }).click()
+    }
     await expect(setRows).toHaveCount(1)
     await expect(page.getByRole('dialog', { name: 'Remove set?' })).toHaveCount(0)
 
@@ -664,7 +665,6 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.locator('.workout-session-header')).toBeVisible()
 
     await addExercise(page, 'Squat')
-    await page.getByRole('button', { name: /Add set/i }).click()
     const inlinePanel = page.locator('.workout-set-row[data-current="true"] + div').getByRole('region', { name: 'Current set' })
     await expect(inlinePanel).toBeVisible()
 
@@ -674,13 +674,13 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.locator('.workout-set-row').nth(1)).toHaveAttribute('data-current', 'true')
     await expect(inlinePanel).toBeVisible()
     await expect(page.getByRole('button', { name: 'Log set 2 for Squat' })).toBeFocused()
-    await expect(page.locator('.workout-session-header')).toContainText('1 of 2 sets')
+    await expect(page.locator('.workout-session-header')).toContainText('1 of 3 sets')
 
     const restTimerBar = page.locator('.rest-timer-bar')
     await expect(restTimerBar).toHaveCount(1)
     await expect(page.locator('.workout-set-list .rest-timer-bar')).toHaveCount(1)
     await page.getByRole('button', { name: 'More workout options' }).click()
-    await expect(page.locator('.workout-options-summary')).toContainText('1/2 sets')
+    await expect(page.locator('.workout-options-summary')).toContainText('1/3 sets')
     await expect(page.locator('.workout-options-summary')).toContainText('heaviest 60 kg')
     await page.getByRole('button', { name: 'Close' }).click()
     await page.getByRole('button', { name: 'Skip rest' }).click()

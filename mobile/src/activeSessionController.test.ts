@@ -66,7 +66,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function harness(options: { units?: Units; slots?: MemorySlots; readUnits?: () => Promise<Units> } = {}) {
+function harness(options: { units?: Units; slots?: MemorySlots; readUnits?: () => Promise<Units>; finishWaitMs?: number } = {}) {
   const listeners: Listener[] = []
   const states: ActiveSessionState[] = []
   const saves: Array<{ uid: string; session: ActiveWorkout; expected: string | null; requested: string; result: ReturnType<typeof deferred<void>> }> = []
@@ -84,6 +84,7 @@ function harness(options: { units?: Units; slots?: MemorySlots; readUnits?: () =
     createRevision: () => `request-${++revision}`,
     isConflictError: (error) => error instanceof ConflictError,
     isTransientError: (error) => typeof error === 'object' && error !== null && 'transient' in error,
+    finishWaitMs: options.finishWaitMs,
     save: (uid, value, expected, requested) => {
       const result = deferred<void>()
       saves.push({ uid, session: value, expected, requested, result })
@@ -444,6 +445,103 @@ test('label-only and exercise add/remove edits are saved as draft changes', asyn
   h.controller.removeExercise(added.exercises[0]!.clientId)
   await wait()
   assert.deepEqual(ready(h.states).session.exercises.map(({ clientId }) => clientId), [addedId])
+})
+
+test('log all hands back the session only once the server holds the logged sets, and nothing when none can be logged', async () => {
+  const h = harness()
+  await loadServer(h)
+  const saved: (ActiveWorkout | null)[] = []
+  void h.controller.logOpenSets().then((value) => { saved.push(value) })
+  await wait()
+  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
+  h.controller.retrySave()
+  await wait()
+  assert.equal(saved.length, 0)
+  h.saves[0]!.result.resolve()
+  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+  await wait(30)
+  assert.equal(saved[0]?.sessionRevision, 'request-1')
+  assert.equal(saved[0]?.exercises[0]!.sets[0]!.done, true)
+  assert.equal(await h.controller.logOpenSets(), null)
+})
+
+test('log all whose save fails hands back nothing, keeps the sets logged, and lets editing resume', async () => {
+  const h = harness()
+  await loadServer(h)
+  const result = h.controller.logOpenSets()
+  await wait()
+  h.controller.retrySave()
+  await wait()
+  h.saves[0]!.result.reject(new Error('permission-denied'))
+  assert.equal(await result, null)
+  assert.equal(ready(h.states).syncStatus, 'failed')
+  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
+  h.controller.setLabel('Pull')
+  await wait()
+  assert.equal(ready(h.states).session.label, 'Pull')
+})
+
+test('log all refuses edits while its save is in flight, so the session it hands back is the one asked for', async () => {
+  const h = harness()
+  const initial = await loadServer(h)
+  const exercise = initial.session.exercises[0]!
+  const saved: (ActiveWorkout | null)[] = []
+  void h.controller.logOpenSets().then((value) => { saved.push(value) })
+  await wait()
+  h.controller.retrySave()
+  await wait()
+  h.controller.setLabel('Pull')
+  h.controller.setDone(exercise.clientId, exercise.sets[0]!.clientId, false)
+  assert.equal(await h.controller.logOpenSets(), null)
+  await wait()
+  assert.equal(ready(h.states).session.label, 'Push')
+  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
+  assert.equal(h.saves.length, 1)
+  h.saves[0]!.result.resolve()
+  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+  await wait(30)
+  assert.equal(saved.length, 1)
+  assert.equal(saved[0]?.label, 'Push')
+  assert.equal(saved[0]?.exercises[0]!.sets[0]!.done, true)
+  h.controller.setLabel('Pull')
+  await wait()
+  assert.equal(ready(h.states).session.label, 'Pull')
+})
+
+test('log all whose save answer is lost still hands back the session once, on the revision the server holds', async () => {
+  const h = harness()
+  await loadServer(h)
+  const saved: (ActiveWorkout | null)[] = []
+  void h.controller.logOpenSets().then((value) => { saved.push(value) })
+  await wait()
+  h.controller.retrySave()
+  await wait()
+  h.saves[0]!.result.reject({ transient: true })
+  await wait()
+  assert.equal(saved.length, 0)
+  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+  await wait(400)
+  assert.equal(saved.length, 1)
+  assert.equal(saved[0]?.sessionRevision, 'request-1')
+  assert.equal(h.saves.length, 1)
+})
+
+test('log all whose save never settles gives up after its wait, and a late acknowledgement does not finish', async () => {
+  const h = harness({ finishWaitMs: 60 })
+  await loadServer(h)
+  const saved: (ActiveWorkout | null)[] = []
+  void h.controller.logOpenSets().then((value) => { saved.push(value) })
+  await wait()
+  h.controller.retrySave()
+  await wait(80)
+  assert.deepEqual(saved, [null])
+  h.controller.setLabel('Pull')
+  await wait()
+  assert.equal(ready(h.states).session.label, 'Pull')
+  h.saves[0]!.result.resolve()
+  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+  await wait(30)
+  assert.deepEqual(saved, [null])
 })
 
 test('a cut that changes only the compression record is saved, not dropped as unchanged content', async () => {

@@ -205,6 +205,22 @@ export function formatElapsedTime(startedAt: number, now = Date.now()): string {
     : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
+// The Last column names the day of the session it shows, as the app writes short dates; without one, or with
+// members of a pair last done on different days, it stays "Last".
+export function lastColumnLabel(times: readonly (number | null | undefined)[]): string {
+  const days = new Set(times.map((time) => (time ? new Date(time).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) : null)))
+  const [day] = days
+  return days.size === 1 && day ? day : 'Last'
+}
+
+// The running workout's length in its header: "10m", "1h 5m", "1h".
+export function formatSessionLength(startedAt: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - startedAt) / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  const rest = minutes % 60
+  return rest ? `${Math.floor(minutes / 60)}h ${rest}m` : `${minutes / 60}h`
+}
+
 export function templateStartWeight(exercise: { targetWeight: number }, best?: { bestSetWeight: number } | null): number {
   return best && best.bestSetWeight > 0 ? best.bestSetWeight : exercise.targetWeight
 }

@@ -11,7 +11,10 @@ import {
   applyWeightCorrection,
   startWeightCorrection,
   applyOverload,
-  prefillFirstSet,
+  logOpenSets,
+  prefillSets,
+  prefillWeights,
+  replaceExercise,
   type SetField,
 } from './setMutations'
 import {
@@ -73,6 +76,8 @@ export interface ActiveSessionControllerDependencies {
   isConflictError: (error: unknown) => boolean
   isTransientError: (error: unknown) => boolean
   journal: TwoSlotSessionJournal
+  // How long log all and finish holds the session for its save; a finish request gives up after the same 15 s.
+  finishWaitMs?: number
 }
 
 function errorMessage(error: unknown): string {
@@ -112,6 +117,10 @@ export class ActiveSessionController {
   private profileUnits: Units | null = null
   private unitsGeneration = 0
   private currentState: ActiveSessionState = INITIAL_SESSION_STATE
+  // Each returns true once it has settled on a published state; null means the runtime was reset.
+  private savedWaiters: ((state: ActiveSessionState | null) => boolean)[] = []
+  // Set while log-all waits for the server before a finish: edits are refused so the finish closes what was asked.
+  private finishing = false
   private unitsError: unknown = null
   private journalReady = false
   private latestSnapshot: SessionSnapshot | null = null
@@ -241,6 +250,7 @@ export class ActiveSessionController {
   private publish(state: ActiveSessionState): void {
     this.currentState = state
     this.onState(state)
+    this.savedWaiters = this.savedWaiters.filter((settle) => !settle(state))
   }
 
   retry(): void {
@@ -313,8 +323,46 @@ export class ActiveSessionController {
     this.mutate((session) => applyOverload(session, exerciseId, values))
   }
 
-  prefillFirstSet(exerciseId: string, weightKg: number, reps: number): void {
-    this.mutate((session) => prefillFirstSet(session, exerciseId, weightKg, reps))
+  prefillSets(exerciseId: string, weightKg: number, reps: number): void {
+    this.mutate((session) => prefillSets(session, exerciseId, weightKg, reps))
+  }
+
+  prefillWeights(exerciseId: string, weightKg: number): void {
+    this.mutate((session) => prefillWeights(session, exerciseId, weightKg))
+  }
+
+  /** Logs every open set as it stands and refuses edits until the server holds it; resolves with that session, or null when it does not get there. */
+  logOpenSets(): Promise<ActiveWorkout | null> {
+    const sessionId = this.currentState.session?.sessionId
+    if (!sessionId || !this.uid || this.finishing) return Promise.resolve(null)
+    return new Promise((resolve) => {
+      let applied = false
+      let settled = false
+      const settle = (session: ActiveWorkout | null) => {
+        if (!settled) {
+          settled = true
+          clearTimeout(giveUp)
+          this.finishing = false
+          resolve(session)
+        }
+        return true
+      }
+      const giveUp = setTimeout(() => settle(null), this.dependencies.finishWaitMs ?? 15_000)
+      this.savedWaiters.push((state) => {
+        if (settled) return true
+        if (!state || state.status !== 'ready' || state.session.sessionId !== sessionId || ['failed', 'conflict', 'storage-error'].includes(state.syncStatus)) return settle(null)
+        return applied && !state.stale && state.syncStatus === 'saved' ? settle(state.session) : false
+      })
+      this.mutate((session) => {
+        const next = session.sessionId === sessionId ? logOpenSets(session, Date.now()) : session
+        if (sameContent(session, next)) settle(null)
+        else applied = true
+        return next
+      })
+      // Queued after the edit: one that never ran must not leave edits refused.
+      this.enqueue(() => { if (!applied) settle(null) })
+      this.finishing = !settled
+    })
   }
 
   setDone(exerciseId: string, setId: string, done: boolean): void {
@@ -343,6 +391,13 @@ export class ActiveSessionController {
     this.mutate((session) => removeExercise(session, exerciseId))
   }
 
+  /** Returns the replacement's client id, like addExercise. */
+  replaceExercise(exerciseId: string, replacementId: string, name: string, exerciseSource: ExerciseSource): string {
+    const clientId = createLocalId('exercise')
+    this.mutate((session) => replaceExercise(session, exerciseId, { clientId, exerciseId: replacementId, exerciseSource, name }))
+    return clientId
+  }
+
   setLabel(label: string): void {
     this.mutate((session) => setLabel(session, label))
   }
@@ -369,7 +424,7 @@ export class ActiveSessionController {
   private mutate(change: (session: ActiveWorkout) => ActiveWorkout): void {
     const uid = this.uid
     const generation = this.generation
-    if (!uid) return
+    if (!uid || this.finishing) return
     this.enqueue(async () => {
       if (!this.isCurrent(uid, generation) || !this.journalReady) return
       const current = this.draft?.session ?? this.authoritative ?? this.cachedSession
@@ -621,6 +676,9 @@ export class ActiveSessionController {
   }
 
   private resetRuntime(): void {
+    this.savedWaiters.forEach((settle) => settle(null))
+    this.savedWaiters = []
+    this.finishing = false
     this.stopListener()
     this.cancelSave()
     this.saveToken += 1

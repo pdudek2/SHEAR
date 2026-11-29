@@ -137,4 +137,4 @@ export function parseSessionDocument(uid: string, value: unknown): ActiveWorkout
   }
 }
 
-export { summarizeExercise, formatElapsedTime as formatElapsed } from '../../src/shared/workoutDisplay'
+export { summarizeExercise, formatElapsedTime as formatElapsed, formatSessionLength } from '../../src/shared/workoutDisplay'

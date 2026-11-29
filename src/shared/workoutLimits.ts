@@ -38,3 +38,32 @@ export function needsWeightConfirm(
 
 // Steppers stop at the limits a set can be logged with.
 export const clampSetValue = (value: number, field: 'weight' | 'reps'): number => Math.min(field === 'weight' ? MAX_SET_WEIGHT_KG : MAX_SET_REPS, Math.max(0, value))
+
+type OpenSet = { weight: string; reps: string; done: boolean; completedAt?: number }
+
+// Finish with nothing logged can log the open sets as they stand: no weight carried between them, and the cap holds.
+export function logOpenSets<T extends OpenSet>(sets: T[], now: number): T[] {
+  let done = sets.filter((set) => set.done).length
+  return sets.map((set) => {
+    if (set.done || done >= MAX_DONE_SETS_PER_EXERCISE || !isValidCompletedSet(set)) return set
+    done += 1
+    return { ...set, done: true, completedAt: now }
+  })
+}
+
+export const loggableSetCount = (exercises: readonly { sets: OpenSet[] }[]): number => exercises.reduce((sum, { sets }) => (
+  sum + logOpenSets(sets, 0).filter((set) => set.done).length - sets.filter((set) => set.done).length
+), 0)
+
+// Log all asks the single set's weight question once: the first set it would log with no weight on a loaded exercise.
+export function firstUnweightedOpenSet<E extends { exerciseId: string; sets: OpenSet[] }>(
+  exercises: readonly E[],
+  metaOf: (exercise: E) => { equipment?: string; category?: string },
+): { exerciseIndex: number; setIndex: number } | null {
+  for (const [exerciseIndex, exercise] of exercises.entries()) {
+    const logged = logOpenSets(exercise.sets, 0)
+    const setIndex = logged.findIndex((set, index) => set.done && !exercise.sets[index]!.done && needsWeightConfirm(set, { exerciseId: exercise.exerciseId, ...metaOf(exercise) }))
+    if (setIndex >= 0) return { exerciseIndex, setIndex }
+  }
+  return null
+}

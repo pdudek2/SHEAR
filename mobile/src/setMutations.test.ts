@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { displayWeightDeltaToKg, displayWeightStringToKg, kgStringToDisplayWeight } from '../../src/shared/weightUnits'
 import {
-  addExercise, addSet, adjustSetValue, applyOverload, exerciseHasEnteredSets, MAX_SESSION_EXERCISES, prefillFirstSet,
+  addExercise, addSet, adjustSetValue, applyOverload, exerciseHasEnteredSets, logOpenSets, MAX_SESSION_EXERCISES, prefillSets, prefillWeights, replaceExercise,
   applyWeightCorrection, removeExercise, removeSet, setDoneError, setLabel, setSetDone, startWeightCorrection, updateSetValue,
 } from './setMutations'
 import type { ActiveWorkout } from './session'
@@ -114,11 +114,12 @@ test('lbs input and quick adjustments round-trip through canonical kg', () => {
   assert.equal(kgStringToDisplayWeight(changed.exercises[0]!.sets[0]!.weight, 'lbs'), '223')
 })
 
-test('exercise add appends one blank set, stops at the rules limit, and removal is by client id', () => {
+test('exercise add appends three blank sets, stops at the rules limit, and removal is by client id', () => {
   const added = addExercise(workout(), { clientId: 'exercise-b', exerciseId: 'custom-1', exerciseSource: 'user', name: 'Mine' })
   const exercise = added.exercises[1]!
   assert.equal(exercise.exerciseSource, 'user')
-  assert.deepEqual(exercise.sets.map(({ weight, reps, done }) => ({ weight, reps, done })), [{ weight: '', reps: '', done: false }])
+  assert.deepEqual(exercise.sets.map(({ weight, reps, done }) => ({ weight, reps, done })), Array.from({ length: 3 }, () => ({ weight: '', reps: '', done: false })))
+  assert.equal(new Set(exercise.sets.map(({ clientId }) => clientId)).size, 3)
   assert.equal(exerciseHasEnteredSets(exercise), false)
   assert.equal(exerciseHasEnteredSets(workout().exercises[0]!), true)
 
@@ -149,16 +150,44 @@ test('an applied suggestion changes every open set and leaves finished sets as l
   assert.equal(next.exercises[1]!.sets[0]!.weight, '60')
 })
 
-test('prefill fills only an untouched first set of the added exercise', () => {
+test('prefill fills every set of an untouched added exercise, and a swapped-in one only gets its weight', () => {
   const session = {
     exercises: [
-      { clientId: 'new', sets: [{ clientId: 'a', weight: '', reps: '', done: false }] },
-      { clientId: 'typed', sets: [{ clientId: 'b', weight: '', reps: '8', done: false }] },
+      { clientId: 'new', sets: [{ clientId: 'a', weight: '', reps: '', done: false }, { clientId: 'a2', weight: '', reps: '', done: false }] },
+      { clientId: 'typed', sets: [{ clientId: 'b', weight: '', reps: '8', done: false }, { clientId: 'b2', weight: '', reps: '', done: false }] },
     ],
   } as unknown as ActiveWorkout
-  const next = prefillFirstSet(session, 'new', 82.5, 6)
-  assert.deepEqual(next.exercises[0]!.sets[0], { clientId: 'a', weight: '82.5', reps: '6', done: false })
+  const next = prefillSets(session, 'new', 82.5, 6)
+  assert.deepEqual(next.exercises[0]!.sets, [{ clientId: 'a', weight: '82.5', reps: '6', done: false }, { clientId: 'a2', weight: '82.5', reps: '6', done: false }])
   assert.equal(next.exercises[1]!.sets[0]!.weight, '')
-  assert.equal(prefillFirstSet(session, 'typed', 82.5, 6).exercises[1]!.sets[0]!.weight, '')
-  assert.equal(prefillFirstSet(session, 'new', 82.5, 0).exercises[0]!.sets[0]!.reps, '')
+  assert.equal(prefillSets(session, 'typed', 82.5, 6).exercises[1]!.sets[1]!.weight, '')
+  assert.equal(prefillSets(session, 'new', 82.5, 0).exercises[0]!.sets[0]!.reps, '')
+  assert.deepEqual(prefillWeights(session, 'typed', 40).exercises[1]!.sets.map(({ weight, reps }) => [weight, reps]), [['40', '8'], ['40', '']])
+})
+
+test('replace keeps the slot, pair, set count and reps, drops the weights, and never touches a logged exercise', () => {
+  const session = {
+    exercises: [
+      { clientId: 'bench', exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', group: 'a', sets: [{ clientId: 'a', weight: '80', reps: '6', done: false }, { clientId: 'b', weight: '80', reps: '8', done: false }] },
+      { clientId: 'row', exerciseId: 'barbell-row', exerciseSource: 'global', name: 'Barbell Row', group: 'a', sets: [{ clientId: 'c', weight: '60', reps: '8', done: true }] },
+    ],
+  } as unknown as ActiveWorkout
+  const next = replaceExercise(session, 'bench', { clientId: 'mine', exerciseId: 'u1', exerciseSource: 'user', name: 'My Press' })
+  assert.deepEqual(next.exercises.map(({ clientId }) => clientId), ['mine', 'row'])
+  assert.equal(next.exercises[0]!.group, 'a')
+  assert.equal(next.exercises[0]!.exerciseSource, 'user')
+  assert.deepEqual(next.exercises[0]!.sets.map(({ weight, reps, done }) => [weight, reps, done]), [['', '6', false], ['', '8', false]])
+  assert.equal(replaceExercise(session, 'row', { clientId: 'x', exerciseId: 'machine-row', exerciseSource: 'global', name: 'Machine Row' }), session)
+})
+
+test('log all marks every open set that would log, as it stands', () => {
+  const session = {
+    exercises: [{ clientId: 'bench', sets: [
+      { clientId: 'a', weight: '60', reps: '8', done: false },
+      { clientId: 'b', weight: '65', reps: '6', done: false },
+      { clientId: 'c', weight: '', reps: '', done: false },
+    ] }],
+  } as unknown as ActiveWorkout
+  const next = logOpenSets(session, 7)
+  assert.deepEqual(next.exercises[0]!.sets.map(({ weight, done, completedAt }) => [weight, done, completedAt]), [['60', true, 7], ['65', true, 7], ['', false, undefined]])
 })

@@ -34,6 +34,7 @@ interface Props {
   // Closest matches for a pasted line, listed first.
   suggestions?: ExerciseRef[]
   title?: string
+  initialCategory?: Category | 'all'
   // With it, taps tick exercises and one button adds them all, in tap order.
   onSelectMany?: (picks: ExercisePick[]) => void
 }
@@ -55,7 +56,7 @@ function ResultRow({ exercise, onSelect, picked }: { exercise: SearchResult; onS
   )
 }
 
-function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise' }: Omit<Props, 'open'>) {
+function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Omit<Props, 'open'>) {
   const [picks, setPicks] = useState<ExercisePick[]>([])
   // Reopened during its exit animation the sheet keeps its state, so picks must not outlive a close.
   const onClose = () => {
@@ -67,7 +68,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExe
     : selectOne
   const picked = (exercise: SearchResult) => onSelectMany ? picks.some((pick) => pick.exerciseId === exercise.id && pick.source === exercise.source) : undefined
   const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<Category | 'all'>('all')
+  const [category, setCategory] = useState<Category | 'all'>(initialCategory)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // On a phone the keyboard would cover the list before anything is chosen.

@@ -88,7 +88,7 @@ describe('WorkoutExerciseLedgerItem weight units', () => {
     mocks.getExerciseSessions.mockResolvedValue([{
       id: 'previous-session',
       workoutId: 'previous-workout',
-      startedAt: 1,
+      startedAt: new Date(2026, 10, 23, 18).getTime(),
       label: null,
       totalSets: 2,
       totalReps: 20,
@@ -119,7 +119,7 @@ describe('WorkoutExerciseLedgerItem weight units', () => {
     expect(await screen.findByRole('button', { name: /^Edit set 1: last 496 × 12/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Edit set 2: last 176.4 × 8/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Edit set 3: last —/ })).toBeInTheDocument()
-    expect(screen.getByText('Last')).toBeInTheDocument()
+    expect(screen.getByText('Nov 23')).toBeInTheDocument()
     expect(screen.queryByText('Vol.')).not.toBeInTheDocument()
     expect(mocks.getExerciseSessions).toHaveBeenCalledWith('user-1', 'bench-press', 'global', 1)
   })

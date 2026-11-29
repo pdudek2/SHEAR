@@ -4,10 +4,10 @@ import { Check, Ellipsis, Plus, X } from 'lucide-react'
 import OverloadHint from '../OverloadHint'
 import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
 import type { SessionHint } from '../../shared/progression'
-import { usePreviousSets } from './sessionHelpers'
+import { usePreviousSessions } from './sessionHelpers'
 import type { Units } from '../../lib/userProfile'
 
-import { exerciseMetrics, formatPreviousSet, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
+import { exerciseMetrics, formatPreviousSet, lastColumnLabel, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
 
 interface WorkoutExerciseLedgerItemProps {
   exerciseClientId: string
@@ -91,7 +91,8 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   const liveExercise = useWorkoutStore((state) => selectExerciseByIdentity(state, exerciseIndex, exerciseClientId))
   // AnimatePresence keeps exiting children mounted after the selector loses the exercise.
   const exercise = liveExercise ?? fallbackExercise
-  const [previousSets = []] = usePreviousSets(userId, exercise ? [exercise] : [])
+  const previousSessions = usePreviousSessions(userId, exercise ? [exercise] : [])
+  const previousSets = previousSessions[0]?.sets ?? []
 
   if (!exercise) return null
 
@@ -186,7 +187,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
 
       <div className="workout-set-header">
         <span>Set</span>
-        <span>Last</span>
+        <span>{lastColumnLabel(previousSessions.map((session) => session?.startedAt))}</span>
         <span>Today</span>
         <span />
       </div>

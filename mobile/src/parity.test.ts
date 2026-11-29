@@ -94,9 +94,11 @@ test('history validates owner/source and row order instead of manufacturing miss
 
 test('the last session fills Last, and the history gives the same progression as web', () => {
   const now = 1_000_000_000_000
-  const session = (weight: number, reps: number, daysAgo: number) => ({ userId: 'a', exerciseId: 'bench', exerciseSource: 'global', finishedAt: now - daysAgo * 86_400_000, sets: [{ weight, reps }, { weight, reps }, { weight, reps }] })
+  const session = (weight: number, reps: number, daysAgo: number) => ({ userId: 'a', exerciseId: 'bench', exerciseSource: 'global', startedAt: now - daysAgo * 86_400_000 - 36_000_000, finishedAt: now - daysAgo * 86_400_000, sets: [{ weight, reps }, { weight, reps }, { weight, reps }] })
   const history = parseExerciseHistory([session(85, 10, 2), session(82.5, 8, 9)], 'a', 'bench', 'global')
   assert.deepEqual(history.sets, [{ weight: 85, reps: 10 }, { weight: 85, reps: 10 }, { weight: 85, reps: 10 }])
+  // Last names the day the workout started, like web and History, even when it closed the next morning.
+  assert.equal(history.sessions[0]!.startedAt, now - 2 * 86_400_000 - 36_000_000)
   const progression = buildProgression({ sessions: history.sessions, target: { reps: 8, sets: 3 }, equipment: 'barbell', units: 'kg', now })
   assert.equal(progression?.weight, 87.5)
   assert.equal(progressionHintLabel(progression!, 'kg'), 'Suggested +2.5 kg')

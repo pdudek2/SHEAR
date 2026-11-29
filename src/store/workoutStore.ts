@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createSessionId } from '../lib/sessionIdentity'
-import { clampSetValue, isValidCompletedSet, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
+import { clampSetValue, isValidCompletedSet, logOpenSets, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
+import { NEW_EXERCISE_SETS, prefillSets, prefillWeights } from '../shared/setInput'
 import { applyCorrection, applyOverload, carryLoggedWeight, sessionRoles, startCorrection, type WeightCorrection } from '../shared/nextSessionRecommendation'
 import { latestLoggedAt, reconcileRest, resumedRest, type RestCheck } from '../shared/workoutDisplay'
 import type { CompressionProposal, CompressionRecord } from '../shared/compressionRecord'
@@ -72,6 +73,10 @@ interface WorkoutState {
   adjustSet: (exerciseIndex: number, setIndex: number, field: 'weight' | 'reps', delta: number) => void
   toggleSetDone: (exerciseIndex: number, setIndex: number) => void
   removeExercise: (exerciseIndex: number) => void
+  replaceExercise: (exerciseIndex: number, exerciseId: string, name: string, source: ExerciseSource) => void
+  prefillSets: (exerciseIndex: number, weightKg: number, reps: number) => void
+  prefillWeights: (exerciseIndex: number, weightKg: number) => void
+  logOpenSets: () => void
   cutRest: (choice: CutChoice, now: number, userExercises: ReadonlyMap<string, ExerciseMeta>) => void
   clearWorkout: () => void
 }
@@ -165,6 +170,14 @@ function editSet(s: WorkoutState, exerciseIndex: number, setIndex: number, field
   }
   const exercises = s.active.exercises.map((ex, i) => (i === exerciseIndex ? { ...ex, sets } : ex))
   return { active: { ...s.active, exercises }, weightCorrection: correction }
+}
+
+function editSets(s: WorkoutState, exerciseIndex: number, edit: (sets: WorkoutSet[]) => WorkoutSet[]): Partial<WorkoutState> | WorkoutState {
+  const exercise = s.active?.exercises[exerciseIndex]
+  if (!s.active || !exercise) return s
+  const sets = edit(exercise.sets)
+  if (sets === exercise.sets) return s
+  return { active: { ...s.active, exercises: s.active.exercises.map((ex, i) => (i === exerciseIndex ? { ...ex, sets } : ex)) } }
 }
 
 // A Skip survives a reload in this tab: the store is empty then, and the hydrate would bring the skipped rest back.
@@ -267,7 +280,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
       return {
         active: {
           ...s.active,
-          exercises: [...s.active.exercises, { clientId: createClientId('exercise'), exerciseId, exerciseSource: source, name, sets: [emptySet()] }],
+          exercises: [...s.active.exercises, { clientId: createClientId('exercise'), exerciseId, exerciseSource: source, name, sets: Array.from({ length: NEW_EXERCISE_SETS }, emptySet) }],
         },
         ...restAfterAdding(s),
       }
@@ -346,6 +359,37 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
           ...s.active,
           exercises: s.active.exercises.filter((_, i) => i !== exerciseIndex),
         },
+      }
+    }),
+
+  // Same slot, pair and set count with the planned reps; weights belonged to the old exercise. Logged sets block it.
+  replaceExercise: (exerciseIndex, exerciseId, name, source) =>
+    set((s) => {
+      const old = s.active?.exercises[exerciseIndex]
+      if (!s.active || !old || old.sets.some((st) => st.done)) return s
+      const replacement: WorkoutExercise = {
+        ...(old.group ? { group: old.group } : {}),
+        clientId: createClientId('exercise'),
+        exerciseId,
+        exerciseSource: source,
+        name,
+        sets: old.sets.map((st) => ({ ...emptySet(), reps: st.reps })),
+      }
+      return { active: { ...s.active, exercises: s.active.exercises.map((ex, i) => (i === exerciseIndex ? replacement : ex)) } }
+    }),
+
+  prefillSets: (exerciseIndex, weightKg, reps) => set((s) => editSets(s, exerciseIndex, (sets) => prefillSets(sets, weightKg, reps))),
+
+  prefillWeights: (exerciseIndex, weightKg) => set((s) => editSets(s, exerciseIndex, (sets) => prefillWeights(sets, weightKg))),
+
+  logOpenSets: () =>
+    set((s) => {
+      if (!s.active) return s
+      const now = Date.now()
+      return {
+        active: { ...s.active, exercises: s.active.exercises.map((ex) => ({ ...ex, sets: logOpenSets(ex.sets, now) })) },
+        restChecked: { sessionId: s.active.sessionId, at: now },
+        weightCorrection: null,
       }
     }),
 

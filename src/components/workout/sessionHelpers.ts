@@ -14,10 +14,10 @@ export const selectOnRetap = {
   onClick: (event: MouseEvent<HTMLInputElement>) => { if (retapped === event.currentTarget) event.currentTarget.select(); retapped = null },
 }
 
-// Last session's sets for each exercise, in order; empty while they load or when there are none.
-export function usePreviousSets(userId: string | undefined, exercises: ExerciseRef[]): ExerciseSession['sets'][] {
+// Last session of each exercise, in order; null while it loads or when there is none.
+export function usePreviousSessions(userId: string | undefined, exercises: ExerciseRef[]): (ExerciseSession | null)[] {
   const key = exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`).join('|')
-  const [loaded, setLoaded] = useState<{ key: string; sets: ExerciseSession['sets'][] } | null>(null)
+  const [loaded, setLoaded] = useState<{ key: string; sessions: (ExerciseSession | null)[] } | null>(null)
 
   useEffect(() => {
     if (!userId || !key) return
@@ -27,10 +27,10 @@ export function usePreviousSets(userId: string | undefined, exercises: ExerciseR
       return { exerciseSource: entry.slice(0, at) as ExerciseRef['exerciseSource'], exerciseId: entry.slice(at + 1) }
     })
     void Promise.all(refs.map((ref) => getExerciseSessions(userId, ref.exerciseId, ref.exerciseSource, 1)
-      .then(([session]) => session?.sets ?? [], () => [])))
-      .then((sets) => { if (current) setLoaded({ key, sets }) })
+      .then(([session]) => session ?? null, () => null)))
+      .then((sessions) => { if (current) setLoaded({ key, sessions }) })
     return () => { current = false }
   }, [key, userId])
 
-  return loaded?.key === key ? loaded.sets : exercises.map(() => [])
+  return loaded?.key === key ? loaded.sessions : exercises.map(() => null)
 }

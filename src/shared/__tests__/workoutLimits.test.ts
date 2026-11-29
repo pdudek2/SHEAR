@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clampSetValue, needsWeightConfirm } from '../workoutLimits'
-import { acceptSetInput, lastSessionBest, weightSlip } from '../setInput'
+import { clampSetValue, firstUnweightedOpenSet, loggableSetCount, logOpenSets, MAX_DONE_SETS_PER_EXERCISE, needsWeightConfirm } from '../workoutLimits'
+import { acceptSetInput, lastSessionBest, prefillSets, prefillWeights, weightSlip } from '../setInput'
 import { weightStep } from '../weightUnits'
 
 describe('needsWeightConfirm', () => {
@@ -83,5 +83,50 @@ describe('weightSlip', () => {
     expect(weightSlip(181, 88.75, 'kg', 'Before')).toEqual({ title: '181 kg?', message: 'Before 88.75 kg' })
     expect(weightSlip(177, 88.75, 'kg', 'Before')).toBeNull()
     expect(weightSlip(181, 88.75, 'lbs')).toEqual({ title: '399 lbs?', message: 'Last time 195.7 lbs' })
+  })
+})
+
+describe('logOpenSets', () => {
+  const open = (weight: string, reps: string) => ({ weight, reps, done: false })
+
+  it('logs every open set that would log as it stands, with its own numbers, and counts them the same way', () => {
+    const sets = [open('60', '8'), open('65', '8'), open('', '8'), open('70', '')]
+    expect(logOpenSets(sets, 5)).toEqual([
+      { weight: '60', reps: '8', done: true, completedAt: 5 },
+      { weight: '65', reps: '8', done: true, completedAt: 5 },
+      { weight: '', reps: '8', done: true, completedAt: 5 },
+      open('70', ''),
+    ])
+    expect(loggableSetCount([{ sets }, { sets: [open('', '')] }])).toBe(3)
+    expect(loggableSetCount([{ sets: [open('', '')] }])).toBe(0)
+  })
+
+  it('asks about the first set it would log with no weight on a loaded exercise, once for the whole log', () => {
+    const meta = (exercise: { exerciseId: string }) => (exercise.exerciseId === 'bench-press' ? { equipment: 'barbell' } : { equipment: 'bodyweight' })
+    const pullUp = { exerciseId: 'pull-up', sets: [open('', '8')] }
+    const bench = { exerciseId: 'bench-press', sets: [{ weight: '', reps: '8', done: true }, open('60', '8'), open('', '8'), open('', '')] }
+    expect(firstUnweightedOpenSet([pullUp, bench], meta)).toEqual({ exerciseIndex: 1, setIndex: 2 })
+    expect(firstUnweightedOpenSet([pullUp, { ...bench, sets: bench.sets.slice(0, 2) }], meta)).toBeNull()
+  })
+
+  it('stops at the per-exercise cap', () => {
+    const sets = Array.from({ length: MAX_DONE_SETS_PER_EXERCISE + 2 }, () => open('50', '5'))
+    expect(loggableSetCount([{ sets }])).toBe(MAX_DONE_SETS_PER_EXERCISE)
+  })
+})
+
+describe('prefill from last time', () => {
+  const open = (weight: string, reps: string) => ({ weight, reps, done: false })
+
+  it('fills every set of an untouched added exercise and nothing once a set was touched', () => {
+    expect(prefillSets([open('', ''), open('', ''), open('', '')], 82.5, 6)).toEqual([open('82.5', '6'), open('82.5', '6'), open('82.5', '6')])
+    expect(prefillSets([open('', ''), open('', '')], 82.5, 0)).toEqual([open('82.5', ''), open('82.5', '')])
+    const typed = [open('', ''), open('', '8')]
+    expect(prefillSets(typed, 82.5, 6)).toBe(typed)
+  })
+
+  it('gives a swapped-in exercise its weight and keeps the planned reps and anything typed', () => {
+    expect(prefillWeights([open('', '8'), open('40', '8'), { weight: '', reps: '8', done: true }], 30))
+      .toEqual([open('30', '8'), open('40', '8'), { weight: '', reps: '8', done: true }])
   })
 })
