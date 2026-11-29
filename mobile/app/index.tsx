@@ -55,7 +55,7 @@ import { bestSet, EQUIPMENT_LABELS, removeSetMessage, exerciseTargetLabel, focus
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { planCut } from '../../src/shared/sessionCut'
-import { loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
+import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
 import { acceptSetInput, lastSessionBest, weightSlip } from '../../src/shared/setInput'
 import { weightStep } from '../../src/shared/weightUnits'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from '../src/runtime'
@@ -984,8 +984,19 @@ function SessionScreen({ user }: { user: AuthUser }) {
     setFinishPrompt(session.sessionId)
   })
   // The finish waits for the logged sets to reach the server and closes on their revision; a failed save leaves them logged.
-  const logAllAndFinish = guardClosureInteraction(canEditCurrentSession, () => {
+  const logAllAndFinish = guardClosureInteraction(canEditCurrentSession, (confirmed = false) => {
     if (!session) return
+    const unweighted = confirmed ? null : firstUnweightedOpenSet(session.exercises, (exercise) => catalogueMeta(exercise.exerciseId, exercise.exerciseSource))
+    if (unweighted) {
+      const exercise = session.exercises[unweighted.exerciseIndex]!
+      const setId = exercise.sets[unweighted.setIndex]!.clientId
+      // As for one set: Back and the backdrop run the cancel button, and onDismiss undoes it.
+      showDialog('No weight entered', 'Log this set without weight?', [
+        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); setWeightFocus(Date.now()) } },
+        { text: 'Log without weight', onPress: () => latestLogAll.current(true) },
+      ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
+      return
+    }
     const sessionId = session.sessionId
     setLoggingAll(sessionId)
     void logOpenSets().then((saved) => {
@@ -994,6 +1005,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
       if (finish && saved) void startClosure('finish', saved)
     })
   })
+  const latestLogAll = useRef(logAllAndFinish)
+  latestLogAll.current = logAllAndFinish
   const finishEmptySession = finishEmptyPrompt && session?.sessionId === finishEmptyPrompt ? session : null
   const loggableSets = finishEmptySession ? loggableSetCount(finishEmptySession.exercises) : 0
   const finishSession = finishPrompt && session?.sessionId === finishPrompt ? session : null
@@ -1323,7 +1336,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
       {finishEmptySession && <BottomSheet title="Finish workout?" onClose={() => setFinishEmptyPrompt(null)}>
         {(close) => <>
           <Text style={styles.sheetCopy}>No sets are marked complete.</Text>
-          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(logAllAndFinish)}
+          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => logAllAndFinish())}
             style={({ pressed }) => [styles.sheetAction, styles.buttonPrimary, styles.buttonFlat, sessionLocked && styles.buttonDisabled, pressed && styles.buttonPressed]}>
             <Text style={styles.buttonText}>Log {loggableSets} {pluralize(loggableSets, 'set', 'sets')} and finish</Text>
           </Pressable>

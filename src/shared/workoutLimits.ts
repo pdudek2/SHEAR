@@ -54,3 +54,16 @@ export function logOpenSets<T extends OpenSet>(sets: T[], now: number): T[] {
 export const loggableSetCount = (exercises: readonly { sets: OpenSet[] }[]): number => exercises.reduce((sum, { sets }) => (
   sum + logOpenSets(sets, 0).filter((set) => set.done).length - sets.filter((set) => set.done).length
 ), 0)
+
+// Log all asks the single set's weight question once: the first set it would log with no weight on a loaded exercise.
+export function firstUnweightedOpenSet<E extends { exerciseId: string; sets: OpenSet[] }>(
+  exercises: readonly E[],
+  metaOf: (exercise: E) => { equipment?: string; category?: string },
+): { exerciseIndex: number; setIndex: number } | null {
+  for (const [exerciseIndex, exercise] of exercises.entries()) {
+    const logged = logOpenSets(exercise.sets, 0)
+    const setIndex = logged.findIndex((set, index) => set.done && !exercise.sets[index]!.done && needsWeightConfirm(set, { exerciseId: exercise.exerciseId, ...metaOf(exercise) }))
+    if (setIndex >= 0) return { exerciseIndex, setIndex }
+  }
+  return null
+}

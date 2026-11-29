@@ -37,7 +37,7 @@ import { exercises as exerciseDb } from '../data/exercises'
 import { isActiveSessionStale } from '../lib/sessionDuration'
 import WorkoutSetPanel from '../components/workout/WorkoutSetPanel'
 import { formatCompactVolume, kgToDisplayWeight } from '../lib/weightUnits'
-import { completedSetError, loggableSetCount, MAX_SESSION_EXERCISES, needsWeightConfirm } from '../shared/workoutLimits'
+import { completedSetError, firstUnweightedOpenSet, loggableSetCount, MAX_SESSION_EXERCISES, needsWeightConfirm } from '../shared/workoutLimits'
 import { lastSessionBest, weightSlip } from '../shared/setInput'
 import {
   EXERCISE_CATEGORY_LABELS,
@@ -292,6 +292,17 @@ export default function WorkoutPage() {
     if (shouldStartFromRoute && !active) void startNewSession()
   }, [active, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
 
+  const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
+    flushSync(() => {
+      setManualExerciseClientId(exerciseKey)
+      setSelectedSet({ exerciseId: exerciseKey, setId })
+    })
+    // Sonner hands focus back to the element from before the toast when focus leaves it; let that happen first.
+    const inToast = document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-sonner-toaster]')
+    if (inToast) (document.activeElement as HTMLElement).blur()
+    document.querySelector<HTMLInputElement>('.workout-set-panel input[role="spinbutton"]')?.focus()
+  }, [])
+
   const handleToggleSet = useCallback(function toggleSet(exerciseIndex: number, setIndex: number, confirmed = false) {
     const { active: currentActive, toggleSetDone } = useWorkoutStore.getState()
     const currentSet = currentActive?.exercises[exerciseIndex]?.sets[setIndex]
@@ -323,16 +334,7 @@ export default function WorkoutPage() {
         const setAt = at >= 0 ? exercises[at]!.sets.findIndex((set, index) => (setKey ? set.clientId === setKey : index === setIndex)) : -1
         if (setAt >= 0) toggleSet(at, setAt, true)
       }
-      const enterWeight = () => {
-        flushSync(() => {
-          setManualExerciseClientId(exerciseKey)
-          setSelectedSet({ exerciseId: exerciseKey, setId: setKey ?? String(setIndex) })
-        })
-        // Sonner hands focus back to the element from before the toast when focus leaves it; let that happen first.
-        const inToast = document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-sonner-toaster]')
-        if (inToast) (document.activeElement as HTMLElement).blur()
-        document.querySelector<HTMLInputElement>('.workout-set-panel input[role="spinbutton"]')?.focus()
-      }
+      const enterWeight = () => focusSetWeight(exerciseKey, setKey ?? String(setIndex))
       // A question waits for its answer; a timed toast vanished before slower readers could tap it
       if (unweighted) toast('No weight entered. Log this set without weight?', {
         id: 'log-without-weight',
@@ -377,7 +379,7 @@ export default function WorkoutPage() {
         setSelectedSet({ exerciseId: clientId, setId: currentSet.clientId ?? String(setIndex) })
       }
     }
-  }, [histories, units, userExercises])
+  }, [focusSetWeight, histories, units, userExercises])
 
   const handleAddRestTime = useCallback((deltaSec: number) => {
     useWorkoutStore.getState().addRestTimerSeconds(deltaSec)
@@ -577,9 +579,24 @@ export default function WorkoutPage() {
     if (intent) await submitFinish(intent)
   }
 
-  function handleLogAllAndFinish() {
+  function handleLogAllAndFinish(confirmed = false) {
     setConfirmFinishEmpty(false)
-    if (!active || !user || closureLocked) return
+    const current = useWorkoutStore.getState().active
+    if (!current || !user || closureLocked) return
+    const userMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
+    const unweighted = confirmed ? null : firstUnweightedOpenSet(current.exercises, (exercise) => catalogueMeta(exercise.exerciseId, exercise.exerciseSource, userMeta))
+    if (unweighted) {
+      const exercise = current.exercises[unweighted.exerciseIndex]!
+      const exerciseKey = getExerciseClientId(exercise, unweighted.exerciseIndex)
+      const setKey = exercise.sets[unweighted.setIndex]?.clientId ?? String(unweighted.setIndex)
+      toast('No weight entered. Log this set without weight?', {
+        id: 'log-without-weight',
+        duration: Infinity,
+        action: { label: 'Log without weight', onClick: () => handleLogAllAndFinish(true) },
+        cancel: { label: 'Enter weight', onClick: () => focusSetWeight(exerciseKey, setKey) },
+      })
+      return
+    }
     useWorkoutStore.getState().logOpenSets()
     const logged = useWorkoutStore.getState().active
     const intent = logged && beginClosure('finish', logged)
@@ -1453,7 +1470,7 @@ export default function WorkoutPage() {
             onClose={() => setConfirmFinishEmpty(false)}
           >
             <div className="finish-sheet-actions">
-              <button type="button" className="dialog-action" disabled={closureLocked} onClick={handleLogAllAndFinish}>
+              <button type="button" className="dialog-action" disabled={closureLocked} onClick={() => handleLogAllAndFinish()}>
                 Log {loggableSets} {pluralize(loggableSets, 'set', 'sets')} and finish
               </button>
               <button

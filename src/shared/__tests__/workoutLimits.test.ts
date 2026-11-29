@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampSetValue, loggableSetCount, logOpenSets, MAX_DONE_SETS_PER_EXERCISE, needsWeightConfirm } from '../workoutLimits'
+import { clampSetValue, firstUnweightedOpenSet, loggableSetCount, logOpenSets, MAX_DONE_SETS_PER_EXERCISE, needsWeightConfirm } from '../workoutLimits'
 import { acceptSetInput, lastSessionBest, prefillSets, prefillWeights, weightSlip } from '../setInput'
 import { weightStep } from '../weightUnits'
 
@@ -99,6 +99,14 @@ describe('logOpenSets', () => {
     ])
     expect(loggableSetCount([{ sets }, { sets: [open('', '')] }])).toBe(3)
     expect(loggableSetCount([{ sets: [open('', '')] }])).toBe(0)
+  })
+
+  it('asks about the first set it would log with no weight on a loaded exercise, once for the whole log', () => {
+    const meta = (exercise: { exerciseId: string }) => (exercise.exerciseId === 'bench-press' ? { equipment: 'barbell' } : { equipment: 'bodyweight' })
+    const pullUp = { exerciseId: 'pull-up', sets: [open('', '8')] }
+    const bench = { exerciseId: 'bench-press', sets: [{ weight: '', reps: '8', done: true }, open('60', '8'), open('', '8'), open('', '')] }
+    expect(firstUnweightedOpenSet([pullUp, bench], meta)).toEqual({ exerciseIndex: 1, setIndex: 2 })
+    expect(firstUnweightedOpenSet([pullUp, { ...bench, sets: bench.sets.slice(0, 2) }], meta)).toBeNull()
   })
 
   it('stops at the per-exercise cap', () => {
