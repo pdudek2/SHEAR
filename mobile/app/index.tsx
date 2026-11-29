@@ -990,9 +990,12 @@ function SessionScreen({ user }: { user: AuthUser }) {
     if (unweighted) {
       const exercise = session.exercises[unweighted.exerciseIndex]!
       const setId = exercise.sets[unweighted.setIndex]!.clientId
+      // The scroll waits for the block to lay out again, which an exercise already open never does.
+      const openBlock = sessionBlocks(session.exercises).find((block) => block.kind === 'group' ? block.indices.includes(panelIndex) : block.index === panelIndex)
+      const open = openBlock?.kind === 'group' ? openBlock.indices.includes(unweighted.exerciseIndex) : openBlock?.index === unweighted.exerciseIndex
       // As for one set: Back and the backdrop run the cancel button, and onDismiss undoes it.
       showDialog('No weight entered', 'Log this set without weight?', [
-        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); pendingScroll.current = true; setWeightFocus(Date.now()) } },
+        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); pendingScroll.current = !open; setWeightFocus(Date.now()) } },
         { text: 'Log without weight', onPress: () => latestLogAll.current(true) },
       ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0); pendingScroll.current = false } })
       return
