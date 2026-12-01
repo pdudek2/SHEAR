@@ -26,6 +26,11 @@ test('a lost acknowledgement the receipt confirms completes without an error', a
   await c.open(); await c.change(d => ({ ...d, label: 'After' })); await c.submit('update')
   assert.equal(c.state.phase, 'complete'); assert.equal(c.state.error, null); assert.deepEqual(await s.journal.list('u'), [])
 })
+test('a failed send without a receipt stays unknown and keeps the journal', async () => {
+  const s = setup(), c = new WorkoutEditorController({ ...s.deps, send: async () => { throw new Error('offline') } })
+  await c.open(); await c.change(d => ({ ...d, label: 'After' })); await c.submit('update')
+  assert.equal(c.state.phase, 'unknown'); assert.equal(c.state.error, 'offline'); assert.ok((await s.journal.list('u'))[0]?.pending)
+})
 test('lost acknowledgement survives remount and reconciliation sends no duplicate change', async () => {
   const s = setup(), read = s.deps.read
   const c = new WorkoutEditorController({ ...s.deps, read: async () => { if (s.operation()) throw new Error('offline'); return read() } })

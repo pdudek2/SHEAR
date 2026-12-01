@@ -244,6 +244,7 @@ describe('workout mutation results', () => {
 
   it.each([
     ['the server has no receipt', { ok: true, json: async () => ({ status: 'available', operation: null }) }],
+    ['a newer edit replaced it', { ok: true, json: async () => ({ status: 'available', operation: { action: 'update', status: 'superseded', revision: 2 } }) }],
     ['the check fails too', new TypeError('Failed to fetch')],
   ])('keeps a lost update unknown when %s', async (_name, check) => {
     const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
