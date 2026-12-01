@@ -108,10 +108,13 @@ export class WorkoutEditorController {
       }
       if (state.operation?.status !== 'complete') {
         // The explicit Retry resumes this immutable operation, never a fresh content mutation.
-        await this.deps.send(pending)
+        let lost: { error: unknown } | null = null
+        try { await this.deps.send(pending) } catch (error) { lost = { error } }
         if (!await this.current()) return
-        state = await this.deps.read(pending.operationId)
+        // A lost answer can follow an applied change, so the receipt decides before the error is shown.
+        state = await this.deps.read(pending.operationId).catch((error: unknown) => { throw lost ? lost.error : error })
         if (!await this.current()) return
+        if (lost && !state.operation) throw lost.error
       }
       if (state.operation?.status === 'complete') await this.complete(pending.action === 'delete' ? 'gone' : 'complete')
       else if (state.operation?.status === 'superseded') this.publish({ phase: 'conflict', error: 'A newer change replaced this operation. Your draft was kept.' })

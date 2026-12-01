@@ -149,6 +149,13 @@ export async function updateWorkout(
     ...guard,
     label: data.label ?? null,
     exercises: data.exercises ?? [],
+  }).catch(async (error: unknown) => {
+    // A lost answer is not a failed save: the operation receipt says whether the server applied it.
+    if (!guard || error instanceof ApiRejectedError) throw error
+    const status = (await readWorkoutMutationState(id, guard.operationId).catch(() => null))?.operation?.status
+    if (status === 'complete') return { status: 'materialized' }
+    if (status === 'committed') return { status: 'projection_pending' }
+    throw error
   })
   if (!isWorkoutUpdateResult(result)) throw new Error('Invalid server response.')
   return result

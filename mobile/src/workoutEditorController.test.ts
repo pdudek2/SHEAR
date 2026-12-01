@@ -21,9 +21,21 @@ test('no HTTP before a durable intent; no-op is not sent', async () => {
   await second.change(d => ({ ...d, label: 'After' })); s.fail(); await second.submit('update')
   assert.equal(s.operation(), null); assert.match(second.state.error!, /disk full/)
 })
-test('lost acknowledgement survives remount and reconciliation sends no duplicate change', async () => {
+test('a lost acknowledgement the receipt confirms completes without an error', async () => {
   const s = setup(), c = new WorkoutEditorController(s.deps)
   await c.open(); await c.change(d => ({ ...d, label: 'After' })); await c.submit('update')
+  assert.equal(c.state.phase, 'complete'); assert.equal(c.state.error, null); assert.deepEqual(await s.journal.list('u'), [])
+})
+test('a failed send without a receipt stays unknown and keeps the journal', async () => {
+  const s = setup(), c = new WorkoutEditorController({ ...s.deps, send: async () => { throw new Error('offline') } })
+  await c.open(); await c.change(d => ({ ...d, label: 'After' })); await c.submit('update')
+  assert.equal(c.state.phase, 'unknown'); assert.equal(c.state.error, 'offline'); assert.ok((await s.journal.list('u'))[0]?.pending)
+})
+test('lost acknowledgement survives remount and reconciliation sends no duplicate change', async () => {
+  const s = setup(), read = s.deps.read
+  const c = new WorkoutEditorController({ ...s.deps, read: async () => { if (s.operation()) throw new Error('offline'); return read() } })
+  await c.open(); await c.change(d => ({ ...d, label: 'After' })); await c.submit('update')
+  assert.equal(c.state.error, 'lost acknowledgement')
   const op = s.operation(); assert.ok(op); assert.equal(c.state.phase, 'unknown')
   c.dispose()
   const restored = new WorkoutEditorController({ ...s.deps, owner: 'new', send: async () => { throw new Error('must not resend completed operation') } })
