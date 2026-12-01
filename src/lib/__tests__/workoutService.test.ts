@@ -229,6 +229,34 @@ describe('workout mutation results', () => {
 
     await expect(operation()).rejects.toThrow('Invalid server response.')
   })
+
+  it.each([
+    { operation: { action: 'update', status: 'complete', revision: 2 }, expected: { status: 'materialized' } },
+    { operation: { action: 'update', status: 'committed', revision: 2 }, expected: { status: 'projection_pending' } },
+  ])('confirms a guarded update whose answer was lost as $expected.status', async ({ operation, expected }) => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'available', operation }) })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(updateWorkout('workout-1', { label: null, exercises: [] }, { operationId: 'op-1', baseline: 'b' })).resolves.toEqual(expected)
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/workout-mutation-state', expect.objectContaining({ body: JSON.stringify({ workoutId: 'workout-1', operationId: 'op-1' }) }))
+  })
+
+  it.each([
+    ['the server has no receipt', { ok: true, json: async () => ({ status: 'available', operation: null }) }],
+    ['the check fails too', new TypeError('Failed to fetch')],
+  ])('keeps a lost update unknown when %s', async (_name, check) => {
+    const fetchMock = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', check instanceof Error ? fetchMock.mockRejectedValueOnce(check) : fetchMock.mockResolvedValueOnce(check))
+    await expect(updateWorkout('workout-1', { label: null, exercises: [] }, { operationId: 'op-1', baseline: 'b' })).rejects.toThrow('Failed to fetch')
+  })
+
+  it('does not check the receipt after a rejected update', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ error: 'Workout changed.' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(updateWorkout('workout-1', { label: null, exercises: [] }, { operationId: 'op-1', baseline: 'b' })).rejects.toThrow('Workout changed.')
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
   it('persists before a request that commits then loses its response, and retries after reload', async () => {
     let committed = false
     const fetchMock = vi.fn().mockImplementationOnce(async () => {
