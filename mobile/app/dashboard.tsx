@@ -97,7 +97,7 @@ export default function DashboardScreen() {
       if (state.status !== 'loading') revealApp()
       setResult({ key, state })
     })
-  }, [uid, key, attempt, completion, readiness?.controller, router]))
+  }, [uid, key, attempt, completion, readiness?.controller, router, local.epoch]))
 
   useFocusEffect(useCallback(() => {
     if (!uid || active.state.status !== 'empty') return
@@ -105,7 +105,7 @@ export default function DashboardScreen() {
     return startRead(() => readTemplates(uid), (state) => {
       setTemplatesResult({ key: uid, state, epoch })
     })
-  }, [uid, active.state.status, templatesAttempt]))
+  }, [uid, active.state.status, templatesAttempt, local.epoch]))
 
   const state = readStateForKey(key, result)
   const data = state.status === 'ready' ? state.data : null
@@ -132,11 +132,8 @@ export default function DashboardScreen() {
   const chosenName = chosen && target ? planDayName(chosen.template, target.dayIndex) : null
   const save = useCallback((signedIn: string, plan: ActivePlan | null) => {
     void saveActivePlan(signedIn, plan).catch((error: unknown) => {
-      // The rules keep a newer choice: drop ours if it is still the one shown, and read the profile and plans again.
-      if (!rejectedByRules(error)) return
-      withdrawActivePlan(signedIn, plan)
-      setAttempt((value) => value + 1)
-      setTemplatesAttempt((value) => value + 1)
+      // The rules keep a newer choice: drop ours if it is still the one shown; the moved epoch reads profile and plans again.
+      if (rejectedByRules(error)) withdrawActivePlan(signedIn, plan)
     })
   }, [])
   const chooseActivePlan = (plan: ActivePlan) => {

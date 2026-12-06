@@ -18,13 +18,21 @@ export function activePlanEpoch(): number {
   return current.epoch
 }
 
+// Set by the root layout whenever the signed-in account changes, so a choice not saved in one session never shows in a
+// later one, and a late callback of another account changes nothing.
+export function resetActivePlan(uid: string) {
+  publish({ uid, plan: null, epoch: current.epoch })
+}
+
 export function publishActivePlan(uid: string, plan: ActivePlan | null, unseenPlan = false) {
+  if (uid !== current.uid) return
   publish({ uid, plan, epoch: current.epoch + (unseenPlan ? 1 : 0) })
 }
 
 // A refused save drops only the plan it tried; a choice made meanwhile stays. Plans are read again after it.
 export function withdrawActivePlan(uid: string, plan: ActivePlan | null) {
-  publish({ ...current, plan: current.uid === uid && current.plan === plan ? null : current.plan, epoch: current.epoch + 1 })
+  if (uid !== current.uid) return
+  publish({ ...current, plan: current.plan === plan ? null : current.plan, epoch: current.epoch + 1 })
 }
 
 // A new plan shows on Train at once and is saved behind it. A refusal means a stamp from a clock running ahead: once
