@@ -1,5 +1,5 @@
 import { createElement, useRef, useState, type ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BottomNav from '../../components/BottomNav'
@@ -223,16 +223,18 @@ describe('shared accessibility contracts', () => {
   })
 
   it.each([
-    ['/dashboard', 'Train'],
-    ['/templates', 'Train'],
-    ['/exercises', 'Train'],
-    ['/history', 'History'],
-    ['/progress', 'Progress'],
-    ['/chat', 'Coach'],
-  ])('keeps four ordered mobile actions and one active parent on %s', (route, activeLabel) => {
+    ['/dashboard', 'Train', 'Train'],
+    ['/templates', 'Train', 'Plans'],
+    ['/templates/plan-1/edit', 'Train', 'Plans'],
+    ['/exercises', 'Train', 'Plans'],
+    ['/history', 'History', 'History'],
+    ['/progress', 'Progress', 'Progress'],
+    ['/chat', 'Coach', 'Coach'],
+  ])('keeps four ordered mobile actions and one active parent on %s, and lights the desktop link of the section', (route, activeLabel, desktopLabel) => {
     render(
       <MemoryRouter initialEntries={[route]}>
         <MobileInteractionProvider>
+          <TopNav />
           <BottomNav />
         </MobileInteractionProvider>
       </MemoryRouter>,
@@ -247,7 +249,11 @@ describe('shared accessibility contracts', () => {
       'Coach',
     ])
     expect(actions.filter((action) => action.getAttribute('aria-current') === 'page'))
-      .toEqual([screen.getByRole('button', { name: activeLabel })])
+      .toEqual([within(nav).getByRole('button', { name: activeLabel })])
+
+    const links = Array.from(screen.getByRole('navigation', { name: 'Main navigation' }).querySelectorAll('button'))
+    expect(links.map((link) => link.textContent)).toEqual(['Train', 'Plans', 'History', 'Progress', 'Coach'])
+    expect(links.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([desktopLabel])
   })
 
   it('resumes from the shell without marking an explicit start', () => {

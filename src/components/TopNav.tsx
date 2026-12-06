@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Dumbbell, Flame, History, MessageSquare, TrendingUp, User } from 'lucide-react'
+import { ClipboardList, Dumbbell, Flame, History, MessageSquare, TrendingUp, User } from 'lucide-react'
 import BrandMark from './BrandMark'
 import { navigateWithAppTransition } from '../lib/viewTransitions'
 import { preloadRouteByPath } from '../router/pageLoaders'
@@ -22,7 +22,9 @@ const NAV_ITEMS: Array<{
   to: string
   match?: (path: string) => boolean
 }> = [
-  { key: 'dashboard', label: 'Train', icon: Dumbbell, to: '/dashboard', match: (p) => p === '/dashboard' || p.startsWith('/templates') || p.startsWith('/exercises') },
+  { key: 'dashboard', label: 'Train', icon: Dumbbell, to: '/dashboard', match: (p) => p === '/dashboard' },
+  // The links show from 1024 px, where Plans has its own item; on a phone its pages stay under the Train tab.
+  { key: 'templates', label: 'Plans', icon: ClipboardList, to: '/templates', match: (p) => p.startsWith('/templates') || p.startsWith('/exercises') },
   { key: 'history', label: 'History', icon: History, to: '/history', match: (p) => p.startsWith('/history') },
   { key: 'progress', label: 'Progress', icon: TrendingUp, to: '/progress', match: (p) => p.startsWith('/progress') },
   { key: 'chat', label: 'Coach', icon: MessageSquare, to: '/chat', match: (p) => p.startsWith('/chat') },
