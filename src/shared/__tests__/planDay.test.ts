@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { newPlanDayId, planDayId, planDayName, PLAN_DAY_ID_PATTERN } from '../planDay'
-import { activePlanDay, newerActivePlan, repairedActivePlan, startedActivePlan } from '../activePlan'
+import { activePlanDay, newerActivePlan, repairedActivePlan } from '../activePlan'
 import { nextPlanWorkout } from '../week'
 
 const day = (id?: string, exercises = 1) => ({ ...(id ? { id } : {}), exercises: Array.from({ length: exercises }, () => ({})) })
@@ -83,11 +83,15 @@ describe('activePlanDay', () => {
     expect(repairedActivePlan([plan], [{ templateId: 'ul', startedAt: 50 }], active('ppl', null))).toEqual(active('ppl', null))
   })
 
-  it('never lets an older choice replace a newer one, and a start keeps a later choice in front', () => {
+  it('keeps the chosen day through a start that was discarded and ends it once a workout from the plan is finished', () => {
+    // A discarded session leaves no workout behind, so the choice is still offered.
+    expect(settled([plan, other], [], active('ul', 'upper-b')).target).toEqual({ templateId: 'ul', dayIndex: 3 })
+    expect(settled([plan, other], [done('upper-b', 60)], active('ul', 'upper-b'))).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, next: active('ul', null, 59), changed: true })
+  })
+
+  it('never lets an older choice replace a newer one', () => {
     expect(newerActivePlan(active('ul', 'upper-b', 9), active('ppl', null, 8))).toEqual(active('ul', 'upper-b', 9))
     expect(newerActivePlan(active('ul', 'upper-b', 9), active('ppl', null, 9))).toEqual(active('ppl', null, 9))
-    expect(startedActivePlan({ templateId: 'ul', startedAt: 7 })).toEqual(active('ul', null, 7))
-    expect(startedActivePlan({ templateId: null, startedAt: 7 })).toBeNull()
   })
 })
 

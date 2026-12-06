@@ -4,9 +4,8 @@ import { usePathname, useRouter } from 'expo-router'
 import { launchJournal } from './fileSessionJournal'
 import {
   replaceActiveSession, claimNewActiveSession, createSessionRevision, isLaunchSessionClosed, readActiveFromServer,
-  readTemplateBestSet, readTemplateFromServer, saveActivePlan,
+  readTemplateBestSet, readTemplateFromServer,
 } from './firebase'
-import { startedActivePlan } from '../../src/shared/activePlan'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from './runtime'
 import { WorkoutLaunchController, type LaunchState, type LaunchTarget } from './workoutLaunchController'
 import { shouldOpenLaunchResult } from './workoutLaunch'
@@ -33,11 +32,6 @@ export function useWorkoutLaunch(uid: string) {
     replace: replaceActiveSession,
     readTemplate: readTemplateFromServer,
     readBest: readTemplateBestSet,
-    // The plan of the confirmed session becomes active and its chosen day is done; the write waits for a connection.
-    started: (owner, session) => {
-      const plan = startedActivePlan(session)
-      if (plan) void saveActivePlan(owner, plan).catch(() => undefined)
-    },
     createId: createSessionRevision,
     now: Date.now,
   }, (state) => setOwned({ uid, state }), () => {

@@ -68,11 +68,6 @@ export function activePlanDay(plans: Plan[], workouts: Done[], stored: ActivePla
   return { target, next, changed: !sameActivePlan(next, stored) }
 }
 
-// A confirmed plan start makes its plan active and ends the chosen day; the start time keeps a later choice in front.
-export const startedActivePlan = (session: { templateId?: string | null; startedAt: number }): ActivePlan | null => (
-  session.templateId ? { templateId: session.templateId, dayId: null, setAt: session.startedAt } : null
-)
-
 // A save the rules refused means the profile holds a newer choice; anything else (offline, lost answer) keeps ours.
 export const rejectedByRules = (error: unknown) => (
   typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' && error.code.endsWith('permission-denied')

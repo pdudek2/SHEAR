@@ -12,8 +12,6 @@ import {
   type WorkoutTemplate,
 } from '../lib/templateService'
 import { useWorkoutStore } from '../store/workoutStore'
-import { useProfileStore } from '../store/profileStore'
-import { startedActivePlan } from '../shared/activePlan'
 import { preloadRouteByPath } from '../router/pageLoaders'
 
 export interface TemplateLaunchTarget {
@@ -134,9 +132,6 @@ export function useTemplateWorkoutLaunch(
             currentTarget.dayIndex,
             replaceExisting,
           )
-      // The server confirmed the session, so its plan is active and the chosen day is done, even if this screen is gone.
-      const activePlan = startedActivePlan(workout)
-      if (activePlan) useProfileStore.getState().setActivePlan(uid, activePlan)
       await pageReady
       if (!isCurrentLaunch(generation)) return
       // The operation stays pending until this screen goes, so it keeps showing Starting… instead of the running workout.

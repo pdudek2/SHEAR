@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import type { User } from 'firebase/auth'
 import { MemoryRouter } from 'react-router-dom'
@@ -1024,7 +1024,7 @@ describe('Dashboard workout projection status', () => {
     expect(mocks.saveActivePlan).not.toHaveBeenCalled()
   })
 
-  it('keeps the day chosen in Change workout across a reload until it is started', async () => {
+  it('keeps the day chosen in Change workout across a reload and a discarded start, until a workout from it is finished', async () => {
     const template = {
       id: 'template-1', userId: 'user-1', name: 'Upper / Lower', createdAt: 1, updatedAt: 2,
       days: [
@@ -1053,6 +1053,22 @@ describe('Dashboard workout projection status', () => {
 
     expect(await screen.findByRole('button', { name: 'Start Lower A' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start Upper A' })).not.toBeInTheDocument()
+
+    // Starting writes nothing to the profile; a discarded session leaves no workout, so the day is offered again.
+    mocks.saveActivePlan.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Start Lower A' }))
+    expect(mocks.requestTemplateLaunch).toHaveBeenCalled()
+    expect(mocks.saveActivePlan).not.toHaveBeenCalled()
+    cleanup()
+    render(<DashboardPage />)
+    expect(await screen.findByRole('button', { name: 'Start Lower A' })).toBeInTheDocument()
+
+    // Once that workout is finished the chosen day is done and the queue goes on.
+    cleanup()
+    mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, startedAt: saved!.setAt + 1, finishedAt: saved!.setAt + 2, templateId: 'template-1', planDayId: 'lower', materialized: true }])
+    render(<DashboardPage />)
+    expect(await screen.findByRole('button', { name: 'Start Upper A' })).toBeInTheDocument()
+    await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'template-1', dayId: null, setAt: saved!.setAt + 1 }))
   })
 
   it('makes the plan of a finished start active even when the start never saved it, and saves that behind it', async () => {
