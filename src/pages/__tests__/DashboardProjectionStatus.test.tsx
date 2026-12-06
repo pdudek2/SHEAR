@@ -542,7 +542,8 @@ describe('Dashboard workout projection status', () => {
   })
 
   it('puts today\'s finished workout on top and the next day under it, quieter, with the week count once', async () => {
-    const startedAt = Date.now() - 3_600_000
+    // Today also in the first hour after midnight.
+    const startedAt = Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 3_600_000)
     mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, startedAt, finishedAt: startedAt + 45 * 60_000, materialized: true, templateId: 'template-1', planDayId: 'push' }])
     mocks.getTemplates.mockResolvedValue([{
       id: 'template-1', userId: 'user-1', name: 'Push Pull', createdAt: 1, updatedAt: 2,
