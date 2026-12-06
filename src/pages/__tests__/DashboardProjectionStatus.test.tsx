@@ -231,8 +231,7 @@ describe('Dashboard workout projection status', () => {
     mocks.getRecentWorkouts.mockReturnValueOnce(deferred<WorkoutSummary[]>().promise)
     mocks.getTemplates.mockReturnValueOnce(deferred<WorkoutTemplate[]>().promise)
     render(<DashboardPage />)
-    // The cached workouts show once this visit's profile read settles; the workouts read never answers here.
-    expect(await screen.findByText(/Last: Push day/)).toBeInTheDocument()
+    expect(screen.getByText(/Last: Push day/)).toBeInTheDocument()
   })
 
   it.each(['success', 'failure'] as const)('ignores an initial account A %s after unmount and login B', async (outcome) => {
@@ -1106,27 +1105,45 @@ describe('Dashboard workout projection status', () => {
     const planB = { id: 'plan-b', userId: 'user-1', name: 'Other plan', createdAt: 1, updatedAt: 1, days: [{ id: 'legs', name: 'Legs', exercises: exercise('squat') }, { id: 'arms', name: 'Arms', exercises: exercise('curl') }] }
     const startButton = () => screen.queryByRole('button', { name: /^Start (Push|Pull|Legs|Arms)$/ })
 
-    it('shows no day until this visit has read the profile, then the day another device chose; a failed read keeps the loaded one', async () => {
-      setStoredProfile({ templateId: 'plan-a', dayId: null, setAt: 5 })
+    it('shows the loaded day while the profile is re-read, saves nothing until it answers, then follows a newer choice', async () => {
+      // The loaded profile names a deleted plan, so Train falls back to a day it would save once the re-read allows it.
+      setStoredProfile({ templateId: 'gone', dayId: null, setAt: 5 })
       mocks.getRecentWorkouts.mockResolvedValue([])
       mocks.getTemplates.mockResolvedValue([planA])
       const read = deferred<unknown>()
       mocks.getProfile.mockReturnValueOnce(read.promise)
       render(<DashboardPage />)
-      await waitFor(() => expect(mocks.getTemplates).toHaveBeenCalled())
+      expect(await screen.findByRole('button', { name: 'Start Push' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Empty workout' })).toBeEnabled()
       await act(async () => undefined)
-      expect(startButton()).toBeNull()
+      expect(mocks.saveActivePlan).not.toHaveBeenCalled()
 
       await act(async () => read.resolve({ ...useProfileStore.getState().profile, activePlan: { templateId: 'plan-a', dayId: 'pull', setAt: 50 } }))
       expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      await act(async () => undefined)
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
+    })
+
+    it('keeps Train usable while the re-read hangs or fails, including a failed plans read', async () => {
+      setStoredProfile({ templateId: 'plan-a', dayId: 'pull', setAt: 5 })
+      mocks.getRecentWorkouts.mockResolvedValue([])
+      mocks.getTemplates.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([planA])
+      mocks.getProfile.mockReturnValueOnce(deferred<unknown>().promise)
+      render(<DashboardPage />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+      expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Empty workout' })).toBeEnabled()
 
       cleanup()
-      setStoredProfile({ templateId: 'plan-a', dayId: null, setAt: 5 })
-      mocks.getProfile.mockRejectedValueOnce(new Error('offline'))
+      setStoredProfile({ templateId: 'plan-a', dayId: 'pull', setAt: 5 })
+      const read = deferred<unknown>()
+      mocks.getProfile.mockReturnValueOnce(read.promise)
       render(<DashboardPage />)
-      expect(await screen.findByRole('button', { name: 'Start Push' })).toBeInTheDocument()
-      expect(useProfileStore.getState().status).toBe('ready')
+      expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      await act(async () => read.reject(new Error('offline')))
+      expect(screen.getByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      expect(useProfileStore.getState().profile?.activePlan).toEqual({ templateId: 'plan-a', dayId: 'pull', setAt: 5 })
+      expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     })
 
     it('saves nothing from plans read before the plan another device just made', async () => {

@@ -388,7 +388,8 @@ export default function DashboardPage() {
     }
   }, [loadTemplates, user])
 
-  // Another device may have chosen a day or made a plan since the profile was loaded; Train waits for one read per visit.
+  // Another device may have chosen a day or made a plan since the profile was loaded: read once per visit. Train shows the
+  // loaded profile meanwhile; only the background save waits for it.
   useEffect(() => {
     if (!user) return
     const uid = user.uid
@@ -477,9 +478,9 @@ export default function DashboardPage() {
   const noPlans = templatesState.status === 'success' && templates.length === 0
   // shortcut: matches the catalogue only, since an account without plans rarely has its own exercises yet
   const landingPlan = noPlans ? importPlanText(readLandingPlan() ?? '', [], units) : null
-  const plansLoading = (templatesState.status === 'loading' || !profileChecked || plansPending) && !hasActiveSession
+  const plansLoading = (templatesState.status === 'loading' || plansPending) && !hasActiveSession
   const unavailable = unavailableUid !== null && unavailableUid === user?.uid
-  const selectionTarget = templatesState.status === 'success' && profileChecked && !plansPending && !unavailable
+  const selectionTarget = templatesState.status === 'success' && !plansPending && !unavailable
     ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
     : null
   const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)
