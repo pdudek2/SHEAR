@@ -525,15 +525,14 @@ export default function TemplateEditorPage() {
             )}
 
             <div className="template-day-selector">
-              <div
+              {days.length > 1 && <div
                 className="planner-template-days"
                 role="tablist"
                 aria-label="Plan days"
                 aria-orientation="horizontal"
               >
                 {days.map((day, dayIndex) => {
-                // A one-day plan shows only the plan's name; the day keeps its own in the saved plan.
-                const dayDisplayName = (days.length === 1 ? name.trim() : day.name.trim()) || `Day ${dayIndex + 1}`
+                const dayDisplayName = day.name.trim() || `Day ${dayIndex + 1}`
                 const targetSets = day.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)
                 const dayOpen = day.exercises.filter((exercise) => exercise.unmatched).length
                 const selected = day._id === selectedDayId
@@ -559,7 +558,7 @@ export default function TemplateEditorPage() {
                   </button>
                 )
                 })}
-              </div>
+              </div>}
 
               <motion.button
                 type="button"
@@ -576,8 +575,8 @@ export default function TemplateEditorPage() {
               <section
                 key={selectedDay._id}
                 id={`template-day-panel-${selectedDay._id}`}
-                role="tabpanel"
-                aria-labelledby={`template-day-tab-${selectedDay._id}`}
+                role={days.length > 1 ? 'tabpanel' : undefined}
+                aria-labelledby={days.length > 1 ? `template-day-tab-${selectedDay._id}` : undefined}
                 className="template-day-editor"
               >
                 {(days.length > 1 || selectedDay.name.trim().length > 80) && <div className="template-day-editor-head">

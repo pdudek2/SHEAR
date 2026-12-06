@@ -294,9 +294,11 @@ export default function TemplatesPage() {
                       <h2>
                         {template.name}
                       </h2>
-                      <p>
-                        {template.days.length} {pluralize(template.days.length, 'day', 'days')} · {countPlanExercises(template)} {pluralize(countPlanExercises(template), 'exercise', 'exercises')}
-                      </p>
+                      {!singleDay && (
+                        <p>
+                          {template.days.length} {pluralize(template.days.length, 'day', 'days')} · {countPlanExercises(template)} {pluralize(countPlanExercises(template), 'exercise', 'exercises')}
+                        </p>
+                      )}
                     </div>
 
                     <div className="planner-template-actions">

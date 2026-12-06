@@ -242,12 +242,12 @@ describe('TemplateEditorPage accessibility', () => {
     )
   })
 
-  it('shows one name for a one-day plan, brings the day name back with a second day, and gives delete action full context', async () => {
+  it('shows one name for a one-day plan, brings the day name and day tabs back with a second day, and gives delete action full context', async () => {
     renderEditor()
 
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Upper / Lower')
     expect(screen.queryByRole('textbox', { name: 'Day name 1' })).not.toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: /^Day 1: Upper \/ Lower,/ })).toHaveTextContent('Upper / Lower')
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
     expect(screen.getByRole('button', {
       name: 'Remove exercise Bench Press from day Upper A',
     })).toBeInTheDocument()
@@ -314,7 +314,7 @@ describe('TemplateEditorPage accessibility', () => {
   it('selects a newly added day', async () => {
     renderEditor()
 
-    await screen.findByRole('tab', { name: /^Day 1:/ })
+    await screen.findByRole('textbox', { name: 'Name' })
     fireEvent.click(screen.getAllByRole('button', { name: 'Add day' })[0])
 
     const tabs = screen.getAllByRole('tab')

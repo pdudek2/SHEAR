@@ -178,8 +178,10 @@ describe('TemplatesPage launch actions', () => {
       name: 'Start Plan B',
     })).not.toBeInTheDocument()
     expect(within(cardFor('Plan B')).getByText('No exercises')).toBeInTheDocument()
-    // A one-day plan shows only its plan name.
+    // A one-day plan shows only its plan name, and its row alone counts the exercises.
     expect(within(cardFor('Plan B')).queryByText('Day B')).not.toBeInTheDocument()
+    expect(within(cardFor('Plan B')).queryByText(/^1 day ·/)).not.toBeInTheDocument()
+    expect(within(planACard).getByText(/^2 days ·/)).toBeInTheDocument()
     expect(within(cardFor('Plan B')).getByRole('button', {
       name: 'Edit Plan B to add exercises',
     })).toBeInTheDocument()
