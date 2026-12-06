@@ -43,7 +43,9 @@ describe('TodayList', () => {
     const group = screen.getByRole('group', { name: 'Superset, 2 rounds' })
     expect(group).toHaveTextContent('Superset · 2 rounds')
     expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['AIncline Bench Press2 × 10', 'BTricep Pushdown2 × 12'])
+    // Fewer sets everywhere, no exercise cut: no line.
     expect(screen.getAllByRole('button')).toHaveLength(5)
+    expect(document.querySelector('.train-fill-seam')).toBeNull()
   })
 
   it('keeps its shape while held and rearranges once released, and is a list without links as a preview', () => {
