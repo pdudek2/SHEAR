@@ -1,7 +1,7 @@
 import { planDayIndex } from './planDay'
 import { nextPlanWorkout } from './week'
 
-// users/{uid}.activePlan: the plan Train follows and, until it is started, the day chosen in Change workout.
+// users/{uid}.activePlan: the plan Train follows and the day chosen in Change workout, until a workout from it is finished.
 export interface ActivePlan { templateId: string; dayId: string | null; setAt: number }
 
 type Plan = { id: string; days: Array<{ id?: unknown; exercises: unknown[] }> }
@@ -28,8 +28,8 @@ const usablePlan = (plans: Plan[], id: string) => plans.find((plan) => plan.id =
 // Every confirmed new plan becomes the one Train follows; editing a plan never switches it.
 export const createdActivePlan = (templateId: string, now: number): ActivePlan => ({ templateId, dayId: null, setAt: now })
 
-// The newest confirmed start after the stored choice makes its plan active, so a start whose own write was lost still
-// counts. Starts of deleted or empty plans are skipped. Only server-produced workouts may be passed here.
+// The newest finished workout started after the stored choice makes its plan active and ends the chosen day. Workouts
+// of deleted or empty plans are skipped. Only server-produced workouts may be passed here.
 export function repairedActivePlan(plans: Plan[], starts: Array<{ templateId?: string | null; startedAt: number }>, active: ActivePlan | null): ActivePlan | null {
   let latest: { templateId: string; startedAt: number } | null = null
   for (const { templateId, startedAt } of starts) {

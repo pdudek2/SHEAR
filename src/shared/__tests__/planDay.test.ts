@@ -73,7 +73,7 @@ describe('activePlanDay', () => {
   })
 
   it('repairs the plan from a confirmed start newer than the stored choice and then holds still', () => {
-    // The start's own write was lost: its finished workout still makes its plan active and ends the chosen day.
+    // A finished workout of another plan makes that plan active and ends the chosen day.
     expect(settled([plan, other], [done('push', 60, 'ppl')], active('ul', 'upper-b'))).toEqual({ target: { templateId: 'ppl', dayIndex: 1 }, next: active('ppl', null, 59), changed: true })
     // A choice made after the start stays.
     expect(settled([plan, other], [done('push', 40, 'ppl')], active('ul', 'upper-b')).next).toEqual(active('ul', 'upper-b'))
@@ -87,6 +87,8 @@ describe('activePlanDay', () => {
     // A discarded session leaves no workout behind, so the choice is still offered.
     expect(settled([plan, other], [], active('ul', 'upper-b')).target).toEqual({ templateId: 'ul', dayIndex: 3 })
     expect(settled([plan, other], [done('upper-b', 60)], active('ul', 'upper-b'))).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, next: active('ul', null, 59), changed: true })
+    // Finishing a different day of the same plan also ends the choice; the queue moves on from the finished day.
+    expect(settled([plan, other], [done('upper-a', 60)], active('ul', 'upper-b'))).toEqual({ target: { templateId: 'ul', dayIndex: 1 }, next: active('ul', null, 59), changed: true })
   })
 
   it('never lets an older choice replace a newer one', () => {
