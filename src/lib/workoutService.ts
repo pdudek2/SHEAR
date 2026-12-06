@@ -20,7 +20,6 @@ import { clearWorkoutDeleteRecovery, readWorkoutDeleteRecovery, writeWorkoutDele
 import { confirmedQuery } from './confirmedQuery'
 import { parseCompressionRecord, parseGroup, type CompressionRecord } from '../shared/compressionRecord'
 import { workoutVolume } from '../shared/progress'
-import { startOfWeek } from '../shared/week'
 
 interface WorkoutSetSummary {
   weight: number
@@ -215,11 +214,6 @@ export async function retryPendingMaterializations(
     attempted: pending.length,
     failed: results.filter((result) => result.status === 'rejected').length,
   }
-}
-
-export function countWeeklyWorkouts(workouts: WorkoutSummary[]): number {
-  const weekStart = startOfWeek(new Date()).getTime()
-  return workouts.filter((workout) => workout.startedAt >= weekStart).length
 }
 
 export { calcStreak } from '../shared/streak'

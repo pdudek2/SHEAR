@@ -5,7 +5,6 @@ import type { WorkoutTemplate } from '../lib/templateService'
 
 interface DashboardSnapshot {
   workouts: WorkoutSummary[]
-  weeklyDone: number
   streak: number
 }
 
@@ -22,7 +21,6 @@ interface DashboardState extends DashboardSnapshot {
 
 export const useDashboardStore = create<DashboardState>((set) => ({
   workouts: [],
-  weeklyDone: 0,
   streak: 0,
   uid: null,
   ready: false,
@@ -44,7 +42,6 @@ export const useDashboardStore = create<DashboardState>((set) => ({
     plans: null,
     uid: null,
     workouts: [],
-    weeklyDone: 0,
     streak: 0,
     ready: false,
   }),

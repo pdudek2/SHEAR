@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { weekMeasure, workoutToday } from '../week'
 
 describe('workoutToday', () => {
@@ -61,6 +61,15 @@ describe('weekMeasure', () => {
     expect(week.averageMinutes).toBe(40)
     expect(week.volume).toBe(750)
     expect(week.peakDay).toMatchObject({ label: 'Wed', volume: 500, sets: 5 })
+  })
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('starts the week at Monday 00:00 when today has no midnight', () => {
+    vi.stubEnv('TZ', 'America/Santiago')
+    // Guards the test itself: in a worker thread Node ignores a TZ change.
+    expect(new Date('2026-09-06T00:00:00').getHours()).toBe(1)
+    expect(measure([workout(new Date('2026-08-31T00:30:00'))], new Date('2026-09-06T12:00:00')).done).toBe(1)
   })
 
   it('has no strong day without volume and no average without a timed workout', () => {

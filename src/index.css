@@ -3090,10 +3090,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   color: var(--text);
 }
 
-.train-week-more[open] summary svg {
-  transform: rotate(180deg);
-}
-
 .progress-analysis-grid {
   position: relative;
   display: grid;
@@ -5316,11 +5312,11 @@ button.progress-exercise-row:hover .progress-exercise-name {
 }
 
 @media (max-width: 1023px) {
-    
 
   .workout-session-grid {
     padding-bottom: 0;
   }
+    
 
   .workout-exercise-stack {
     padding: 0.2rem 0.75rem;
@@ -8203,51 +8199,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   gap: 1.125rem;
 }
 
-.train-cover {
-  position: relative;
-  /* Low enough that "This week" and its day row clear the Start dock on a 390 × 844 phone */
-  height: 11.75rem;
-  margin: -1.625rem -1rem 0;
-  overflow: hidden;
-}
-
-.train-cover img,
-.train-cover video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 100% 45%;
-  animation: train-cover-in 240ms ease-out both;
-}
-
-@keyframes train-cover-in {
-  from { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .train-cover img,
-  .train-cover video {
-    animation: none;
-  }
-}
-
-.train-cover::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--bg) 72%, transparent) 72%, var(--bg) 100%);
-}
-
-.train-record-seam {
-  position: absolute;
-  z-index: 1;
-  inset: auto 1rem 0;
-  height: 2.5px;
-  background: var(--seam);
-}
-
 .train-record {
   margin: 0 0 0.5rem;
   color: var(--text);
@@ -8302,13 +8253,11 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   font-size: 0.875rem;
 }
 
-.train-cover-copy {
-  position: absolute;
-  z-index: 1;
-  inset: auto 1rem 0.25rem;
+.train-head {
+  min-width: 0;
+  padding-top: 0.5rem;
 }
 
-.train-date,
 .train-meta {
   margin: 0;
   color: var(--muted);
@@ -8319,14 +8268,14 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   display: flex;
   align-items: center;
   gap: 0.375rem;
-  margin: 0.375rem 0 0;
-  color: var(--text);
-  font-size: 0.875rem;
+  margin: 0.25rem 0 0;
+  color: var(--text-strong);
+  font-size: 0.9375rem;
 }
 
 .train-done svg {
   flex: none;
-  color: var(--muted);
+  color: var(--text);
 }
 
 .train-title {
@@ -8390,18 +8339,13 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
 .train-dock {
   order: 10;
   display: grid;
-  gap: 0.5rem;
+  gap: 0.375rem;
 }
 
 .train-dock-time button[aria-checked='true'] {
   background: var(--puls-bone);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   color: var(--accent-foreground);
-}
-
-.train-dock-today {
-  display: grid;
-  gap: 0.375rem;
 }
 
 .train-dock-time {
@@ -8587,19 +8531,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   transform: translateX(1rem);
 }
 
-.train-group {
-  display: grid;
-  margin-left: 0.125rem;
-  padding-left: 0.75rem;
-  border-left: 1px solid var(--border-strong);
-}
-
-.train-group > p {
-  margin: 0.375rem 0 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
 .session-cut {
   display: grid;
   gap: 0.5rem;
@@ -8726,7 +8657,7 @@ button.train-fill-row:focus-visible {
   color: var(--muted);
 }
 
-.train-live-state {
+.train-state {
   margin-top: 0.125rem;
   color: var(--text);
 }
@@ -8749,27 +8680,6 @@ button.train-fill-row:focus-visible {
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 0.5rem;
-}
-
-.train-strip .train-days {
-  flex: 1;
-  margin-top: 0;
-}
-
-.train-strip .train-days span {
-  position: relative;
-  height: 1.875rem;
-}
-
-.train-strip .train-days span[data-done="true"]::after {
-  content: "";
-  position: absolute;
-  bottom: 0.3125rem;
-  left: 50%;
-  width: 0.875rem;
-  height: 2px;
-  background: var(--seam);
-  transform: translateX(-50%);
 }
 
 .train-strip-count {
@@ -8941,31 +8851,6 @@ button.train-fill-row:focus-visible {
   }
 }
 
-.train-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 1.5rem;
-  order: 11;
-}
-
-.train-link {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.train-link:hover,
-.train-link:focus-visible {
-  color: var(--text);
-}
-
 .train-side {
   display: grid;
   gap: 1.125rem;
@@ -8973,37 +8858,18 @@ button.train-fill-row:focus-visible {
   min-width: 0;
 }
 
-.train-week-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.train-week-head h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.train-week-head span {
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .train-days {
   display: grid;
+  flex: 1;
   grid-template-columns: repeat(7, 1fr);
   gap: 0.375rem;
-  margin-top: 0.625rem;
 }
 
 .train-days span {
+  position: relative;
   display: grid;
   place-items: center;
-  height: 2.125rem;
+  height: 1.875rem;
   border-radius: 0.625rem;
   color: var(--muted-soft);
   font-size: 0.8125rem;
@@ -9015,56 +8881,21 @@ button.train-fill-row:focus-visible {
   color: var(--text);
 }
 
+.train-days span[data-done="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0.3125rem;
+  left: 50%;
+  width: 0.875rem;
+  height: 2px;
+  background: var(--seam);
+  transform: translateX(-50%);
+}
+
 .train-days span[data-today="true"] {
   box-shadow: inset 0 0 0 1.5px var(--text);
   color: var(--text);
   font-weight: 600;
-}
-
-.train-week-more {
-  margin-top: 0.25rem;
-}
-
-.train-week-more summary {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: 2.75rem;
-  color: var(--text);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  list-style: none;
-}
-
-.train-week-more summary::-webkit-details-marker {
-  display: none;
-}
-
-.train-week-more dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem 0.75rem;
-  margin: 0.25rem 0 0;
-}
-
-.train-week-more dt {
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-
-.train-week-more dd {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.35;
-}
-
-.train-week-more dd:first-of-type {
-  color: var(--text);
-  font-size: 1.125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 @media (min-width: 1024px) {
@@ -9074,25 +8905,11 @@ button.train-fill-row:focus-visible {
     justify-content: center;
   }
 
-  .train-cover {
-    grid-column: 1;
-    height: 18.75rem;
-    margin: 0;
-    border-radius: 1.25rem;
-  }
-
-  .train-cover-copy {
-    inset: auto 1.75rem 1.375rem;
-  }
-
-  .train-record-seam {
-    inset: auto 1.75rem 0;
-  }
-
   .train-title {
     font-size: 2.625rem;
   }
 
+  .train-head,
   .train-plan {
     grid-column: 1;
   }
@@ -9111,10 +8928,6 @@ button.train-fill-row:focus-visible {
     padding: 0.5rem 1rem 1rem;
   }
 
-  .train-links {
-    justify-content: flex-start;
-    order: 0;
-  }
 }
 
 .privacy {
@@ -9934,8 +9747,6 @@ button.train-fill-row:focus-visible {
     padding-bottom: 0;
   }
 
-  
-
   .workout-set-panel {
     position: relative;
     right: auto;
@@ -10120,6 +9931,8 @@ button.train-fill-row:focus-visible {
 .history-import-list {
   display: grid;
   margin: 0.25rem 0 0;
+  
+
   padding: 0;
   list-style: none;
 }
@@ -10254,84 +10067,7 @@ button.train-fill-row:focus-visible {
   border-top: 1px solid var(--border);
 }
 
-/* ── Part 2 (2026-11-19): bottom plate, Train time in the page, session as one list ── */
-.train-today {
-  display: grid;
-  gap: 0;
-  margin-bottom: 0.25rem;
-}
-
-.train-today .train-dock-time {
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border-radius: 0.75rem;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.train-today .train-dock-time button {
-  border-radius: 0.5625rem;
-  background: none;
-  box-shadow: none;
-  color: var(--muted);
-}
-
-.train-today .train-dock-time button[aria-checked='true'] {
-  background: var(--selected-bg);
-  box-shadow: none;
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-.train-today .train-dock-time button[aria-checked='true'] span {
-  color: var(--text);
-}
-
-.train-today .train-dock-time button:hover:not([aria-checked='true']) {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.train-today .train-dock-line {
-  padding: 0.625rem 0 0;
-}
-
-.train-exercise span + span small {
-  margin-right: 0.75rem;
-  color: var(--muted-soft);
-  font-size: inherit;
-}
-
-.train-rough {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  margin-top: 0.25rem;
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.train-rough button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: 2.75rem;
-  color: var(--muted);
-}
-
-.train-rough strong {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.train-rough button:disabled {
-  opacity: 0.7;
-}
-
-.train-rough button:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
+/* ── Part 2 (2026-11-19): bottom plate, session as one list ── */
 .train-dock .workout-set-panel-action,
 .workout-focus-shell:not(.landing-demo) .workout-set-panel .workout-set-panel-action {
   border-radius: 0.625rem;
@@ -10355,12 +10091,21 @@ button.train-fill-row:focus-visible {
     background: var(--puls-surface-1);
   }
 
-  .page-shell:has(.train-dock) {
-    padding-bottom: calc(var(--plate) + 6.25rem);
+  /* The list fades into the dock instead of being cut mid-letter. */
+  .train-dock::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
+    height: 1.5rem;
+    background: linear-gradient(transparent, var(--bg));
+    pointer-events: none;
   }
 
-  .page-shell:has(.train-dock-start) {
-    padding-bottom: calc(var(--plate) + 10rem);
+  /* Room for the tallest dock: the time row, Start and the two choices. */
+  .page-shell:has(.train-dock) {
+    padding-bottom: calc(var(--plate) + 13rem);
   }
 }
 

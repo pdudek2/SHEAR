@@ -143,17 +143,15 @@ vi.mock('sonner', () => ({
 
 vi.mock('framer-motion', () => ({
   useReducedMotion: () => true,
+  useIsPresent: () => true,
+  useDragControls: () => ({ start: () => undefined }),
+  MotionConfig: ({ children }: { children?: ReactNode }) => <>{children}</>,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
   motion: new Proxy({}, {
     get: (_target, tag: string | symbol) => {
       if (typeof tag !== 'string') return undefined
       return ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-        delete props.initial
-        delete props.animate
-        delete props.exit
-        delete props.transition
-        delete props.whileHover
-        delete props.whileTap
+        for (const key of Object.keys(props)) if (/^(initial|animate|exit|transition|layout|while|drag|onDrag)/.test(key)) delete props[key]
         return createElement(tag, props, children)
       }
     },
@@ -264,7 +262,7 @@ describe('Dashboard workout projection status', () => {
 
   it('hides an old snapshot in Dashboard and TopNav and rejects an old owner write before B loads', async () => {
     const workoutA = { ...pendingWorkout, materialized: true }
-    useDashboardStore.getState().setSnapshot('user-1', { workouts: [workoutA], weeklyDone: 4, streak: 8 })
+    useDashboardStore.getState().setSnapshot('user-1', { workouts: [workoutA], streak: 8 })
     const requestB = deferred<WorkoutSummary[]>()
     mocks.getRecentWorkouts.mockReturnValue(requestB.promise)
     act(() => useAuthStore.getState().setUser({ uid: 'user-2' } as User))
@@ -273,7 +271,7 @@ describe('Dashboard workout projection status', () => {
     expect(screen.queryByText(/Push day/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Workout streak 8 days' })).not.toBeInTheDocument()
     expect(useDashboardStore.getState().setSnapshot('user-1', {
-      workouts: [pendingWorkout], weeklyDone: 9, streak: 9,
+      workouts: [pendingWorkout], streak: 9,
     })).toBe(false)
     expect(useDashboardStore.getState().streak).toBe(8)
     await act(async () => requestB.resolve([]))
@@ -349,24 +347,6 @@ describe('Dashboard workout projection status', () => {
     await waitFor(() => expect(screen.getByText('0 of 3')).toBeInTheDocument())
   })
 
-  it('suppresses negative weekly delta copy until the current week has its first workout', async () => {
-    const previousMonday = new Date()
-    previousMonday.setHours(12, 0, 0, 0)
-    previousMonday.setDate(previousMonday.getDate() - ((previousMonday.getDay() + 6) % 7) - 7)
-    const previousWeekWorkoutStartedAt = previousMonday.getTime()
-    mocks.getRecentWorkouts.mockResolvedValue([{
-      ...pendingWorkout,
-      startedAt: previousWeekWorkoutStartedAt,
-      finishedAt: previousWeekWorkoutStartedAt + 3_600_000,
-      materialized: true,
-    }])
-
-    render(<DashboardPage />)
-
-    await waitFor(() => expect(screen.getByText('0 of 3')).toBeInTheDocument())
-    expect(screen.queryByText(/vs last week/)).not.toBeInTheDocument()
-  })
-
   it('keeps the full local Sunday in the current week across the autumn DST change', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-25T12:00:00+01:00'))
@@ -394,8 +374,9 @@ describe('Dashboard workout projection status', () => {
         view = render(<DashboardPage />)
       })
 
-      expect(screen.getByText('2 of 3 · 800 kg')).toBeInTheDocument()
-      const doneDays = screen.getByLabelText('Days of the current week').querySelectorAll('[data-done="true"]')
+      const week = screen.getByRole('group', { name: 'This week' })
+      expect(within(week).getByText('2 of 3')).toBeInTheDocument()
+      const doneDays = week.querySelectorAll('[data-done="true"]')
       expect(Array.from(doneDays, (day) => day.getAttribute('title'))).toEqual(['Sat', 'Sun'])
     } finally {
       view?.unmount()
@@ -433,8 +414,9 @@ describe('Dashboard workout projection status', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /^Resume / })).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Return to workout' })).toBeInTheDocument()
     })
+    expect(screen.queryByRole('button', { name: /^Resume / })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start empty workout' })).not.toBeInTheDocument()
     expect(useWorkoutStore.getState().active?.sessionId).toBe('remote-session')
 
@@ -521,10 +503,60 @@ describe('Dashboard workout projection status', () => {
     render(<DashboardPage />)
 
     await screen.findByRole('heading', { name: 'Workout' })
-    expect(screen.getByRole('button', { name: /^Resume / })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return to workout' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /empty workout/i })).not.toBeInTheDocument()
     await waitFor(() => expect(mocks.getTemplates).toHaveBeenCalled())
     expect(screen.queryByText('Bench Press')).not.toBeInTheDocument()
+  })
+
+  it('shows the running workout with its plan line and no week, and opens the session on the Shorten sheet in one tap', async () => {
+    const sets = (done: number, total: number) => Array.from({ length: total }, (_, index) => ({ clientId: `set-${index}`, weight: '50', reps: '8', done: index < done }))
+    useWorkoutStore.setState({
+      active: {
+        sessionId: 'active-session', startedAt: Date.now() - 60_000, label: 'Push', templateId: 'template-1',
+        exercises: [
+          { clientId: 'a', exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: sets(3, 3) },
+          { clientId: 'b', exerciseId: 'ohp', exerciseSource: 'global', name: 'Overhead Press', sets: sets(1, 3) },
+        ],
+      },
+    })
+    mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, materialized: true }])
+    mocks.getTemplates.mockResolvedValue([{
+      id: 'template-1', userId: 'user-1', name: 'Push Pull', createdAt: 1, updatedAt: 2,
+      days: ['Push', 'Pull'].map((name) => ({ name, exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global' as const, name: 'Bench Press', sets: 3, targetReps: 8, targetWeight: 60 }] })),
+    }])
+
+    render(<DashboardPage />)
+
+    expect(await screen.findByRole('heading', { name: 'Push' })).toBeInTheDocument()
+    expect(screen.getByText(/^In progress/)).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Sets done' })).toHaveAttribute('aria-valuetext', '4 of 6 sets')
+    expect(screen.getByText('Set 2 of 3')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'This week' })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Push Pull' }))
+    expect(mocks.navigate).toHaveBeenLastCalledWith('/templates')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
+    expect(mocks.navigate).toHaveBeenLastCalledWith('/workout/new', { state: { cut: true } })
+  })
+
+  it('puts today\'s finished workout on top and the next day under it, quieter, with the week count once', async () => {
+    const startedAt = Date.now() - 3_600_000
+    mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, startedAt, finishedAt: startedAt + 45 * 60_000, materialized: true, templateId: 'template-1', planDayId: 'push' }])
+    mocks.getTemplates.mockResolvedValue([{
+      id: 'template-1', userId: 'user-1', name: 'Push Pull', createdAt: 1, updatedAt: 2,
+      days: ['Push', 'Pull'].map((name) => ({ id: name.toLowerCase(), name, exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global' as const, name: 'Bench Press', sets: 3, targetReps: 8, targetWeight: 60 }] })),
+    }])
+
+    render(<DashboardPage />)
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Push day' })).toBeInTheDocument()
+    expect(screen.getByText(/^Done · 1 set · 45 min$/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: 'Next Pull' })).toBeInTheDocument()
+    expect(document.querySelector('.train-fill')).toHaveAttribute('data-quiet')
+    expect(screen.getByRole('button', { name: 'Push Pull' })).toBeInTheDocument()
+    expect(screen.getAllByText('1 of 3')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Start Pull' })).toBeEnabled()
   })
 
   it('retries a pending workout on reconnect after a failed automatic retry', async () => {
@@ -633,7 +665,7 @@ describe('Dashboard workout projection status', () => {
     expect(await screen.findByText('No plans yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Paste a plan' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Build a plan' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start empty workout' })).toHaveClass('train-link')
+    expect(screen.getByRole('button', { name: 'Start empty workout' })).toHaveClass('train-choice-button')
 
     fireEvent.click(screen.getByRole('button', { name: 'Use the starter plan' }))
 
@@ -778,8 +810,7 @@ describe('Dashboard workout projection status', () => {
     }))
 
     expect(mocks.requestTemplateLaunch).not.toHaveBeenCalled()
-    fireEvent.click(within(picker).getByRole('button', { name: 'Choose Lower A' }))
-
+    expect(screen.queryByRole('dialog', { name: 'Choose a workout' })).not.toBeInTheDocument()
     expect(screen.getByText('Lower A')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Start Lower A' }))
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(
@@ -815,7 +846,7 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByText('60 kg')).toBeInTheDocument()
   })
 
-  it('cancels a draft workout choice and keeps the original selection', async () => {
+  it('keeps the selection when the workout picker is closed without a choice', async () => {
     const template = {
       id: 'template-1',
       userId: 'user-1',
@@ -835,9 +866,6 @@ describe('Dashboard workout projection status', () => {
     await screen.findByText('Upper A')
     fireEvent.click(screen.getByRole('button', { name: 'Change workout' }))
     const picker = screen.getByRole('dialog', { name: 'Choose a workout' })
-    fireEvent.click(within(picker).getByRole('button', {
-      name: 'Select Lower A from plan Upper / Lower',
-    }))
     fireEvent.click(within(picker).getByRole('button', { name: 'Close workout picker' }))
 
     expect(screen.getByText('Upper A')).toBeInTheDocument()
@@ -868,7 +896,6 @@ describe('Dashboard workout projection status', () => {
     fireEvent.click(within(picker).getByRole('button', {
       name: 'Select Lower A from plan Upper / Lower',
     }))
-    fireEvent.click(within(picker).getByRole('button', { name: 'Choose Lower A' }))
 
     template.days[1].exercises = []
     fireEvent.click(screen.getByRole('button', { name: 'Start Lower A' }))
@@ -974,7 +1001,7 @@ describe('Dashboard workout projection status', () => {
     )
   })
 
-  it('ends Full sets after a break when the day turns rough, and does not offer it while rough', async () => {
+  it('gives the break as the reason under the title and keeps Full sets in the Shorten sheet, also on a low check-in', async () => {
     const template = {
       id: 'template-1', userId: 'user-1', name: 'Upper', createdAt: 1, updatedAt: 2,
       days: [{ name: 'Upper A', exercises: [
@@ -989,17 +1016,26 @@ describe('Dashboard workout projection status', () => {
     mocks.readinessEntry = { ...day, sleep: 3, mood: 3, soreness: 3 }
 
     const view = render(<DashboardPage />)
-    fireEvent.click(await screen.findByRole('switch', { name: 'Full sets' }))
-    expect(await screen.findByText(/7 of 7 sets/)).toBeInTheDocument()
-
-    mocks.readinessEntry = { ...day, sleep: 2, mood: 2, soreness: 4 }
-    view.rerender(<DashboardPage />)
-    expect(await screen.findByText(/of 7 sets · rough day/)).toBeInTheDocument()
+    expect(await screen.findByText(/^\d+ days since your last workout · fewer sets today$/)).toBeInTheDocument()
+    const dock = screen.getByRole('region', { name: 'Start' })
+    expect(within(dock).getByText(/5 of 7 sets/)).toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: 'Full sets' })).not.toBeInTheDocument()
 
-    mocks.readinessEntry = { ...day, sleep: 3, mood: 3, soreness: 3 }
+    fireEvent.click(within(dock).getByRole('button', { name: 'Change' }))
+    const sheet = screen.getByRole('dialog', { name: 'Shorten' })
+    // The sheet has the one Start while it is open.
+    expect(screen.getAllByRole('button', { name: 'Start Upper' })).toHaveLength(1)
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Full sets' }))
+    expect(screen.getByText(/^\d+ days since your last workout$/)).toBeInTheDocument()
+    expect(within(dock).queryByText(/of 7 sets/)).not.toBeInTheDocument()
+
+    // A low check-in saved by an older app takes sets off too; Full sets stays on and stays the way out.
+    mocks.readinessEntry = { ...day, sleep: 2, mood: 2, soreness: 4 }
     view.rerender(<DashboardPage />)
-    expect(await screen.findByRole('switch', { name: 'Full sets' })).not.toBeChecked()
+    await waitFor(() => expect(mocks.reportedReadinessEntry).toBe(mocks.readinessEntry))
+    expect(screen.getByRole('switch', { name: 'Full sets' })).toBeChecked()
+    expect(within(dock).queryByText(/of 7 sets/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/rough day/i)).not.toBeInTheDocument()
   })
 
   it('stays on the active plan after another plan is edited, saving the plan it first settles on', async () => {
@@ -1044,7 +1080,6 @@ describe('Dashboard workout projection status', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change workout' }))
     const picker = screen.getByRole('dialog', { name: 'Choose a workout' })
     fireEvent.click(within(picker).getByRole('button', { name: 'Select Lower A from plan Upper / Lower' }))
-    fireEvent.click(within(picker).getByRole('button', { name: 'Choose Lower A' }))
     expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'template-1', dayId: 'lower', setAt: expect.any(Number) })
     const saved = mocks.saveActivePlan.mock.calls.at(-1)![1]
     first.unmount()
@@ -1194,7 +1229,7 @@ describe('Dashboard workout projection status', () => {
     })
 
     it('saves nothing from the last visit\'s workouts, only from this visit\'s', async () => {
-      useDashboardStore.getState().setSnapshot('user-1', { workouts: [], weeklyDone: 0, streak: 0 })
+      useDashboardStore.getState().setSnapshot('user-1', { workouts: [], streak: 0 })
       const workouts = deferred<WorkoutSummary[]>()
       mocks.getRecentWorkouts.mockReturnValueOnce(workouts.promise)
       mocks.getTemplates.mockResolvedValue([planA, planB])
@@ -1241,15 +1276,18 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    fireEvent.click(await screen.findByRole('radio', { name: '45 min' }))
-    expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
-    expect(screen.queryByRole('group', { name: /^(Superset|Circuit),/ })).not.toBeInTheDocument()
-
+    fireEvent.click(await screen.findByRole('button', { name: 'Shorten' }))
     fireEvent.click(screen.getByRole('radio', { name: '30 min' }))
     expect(screen.getByText('Doesn’t fit in 30 min.')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
+    expect(screen.queryByRole('group', { name: /^(Superset|Circuit),/ })).not.toBeInTheDocument()
+    // One Skip today, in the sheet, while it is open.
+    expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
+
     fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
     expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
     expect(screen.queryByText('Doesn’t fit in 30 min.')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
   })
 
   it('keeps Train as it was while a started plan hands over to the session page', async () => {
@@ -1266,7 +1304,7 @@ describe('Dashboard workout projection status', () => {
     act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'started', startedAt: Date.now(), exercises: [] }))
 
     expect(screen.getByRole('button', { name: 'Starting…' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Resume / })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Return to workout' })).not.toBeInTheDocument()
     expect(screen.getByText('Bench Press')).toBeInTheDocument()
   })
 

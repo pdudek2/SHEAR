@@ -9,7 +9,7 @@ describe('dashboard snapshot after an edit or delete elsewhere', () => {
   beforeEach(() => {
     useAuthStore.setState({ user: { uid: 'u1' } } as never)
     useDashboardStore.getState().clearSnapshot()
-    useDashboardStore.getState().setSnapshot('u1', { workouts: [workout('a', 3), workout('b', 2)], weeklyDone: 2, streak: 1 })
+    useDashboardStore.getState().setSnapshot('u1', { workouts: [workout('a', 3), workout('b', 2)], streak: 1 })
   })
 
   it('replaces an edited workout and drops a deleted one, only for the snapshot owner', () => {
