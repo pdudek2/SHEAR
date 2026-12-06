@@ -1,3 +1,5 @@
+import { deleteApp, getApps, initializeApp } from 'firebase-admin/app'
+import { getFirestore, type DocumentData, type DocumentReference, type Query } from 'firebase-admin/firestore'
 import { test, expect, type Page } from './fixtures'
 import { deleteTemplateByName, discardActiveSession } from './support/accountCleanup'
 import { expectAppReady } from './support/appReady'
@@ -190,5 +192,86 @@ test.describe('Template launch contract', () => {
     await expect(page).toHaveURL('/workout/new', { timeout: 15_000 })
     await expect(page.getByText('Squat', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Bench Press', { exact: true })).toHaveCount(0)
+  })
+})
+
+test.describe('Chosen day on the server', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+  const APP = 'template-launch-chosen-day'
+  test.afterAll(async () => { await Promise.all(getApps().filter((app) => app.name === APP).map(deleteApp)) })
+
+  function admin() {
+    if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8080') throw new Error('Needs the local Firestore emulator.')
+    return getFirestore(getApps().find((app) => app.name === APP) ?? initializeApp({ projectId: 'demo-ironlog' }, APP))
+  }
+  // Resolves on the first snapshot that matches; the test timeout bounds the wait.
+  function docWhere(ref: DocumentReference, match: (data: DocumentData | undefined) => boolean): Promise<DocumentData | undefined> {
+    return new Promise((resolve, reject) => {
+      const stop = ref.onSnapshot((snapshot) => { if (match(snapshot.data())) { stop(); resolve(snapshot.data()) } }, reject)
+    })
+  }
+  function firstOf(query: Query): Promise<DocumentData> {
+    return new Promise((resolve, reject) => {
+      const stop = query.onSnapshot((snapshot) => { if (!snapshot.empty) { stop(); resolve(snapshot.docs[0]!.data()) } }, reject)
+    })
+  }
+
+  test('a day chosen in Change workout survives a reload and a discarded start, and ends once its workout is finished', async ({ page, request }) => {
+    test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
+    const email = `chosen-day-${Date.now()}-${Math.round(Math.random() * 1e6)}@ironlog.local`
+    const password = process.env.TEST_PASSWORD!
+    const signUp = await request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key', { data: { email, password, returnSecureToken: true } })
+    const { localId: uid } = await signUp.json() as { localId: string }
+    const db = admin()
+    const createdAt = Date.now() - 30 * 86_400_000
+    const day = (index: number, exerciseId: string, name: string) => ({ id: `day-${index}`, name: `Day ${index}`, exercises: [{ exerciseId, exerciseSource: 'global', name, sets: 3, targetReps: 8, targetWeight: 60 }] })
+    const planId = `${uid}-four-days`
+    await db.collection('users').doc(uid).set({ displayName: 'Chosen', weeklyGoal: 3, primaryGoal: 'strength', units: 'kg', createdAt })
+    await db.collection('templates').doc(planId).set({
+      userId: uid, name: 'Four days', createdAt, updatedAt: createdAt,
+      days: [day(1, 'squat', 'Squat'), day(2, 'bench-press', 'Bench Press'), day(3, 'deadlift', 'Deadlift'), day(4, 'barbell-row', 'Barbell Row')],
+    })
+    const profile = db.collection('users').doc(uid)
+
+    await page.goto('/login')
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill(password)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL('/dashboard', { timeout: 20_000 })
+    // With no workouts the queue offers day 1.
+    await expect(page.getByRole('button', { name: 'Start Day 1', exact: true })).toBeVisible({ timeout: 15_000 })
+
+    await page.getByRole('button', { name: 'Change workout' }).click()
+    const picker = page.getByRole('dialog', { name: 'Choose a workout' })
+    await picker.getByRole('button', { name: 'Select Day 3 from plan Four days' }).click()
+    await picker.getByRole('button', { name: 'Choose Day 3' }).click()
+    const chosen = (await docWhere(profile, (data) => data?.activePlan?.dayId === 'day-3'))!.activePlan as { setAt: number }
+
+    await page.reload()
+    const startDay3 = page.getByRole('button', { name: 'Start Day 3', exact: true })
+    await expect(startDay3).toBeVisible({ timeout: 15_000 })
+
+    // A discarded session leaves no workout and the choice stands.
+    await startDay3.click()
+    await page.waitForURL('/workout/new', { timeout: 15_000 })
+    await discardActiveSession(page)
+    await expect(startDay3).toBeVisible({ timeout: 15_000 })
+    expect((await profile.get()).get('activePlan')).toEqual({ templateId: planId, dayId: 'day-3', setAt: chosen.setAt })
+
+    await startDay3.click()
+    await page.waitForURL('/workout/new', { timeout: 15_000 })
+    const panel = page.getByRole('region', { name: 'Current set' })
+    await panel.getByRole('button', { name: /^Log set 1 for Deadlift/ }).click()
+    await page.getByRole('button', { name: 'Finish', exact: true }).first().click()
+    const finalized = page.waitForResponse((response) => response.url().includes('/api/finalize-workout') && response.ok())
+    await page.getByRole('dialog', { name: 'Finish workout?' }).getByRole('button', { name: /^Save 1 set and finish/ }).click()
+    await finalized
+    const workout = await firstOf(db.collection('workouts').where('userId', '==', uid))
+    expect(workout).toMatchObject({ templateId: planId, planDayId: 'day-3' })
+
+    await page.goto('/dashboard')
+    await expect(page.getByRole('button', { name: 'Start Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
+    const settled = (await docWhere(profile, (data) => data?.activePlan?.dayId === null))!.activePlan
+    expect(settled).toEqual({ templateId: planId, dayId: null, setAt: workout.startedAt })
   })
 })

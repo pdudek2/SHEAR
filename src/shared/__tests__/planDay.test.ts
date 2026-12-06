@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { newPlanDayId, planDayId, planDayName, PLAN_DAY_ID_PATTERN } from '../planDay'
-import { activePlanDay, newerActivePlan, repairedActivePlan } from '../activePlan'
+import { activePlanDay, choiceStamp, createdActivePlan, newerActivePlan, repairedActivePlan } from '../activePlan'
 import { nextPlanWorkout } from '../week'
 
 const day = (id?: string, exercises = 1) => ({ ...(id ? { id } : {}), exercises: Array.from({ length: exercises }, () => ({})) })
@@ -70,6 +70,18 @@ describe('activePlanDay', () => {
   it('stamps a first fallback with the profile creation time, older than any deliberate choice', () => {
     expect(activePlanDay([plan, other], [done('push', 9, 'ppl')], null, 3)).toEqual({ target: { templateId: 'ppl', dayIndex: 1 }, next: active('ppl', null, 8), changed: true })
     expect(activePlanDay([plan, other], [], null, 3)).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, next: active('ul', null, 3), changed: true })
+    // Profiles written by other tools may lack a numeric creation time; the stamp stays one the rules accept.
+    for (const createdAt of [undefined, Number.NaN, 1.5, -4, '2026-01-01']) {
+      expect(activePlanDay([plan], [], null, createdAt as unknown as number).next).toEqual(active('ul', null, 0))
+    }
+  })
+
+  it('stamps a deliberate choice or a new plan past what this device has seen, even a stamp from a clock running ahead', () => {
+    expect(choiceStamp(100, null)).toBe(100)
+    expect(choiceStamp(100, active('ul', null, 40))).toBe(100)
+    expect(choiceStamp(100, active('ul', null, 500))).toBe(501)
+    expect(createdActivePlan('new', 100, active('ul', 'upper-b', 500))).toEqual(active('new', null, 501))
+    expect(newerActivePlan(active('ul', 'upper-b', 500), createdActivePlan('new', 100, active('ul', 'upper-b', 500)))).toEqual(active('new', null, 501))
   })
 
   it('repairs the plan from a confirmed start newer than the stored choice and then holds still', () => {

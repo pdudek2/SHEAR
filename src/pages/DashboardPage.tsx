@@ -49,7 +49,7 @@ import { templateStartWeight } from '../shared/workoutDisplay'
 import { loadTemplateExerciseHistory } from '../lib/templateLaunchService'
 import { WORKOUT_COVERS, workoutCover } from '../shared/workoutCover'
 import { WEEK_LABELS, addLocalDays, getGreeting, getWeekDates, weekdayLabel, workoutToday } from '../shared/week'
-import { activePlanDay } from '../shared/activePlan'
+import { activePlanDay, choiceStamp } from '../shared/activePlan'
 import PastePlanSheet from '../components/PastePlanSheet'
 import { useStarterPlan } from '../hooks/useStarterPlan'
 import { readLandingPlan } from '../lib/landingPlanStorage'
@@ -60,6 +60,8 @@ interface TemplatesResource {
   state: DataState<WorkoutTemplate[]>
   // Read from the server in this visit, not the plans kept from the last one.
   fresh?: boolean
+  // The profile's active-plan epoch when the read started; an older one may miss a plan that profile names.
+  epoch?: number
 }
 
 interface ReadinessResource {
@@ -177,7 +179,7 @@ export default function DashboardPage() {
   const { user } = useAuthStore()
   usePassiveActiveSessionSync(user?.uid)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
-  const { profile, setActivePlan } = useProfileStore()
+  const { profile, setActivePlan, refreshActivePlan, activePlanEpoch } = useProfileStore()
   const units = profile?.units ?? 'kg'
   const storeActive = useWorkoutStore((state) => state.active)
   const navigate = useNavigate()
@@ -211,6 +213,9 @@ export default function DashboardPage() {
   const starter = useStarterPlan(() => handleRetryTemplates())
   const { exercises: userExerciseList } = useUserExercises(user?.uid ?? null)
   const [workoutPicked, setWorkoutPicked] = useState(false)
+  const [profileCheckedUid, setProfileCheckedUid] = useState<string | null>(null)
+  const [freshWorkoutsUid, setFreshWorkoutsUid] = useState<string | null>(null)
+  const attemptedPlanRef = useRef(new Set<string>())
   const {
     pendingLaunch,
     launchOperation,
@@ -223,7 +228,7 @@ export default function DashboardPage() {
   } = useTemplateWorkoutLaunch(user?.uid, (_target, currentTemplates) => {
     if (!user) return
     setUnavailableUid(user.uid)
-    setTemplatesResource({ uid: user.uid, state: { status: 'success', data: currentTemplates }, fresh: true })
+    setTemplatesResource({ uid: user.uid, state: { status: 'success', data: currentTemplates }, fresh: true, epoch: useProfileStore.getState().activePlanEpoch })
   })
   // A started plan stays on screen as it was until the session page takes over.
   const active = launchOperation?.status === 'pending' ? null : storeActive
@@ -261,15 +266,16 @@ export default function DashboardPage() {
       && useAuthStore.getState().user?.uid === uid
   }, [])
 
-  const loadTemplates = useCallback((uid: string) => {
-    if (inFlightTemplatesUserRef.current === uid) return
+  const loadTemplates = useCallback((uid: string, supersede = false) => {
+    if (!supersede && inFlightTemplatesUserRef.current === uid) return
     const requestId = ++templatesRequestRef.current
     inFlightTemplatesUserRef.current = uid
+    const epoch = useProfileStore.getState().activePlanEpoch
 
     getTemplates(uid)
       .then((data) => {
         if (!templatesMountedRef.current || requestId !== templatesRequestRef.current) return
-        setTemplatesResource({ uid, state: { status: 'success', data }, fresh: true })
+        setTemplatesResource({ uid, state: { status: 'success', data }, fresh: true, epoch })
         useDashboardStore.getState().setPlans(uid, data)
       })
       .catch((error: unknown) => {
@@ -344,7 +350,10 @@ export default function DashboardPage() {
     setDashboardError(false)
     try {
       const all = await refreshDashboardSnapshot(uid)
-      if (all && isCurrent()) void retryPendingProjections(uid, all)
+      if (all && isCurrent()) {
+        setFreshWorkoutsUid(uid)
+        void retryPendingProjections(uid, all)
+      }
     } catch (error) {
       if (!isCurrent()) return
       console.error('[DashboardPage] getRecentWorkouts failed', error)
@@ -379,15 +388,33 @@ export default function DashboardPage() {
     }
   }, [loadTemplates, user])
 
-  // Saves the plan Train settles on (repaired from a start, first visit, a deleted plan or day) only from this visit's plans and workouts.
+  // Another device may have chosen a day or made a plan since the profile was loaded; Train waits for one read per visit.
+  useEffect(() => {
+    if (!user) return
+    const uid = user.uid
+    void refreshActivePlan(uid).then(() => setProfileCheckedUid(uid))
+  }, [user, refreshActivePlan])
+  const profileChecked = !!user && profileCheckedUid === user.uid
+
+  // Saves the plan Train settles on (repaired from a start, first visit, a deleted plan or day) only from this visit's
+  // profile, workouts and plans read after the active plan became known, once per value.
   const freshPlans = templatesResource.uid === user?.uid && templatesResource.fresh && templatesResource.state.status === 'success'
+    && templatesResource.epoch === activePlanEpoch
     ? templatesResource.state.data
     : null
+  const stalePlans = templatesResource.uid === user?.uid && templatesResource.fresh && templatesResource.state.status === 'success'
+    && templatesResource.epoch !== activePlanEpoch
   useEffect(() => {
-    if (!user || !profile || !freshPlans || !dashboardReady) return
+    if (user && stalePlans) loadTemplates(user.uid, true)
+  }, [user, stalePlans, activePlanEpoch, loadTemplates])
+  useEffect(() => {
+    if (!user || !profile || !freshPlans || !dashboardReady || !profileChecked || freshWorkoutsUid !== user.uid) return
     const { next, changed } = activePlanDay(freshPlans, snapshotWorkouts, profile.activePlan ?? null, profile.createdAt)
-    if (changed) setActivePlan(user.uid, next)
-  }, [user, profile, freshPlans, dashboardReady, snapshotWorkouts, setActivePlan])
+    const key = JSON.stringify([user.uid, next])
+    if (!changed || attemptedPlanRef.current.has(key)) return
+    attemptedPlanRef.current.add(key)
+    setActivePlan(user.uid, next)
+  }, [user, profile, freshPlans, dashboardReady, profileChecked, freshWorkoutsUid, snapshotWorkouts, setActivePlan])
 
   const hasActiveSession = active !== null
   const handleReadinessStateChange = useCallback((state: DataState<ReadinessEntry | null>) => {
@@ -446,9 +473,9 @@ export default function DashboardPage() {
   const noPlans = templatesState.status === 'success' && templates.length === 0
   // shortcut: matches the catalogue only, since an account without plans rarely has its own exercises yet
   const landingPlan = noPlans ? importPlanText(readLandingPlan() ?? '', [], units) : null
-  const plansLoading = templatesState.status === 'loading' && !hasActiveSession
+  const plansLoading = (templatesState.status === 'loading' || !profileChecked || stalePlans) && !hasActiveSession
   const unavailable = unavailableUid !== null && unavailableUid === user?.uid
-  const selectionTarget = templatesState.status === 'success' && !unavailable
+  const selectionTarget = templatesState.status === 'success' && profileChecked && !stalePlans && !unavailable
     ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
     : null
   const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)
@@ -519,7 +546,7 @@ export default function DashboardPage() {
     setActivePlan(user.uid, {
       templateId: resolved.template.id,
       dayId: planDayIdOf(resolved.template.days[resolved.dayIndex]!, resolved.dayIndex),
-      setAt: Date.now(),
+      setAt: choiceStamp(Date.now(), profile?.activePlan),
     })
     setUnavailableUid(null)
     setWorkoutPicked(true)

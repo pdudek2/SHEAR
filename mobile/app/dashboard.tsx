@@ -24,7 +24,8 @@ import { weekCountLabel, workoutTitle } from '../../src/lib/workoutCopy'
 import { formatCompactVolume, kgStringToDisplayWeight } from '../../src/shared/weightUnits'
 import { workoutCover } from '../../src/shared/workoutCover'
 import { readExerciseMetadata, readHome, readTemplateBestSet, readTemplates, recordPlanSkip, saveActivePlan } from '../src/firebase'
-import { activePlanDay, newerActivePlan, rejectedByRules, type ActivePlan } from '../../src/shared/activePlan'
+import { activePlanDay, choiceStamp, newerActivePlan, rejectedByRules, type ActivePlan } from '../../src/shared/activePlan'
+import { activePlanEpoch, publishActivePlan, useLocalActivePlan, withdrawActivePlan } from '../src/activePlanStore'
 import { mergesSupersets } from '../../src/shared/nextSessionRecommendation'
 import { exerciseSummary, templateStartWeight } from '../../src/shared/workoutDisplay'
 import { canShowHomeSummary, deriveHome, getGreeting } from '../src/home'
@@ -59,14 +60,15 @@ export default function DashboardScreen() {
   const [result, setResult] = useState<{ key: string; state: ReadState<HomeData> } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [now, setNow] = useState(() => new Date())
-  const [templatesResult, setTemplatesResult] = useState<{ key: string; state: ReadState<TemplateData> } | null>(null)
+  const [templatesResult, setTemplatesResult] = useState<{ key: string; state: ReadState<TemplateData>; epoch: number } | null>(null)
   const [templatesAttempt, setTemplatesAttempt] = useState(0)
   const [startBest, setStartBest] = useState<{ day: WorkoutTemplate['days'][number]; best: Map<string, BestSet | null> } | null>(null)
   // A start that found the day changed waits for another choice.
   const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
-  // A choice shows at once; the profile read catches up once the queued write lands.
-  const [localPlan, setLocalPlan] = useState<{ uid: string; plan: ActivePlan } | null>(null)
-  const storedPlanRef = useRef('')
+  // A choice or a new plan shows at once; the profile read catches up once the queued write lands.
+  const local = useLocalActivePlan()
+  const localPlan = uid && local.uid === uid ? local.plan : null
+  const attemptedPlansRef = useRef(new Set<string>())
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerDraft, setPickerDraft] = useState<WorkoutSelection | null>(null)
   const insets = useSafeAreaInsets()
@@ -99,8 +101,9 @@ export default function DashboardScreen() {
 
   useFocusEffect(useCallback(() => {
     if (!uid || active.state.status !== 'empty') return
+    const epoch = activePlanEpoch()
     return startRead(() => readTemplates(uid), (state) => {
-      setTemplatesResult({ key: uid, state })
+      setTemplatesResult({ key: uid, state, epoch })
     })
   }, [uid, active.state.status, templatesAttempt]))
 
@@ -120,34 +123,40 @@ export default function DashboardScreen() {
   const pickerDraftName = pickerDraft && pickerDraftPlan?.days[pickerDraft.dayIndex] ? planDayName(pickerDraftPlan, pickerDraft.dayIndex) : null
   // A new account has nothing to start from a plan, so an empty workout is the main action.
   const noPlans = templatesState.status === 'ready' && !templatesState.fromCache && templates.length === 0
-  const activePlan = newerActivePlan(data?.profile.activePlan, localPlan?.uid === uid ? localPlan.plan : null)
+  const activePlan = newerActivePlan(data?.profile.activePlan, localPlan)
   const unavailable = unavailableUid !== null && unavailableUid === uid
   const target: WorkoutSelection | null = templatesState.status === 'ready' && !unavailable
     ? activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target
     : null
   const chosen = selectedWorkout(templates, target)
   const chosenName = chosen && target ? planDayName(chosen.template, target.dayIndex) : null
+  const save = useCallback((signedIn: string, plan: ActivePlan | null) => {
+    void saveActivePlan(signedIn, plan).catch((error: unknown) => {
+      // The rules keep a newer choice: drop ours if it is still the one shown, and read the profile and plans again.
+      if (!rejectedByRules(error)) return
+      withdrawActivePlan(signedIn, plan)
+      setAttempt((value) => value + 1)
+      setTemplatesAttempt((value) => value + 1)
+    })
+  }, [])
   const chooseActivePlan = (plan: ActivePlan) => {
     if (!uid || newerActivePlan(activePlan, plan) !== plan) return
-    setLocalPlan({ uid, plan })
-    void saveActivePlan(uid, plan).catch((error: unknown) => {
-      // The rules keep a newer choice: show the stored one instead of ours.
-      if (rejectedByRules(error)) { setLocalPlan(null); setAttempt((value) => value + 1) }
-    })
+    publishActivePlan(uid, plan)
+    save(uid, plan)
   }
-  // Saves the plan Train settles on (repaired from a start, no plan yet, a deleted plan or day) only from plans and workouts the server confirmed.
-  const confirmedPlans = templatesState.status === 'ready' && !templatesState.fromCache ? templatesState.data : null
+  // Saves the plan Train settles on (repaired from a start, no plan yet, a deleted plan or day) only from plans and workouts
+  // the server confirmed, plans read after the active plan became known, and once per value.
+  const confirmedPlans = templatesState.status === 'ready' && !templatesState.fromCache && templatesResult?.epoch === local.epoch ? templatesState.data : null
   const confirmedHome = state.status === 'ready' && !state.fromCache ? state.data : null
   useEffect(() => {
     if (!uid || !confirmedPlans || !confirmedHome) return
-    const { next, changed } = activePlanDay(confirmedPlans, confirmedHome.workouts, newerActivePlan(confirmedHome.profile.activePlan, localPlan?.uid === uid ? localPlan.plan : null), confirmedHome.profile.createdAt)
-    const stored = JSON.stringify([uid, next])
-    if (!changed || storedPlanRef.current === stored) return
-    storedPlanRef.current = stored
-    void saveActivePlan(uid, next).catch((error: unknown) => {
-      if (rejectedByRules(error)) { setLocalPlan(null); setAttempt((value) => value + 1) }
-    })
-  }, [uid, confirmedPlans, confirmedHome, localPlan])
+    const { next, changed } = activePlanDay(confirmedPlans, confirmedHome.workouts, newerActivePlan(confirmedHome.profile.activePlan, localPlan), confirmedHome.profile.createdAt)
+    const key = JSON.stringify([uid, next])
+    if (!changed || attemptedPlansRef.current.has(key)) return
+    attemptedPlansRef.current.add(key)
+    publishActivePlan(uid, next)
+    save(uid, next)
+  }, [uid, confirmedPlans, confirmedHome, localPlan, save])
   const chosenTemplate = chosen?.template
   const chosenDay = chosen?.day
   useEffect(() => {
@@ -353,7 +362,7 @@ export default function DashboardScreen() {
       <View style={styles.pickerOverlay}><View accessibilityLabel="Choose a workout" style={styles.pickerDialog}>
         <View style={styles.pickerHead}><Text accessibilityRole="header" style={styles.pickerTitle}>Choose a workout</Text><Pressable accessibilityRole="button" accessibilityLabel="Close workout picker" onPress={() => setPickerOpen(false)} style={styles.pickerClose}><Icon name="close" size={18} color={colors.muted} /></Pressable></View>
         <ScrollView style={styles.pickerPlans}>{templates.map((template) => <View key={template.id} style={styles.pickerPlan}>{template.days.length > 1 && <Text accessibilityRole="header" style={styles.pickerPlanTitle}>{template.name}</Text>}{template.days.map((day, index) => { const enabled = day.exercises.length > 0; const selected = pickerDraft?.templateId === template.id && pickerDraft.dayIndex === index; const name = planDayName(template, index); const label = template.days.length === 1 ? name : `${name} from plan ${template.name}`; return <Pressable key={`${template.id}:${index}`} accessibilityRole="button" accessibilityLabel={enabled ? `Select ${label}` : `${label}, no exercises`} accessibilityState={{ selected, disabled: !enabled }} disabled={!enabled} onPress={() => setPickerDraft({ templateId: template.id, dayIndex: index })} style={[styles.pickerDay, selected && styles.pickerDaySelected, !enabled && styles.disabled]}><View style={styles.pickerDayCopy}><Text style={styles.pickerDayName}>{name}</Text><Text numberOfLines={1} style={styles.pickerDayMeta}>{enabled ? exerciseSummary(day.exercises.map((exercise) => exercise.name)) : 'No exercises'}</Text></View>{selected && <Icon name="check" size={16} color={colors.textStrong} />}</Pressable> })}</View>)}</ScrollView>
-        <View style={[styles.pickerActions, { paddingBottom: Math.max(20, insets.bottom + 12) }]}><Pressable accessibilityRole="button" disabled={!pickerDraft} onPress={() => { const draft = pickerDraft && selectedWorkout(templates, pickerDraft); if (pickerDraft && draft) { launch?.dismissUnavailable(); chooseActivePlan({ templateId: draft.template.id, dayId: planDayId(draft.day, pickerDraft.dayIndex), setAt: Date.now() }); setUnavailableUid(null); setPicked(true); setPickerOpen(false) } }} style={[styles.pickerChoose, !pickerDraft && styles.disabled]}><Text style={styles.pickerChooseText}>{pickerDraftName ? `Choose ${pickerDraftName}` : 'Choose workout'}</Text></Pressable></View>
+        <View style={[styles.pickerActions, { paddingBottom: Math.max(20, insets.bottom + 12) }]}><Pressable accessibilityRole="button" disabled={!pickerDraft} onPress={() => { const draft = pickerDraft && selectedWorkout(templates, pickerDraft); if (pickerDraft && draft) { launch?.dismissUnavailable(); chooseActivePlan({ templateId: draft.template.id, dayId: planDayId(draft.day, pickerDraft.dayIndex), setAt: choiceStamp(Date.now(), activePlan) }); setUnavailableUid(null); setPicked(true); setPickerOpen(false) } }} style={[styles.pickerChoose, !pickerDraft && styles.disabled]}><Text style={styles.pickerChooseText}>{pickerDraftName ? `Choose ${pickerDraftName}` : 'Choose workout'}</Text></Pressable></View>
       </View></View>
     </Modal>
   <BottomNavigation />

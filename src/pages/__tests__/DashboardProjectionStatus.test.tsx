@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   loadTemplateExerciseHistory: vi.fn(async () => new Map()),
   toastError: vi.fn(),
   saveActivePlan: vi.fn<(uid: string, plan: ActivePlan | null) => Promise<void>>(async () => undefined),
+  getProfile: vi.fn(),
   navigate: vi.fn(),
   preloadRouteByPath: vi.fn(),
   requestTemplateLaunch: vi.fn(),
@@ -46,7 +47,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../lib/userProfile', () => ({
-  getProfile: vi.fn(),
+  getProfile: mocks.getProfile,
   saveActivePlan: mocks.saveActivePlan,
 }))
 
@@ -207,6 +208,8 @@ describe('Dashboard workout projection status', () => {
     mocks.activeSessionListener = null
     useAuthStore.getState().setUser({ uid: 'user-1' } as User)
     mocks.saveActivePlan.mockClear()
+    mocks.getProfile.mockReset()
+    mocks.getProfile.mockImplementation(async () => useProfileStore.getState().profile)
     setStoredProfile(undefined)
     localStorage.clear()
     useDashboardStore.getState().clearSnapshot()
@@ -228,7 +231,8 @@ describe('Dashboard workout projection status', () => {
     mocks.getRecentWorkouts.mockReturnValueOnce(deferred<WorkoutSummary[]>().promise)
     mocks.getTemplates.mockReturnValueOnce(deferred<WorkoutTemplate[]>().promise)
     render(<DashboardPage />)
-    expect(screen.getByText(/Last: Push day/)).toBeInTheDocument()
+    // The cached workouts show once this visit's profile read settles; the workouts read never answers here.
+    expect(await screen.findByText(/Last: Push day/)).toBeInTheDocument()
   })
 
   it.each(['success', 'failure'] as const)('ignores an initial account A %s after unmount and login B', async (outcome) => {
@@ -255,7 +259,7 @@ describe('Dashboard workout projection status', () => {
 
     const workoutB = { ...pendingWorkout, id: 'workout-b', label: 'Account B workout', materialized: true }
     await act(async () => requestB.resolve([workoutB]))
-    expect(await screen.findByText(/Last: Account B workout/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/Last: Account B workout/)).toBeInTheDocument())
     expect(useDashboardStore.getState()).toMatchObject({ uid: 'user-2', workouts: [workoutB] })
   })
 
@@ -289,7 +293,7 @@ describe('Dashboard workout projection status', () => {
       useDashboardStore.getState().clearSnapshot()
       useAuthStore.getState().setUser({ uid: 'user-2' } as User)
     })
-    expect(await screen.findByText(/Last: Account B workout/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/Last: Account B workout/)).toBeInTheDocument())
     await act(async () => {
       if (outcome === 'success') retryA.resolve()
       else retryA.reject(new Error('late A retry failure'))
@@ -315,7 +319,7 @@ describe('Dashboard workout projection status', () => {
       useAuthStore.getState().setUser({ uid: 'user-2' } as User)
     })
     render(<DashboardPage />)
-    expect(await screen.findByText(/Last: Account B workout/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText(/Last: Account B workout/)).toBeInTheDocument())
     await act(async () => refreshA.resolve([{ ...pendingWorkout, materialized: true }]))
     expect(useDashboardStore.getState()).toMatchObject({ uid: 'user-2', workouts: [workoutB] })
     expect(screen.queryByText(/Push day/)).not.toBeInTheDocument()
@@ -343,7 +347,7 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    expect(await screen.findByText('0 of 3')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('0 of 3')).toBeInTheDocument())
   })
 
   it('suppresses negative weekly delta copy until the current week has its first workout', async () => {
@@ -360,7 +364,7 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    expect(await screen.findByText('0 of 3')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('0 of 3')).toBeInTheDocument())
     expect(screen.queryByText(/vs last week/)).not.toBeInTheDocument()
   })
 
@@ -919,7 +923,7 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    expect(await screen.findByRole('heading', { name: 'Ready plan' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Ready plan' })).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Start Ready plan' })).toBeEnabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Change workout' }))
@@ -1094,6 +1098,92 @@ describe('Dashboard workout projection status', () => {
 
     await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', null))
     expect(useProfileStore.getState().profile?.activePlan).toBeUndefined()
+  })
+
+  describe('another device and this visit', () => {
+    const exercise = (exerciseId: string) => [{ exerciseId, exerciseSource: 'global' as const, name: exerciseId, sets: 3, targetReps: 8, targetWeight: 60 }]
+    const planA = { id: 'plan-a', userId: 'user-1', name: 'Strength block', createdAt: 1, updatedAt: 2, days: [{ id: 'push', name: 'Push', exercises: exercise('bench') }, { id: 'pull', name: 'Pull', exercises: exercise('row') }] }
+    const planB = { id: 'plan-b', userId: 'user-1', name: 'Other plan', createdAt: 1, updatedAt: 1, days: [{ id: 'legs', name: 'Legs', exercises: exercise('squat') }, { id: 'arms', name: 'Arms', exercises: exercise('curl') }] }
+    const startButton = () => screen.queryByRole('button', { name: /^Start (Push|Pull|Legs|Arms)$/ })
+
+    it('shows no day until this visit has read the profile, then the day another device chose; a failed read keeps the loaded one', async () => {
+      setStoredProfile({ templateId: 'plan-a', dayId: null, setAt: 5 })
+      mocks.getRecentWorkouts.mockResolvedValue([])
+      mocks.getTemplates.mockResolvedValue([planA])
+      const read = deferred<unknown>()
+      mocks.getProfile.mockReturnValueOnce(read.promise)
+      render(<DashboardPage />)
+      await waitFor(() => expect(mocks.getTemplates).toHaveBeenCalled())
+      await act(async () => undefined)
+      expect(startButton()).toBeNull()
+
+      await act(async () => read.resolve({ ...useProfileStore.getState().profile, activePlan: { templateId: 'plan-a', dayId: 'pull', setAt: 50 } }))
+      expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      expect(mocks.saveActivePlan).not.toHaveBeenCalled()
+
+      cleanup()
+      setStoredProfile({ templateId: 'plan-a', dayId: null, setAt: 5 })
+      mocks.getProfile.mockRejectedValueOnce(new Error('offline'))
+      render(<DashboardPage />)
+      expect(await screen.findByRole('button', { name: 'Start Push' })).toBeInTheDocument()
+      expect(useProfileStore.getState().status).toBe('ready')
+    })
+
+    it('saves nothing from plans read before the plan another device just made', async () => {
+      setStoredProfile({ templateId: 'plan-a', dayId: null, setAt: 5 })
+      const planNew = { ...planB, id: 'plan-new', updatedAt: 70 }
+      mocks.getRecentWorkouts.mockResolvedValue([])
+      mocks.getTemplates.mockResolvedValueOnce([planA]).mockResolvedValue([planNew, planA])
+      const read = deferred<unknown>()
+      mocks.getProfile.mockReturnValueOnce(read.promise)
+      render(<DashboardPage />)
+      await waitFor(() => expect(mocks.getTemplates).toHaveBeenCalledTimes(1))
+      await act(async () => undefined)
+
+      const shown: string[] = []
+      const observer = new MutationObserver(() => { const name = startButton()?.textContent; if (name) shown.push(name) })
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+      await act(async () => read.resolve({ ...useProfileStore.getState().profile, activePlan: { templateId: 'plan-new', dayId: null, setAt: 60 } }))
+      expect(await screen.findByRole('button', { name: 'Start Legs' })).toBeInTheDocument()
+      observer.disconnect()
+      // The day does not show the old plan's queue while the new plan is being read.
+      expect(new Set(shown)).toEqual(new Set(['Start Legs']))
+      expect(mocks.getTemplates).toHaveBeenCalledTimes(2)
+      expect(mocks.saveActivePlan).not.toHaveBeenCalled()
+    })
+
+    it('saves nothing from the last visit\'s workouts, only from this visit\'s', async () => {
+      useDashboardStore.getState().setSnapshot('user-1', { workouts: [], weeklyDone: 0, streak: 0 })
+      const workouts = deferred<WorkoutSummary[]>()
+      mocks.getRecentWorkouts.mockReturnValueOnce(workouts.promise)
+      mocks.getTemplates.mockResolvedValue([planA, planB])
+      render(<DashboardPage />)
+      await waitFor(() => expect(mocks.getTemplates).toHaveBeenCalled())
+      await act(async () => undefined)
+      expect(mocks.saveActivePlan).not.toHaveBeenCalled()
+
+      await act(async () => workouts.resolve([{ ...pendingWorkout, templateId: 'plan-b', planDayId: 'legs', materialized: true }]))
+      await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-b', dayId: null, setAt: pendingWorkout.startedAt }))
+      expect(mocks.saveActivePlan).toHaveBeenCalledTimes(1)
+    })
+
+    it('tries a save the rules refuse once per value, and Train keeps working', async () => {
+      // A stored choice of a deleted plan on a profile the rules refuse for another reason: every save is denied.
+      const stored = { templateId: 'gone', dayId: null, setAt: 60 }
+      setStoredProfile(stored)
+      mocks.getProfile.mockImplementation(async () => ({ ...useProfileStore.getState().profile, activePlan: stored }))
+      mocks.saveActivePlan.mockRejectedValue(Object.assign(new Error('denied'), { code: 'permission-denied' }))
+      mocks.getRecentWorkouts.mockResolvedValue([])
+      mocks.getTemplates.mockResolvedValue([planA])
+      render(<DashboardPage />)
+
+      await waitFor(() => expect(mocks.getProfile).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(mocks.getTemplates).toHaveBeenCalledTimes(2))
+      await act(async () => undefined)
+      expect(mocks.saveActivePlan).toHaveBeenCalledTimes(1)
+      expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-a', dayId: null, setAt: 60 })
+      expect(await screen.findByRole('button', { name: 'Start Push' })).toBeEnabled()
+    })
   })
 
   it('shortens without supersets by default and offers them when the day fits only with them', async () => {

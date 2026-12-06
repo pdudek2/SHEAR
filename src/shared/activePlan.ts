@@ -19,14 +19,17 @@ export const newerActivePlan = (a: ActivePlan | null | undefined, b: ActivePlan 
   !a ? b ?? null : !b ? a : b.setAt >= a.setAt ? b : a
 )
 
-const sameActivePlan = (a: ActivePlan | null, b: ActivePlan | null) => (
+export const sameActivePlan = (a: ActivePlan | null, b: ActivePlan | null) => (
   a === b || (!!a && !!b && a.templateId === b.templateId && a.dayId === b.dayId && a.setAt === b.setAt)
 )
 
 const usablePlan = (plans: Plan[], id: string) => plans.find((plan) => plan.id === id && plan.days.some((day) => day.exercises.length > 0))
 
+// A deliberate choice outranks what this device has seen, even when another device's clock runs ahead.
+export const choiceStamp = (now: number, seen: ActivePlan | null | undefined) => Math.max(now, (seen?.setAt ?? 0) + 1)
+
 // Every confirmed new plan becomes the one Train follows; editing a plan never switches it.
-export const createdActivePlan = (templateId: string, now: number): ActivePlan => ({ templateId, dayId: null, setAt: now })
+export const createdActivePlan = (templateId: string, now: number, seen?: ActivePlan | null): ActivePlan => ({ templateId, dayId: null, setAt: choiceStamp(now, seen) })
 
 // The newest finished workout started after the stored choice makes its plan active and ends the chosen day. Workouts
 // of deleted or empty plans are skipped. Only server-produced workouts may be passed here.
@@ -63,7 +66,8 @@ export function activePlanDay(plans: Plan[], workouts: Done[], stored: ActivePla
     }
   } else {
     target = nextPlanWorkout(plans, workouts)
-    next = target ? { templateId: target.templateId, dayId: null, setAt: active?.setAt ?? fallbackSetAt } : null
+    // A profile without a numeric creation time still gets a stamp the rules accept, older than any choice.
+    next = target ? { templateId: target.templateId, dayId: null, setAt: active?.setAt ?? (Number.isSafeInteger(fallbackSetAt) && fallbackSetAt >= 0 ? fallbackSetAt : 0) } : null
   }
   return { target, next, changed: !sameActivePlan(next, stored) }
 }
