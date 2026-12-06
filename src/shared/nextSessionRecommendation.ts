@@ -281,3 +281,8 @@ export function todayLaunch(plan: NextSessionRecommendation | null, checkedIn: b
   const items = plan.launch.map(({ dayExerciseIndex, sets, group }) => ({ dayExerciseIndex, sets, ...(group ? { group } : {}) }))
   return { items, ...(plan.record ? { compression: plan.record } : {}), ...(choice.proposals.length ? { proposals: choice.proposals } : {}) }
 }
+
+// Today's version groups exercises into a superset or circuit: two or more kept exercises share a block.
+export function mergesSupersets(plan: NextSessionRecommendation | null): boolean {
+  return !!plan?.compression.blocks.some((block) => block.group && block.items.filter((item) => item.sets > 0).length > 1)
+}

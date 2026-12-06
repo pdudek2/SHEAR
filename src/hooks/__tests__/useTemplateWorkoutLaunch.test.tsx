@@ -14,6 +14,11 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  setActivePlan: vi.fn(),
+}))
+
+vi.mock('../../store/profileStore', () => ({
+  useProfileStore: { getState: () => ({ setActivePlan: mocks.setActivePlan }) },
 }))
 
 vi.mock('../../store/workoutStore', () => ({
@@ -107,6 +112,7 @@ describe('useTemplateWorkoutLaunch', () => {
     mocks.navigate.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.toastError.mockReset()
+    mocks.setActivePlan.mockReset()
   })
 
   it('moves from idle through pending to one hydration and navigation', async () => {
@@ -127,8 +133,12 @@ describe('useTemplateWorkoutLaunch', () => {
       errorMessage: null,
     })
     expect(result.current.launchingTemplateId).toBe(template.id)
+    expect(mocks.setActivePlan).not.toHaveBeenCalled()
 
     await act(async () => launch.resolve(workout))
+
+    // Only the confirmed start makes the plan active and ends the chosen day, stamped with the session's start.
+    expect(mocks.setActivePlan).toHaveBeenCalledExactlyOnceWith('user-1', { templateId: template.id, dayId: null, setAt: workout.startedAt })
 
     expect(mocks.hydrateFromDoc).toHaveBeenCalledTimes(1)
     expect(mocks.hydrateFromDoc).toHaveBeenCalledWith(workout)
@@ -230,6 +240,7 @@ describe('useTemplateWorkoutLaunch', () => {
       errorMessage: 'Could not start the plan.',
     })
     expect(result.current.launchingTemplateId).toBeNull()
+    expect(mocks.setActivePlan).not.toHaveBeenCalled()
   })
 
   it('retries the same template, day index and replace flag', async () => {

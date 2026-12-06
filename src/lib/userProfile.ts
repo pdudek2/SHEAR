@@ -1,5 +1,6 @@
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
 import { db } from './firebase'
+import type { ActivePlan } from '../shared/activePlan'
 
 export type PrimaryGoal = 'strength' | 'hypertrophy' | 'endurance' | 'weight_loss'
 export type Units = 'kg' | 'lbs'
@@ -10,6 +11,7 @@ export interface UserProfile {
   primaryGoal: PrimaryGoal
   units: Units
   createdAt: number
+  activePlan?: ActivePlan
 }
 
 export async function getProfile(uid: string): Promise<UserProfile | null> {
@@ -40,8 +42,14 @@ async function bounded(write: Promise<void>): Promise<void> {
   }
 }
 
+// Merged, so a profile another device already has keeps its active plan.
 export async function saveProfile(uid: string, profile: UserProfile): Promise<void> {
-  await bounded(setDoc(doc(db, 'users', uid), profile))
+  await bounded(setDoc(doc(db, 'users', uid), profile, { merge: true }))
+}
+
+// A preference, not session data: queued while offline and not awaited by the screen.
+export function saveActivePlan(uid: string, activePlan: ActivePlan): Promise<void> {
+  return updateDoc(doc(db, 'users', uid), { activePlan })
 }
 
 export async function updateProfile(

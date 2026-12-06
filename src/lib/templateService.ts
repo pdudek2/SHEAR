@@ -11,7 +11,7 @@ import type { ActiveWorkout, ExerciseSource } from '../store/workoutStore'
 import { db } from './firebase'
 import { callAuthedApi } from './authedApi'
 import { templateFingerprint, type EditableTemplate } from '../shared/templateFingerprint'
-import { planDayId } from '../shared/planDay'
+import { planDayId, planDayName } from '../shared/planDay'
 import { createSessionId } from './sessionIdentity'
 import { templateStartWeight } from '../shared/workoutDisplay'
 import { confirmedQuery } from './confirmedQuery'
@@ -113,9 +113,7 @@ export function buildActiveWorkoutFromTemplate(
 ): ActiveWorkout {
   const resolvedIndex = template.days[dayIndex] ? dayIndex : 0
   const day = template.days[resolvedIndex]
-  const label = day?.name?.trim()
-    ? day.name.trim()
-    : template.name.trim()
+  const label = planDayName(template, resolvedIndex)
 
   return {
     sessionId: createSessionId(),

@@ -129,7 +129,8 @@ test.describe('First plan from Train', () => {
     await expect(page).toHaveURL('/templates/new')
     await page.locator('button[type="submit"]:visible').filter({ hasText: 'Save plan' }).click()
     await expect(page).toHaveURL('/dashboard', { timeout: 20_000 })
-    const start = page.getByRole('button', { name: 'Start Legs' })
+    // A one-day plan shows one name, the plan's.
+    const start = page.getByRole('button', { name: 'Start Pasted plan' })
     await expect(start).toBeVisible({ timeout: 15_000 })
 
     await start.click()

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { getProfile, type UserProfile } from '../lib/userProfile'
+import { getProfile, saveActivePlan, type UserProfile } from '../lib/userProfile'
+import { newerActivePlan, type ActivePlan } from '../shared/activePlan'
 
 export type ProfileStatus = 'loading' | 'ready' | 'missing' | 'error'
 
@@ -9,6 +10,7 @@ interface ProfileState {
   status: ProfileStatus
   loadProfile: (uid: string) => Promise<void>
   setProfile: (uid: string, profile: UserProfile) => void
+  setActivePlan: (uid: string, activePlan: ActivePlan) => void
   resetProfile: () => void
 }
 
@@ -34,6 +36,14 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
   setProfile: (uid, profile) => {
     profileRequestVersion += 1
     set({ profileUid: uid, profile, status: 'ready' })
+  },
+  // Shown at once and saved behind it; a failed save keeps the choice on screen.
+  setActivePlan: (uid, activePlan) => {
+    const { profile, profileUid } = get()
+    const current = profileUid === uid ? profile?.activePlan : undefined
+    if (newerActivePlan(current, activePlan) !== activePlan) return
+    if (profile && profileUid === uid) set({ profile: { ...profile, activePlan } })
+    void saveActivePlan(uid, activePlan).catch((error: unknown) => console.error('[profileStore] active plan not saved', error))
   },
   resetProfile: () => {
     profileRequestVersion += 1

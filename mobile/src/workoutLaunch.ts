@@ -2,7 +2,7 @@ import { createLocalId, parseSessionDocument, type ActiveWorkout, type ExerciseS
 import { templateStartWeight } from '../../src/shared/workoutDisplay'
 import type { TemplateLaunch } from '../../src/shared/nextSessionRecommendation'
 import { isValidLaunchList } from '../../src/shared/compressionRecord'
-import { planDayId } from '../../src/shared/planDay'
+import { planDayId, planDayName } from '../../src/shared/planDay'
 
 export interface TemplateExercise {
   exerciseId: string
@@ -99,7 +99,7 @@ export function buildTemplateSession(template: WorkoutTemplate, dayIndex: number
   const items = launch?.items.map((item) => ({ exercise: day.exercises[item.dayExerciseIndex]!, sets: item.sets, weight: item.weight as number | undefined, reps: item.reps as number | undefined, group: item.group }))
     ?? day.exercises.map((exercise) => ({ exercise, sets: exercise.sets, weight: undefined, reps: undefined, group: undefined }))
   return {
-    sessionId, sessionRevision: revision, startedAt, templateId: template.id, planDayId: planDayId(day, dayIndex), label: day.name || template.name,
+    sessionId, sessionRevision: revision, startedAt, templateId: template.id, planDayId: planDayId(day, dayIndex), label: planDayName(template, dayIndex),
     ...(launch?.compression ? { compression: launch.compression } : {}),
     ...(launch?.proposals ? { proposals: launch.proposals } : {}),
     exercises: items.map(({ exercise, sets, weight, reps, group }) => {

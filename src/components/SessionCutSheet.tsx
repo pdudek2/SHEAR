@@ -21,7 +21,7 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
 }) {
   const [now, setNow] = useState(() => Date.now())
   const [pick, setPick] = useState<CutPick>(null)
-  const [straight, setStraight] = useState(false)
+  const [straight, setStraight] = useState(true)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000)
     return () => window.clearInterval(timer)
@@ -39,7 +39,9 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
   const plan = choice.leftMin !== null && !passed ? planCut(session, choice, now, userExercises) : null
   const shorter = LEFT.filter((left) => left < remaining)
   const clockAt = finishByClock(pick, now, base.result.fullEstimateSec)
-  const grouped = plan?.groups.some((group, index) => group && group !== session.exercises[index]?.group) ?? false
+  // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
+  const merged = choice.leftMin !== null && !passed ? planCut(session, { ...choice, straight: false }, now, userExercises) : null
+  const canMerge = merged?.groups.some((group, index) => group && group !== session.exercises[index]?.group) ?? false
 
   const apply = () => {
     const time = Date.now()
@@ -74,10 +76,10 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
 
         {plan?.changed && plan.openAfter > 0 && <CutPreview session={session} plan={plan} />}
 
-        {plan?.changed && (grouped || straight) && (
+        {canMerge && (
           <label className="train-time-switch">
-            <span>Without supersets</span>
-            <input type="checkbox" role="switch" checked={straight} onChange={(event) => setStraight(event.target.checked)} />
+            <span>Supersets</span>
+            <input type="checkbox" role="switch" checked={!straight} onChange={(event) => setStraight(!event.target.checked)} />
           </label>
         )}
 

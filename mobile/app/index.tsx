@@ -651,7 +651,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
       if (best && best.weight > 0) editing.prefillWeights(replaced, best.weight)
     }).catch(() => undefined)
   }
-  const picker = picking && <ExercisePicker userExercises={catalog.state} recent={quickPicks} onRetryUserExercises={catalog.retry} onClose={() => onPicking(false)}
+  const picker = picking && <ExercisePicker userExercises={catalog.state} recent={quickPicks} onRetryUserExercises={catalog.retry} onClose={() => onPicking(false)} createFor={uid}
     onSelect={(id, name, source) => {
       onPicking(false)
       addAndPrefill(id, name, source)

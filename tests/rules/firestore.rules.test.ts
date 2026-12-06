@@ -540,6 +540,30 @@ describe('users rules', () => {
       weeklyGoal: 99,
     }))
   })
+
+  it('keeps the active plan through an older client’s profile save and never lets an older choice replace a newer one', async () => {
+    const db = testEnv.authenticatedContext('alice').firestore()
+    const ref = doc(db, 'users', 'alice')
+    const chosen = { templateId: 'plan-a', dayId: 'day-2', setAt: 2_000 }
+
+    await assertSucceeds(setDoc(ref, { ...validProfile(), activePlan: chosen }))
+    // Older JS edits the profile with only its own fields.
+    await assertSucceeds(updateDoc(ref, { displayName: 'Pat', weeklyGoal: 4, primaryGoal: 'strength', units: 'lbs' }))
+    expect((await getDoc(ref)).data()?.activePlan).toEqual(chosen)
+    // Today's onboarding write merges, so it keeps the field too.
+    await assertSucceeds(setDoc(ref, validProfile(), { merge: true }))
+    expect((await getDoc(ref)).data()?.activePlan).toEqual(chosen)
+
+    await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: null, setAt: 1_999 } }))
+    await assertSucceeds(updateDoc(ref, { activePlan: { ...chosen, dayId: null } }))
+    await assertSucceeds(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: null, setAt: 3_000 } }))
+    await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: 'bad id', setAt: 4_000 } }))
+    await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', setAt: 4_000 } }))
+    await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: null, setAt: 4_000, extra: true } }))
+    // Older onboarding JS replaces the document; rules cannot add the field back, so the save passes without it.
+    await assertSucceeds(setDoc(ref, validProfile()))
+    expect((await getDoc(ref)).data()?.activePlan).toBeUndefined()
+  })
 })
 
 function validWorkout(userId: string) {

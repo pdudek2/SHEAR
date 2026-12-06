@@ -36,7 +36,11 @@ test('uses local Monday/day boundaries and caps duration', () => {
 })
 
 test('validates owner/profile fields and converts only display volume', () => {
-  assert.deepEqual(parseHomeProfile('owner', { userId: 'owner', displayName: '  Athlete ', weeklyGoal: 3, units: 'lbs' }), { displayName: 'Athlete', weeklyGoal: 3, units: 'lbs' })
+  assert.deepEqual(parseHomeProfile('owner', { userId: 'owner', displayName: '  Athlete ', weeklyGoal: 3, units: 'lbs' }), { displayName: 'Athlete', weeklyGoal: 3, units: 'lbs', activePlan: null })
+  const activePlan = { templateId: 'plan-a', dayId: 'day-2', setAt: 5 }
+  assert.deepEqual(parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 3, units: 'kg', activePlan }).activePlan, activePlan)
+  // A malformed choice reads as none instead of breaking Home.
+  assert.equal(parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 3, units: 'kg', activePlan: { templateId: 'plan-a' } }).activePlan, null)
   assert.throws(() => parseHomeProfile('owner', { userId: 'foreign', displayName: 'Other', weeklyGoal: 3, units: 'kg' }))
   assert.throws(() => parseHomeProfile('owner', undefined))
   assert.throws(() => parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 0, units: 'kg' }))

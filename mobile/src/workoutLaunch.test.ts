@@ -36,6 +36,7 @@ function harness(storage = new MemoryStorage()) {
   const journal = new LaunchJournal(storage)
   const states: LaunchState[] = []
   const results: LaunchResult[] = []
+  const started: ActiveWorkout[] = []
   let remote: ActiveWorkout | null = null
   let ids = 0
   let claimCalls = 0
@@ -61,11 +62,12 @@ function harness(storage = new MemoryStorage()) {
       if (failClaim === 'after') { readOffline = true; throw new Error('ack lost') }
       return result
     },
+    started: (_uid, session) => { started.push(session) },
     createId: () => `id-${++ids}`, now: () => 100,
   }
   const controller = () => new WorkoutLaunchController('owner', journal, port,
     (state) => states.push(state), (result) => results.push(result))
-  return { journal, states, results, controller, port,
+  return { journal, states, results, started, controller, port,
     get remote() { return remote }, set remote(value: ActiveWorkout | null) { remote = value },
     get ids() { return ids }, get claimCalls() { return claimCalls },
     set failClaim(value: typeof failClaim) { failClaim = value }, set readOffline(value: boolean) { readOffline = value },
@@ -171,6 +173,34 @@ test('shared plan launch retains the exact selected day and candidate through re
   assert.equal(h.results.at(-1)?.session.sessionId, pending?.candidate.sessionId)
   assert.equal(h.results.at(-1)?.session.label, 'Pull')
   assert.deepEqual(h.results.at(-1)?.session.exercises.map((exercise) => exercise.exerciseSource), ['global', 'user'])
+})
+
+test('a plan becomes active only once its start is confirmed, also when recovery confirms it after a restart', async () => {
+  const h = harness()
+  const first = h.controller()
+  await first.load()
+  const plan = template()
+  h.failClaim = 'after'
+  await first.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan }, () => true)
+  assert.equal(h.states.at(-1)?.status, 'retry')
+  assert.equal(h.started.length, 0)
+  first.dispose()
+
+  h.readOffline = false
+  h.failClaim = 'none'
+  const restarted = h.controller()
+  await restarted.load()
+  assert.equal(h.started.length, 1)
+  assert.equal(h.started[0]?.templateId, plan.id)
+  assert.equal(h.started[0]?.startedAt, 100)
+  assert.equal(h.results.length, 1)
+
+  const offline = harness()
+  const controller = offline.controller()
+  await controller.load()
+  offline.failClaim = 'before'
+  await controller.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan }, () => true)
+  assert.equal(offline.started.length, 0)
 })
 
 test('a late launch result opens a workout only on the initiating route', () => {

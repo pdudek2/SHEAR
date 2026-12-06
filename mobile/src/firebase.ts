@@ -1,5 +1,6 @@
 import type { StepSession } from '../../src/shared/workoutMoments'
 import type { LaunchAttempt } from './launchJournal'
+import type { ActivePlan } from '../../src/shared/activePlan'
 import { ReplacementRejectedError } from './workoutLaunchController'
 import { getApp, getApps, initializeApp, type FirebaseApp } from '@react-native-firebase/app'
 import {
@@ -25,6 +26,7 @@ import {
   onSnapshot,
   runTransaction,
   setDoc,
+  updateDoc,
   type QuerySnapshot,
 } from '@react-native-firebase/firestore'
 import Constants from 'expo-constants'
@@ -278,6 +280,13 @@ export async function saveProfile(uid: string, input: ProfileFields): Promise<vo
       update: fields => { transaction.update(reference, fields) },
     }, uid, input)
   }, { maxAttempts: 1 })
+}
+
+// A preference, not session data: queued while offline and not awaited by the screen.
+export async function saveActivePlan(uid: string, activePlan: ActivePlan): Promise<void> {
+  const { auth, firestore } = await getServices()
+  if (auth.currentUser?.uid !== uid) throw new Error('The signed-in account changed.')
+  await updateDoc(doc(firestore, 'users', uid), { activePlan })
 }
 
 export async function createProfile(uid: string, input: ProfileFields): Promise<Units> {

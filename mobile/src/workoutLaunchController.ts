@@ -17,6 +17,8 @@ export interface LaunchPort {
   claim(uid: string, candidate: ActiveWorkout): Promise<LaunchResult>
   readTemplate(uid: string, id: string): Promise<WorkoutTemplate | null>
   readBest(uid: string, id: string, source: ExerciseSource): Promise<BestSet | null>
+  // A confirmed start or a found session; repeated on recovery, so it must be idempotent.
+  started(uid: string, session: ActiveWorkout): void
   createId(): string
   now(): number
 }
@@ -207,6 +209,7 @@ export class WorkoutLaunchController {
 
   private async confirm(result: LaunchResult): Promise<void> {
     if (this.disposed || !this.attempt) return
+    this.port.started(this.uid, result.session)
     let cleared: boolean | null = null
     try { cleared = await this.journal.clearIfMatches(this.uid, this.attempt.candidate.sessionId) }
     catch { /* Keep the candidate durable for closure recovery. */ }

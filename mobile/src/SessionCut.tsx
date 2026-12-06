@@ -23,7 +23,7 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
 }) {
   const [now, setNow] = useState(() => Date.now())
   const [pick, setPick] = useState<CutPick>(null)
-  const [straight, setStraight] = useState(false)
+  const [straight, setStraight] = useState(true)
   // Own exercises need their muscles for roles and pairs, as on web and the dashboard.
   const [userExercises, setUserExercises] = useState<{ uid: string; meta: Map<string, ExerciseMeta> } | null>(null)
   const hasCustom = session.exercises.some((exercise) => exercise.exerciseSource === 'user')
@@ -51,7 +51,9 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
   const plan = choice.leftMin !== null && !passed ? planCut(session, choice, now, meta) : null
   const shorter = LEFT.filter((left) => left < remaining)
   const clockAt = finishByClock(pick, now, base.result.fullEstimateSec)
-  const grouped = plan?.groups.some((group, index) => group && group !== session.exercises[index]?.group) ?? false
+  // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
+  const merged = choice.leftMin !== null && !passed ? planCut(session, { ...choice, straight: false }, now, meta) : null
+  const canMerge = merged?.groups.some((group, index) => group && group !== session.exercises[index]?.group) ?? false
   const apply = () => {
     const time = Date.now()
     // A finish time that ran out since the preview would cut every open set; show that instead.
@@ -71,9 +73,9 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
 
     {plan?.changed && plan.openAfter > 0 && <CutPreview session={session} plan={plan} />}
 
-    {plan?.changed && (grouped || straight) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: straight }} accessibilityLabel="Without supersets" onPress={() => setStraight(!straight)} style={styles.switchRow}>
-      <Text style={styles.switchText}>Without supersets</Text>
-      <View style={[styles.track, straight && styles.trackOn]}><View style={[styles.thumb, straight && styles.thumbOn]} /></View>
+    {canMerge && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !straight }} accessibilityLabel="Supersets" onPress={() => setStraight(!straight)} style={styles.switchRow}>
+      <Text style={styles.switchText}>Supersets</Text>
+      <View style={[styles.track, !straight && styles.trackOn]}><View style={[styles.thumb, !straight && styles.thumbOn]} /></View>
     </Pressable>}
 
     <View accessibilityRole="radiogroup" accessibilityLabel="Time left" style={styles.time}>

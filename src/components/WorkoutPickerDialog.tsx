@@ -3,6 +3,7 @@ import { Check, X } from 'lucide-react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import type { WorkoutTemplate } from '../lib/templateService'
 import { exerciseSummary } from '../shared/workoutDisplay'
+import { planDayName } from '../shared/planDay'
 
 export interface WorkoutSelectionKey {
   templateId: string
@@ -28,7 +29,8 @@ export default function WorkoutPickerDialog({
   const dialogRef = useRef<HTMLDivElement>(null)
   const initialFocusRef = useRef<HTMLButtonElement>(null)
   useDialogA11y({ containerRef: dialogRef, onClose: onCancel, initialFocusRef })
-  const draftDay = draft ? templates.find((template) => template.id === draft.templateId)?.days[draft.dayIndex] : undefined
+  const draftPlan = draft ? templates.find((template) => template.id === draft.templateId) : undefined
+  const draftName = draft && draftPlan?.days[draft.dayIndex] ? planDayName(draftPlan, draft.dayIndex) : null
 
   return (
     <div className="workout-picker-overlay" role="presentation">
@@ -48,27 +50,27 @@ export default function WorkoutPickerDialog({
 
         <div className="workout-picker-plans">
           {templates.map((template) => (
-            <section key={template.id} className="workout-picker-plan" aria-labelledby={`workout-picker-plan-${template.id}`}>
-              <h3 id={`workout-picker-plan-${template.id}`}>{template.name}</h3>
+            <section key={template.id} className="workout-picker-plan" aria-label={template.name}>
+              {template.days.length > 1 && <h3>{template.name}</h3>}
               <div className="workout-picker-days">
                 {template.days.map((day, dayIndex) => {
                   const launchable = day.exercises.length > 0
                   const chosen = draft?.templateId === template.id && draft.dayIndex === dayIndex
+                  const name = planDayName(template, dayIndex)
+                  const label = template.days.length === 1 ? name : `${name} from plan ${template.name}`
                   return (
                     <button
                       key={`${template.id}:${dayIndex}`}
                       ref={chosen ? initialFocusRef : undefined}
                       type="button"
                       className="workout-picker-day"
-                      aria-label={launchable
-                        ? `Select ${day.name} from plan ${template.name}`
-                        : `${day.name} from plan ${template.name}, no exercises`}
+                      aria-label={launchable ? `Select ${label}` : `${label}, no exercises`}
                       aria-pressed={launchable ? chosen : undefined}
                       disabled={!launchable}
                       onClick={() => setDraft({ templateId: template.id, dayIndex })}
                     >
                       <span>
-                        <strong>{day.name}</strong>
+                        <strong>{name}</strong>
                         <small>{launchable ? exerciseSummary(day.exercises.map((exercise) => exercise.name)) : 'No exercises'}</small>
                       </span>
                       {chosen && <Check size={16} aria-hidden="true" />}
@@ -97,7 +99,7 @@ export default function WorkoutPickerDialog({
             disabled={!draft}
             onClick={() => draft && onChoose(draft)}
           >
-            {draftDay ? `Choose ${draftDay.name}` : 'Choose workout'}
+            {draftName ? `Choose ${draftName}` : 'Choose workout'}
           </button>
         </footer>
       </div>
