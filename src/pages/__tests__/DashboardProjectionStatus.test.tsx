@@ -147,10 +147,11 @@ vi.mock('framer-motion', () => ({
   useDragControls: () => ({ start: () => undefined }),
   MotionConfig: ({ children }: { children?: ReactNode }) => <>{children}</>,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  motion: new Proxy({}, {
-    get: (_target, tag: string | symbol) => {
+  // One component per tag, as in the library: a new one on each access would remount the element on every render.
+  motion: new Proxy({} as Record<string, unknown>, {
+    get: (made, tag: string | symbol) => {
       if (typeof tag !== 'string') return undefined
-      return ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
+      return made[tag] ??= ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
         for (const key of Object.keys(props)) if (/^(initial|animate|exit|transition|layout|while|drag|onDrag)/.test(key)) delete props[key]
         return createElement(tag, props, children)
       }
