@@ -14,12 +14,12 @@ import { KeyboardLift } from './KeyboardLift'
 import { forgetReads } from './scopedRead'
 
 const initial: ExerciseInput = { name: '', category: 'chest', equipment: 'barbell', muscles: [] }
-export default function ExerciseForm({ uid, exercise, initialName, onClose, onSaved }: {
-  uid: string; exercise: Exercise | null; initialName?: string; onClose: () => void
+export default function ExerciseForm({ uid, exercise, initialName, initialCategory, onClose, onSaved }: {
+  uid: string; exercise: Exercise | null; initialName?: string; initialCategory?: ExerciseInput['category']; onClose: () => void
   // A confirmed create passes the new exercise; a reload after a conflict passes nothing.
   onSaved: (created?: { id: string; name: string }) => void
 }) {
-  const baseline = useRef<ExerciseInput>(exercise ?? { ...initial, name: initialName ?? '' })
+  const baseline = useRef<ExerciseInput>(exercise ?? { ...initial, name: initialName ?? '', category: initialCategory ?? initial.category })
   const [input, setInput] = useState<ExerciseInput>(baseline.current)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

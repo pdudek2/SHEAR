@@ -127,7 +127,7 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
         </Pressable>
       </KeyboardLift>}
       {/* The form opens over the search; a new exercise comes back chosen (ticked when choosing several). */}
-      {createFor && creating !== null && <ExerciseForm uid={createFor} exercise={null} initialName={creating} onClose={() => setCreating(null)} onSaved={(created) => {
+      {createFor && creating !== null && <ExerciseForm uid={createFor} exercise={null} initialName={creating} initialCategory={category === 'all' ? undefined : category} onClose={() => setCreating(null)} onSaved={(created) => {
         setCreating(null)
         onRetryUserExercises()
         if (!created) return

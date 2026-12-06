@@ -659,7 +659,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
   const replacingCategory = replacing && (replacing.exerciseSource === 'global' ? exerciseCatalog.find(({ id }) => id === replacing.exerciseId)
     : catalog.state.status === 'ready' ? catalog.state.data.find(({ id }) => id === replacing.exerciseId) : undefined)?.category
   const replacePicker = replacing && <ExercisePicker key={replacing.clientId} title={`Replace ${replacing.name}`} initialCategory={replacingCategory ?? undefined}
-    userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => onReplacing(null)}
+    userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => onReplacing(null)} createFor={uid}
     onSelect={(id, name, source) => {
       onReplacing(null)
       replaceAndPrefill(replacing, id, name, source)

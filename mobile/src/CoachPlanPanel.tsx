@@ -85,7 +85,7 @@ export default function CoachPlanPanel({ uid, controller, top, bottom, bottomIns
     {plan && selected && <View style={s.section}>
       <Text style={s.label}>Plan preview</Text><Text accessibilityRole="header" style={s.heading}>{plan.name}</Text><Text style={s.muted}>{plan.summary}</Text>
       {result.context.status === 'limited' && <Text style={s.muted}>Plan was created with some data unavailable: {result.context.unavailableSources.join(', ')}.</Text>}
-      <View style={s.chips}>{plan.days.map((item,index) => <Chip key={index} active={day === index} onPress={() => setDay(index)}>{item.name}</Chip>)}</View>
+      {plan.days.length > 1 && <View style={s.chips}>{plan.days.map((item,index) => <Chip key={index} active={day === index} onPress={() => setDay(index)}>{item.name}</Chip>)}</View>}
       <View style={s.table}>
         <View style={s.tableRow}><Text style={[s.label,s.name]}>Exercise</Text><Text style={[s.label,s.reps]}>Sets × reps</Text><Text style={[s.label,s.weight]}>Start</Text></View>
         {selected.exercises.map(exercise => <View key={`${exercise.exerciseSource}:${exercise.exerciseId}`} style={s.tableRow}><View style={s.name}><Text style={s.exercise}>{exercise.name}</Text><Text style={s.source}>{exercise.exerciseSource === 'user' ? 'My exercise' : 'Shared library'}</Text></View><Text style={[s.exercise,s.reps]}>{exercise.sets} × {exercise.targetReps}</Text><Text style={[s.muted,s.weight]}>{exercise.targetWeight > 0 ? `${kgToDisplayWeight(exercise.targetWeight,units)} ${units}` : 'Auto'}</Text></View>)}

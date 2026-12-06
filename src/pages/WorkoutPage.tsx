@@ -1431,6 +1431,7 @@ export default function WorkoutPage() {
         onClose={() => setReplacingClientId(null)}
         userExercisesState={userExercisesState}
         onRetryUserExercises={retryUserExercises}
+        onCreate={createExercise}
       />
 
       <AnimatePresence>
