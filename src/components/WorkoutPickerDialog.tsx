@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Check, X } from 'lucide-react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import type { WorkoutTemplate } from '../lib/templateService'
@@ -25,12 +25,9 @@ export default function WorkoutPickerDialog({
   onCancel,
   onEdit,
 }: WorkoutPickerDialogProps) {
-  const [draft, setDraft] = useState<WorkoutSelectionKey | null>(selected)
   const dialogRef = useRef<HTMLDivElement>(null)
   const initialFocusRef = useRef<HTMLButtonElement>(null)
   useDialogA11y({ containerRef: dialogRef, onClose: onCancel, initialFocusRef })
-  const draftPlan = draft ? templates.find((template) => template.id === draft.templateId) : undefined
-  const draftName = draft && draftPlan?.days[draft.dayIndex] ? planDayName(draftPlan, draft.dayIndex) : null
 
   return (
     <div className="workout-picker-overlay" role="presentation">
@@ -55,7 +52,7 @@ export default function WorkoutPickerDialog({
               <div className="workout-picker-days">
                 {template.days.map((day, dayIndex) => {
                   const launchable = day.exercises.length > 0
-                  const chosen = draft?.templateId === template.id && draft.dayIndex === dayIndex
+                  const chosen = selected?.templateId === template.id && selected.dayIndex === dayIndex
                   const name = planDayName(template, dayIndex)
                   const label = template.days.length === 1 ? name : `${name} from plan ${template.name}`
                   return (
@@ -67,7 +64,7 @@ export default function WorkoutPickerDialog({
                       aria-label={launchable ? `Select ${label}` : `${label}, no exercises`}
                       aria-pressed={launchable ? chosen : undefined}
                       disabled={!launchable}
-                      onClick={() => setDraft({ templateId: template.id, dayIndex })}
+                      onClick={() => onChoose({ templateId: template.id, dayIndex })}
                     >
                       <span>
                         <strong>{name}</strong>
@@ -91,17 +88,6 @@ export default function WorkoutPickerDialog({
             </section>
           ))}
         </div>
-
-        <footer className="workout-picker-actions">
-          <button
-            type="button"
-            className="dialog-action"
-            disabled={!draft}
-            onClick={() => draft && onChoose(draft)}
-          >
-            {draftName ? `Choose ${draftName}` : 'Choose workout'}
-          </button>
-        </footer>
       </div>
     </div>
   )
