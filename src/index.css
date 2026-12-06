@@ -8667,6 +8667,59 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   text-decoration-color: color-mix(in srgb, var(--muted-soft) 60%, transparent);
 }
 
+/* The one time control: the same row on Train and in the session. */
+.time-control {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 2.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-control > svg {
+  flex: none;
+}
+
+.time-control-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.time-control-value strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.time-control-action {
+  flex: none;
+  min-height: 2.75rem;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.time-control-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.workout-session-top .time-control {
+  width: calc(100% - 2rem);
+  margin: 0.25rem 1rem 0.5rem;
+  padding: 0 0.875rem;
+  border-radius: 0.75rem;
+  background: var(--surface-muted);
+}
+
+@media (min-width: 1024px) {
+  .workout-session-top .time-control {
+    width: 100%;
+    margin-inline: 0;
+  }
+}
+
 .train-links {
   display: flex;
   flex-wrap: wrap;

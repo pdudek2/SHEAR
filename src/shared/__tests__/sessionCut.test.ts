@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { exercises as catalogue } from '../../../data/exercises'
 import { exerciseRoles, sessionPace } from '../compression'
 import { isShortened, parseCompressionRecord, type CompressionRecord } from '../compressionRecord'
-import { applyCut, cutRest, finishByClock, planCut, type CutChoice, type CutPlan } from '../sessionCut'
+import { applyCut, cutRest, finishByClock, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
 import { buildNextSessionRecommendation } from '../nextSessionRecommendation'
 
 const T0 = 1_800_000_000_000
@@ -265,5 +265,12 @@ describe('finishByClock', () => {
     expect(finishByClock(null, now, 53 * 60)).toBe(Date.UTC(2026, 10, 17, 18, 55))
     expect(finishByClock({ kind: 'left', min: 15 }, now, 53 * 60)).toBe(Date.UTC(2026, 10, 17, 18, 15))
     expect(finishByClock({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 40) }, now, 53 * 60)).toBe(Date.UTC(2026, 10, 17, 18, 40))
+  })
+
+  it('turns a pick into the minutes it leaves, with one minute left for a finish time that has passed', () => {
+    expect(pickBudget(null, now)).toBeNull()
+    expect(pickBudget({ kind: 'left', min: 20 }, now)).toBe(20)
+    expect(pickBudget({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 40) }, now)).toBe(38)
+    expect(pickBudget({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 0) }, now)).toBe(1)
   })
 })

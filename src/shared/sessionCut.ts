@@ -140,7 +140,14 @@ function cutRecord(session: CutSession, plan: CutPlan, leftMin: number, clock: b
 
 // Finish times move on a 5-minute grid.
 export const CUT_STEP_MS = 5 * 60_000
+// The minutes offered before a start and in a session; only those shorter than the work left are shown.
+export const CUT_LEFT_MIN = [30, 20, 15, 10] as const
 export type CutPick = { kind: 'left'; min: number } | { kind: 'clock'; at: number } | null
+
+// Minutes the pick leaves from `now`; a finish time already passed still leaves one minute to fail on.
+export const pickBudget = (pick: CutPick, now: number): number | null => (
+  pick === null ? null : pick.kind === 'left' ? pick.min : Math.max(1, Math.floor((pick.at - now) / 60_000))
+)
 
 // "Finish by" follows the pick: the chosen time, the end of the chosen minutes, or the end of the full workout.
 export function finishByClock(pick: CutPick, now: number, fullEstimateSec: number): number {
