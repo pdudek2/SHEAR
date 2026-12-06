@@ -366,6 +366,8 @@ export default function DashboardPage() {
   }, [user, profile, freshPlans, dashboardReady, profileChecked, freshWorkoutsUid, snapshotWorkouts, setActivePlan])
 
   const hasActiveSession = active !== null
+  // A workout started on another device closes the Shorten sheet; it must not come back when that workout ends.
+  if (timeOpen && hasActiveSession) setTimeOpen(false)
   const handleReadinessStateChange = useCallback((state: DataState<ReadinessEntry | null>) => {
     setReadinessResource({ uid: user?.uid ?? null, state })
   }, [user?.uid])

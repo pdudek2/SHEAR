@@ -1288,6 +1288,13 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
     expect(screen.queryByText('Doesn’t fit in 30 min.')).not.toBeInTheDocument()
     expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
+
+    // A workout started on another device closes the sheet, and its end does not bring the sheet back.
+    act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'elsewhere', startedAt: Date.now(), exercises: [] }))
+    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    act(() => useWorkoutStore.setState({ active: null }))
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
   })
 
   it('keeps Train as it was while a started plan hands over to the session page', async () => {
