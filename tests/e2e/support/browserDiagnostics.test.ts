@@ -45,6 +45,16 @@ describe('browser diagnostics classification', () => {
     expect(isBlockingRequestFailure('script', 'net::ERR_ABORTED', writeChannelUrl, true)).toBe(true)
   })
 
+  it('ignores an aborted write back channel at any time, but never an aborted write forward channel outside navigation', () => {
+    const backChannel = 'http://127.0.0.1:8080/google.firestore.v1.Firestore/Write/channel?VER=8&database=x&RID=rpc&SID=s&AID=0&CI=0&TYPE=xmlhttp&t=1'
+    const forwardChannel = 'http://127.0.0.1:8080/google.firestore.v1.Firestore/Write/channel?VER=8&database=x&RID=67033&AID=2&t=1'
+
+    expect(isBlockingRequestFailure('xhr', 'net::ERR_ABORTED', backChannel)).toBe(false)
+    expect(isBlockingRequestFailure('xhr', 'net::ERR_FAILED', backChannel)).toBe(true)
+    expect(isBlockingRequestFailure('xhr', 'net::ERR_ABORTED', forwardChannel)).toBe(true)
+    expect(isBlockingRequestFailure('xhr', 'net::ERR_ABORTED', forwardChannel, true)).toBe(false)
+  })
+
   it('ignores aborted local Vite source modules only during intentional navigation or teardown', () => {
     const viteModuleUrl = 'http://localhost:5174/src/components/ReadinessWidget.tsx'
 

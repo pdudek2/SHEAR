@@ -33,6 +33,12 @@ export function isBlockingRequestFailure(
     && (resourceType === 'fetch' || resourceType === 'xhr')
     && /^http:\/\/127\.0\.0\.1:8080\/google\.firestore\.v1\.Firestore\/Listen\/channel\?/.test(url)
   ) return false
+  // A write channel's back channel (RID=rpc) only carries server responses; WebChannel aborts its first one itself.
+  if (
+    errorText === 'net::ERR_ABORTED'
+    && (resourceType === 'fetch' || resourceType === 'xhr')
+    && /^http:\/\/127\.0\.0\.1:8080\/google\.firestore\.v1\.Firestore\/Write\/channel\?(?:.*&)?RID=rpc(?:&|$)/.test(url)
+  ) return false
 
   const isEmulatorFirestoreChannel = (resourceType === 'fetch' || resourceType === 'xhr')
     && /^http:\/\/127\.0\.0\.1:8080\/google\.firestore\.v1\.Firestore\/(?:Listen|Write)\/channel\?/.test(url)
