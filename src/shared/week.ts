@@ -1,4 +1,5 @@
 import { planDayIndex } from './planDay'
+import { getCappedWorkoutFinishedAt, hasRecordedDuration } from './sessionDuration'
 
 // Calendar and launch helpers that Home shows the same way on web and native.
 export const WEEK_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
@@ -29,6 +30,43 @@ export function startOfWeek(date: Date): Date {
 export function getWeekDates(now: Date): Date[] {
   const monday = startOfWeek(now)
   return Array.from({ length: 7 }, (_, index) => addLocalDays(monday, index))
+}
+
+interface WeekWorkout { startedAt: number; finishedAt: number; exercises: readonly { sets: readonly unknown[] }[] }
+
+// The week as Train and Progress count it: workouts by the local day they started, Monday to Sunday around `now`.
+// The caller passes the volume because ./progress imports this file.
+export function weekMeasure<W extends WeekWorkout>(workouts: readonly W[], now: Date, volumeOf: (workout: W) => number) {
+  const dates = getWeekDates(now)
+  const start = dates[0]!.getTime()
+  const end = addLocalDays(dates[6]!, 1).getTime()
+  const previousStart = addLocalDays(dates[0]!, -7).getTime()
+  const week = workouts.filter((workout) => workout.startedAt >= start && workout.startedAt < end)
+  const days = dates.map((date, index) => {
+    const dayEnd = addLocalDays(date, 1).getTime()
+    const daily = week.filter((workout) => workout.startedAt >= date.getTime() && workout.startedAt < dayEnd)
+    return {
+      label: WEEK_LABELS[index]!,
+      workouts: daily.length,
+      volume: daily.reduce((sum, workout) => sum + volumeOf(workout), 0),
+      sets: daily.reduce((sum, workout) => sum + workout.exercises.reduce((inner, exercise) => inner + exercise.sets.length, 0), 0),
+      isToday: date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate(),
+    }
+  })
+  // Imported workouts carry no time, so they are left out of the average.
+  const timed = week.filter((workout) => hasRecordedDuration(workout.startedAt, workout.finishedAt))
+  return {
+    workouts: week,
+    done: week.length,
+    previousDone: workouts.filter((workout) => workout.startedAt >= previousStart && workout.startedAt < start).length,
+    days,
+    volume: days.reduce((sum, day) => sum + day.volume, 0),
+    // The day with the most volume; null when nothing was lifted.
+    peakDay: days.reduce<(typeof days)[number] | null>((peak, day) => (day.volume > (peak?.volume ?? 0) ? day : peak), null),
+    averageMinutes: timed.length
+      ? Math.round(timed.reduce((sum, workout) => sum + getCappedWorkoutFinishedAt(workout.startedAt, workout.finishedAt) - workout.startedAt, 0) / timed.length / 60_000)
+      : 0,
+  }
 }
 
 export function formatWeekRange(dates: Date[]): string {
