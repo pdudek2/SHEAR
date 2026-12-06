@@ -9,8 +9,11 @@ import {
 } from 'recharts'
 
 import { Button } from '../components/ui'
+import { WeekTiles } from '../components/WeekTiles'
 import { useAuthStore } from '../store/authStore'
 import { loadProgressData } from '../lib/progressLoadService'
+import { calcVolume, type WorkoutSummary } from '../lib/workoutService'
+import { weekMeasure } from '../shared/week'
 import {
   aggregateStrengthProgression,
   defaultStrengthKey,
@@ -154,6 +157,9 @@ export default function ProgressPage() {
 
 function ProgressContent({ userId }: { userId: string | undefined }) {
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
+  const weeklyGoal = useProfileStore((state) => state.profile?.weeklyGoal ?? 3)
+  // Null until the latest workouts are read, and again when that read fails: no tiles then, not an empty week.
+  const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number } | null>(null)
   const [rangeDays, setRangeDays] = useState(90)
   const [requestedRangeDays, setRequestedRangeDays] = useState(90)
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
@@ -227,6 +233,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         setSessionsError(result.sessions.status === 'error')
         setRecordsError(result.records.status === 'error')
         setFreshnessUncertain(result.freshness === 'uncertain')
+        setRecent(result.recentWorkouts && { workouts: result.recentWorkouts, at: result.fetchedAt })
       })
       .catch((error) => {
         if (cancelled) return
@@ -415,6 +422,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
                 )}
               </div>
               <WeeklyVolumeChart weeks={summary.weeks} trainingWeeks={summary.trainingWeeks} average={summary.averageVolume} units={units} />
+              {recent && <WeekTiles week={weekMeasure(recent.workouts, new Date(recent.at), calcVolume)} goal={weeklyGoal} units={units} />}
             </section>
 
             {summary.muscles.length > 0 && (

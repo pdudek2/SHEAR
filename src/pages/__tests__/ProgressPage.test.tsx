@@ -6,6 +6,7 @@ import { loadProgressData, type ProgressLoadResult } from '../../lib/progressLoa
 import { formatCountChange, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../lib/progressService'
 import ProgressPage, { DarkTooltip } from '../ProgressPage'
 import { useProfileStore } from '../../store/profileStore'
+import type { WorkoutSummary } from '../../lib/workoutService'
 
 const { authUser } = vi.hoisted(() => ({
   authUser: { uid: 'user-1' },
@@ -123,6 +124,7 @@ function successfulLoad(options: {
   freshness?: ProgressLoadResult['freshness']
   fetchedAt?: number
   firstWorkoutAt?: number | null
+  recentWorkouts?: WorkoutSummary[] | null
 } = {}): ProgressLoadResult {
   return {
     sessions: {
@@ -140,6 +142,7 @@ function successfulLoad(options: {
       },
     },
     firstWorkoutAt: options.firstWorkoutAt ?? null,
+    recentWorkouts: options.recentWorkouts === undefined ? [] : options.recentWorkouts,
     freshness: options.freshness ?? 'fresh',
     fetchedAt: options.fetchedAt ?? NOW,
   }
@@ -222,6 +225,33 @@ describe('ProgressPage', () => {
       expect(expected.averageDelta).toBeNull()
       expect(heroText()).not.toContain('vs previous')
     }
+  })
+
+  it('shows this week in Train\'s measure, leaves out tiles without a value and shows none when the latest workouts did not load', async () => {
+    const workout = (id: string, daysAgo: number): WorkoutSummary => ({
+      id, startedAt: NOW - daysAgo * DAY_MS, finishedAt: NOW - daysAgo * DAY_MS + 45 * 60_000, materialized: true,
+      exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight: 100, reps: 5 }, { weight: 100, reps: 5 }, { weight: 100, reps: 5 }] }],
+    })
+    const tiles = () => Array.from(document.querySelectorAll('.progress-week dl > div')).map((tile) => tile.textContent)
+    const sessions = [session('recent', 3)]
+    // NOW is Friday 10 July 2026: one workout on Tuesday, three in the week before.
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: [workout('a', 3), workout('b', 8), workout('c', 9), workout('d', 10)] }))
+    const first = render(<ProgressPage />)
+    const overview = await screen.findByRole('region', { name: 'All exercises' })
+    expect(within(overview).getByRole('heading', { name: 'This week' })).toBeInTheDocument()
+    expect(tiles()).toEqual(['Workouts1 of 3−2 compared with last week', 'Strong dayTue3 sets', 'Average session45 min'])
+    first.unmount()
+
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: [] }))
+    const empty = render(<ProgressPage />)
+    await screen.findByRole('region', { name: 'All exercises' })
+    expect(tiles()).toEqual(['Workouts0 of 3No change compared with last week'])
+    empty.unmount()
+
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: null, freshness: 'uncertain' }))
+    render(<ProgressPage />)
+    await screen.findByRole('region', { name: 'All exercises' })
+    expect(screen.queryByRole('heading', { name: 'This week' })).not.toBeInTheDocument()
   })
 
   it('averages the training week after a break and says so to a screen reader', async () => {
@@ -413,6 +443,7 @@ describe('ProgressPage', () => {
       sessions: { status: 'error', error: sessionsError },
       records: { status: 'error', error: recordsError },
       firstWorkoutAt: null,
+      recentWorkouts: null,
       freshness: 'uncertain',
       fetchedAt: NOW,
     })

@@ -3204,6 +3204,36 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   text-align: right;
 }
 
+.progress-week {
+  margin-top: 1.5rem;
+}
+
+.progress-week dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 0.75rem;
+  margin: 0.5rem 0 0;
+}
+
+.progress-week dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.progress-week dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.progress-week dd:first-of-type {
+  color: var(--text);
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .progress-muscle-list {
   display: grid;
 }
