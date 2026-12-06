@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import SessionCutSheet from '../SessionCutSheet'
 import { TrainTimeControl, TrainTimeSheet } from '../TimeControl'
 import { buildNextSessionRecommendation, type TodayOptions } from '../../shared/nextSessionRecommendation'
 import { CUT_STEP_MS, finishByClock } from '../../shared/sessionCut'
+import type { ActiveWorkout } from '../../store/workoutStore'
 
 const NOW = new Date(2026, 10, 26, 12).getTime()
 const ex = (exerciseId: string, name: string, sets: number, targetReps: number, targetWeight: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps, targetWeight })
@@ -97,5 +99,39 @@ describe('TrainTimeSheet', () => {
     fireEvent.click(fullSets)
     expect(handlers.onFullSets).toHaveBeenCalledWith(true)
     expect(dialog).not.toHaveTextContent(/rough day/i)
+  })
+})
+
+describe('SessionCutSheet', () => {
+  beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(NOW) })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('is the same Shorten sheet in a session: times shorter than the work left, exercises apart until Supersets, the cut struck with its sets', () => {
+    // Bench and Pulldown logged, four exercises of three sets open, 31 minutes in.
+    const startedAt = NOW - 31 * 60_000
+    const session: ActiveWorkout = {
+      sessionId: 's', startedAt,
+      exercises: ([['bench-press', 'Bench Press', 4, 4], ['lat-pulldown', 'Lat Pulldown', 3, 3], ['seated-cable-row', 'Seated Cable Row', 3, 0], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['db-curl', 'Dumbbell Curl', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0]] as const).map(([exerciseId, name, total, logged], at) => ({
+        clientId: exerciseId, exerciseId, exerciseSource: 'global' as const, name,
+        sets: Array.from({ length: total }, (_, index) => ({ clientId: `${exerciseId}-${index}`, weight: '50', reps: '10', done: index < logged, ...(index < logged ? { completedAt: startedAt + (4 + 3.4 * (at * 4 + index)) * 60_000 } : {}) })),
+      })),
+    }
+    const onCut = vi.fn()
+    render(<SessionCutSheet session={session} userExercises={new Map()} disabled={false} onCut={onCut} onFinish={vi.fn()} onClose={vi.fn()} />)
+    const sheet = screen.getByRole('dialog', { name: 'Shorten' })
+    expect(sheet).toHaveTextContent('~29 min of work left · 12 sets')
+    expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['20 min', '15 min', '10 min'])
+    expect(sheet.querySelector('.train-fill')).toBeNull()
+
+    fireEvent.click(within(sheet).getByRole('radio', { name: '15 min' }))
+    expect(within(sheet).getByRole('status')).toHaveTextContent('~14 min · 7 of 12 sets left · Same weights')
+    expect(within(sheet).queryByRole('group')).toBeNull()
+    expect(sheet.querySelector('.train-fill-row[data-state="cut"]')).toHaveTextContent('Seated Cable Row3 sets')
+    expect(sheet).not.toHaveTextContent('Skipped today')
+
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Supersets' }))
+    expect(within(sheet).getByRole('group', { name: 'Circuit, 3 rounds' })).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Shorten the rest' }))
+    expect(onCut).toHaveBeenCalledWith({ leftMin: 15, clock: false, straight: false }, NOW)
   })
 })

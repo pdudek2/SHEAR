@@ -37,13 +37,13 @@ async function openSheet(page: Page, request: APIRequestContext) {
 
   await page.goto('/dashboard')
   await page.getByRole('button', { name: /^Resume / }).click()
-  await page.getByRole('button', { name: 'Short on time?' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Short on time' })
+  await page.getByRole('button', { name: 'Shorten', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Shorten' })
   await expect(sheet.getByText(/min of work left · 12 sets/)).toBeVisible()
   return { app, db, uid, sheet }
 }
 
-test.describe('Short on time mid-session', () => {
+test.describe('Shorten mid-session', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test('15 minutes left drops the covered row, runs the circuit and finishes with the cut on record', async ({ page, request }) => {
@@ -56,7 +56,7 @@ test.describe('Short on time mid-session', () => {
       await sheet.getByRole('switch', { name: 'Supersets' }).click()
       await expect(sheet.getByText(/9 of 12 sets left · Same weights/)).toBeVisible()
       await expect(sheet.getByRole('group', { name: 'Circuit, 3 rounds' })).toBeVisible()
-      await expect(sheet.getByText('Skipped today')).toBeVisible()
+      await expect(sheet.locator('.train-fill-row[data-state="cut"]')).toHaveText('Seated Cable Row3 sets')
       await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
       await expect(sheet).toBeHidden()
 
@@ -66,7 +66,8 @@ test.describe('Short on time mid-session', () => {
         .toEqual(['bench-press@-', 'lat-pulldown@-', 'db-lateral-raise@g1', 'db-curl@g1', 'tricep-pushdown@g1'])
 
       // The time line now says when it ends, and the circuit is one block done in rounds: raise, curl, pushdown.
-      await expect(page.getByRole('button', { name: /left · finish by .*Change/ })).toBeVisible()
+      await expect(page.locator('.time-control')).toContainText(/left · finish by /)
+      await expect(page.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
       await expect(page.getByRole('region', { name: 'Circuit, 3 rounds' })).toBeVisible()
       const panel = page.getByRole('region', { name: 'Current set' })
       for (const [letter, name] of [['A', 'Lateral Raise'], ['B', 'Dumbbell Curl'], ['C', 'Tricep Pushdown']]) {

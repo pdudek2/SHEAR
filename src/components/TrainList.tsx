@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Check, ChevronRight } from 'lucide-react'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
+import type { CutPlan } from '../shared/sessionCut'
 import type { weekMeasure } from '../shared/week'
 import { focusExerciseIndex, focusSetIndex, sessionBlocks, templateStartWeight } from '../shared/workoutDisplay'
 import { templateExerciseKey, type TemplateExercise, type TemplateExerciseHistoryMap, type WorkoutTemplate } from '../lib/templateService'
@@ -165,6 +166,35 @@ export function TrainLive({ session, units, onOpen }: { session: ActiveWorkout; 
       <Rows kept={kept} cut={[]} />
     </>
   )
+}
+
+// The rest of a running workout after a cut, in the Shorten sheet: open sets per exercise, what goes struck under the line.
+export function CutList({ session, plan }: { session: ActiveWorkout; plan: CutPlan }) {
+  const open = (index: number) => plan.after[index]! - plan.done[index]!
+  const toRow = (index: number): Row => {
+    const exercise = session.exercises[index]!
+    const had = plan.before[index]! - plan.done[index]!
+    const left = open(index)
+    return {
+      key: exercise.clientId ?? `${exercise.exerciseSource}:${exercise.exerciseId}:${index}`,
+      name: exercise.name,
+      sets: left > 0 && left < had ? <><b>{left}</b> {pluralize(left, 'set', 'sets')}</> : `${had} ${pluralize(had, 'set', 'sets')}`,
+      kg: null,
+      state: left > 0 ? undefined : 'cut',
+    }
+  }
+  const seen = new Set<string>()
+  const kept = session.exercises.flatMap((_, index): (Row | Group)[] => {
+    if (open(index) <= 0) return []
+    const group = plan.groups[index]
+    if (!group) return [toRow(index)]
+    if (seen.has(group)) return []
+    seen.add(group)
+    const members = session.exercises.flatMap((_, at) => (plan.groups[at] === group && open(at) > 0 ? [at] : []))
+    return members.length < 2 ? [toRow(index)] : [{ key: `group:${group}`, members: members.map(toRow), rounds: Math.max(...members.map(open)) }]
+  })
+  const cut = session.exercises.flatMap((_, index) => (open(index) <= 0 && plan.before[index]! > plan.done[index]! ? [toRow(index)] : []))
+  return <Rows kept={kept} cut={cut} preview />
 }
 
 // Train's week: the strip of days and one number, workouts against the goal.

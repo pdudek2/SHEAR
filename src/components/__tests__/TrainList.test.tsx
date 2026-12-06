@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { TodayList, TrainLive, TrainWeek } from '../TrainList'
+import { CutList, TodayList, TrainLive, TrainWeek } from '../TrainList'
 import { buildNextSessionRecommendation, type TodayOptions } from '../../shared/nextSessionRecommendation'
+import { planCut } from '../../shared/sessionCut'
 import { weekMeasure } from '../../shared/week'
 import type { TemplateExerciseHistoryMap, WorkoutTemplate } from '../../lib/templateService'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
@@ -92,6 +93,36 @@ describe('TrainLive', () => {
     render(<TrainLive session={session([exercise('bench-press', 'Bench Press', 2, 2), exercise('ohp', 'Overhead Press', 3, 3)])} units="kg" onOpen={vi.fn()} />)
     expect(screen.queryByText(/^Set \d/)).toBeNull()
     expect(document.querySelectorAll('[data-state="done"]')).toHaveLength(2)
+  })
+})
+
+describe('CutList', () => {
+  // Bench and Pulldown logged, four exercises of three sets open, 31 minutes in.
+  const startedAt = NOW - 31 * 60_000
+  const session: ActiveWorkout = {
+    sessionId: 's', startedAt,
+    exercises: ([['bench-press', 'Bench Press', 4, 4], ['lat-pulldown', 'Lat Pulldown', 3, 3], ['seated-cable-row', 'Seated Cable Row', 3, 0], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['db-curl', 'Dumbbell Curl', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0]] as const).map(([exerciseId, name, total, logged], at) => ({
+      clientId: exerciseId, exerciseId, exerciseSource: 'global' as const, name,
+      sets: Array.from({ length: total }, (_, index) => ({ clientId: `${exerciseId}-${index}`, weight: '50', reps: '10', done: index < logged, ...(index < logged ? { completedAt: startedAt + (4 + 3.4 * (at * 4 + index)) * 60_000 } : {}) })),
+    })),
+  }
+  const list = (leftMin: number, straight: boolean) => render(<CutList session={session} plan={planCut(session, { leftMin, clock: false, straight }, NOW, new Map())} />)
+
+  it('shows the open sets that stay, a lower count in bold, and the exercise that goes struck with its sets under the line', () => {
+    list(10, true)
+    expect(Array.from(document.querySelectorAll('.train-fill-row')).map((row) => [row.textContent, row.getAttribute('data-state')])).toEqual([
+      ['Lateral Raise2 sets', null], ['Dumbbell Curl2 sets', null], ['Tricep Pushdown1 set', null], ['Seated Cable Row3 sets', 'cut'],
+    ])
+    expect(Array.from(document.querySelectorAll('.train-fill-sets b')).map((count) => count.textContent)).toEqual(['2', '2', '1'])
+    expect(document.querySelectorAll('.train-fill-seam')).toHaveLength(1)
+    expect(document.body).not.toHaveTextContent('Skipped today')
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('puts the exercises a cut groups into one marked circuit', () => {
+    list(15, false)
+    expect(within(screen.getByRole('group', { name: 'Circuit, 3 rounds' })).getAllByText(/3 sets$/).map((row) => row.parentElement!.textContent)).toEqual(['ALateral Raise3 sets', 'BDumbbell Curl3 sets', 'CTricep Pushdown3 sets'])
+    expect(document.querySelector('[data-state="cut"]')).toHaveTextContent('Seated Cable Row3 sets')
   })
 })
 

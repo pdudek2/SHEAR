@@ -8653,10 +8653,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   outline-offset: 2px;
 }
 
-.session-cut-list {
-  padding: 0 0.25rem;
-}
-
 .train-exercise--skipped,
 .train-exercise--skipped span + span {
   color: var(--muted-soft);
@@ -8914,6 +8910,11 @@ button.train-fill-row:focus-visible {
   height: 2px;
   margin: 0.25rem 0;
   background: var(--seam);
+}
+
+/* A preview has no links, so no column for their chevron. */
+.train-fill[data-preview] {
+  grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
 /* The next day under a finished one, and the list inside the Shorten sheet, stay at one quiet size. */
@@ -10453,32 +10454,6 @@ button.train-fill-row:focus-visible {
   transition: width 300ms ease;
 }
 
-.workout-time-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0 1rem;
-  border-bottom: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-}
-
-.workout-time-line strong {
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-.workout-time-line-action {
-  flex: none;
-  color: var(--text);
-}
-
-.workout-time-line:focus-visible,
 .workout-back:focus-visible,
 .workout-list-row:focus-visible,
 .workout-list-add:focus-visible,
@@ -10720,10 +10695,6 @@ button.train-fill-row:focus-visible {
   }
 
   .workout-session-header {
-    padding-inline: 0;
-  }
-
-  .workout-time-line {
     padding-inline: 0;
   }
 
