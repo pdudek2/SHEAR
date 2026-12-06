@@ -1152,6 +1152,30 @@ describe('Dashboard workout projection status', () => {
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     })
 
+    it('on return shows no day from the last visit\'s plans when they lack the plan the profile now names', async () => {
+      setStoredProfile({ templateId: 'plan-a', dayId: null, setAt: 5 })
+      useDashboardStore.getState().setPlans('user-1', [planA])
+      const planNew = { ...planB, id: 'plan-new', updatedAt: 70 }
+      mocks.getProfile.mockResolvedValueOnce({ ...useProfileStore.getState().profile, activePlan: { templateId: 'plan-new', dayId: null, setAt: 60 } })
+      mocks.getRecentWorkouts.mockResolvedValue([])
+      const plans = deferred<unknown>()
+      mocks.getTemplates.mockReturnValueOnce(plans.promise).mockResolvedValue([planNew, planA])
+
+      const shown: string[] = []
+      const observer = new MutationObserver(() => { const name = startButton()?.textContent; if (name) shown.push(name) })
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+      render(<DashboardPage />)
+      await waitFor(() => expect(useProfileStore.getState().profile?.activePlan?.templateId).toBe('plan-new'))
+      await act(async () => undefined)
+      expect(startButton()).toBeNull()
+
+      await act(async () => plans.resolve([planNew, planA]))
+      expect(await screen.findByRole('button', { name: 'Start Legs' })).toBeInTheDocument()
+      observer.disconnect()
+      expect(new Set(shown)).toEqual(new Set(['Start Legs']))
+      expect(mocks.saveActivePlan).not.toHaveBeenCalled()
+    })
+
     it('saves nothing from the last visit\'s workouts, only from this visit\'s', async () => {
       useDashboardStore.getState().setSnapshot('user-1', { workouts: [], weeklyDone: 0, streak: 0 })
       const workouts = deferred<WorkoutSummary[]>()

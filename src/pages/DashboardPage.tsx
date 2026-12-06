@@ -404,6 +404,10 @@ export default function DashboardPage() {
     : null
   const stalePlans = templatesResource.uid === user?.uid && templatesResource.fresh && templatesResource.state.status === 'success'
     && templatesResource.epoch !== activePlanEpoch
+  // Last visit's plans can predate a plan made on another device; this visit's read decides the day then.
+  const cachedPlansLack = templatesResource.uid === user?.uid && !templatesResource.fresh && templatesResource.state.status === 'success'
+    && !!profile?.activePlan && !templatesResource.state.data.some((template) => template.id === profile.activePlan?.templateId)
+  const plansPending = stalePlans || cachedPlansLack
   useEffect(() => {
     if (user && stalePlans) loadTemplates(user.uid, true)
   }, [user, stalePlans, activePlanEpoch, loadTemplates])
@@ -473,9 +477,9 @@ export default function DashboardPage() {
   const noPlans = templatesState.status === 'success' && templates.length === 0
   // shortcut: matches the catalogue only, since an account without plans rarely has its own exercises yet
   const landingPlan = noPlans ? importPlanText(readLandingPlan() ?? '', [], units) : null
-  const plansLoading = (templatesState.status === 'loading' || !profileChecked || stalePlans) && !hasActiveSession
+  const plansLoading = (templatesState.status === 'loading' || !profileChecked || plansPending) && !hasActiveSession
   const unavailable = unavailableUid !== null && unavailableUid === user?.uid
-  const selectionTarget = templatesState.status === 'success' && profileChecked && !stalePlans && !unavailable
+  const selectionTarget = templatesState.status === 'success' && profileChecked && !plansPending && !unavailable
     ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
     : null
   const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)

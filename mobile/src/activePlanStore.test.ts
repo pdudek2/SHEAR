@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { activePlanEpoch, localActivePlan, publishActivePlan, withdrawActivePlan } from './activePlanStore'
+import type { ActivePlan } from '../../src/shared/activePlan'
+import { activateCreatedPlan, activePlanEpoch, localActivePlan, publishActivePlan, withdrawActivePlan } from './activePlanStore'
 
 test('a refused save drops only its own plan, a later choice stays, and plans are read again after either', () => {
   const refused = { templateId: 'a', dayId: 'pull', setAt: 10 }
@@ -18,11 +19,61 @@ test('a refused save drops only its own plan, a later choice stays, and plans ar
   assert.equal(localActivePlan('user-2'), null)
 })
 
-test('a new plan moves the epoch, so Train waits for plans that contain it', () => {
+test('a new plan moves the epoch and a withdraw for another account leaves it', () => {
   const before = activePlanEpoch()
   publishActivePlan('user-1', { templateId: 'new', dayId: null, setAt: 50 }, true)
   assert.equal(activePlanEpoch(), before + 1)
   assert.deepEqual(localActivePlan('user-1'), { templateId: 'new', dayId: null, setAt: 50 })
   withdrawActivePlan('user-2', null)
   assert.deepEqual(localActivePlan('user-1'), { templateId: 'new', dayId: null, setAt: 50 })
+})
+
+const refusal = () => Object.assign(new Error('denied'), { code: 'firestore/permission-denied' })
+
+function activation(stored: ActivePlan | null, saves: Array<'refuse' | 'accept'>) {
+  const saved: ActivePlan[] = []
+  let read!: () => void
+  const readStarted = new Promise<void>((resolve) => { read = resolve })
+  let release!: () => void
+  const readDone = new Promise<void>((resolve) => { release = resolve })
+  const done = activateCreatedPlan('user-1', 'new', {
+    save: async (plan) => { saved.push(plan); if (saves.shift() === 'refuse') throw refusal() },
+    readStored: async () => { read(); await readDone; return stored },
+    now: () => 100,
+  })
+  return { saved, readStarted, release, done }
+}
+
+test('a refused new plan is saved once more past the stored stamp and stays shown', async () => {
+  publishActivePlan('user-1', null)
+  const run = activation({ templateId: 'old', dayId: null, setAt: 500 }, ['refuse', 'accept'])
+  await run.readStarted
+  run.release()
+  await run.done
+  assert.deepEqual(run.saved.map((plan) => plan.setAt), [100, 501])
+  assert.deepEqual(localActivePlan('user-1'), { templateId: 'new', dayId: null, setAt: 501 })
+})
+
+test('a choice made while the refusal is checked is not overwritten by the retry', async () => {
+  publishActivePlan('user-1', null)
+  const chosen = { templateId: 'old', dayId: 'legs', setAt: 600 }
+  const run = activation(chosen, ['refuse', 'accept'])
+  await run.readStarted
+  publishActivePlan('user-1', chosen)
+  run.release()
+  await run.done
+  assert.equal(run.saved.length, 1)
+  assert.equal(localActivePlan('user-1'), chosen)
+})
+
+test('a new plan refused twice leaves Train, so it shows what is stored', async () => {
+  publishActivePlan('user-1', null)
+  const run = activation({ templateId: 'old', dayId: null, setAt: 500 }, ['refuse', 'refuse'])
+  await run.readStarted
+  const epoch = activePlanEpoch()
+  run.release()
+  await assert.rejects(run.done)
+  assert.equal(run.saved.length, 2)
+  assert.equal(localActivePlan('user-1'), null)
+  assert.equal(activePlanEpoch(), epoch + 1)
 })

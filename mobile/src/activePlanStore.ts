@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { ActivePlan } from '../../src/shared/activePlan'
+import { createdActivePlan, rejectedByRules, type ActivePlan } from '../../src/shared/activePlan'
 
 // The active plan this device chose or made and is still saving, shared by Train and the plan save, so a new plan is
 // on Train before its write lands. `epoch` moves when plans read earlier may lack the plan it names.
@@ -25,6 +25,39 @@ export function publishActivePlan(uid: string, plan: ActivePlan | null, unseenPl
 // A refused save drops only the plan it tried; a choice made meanwhile stays. Plans are read again after it.
 export function withdrawActivePlan(uid: string, plan: ActivePlan | null) {
   publish({ ...current, plan: current.uid === uid && current.plan === plan ? null : current.plan, epoch: current.epoch + 1 })
+}
+
+// A new plan shows on Train at once and is saved behind it. A refusal means a stamp from a clock running ahead: once
+// more past the stored one, unless the user chose something else meanwhile. A plan that is not saved does not stay shown.
+export async function activateCreatedPlan(uid: string, templateId: string, io: {
+  save: (plan: ActivePlan) => Promise<void>
+  readStored: () => Promise<ActivePlan | null>
+  now: () => number
+}) {
+  const plan = createdActivePlan(templateId, io.now(), localActivePlan(uid))
+  publishActivePlan(uid, plan, true)
+  try {
+    await io.save(plan)
+    return
+  } catch (error) {
+    if (!rejectedByRules(error)) throw error
+  }
+  let stored: ActivePlan | null
+  try {
+    stored = await io.readStored()
+  } catch (error) {
+    withdrawActivePlan(uid, plan)
+    throw error
+  }
+  if (localActivePlan(uid) !== plan) return
+  const retry = createdActivePlan(templateId, io.now(), stored)
+  publishActivePlan(uid, retry)
+  try {
+    await io.save(retry)
+  } catch (error) {
+    if (rejectedByRules(error)) withdrawActivePlan(uid, retry)
+    throw error
+  }
 }
 
 export function useLocalActivePlan(): LocalActivePlan {

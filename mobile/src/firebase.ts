@@ -1,7 +1,7 @@
 import type { StepSession } from '../../src/shared/workoutMoments'
 import type { LaunchAttempt } from './launchJournal'
-import { createdActivePlan, parseActivePlan, rejectedByRules, type ActivePlan } from '../../src/shared/activePlan'
-import { localActivePlan, publishActivePlan } from './activePlanStore'
+import { parseActivePlan, type ActivePlan } from '../../src/shared/activePlan'
+import { activateCreatedPlan } from './activePlanStore'
 import { ReplacementRejectedError } from './workoutLaunchController'
 import { getApp, getApps, initializeApp, type FirebaseApp } from '@react-native-firebase/app'
 import {
@@ -391,22 +391,6 @@ export class PlanRequestError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
-// Shown on Train before this returns; saved behind it. A refusal means a stamp from a clock running ahead: once more past it.
-async function activateCreatedPlan(uid: string, templateId: string) {
-  const plan = createdActivePlan(templateId, Date.now(), localActivePlan(uid))
-  publishActivePlan(uid, plan, true)
-  try {
-    await saveActivePlan(uid, plan)
-  } catch (error) {
-    if (!rejectedByRules(error)) return
-    const { firestore } = await getServices()
-    const stored = parseActivePlan((await getDocFromServer(doc(firestore, 'users', uid))).data()?.activePlan)
-    const retry = createdActivePlan(templateId, Date.now(), stored)
-    if (localActivePlan(uid) === plan) publishActivePlan(uid, retry)
-    await saveActivePlan(uid, retry)
-  }
-}
-
 export async function savePlan(uid: string, request: PlanSaveRequest): Promise<WorkoutTemplate> {
   const token = await currentIdToken(uid)
   const controller = new AbortController()
@@ -427,7 +411,12 @@ export async function savePlan(uid: string, request: PlanSaveRequest): Promise<W
     if (!('template' in result) || !result.template || typeof result.template !== 'object'
       || !('id' in result.template) || typeof result.template.id !== 'string') throw new Error('Invalid save response.')
     const template = parseTemplate(result.template.id, uid, result.template)
-    if (!request.id) void activateCreatedPlan(uid, template.id).catch(() => undefined)
+    // Published before this returns, so Train shows the new plan without waiting for the write.
+    if (!request.id) void activateCreatedPlan(uid, template.id, {
+      save: (plan) => saveActivePlan(uid, plan),
+      readStored: async () => parseActivePlan((await getDocFromServer(doc((await getServices()).firestore, 'users', uid))).data()?.activePlan),
+      now: Date.now,
+    }).catch(() => undefined)
     return template
   } finally { clearTimeout(timeout); forgetReads() }
 }
