@@ -8701,6 +8701,7 @@ button.train-fill-row:focus-visible {
 
 .workout-session-top .time-control {
   width: calc(100% - 2rem);
+  min-height: 3rem;
   margin: 0.25rem 1rem 0.5rem;
   padding: 0 0.875rem;
   border-radius: 0.75rem;
