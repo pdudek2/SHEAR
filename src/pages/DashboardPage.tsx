@@ -620,7 +620,7 @@ export default function DashboardPage() {
           {canChange && (
             <button
               type="button"
-              className="train-choice-button dashboard-planned-start-change"
+              className="train-choice-button"
               onClick={() => setWorkoutPickerOpen(true)}
               disabled={launchingTemplateId !== null}
             >
@@ -630,7 +630,7 @@ export default function DashboardPage() {
           {(quickTemplateDay || noPlans) && (
             <button
               type="button"
-              className="train-choice-button dashboard-ad-hoc-action"
+              className="train-choice-button"
               onClick={() => { void handleOpenWorkout().catch(() => undefined) }}
               disabled={openingWorkout}
             >

@@ -4115,6 +4115,21 @@ button.progress-exercise-row:hover .progress-exercise-name {
   opacity: 0.62;
 }
 
+@media (min-width: 521px) {
+  /* A one-day card keeps the pencil and "…" in the columns of the cards that have a Structure toggle. */
+  .planner-structure-toggle,
+  .planner-template-actions > .planner-day-start,
+  .planner-template-actions > .planner-day-edit {
+    min-width: 5.75rem;
+    justify-content: flex-end;
+  }
+
+  .planner-template-actions > .planner-day-start,
+  .planner-template-actions > .planner-day-edit {
+    min-width: 6.5rem;
+  }
+}
+
 .template-editor-form {
   display: grid;
   gap: 0;
@@ -6648,15 +6663,13 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
 }
 
 .dashboard-planned-start-primary:focus-visible,
-.dashboard-planned-start-change:focus-visible,
-.dashboard-ad-hoc-action:focus-visible {
+.dashboard-planned-start-change:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
 .dashboard-planned-start-primary:disabled,
-.dashboard-planned-start-change:disabled,
-.dashboard-ad-hoc-action:disabled {
+.dashboard-planned-start-change:disabled {
   cursor: wait;
   opacity: 0.65;
 }
@@ -6703,35 +6716,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   justify-self: start;
   margin-top: 0.35rem;
   padding-inline: 0;
-}
-
-.dashboard-ad-hoc-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  justify-self: start;
-  min-height: 2.75rem;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  padding: 0 0.35rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.dashboard-ad-hoc-action:hover:not(:disabled) {
-  color: var(--text-strong);
-}
-
-.dashboard-ad-hoc-action--primary {
-  padding: 0 1rem;
-  background: var(--primary-gradient);
-  color: var(--accent-foreground);
-}
-
-.dashboard-ad-hoc-action--primary:hover:not(:disabled) {
-  color: var(--accent-foreground);
 }
 
 .dashboard-quick-plan-feedback {
@@ -8531,10 +8515,28 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   transform: translateX(1rem);
 }
 
+/* The Shorten sheets keep their controls and the action on the screen; a long preview scrolls inside. */
+.bottom-sheet:has(> .session-cut) {
+  display: flex;
+  flex-direction: column;
+}
+
 .session-cut {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0.5rem;
+  min-height: 0;
   padding-bottom: 0.25rem;
+}
+
+.session-cut > * {
+  flex: none;
+}
+
+.session-cut > .train-fill {
+  flex: 0 1 auto;
+  min-height: 6rem;
+  overflow-y: auto;
 }
 
 .session-cut-clock {
@@ -8671,8 +8673,18 @@ button.train-fill-row:focus-visible {
 
 .train-choice-button {
   min-height: 2.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
   color: var(--text);
+  font: inherit;
   font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.train-choice-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .train-strip {
@@ -8683,6 +8695,7 @@ button.train-fill-row:focus-visible {
 }
 
 .train-strip-count {
+  margin-left: auto;
   color: var(--muted);
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
@@ -8863,6 +8876,7 @@ button.train-fill-row:focus-visible {
   flex: 1;
   grid-template-columns: repeat(7, 1fr);
   gap: 0.375rem;
+  max-width: 24rem;
 }
 
 .train-days span {
@@ -10103,9 +10117,14 @@ button.train-fill-row:focus-visible {
     pointer-events: none;
   }
 
-  /* Room for the tallest dock: the time row, Start and the two choices. */
+  /* Room for exactly the dock, so a day that fits the screen does not scroll: the time row and the button, then the choices. */
   .page-shell:has(.train-dock) {
-    padding-bottom: calc(var(--plate) + 13rem);
+    min-height: calc(100dvh - var(--top-nav-height));
+    padding-bottom: calc(var(--plate) + 7.9375rem);
+  }
+
+  .page-shell:has(.train-choice) {
+    padding-bottom: calc(var(--plate) + 11.0625rem);
   }
 }
 
