@@ -4,7 +4,8 @@ import test from 'node:test'
 import { formatCompactVolume } from '../../src/shared/weightUnits'
 import { canShowHomeSummary, deriveHome, getGreeting, getWeekDates, parseHomeProfile } from './home'
 import { forgetReads, readStateForKey, startRead, type ReadState } from './scopedRead'
-import type { SavedWorkout } from './history'
+import { parseSavedWorkout, type SavedWorkout } from './history'
+import { activePlanDay } from '../../src/shared/activePlan'
 
 function workout(id: string, startedAt: number, weight = 100): SavedWorkout {
   return { id, startedAt, finishedAt: startedAt + 30 * 60_000, materialized: true, exercises: [{ exerciseSource: 'global', name: 'Squat', sets: [{ weight, reps: 10 }] }] }
@@ -36,7 +37,7 @@ test('uses local Monday/day boundaries and caps duration', () => {
 })
 
 test('validates owner/profile fields and converts only display volume', () => {
-  assert.deepEqual(parseHomeProfile('owner', { userId: 'owner', displayName: '  Athlete ', weeklyGoal: 3, units: 'lbs' }), { displayName: 'Athlete', weeklyGoal: 3, units: 'lbs', activePlan: null })
+  assert.deepEqual(parseHomeProfile('owner', { userId: 'owner', displayName: '  Athlete ', weeklyGoal: 3, units: 'lbs' }), { displayName: 'Athlete', weeklyGoal: 3, units: 'lbs', activePlan: null, createdAt: 0 })
   const activePlan = { templateId: 'plan-a', dayId: 'day-2', setAt: 5 }
   assert.deepEqual(parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 3, units: 'kg', activePlan }).activePlan, activePlan)
   // A malformed choice reads as none instead of breaking Home.
@@ -106,3 +107,17 @@ test('a remembered read shows the last result before the fresh one, per account,
   await settle()
   assert.deepEqual(read('alice', () => new Promise(() => {})), [{ status: 'loading' }], 'neither the old result nor one read before the write comes back')
 })
+
+test('a plan start whose profile write was lost is recovered from its saved workout, once', () => {
+  // The launch was confirmed, but the app died before the fire-and-forget profile write reached the server.
+  const profile = parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 3, units: 'kg', createdAt: 1, activePlan: { templateId: 'plan-a', dayId: 'pull', setAt: 50 } })
+  const finished = parseSavedWorkout('w1', 'owner', { userId: 'owner', startedAt: 100, finishedAt: 200, materialized: true, label: 'Legs', templateId: 'plan-b', planDayId: 'legs', exercises: [{ exerciseId: 'squat', exerciseSource: 'global', name: 'Squat', sets: [{ weight: 100, reps: 5 }] }] })
+  const plans = [
+    { id: 'plan-a', days: [{ id: 'push', exercises: [{}] }, { id: 'pull', exercises: [{}] }] },
+    { id: 'plan-b', days: [{ id: 'legs', exercises: [{}] }, { id: 'arms', exercises: [{}] }] },
+  ]
+  const repaired = activePlanDay(plans, [finished], profile.activePlan, profile.createdAt)
+  assert.deepEqual(repaired, { target: { templateId: 'plan-b', dayIndex: 1 }, next: { templateId: 'plan-b', dayId: null, setAt: 100 }, changed: true })
+  assert.equal(activePlanDay(plans, [finished], repaired.next, profile.createdAt).changed, false)
+})
+

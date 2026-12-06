@@ -24,7 +24,7 @@ import { weekCountLabel, workoutTitle } from '../../src/lib/workoutCopy'
 import { formatCompactVolume, kgStringToDisplayWeight } from '../../src/shared/weightUnits'
 import { workoutCover } from '../../src/shared/workoutCover'
 import { readExerciseMetadata, readHome, readTemplateBestSet, readTemplates, recordPlanSkip, saveActivePlan } from '../src/firebase'
-import { activePlanDay, newerActivePlan, type ActivePlan } from '../../src/shared/activePlan'
+import { activePlanDay, newerActivePlan, rejectedByRules, type ActivePlan } from '../../src/shared/activePlan'
 import { mergesSupersets } from '../../src/shared/nextSessionRecommendation'
 import { exerciseSummary, templateStartWeight } from '../../src/shared/workoutDisplay'
 import { canShowHomeSummary, deriveHome, getGreeting } from '../src/home'
@@ -123,25 +123,30 @@ export default function DashboardScreen() {
   const activePlan = newerActivePlan(data?.profile.activePlan, localPlan?.uid === uid ? localPlan.plan : null)
   const unavailable = unavailableUid !== null && unavailableUid === uid
   const target: WorkoutSelection | null = templatesState.status === 'ready' && !unavailable
-    ? activePlanDay(templates, data?.workouts ?? [], activePlan, now.getTime()).target
+    ? activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target
     : null
   const chosen = selectedWorkout(templates, target)
   const chosenName = chosen && target ? planDayName(chosen.template, target.dayIndex) : null
   const chooseActivePlan = (plan: ActivePlan) => {
     if (!uid || newerActivePlan(activePlan, plan) !== plan) return
     setLocalPlan({ uid, plan })
-    void saveActivePlan(uid, plan).catch(() => undefined)
+    void saveActivePlan(uid, plan).catch((error: unknown) => {
+      // The rules keep a newer choice: show the stored one instead of ours.
+      if (rejectedByRules(error)) { setLocalPlan(null); setAttempt((value) => value + 1) }
+    })
   }
-  // Saves the plan Train settles on (no plan yet, or a deleted day) only from plans and workouts the server confirmed.
+  // Saves the plan Train settles on (repaired from a start, no plan yet, a deleted plan or day) only from plans and workouts the server confirmed.
   const confirmedPlans = templatesState.status === 'ready' && !templatesState.fromCache ? templatesState.data : null
   const confirmedHome = state.status === 'ready' && !state.fromCache ? state.data : null
   useEffect(() => {
     if (!uid || !confirmedPlans || !confirmedHome) return
-    const { store } = activePlanDay(confirmedPlans, confirmedHome.workouts, newerActivePlan(confirmedHome.profile.activePlan, localPlan?.uid === uid ? localPlan.plan : null), Date.now())
-    const stored = store && JSON.stringify([uid, store.templateId, store.dayId])
-    if (!store || storedPlanRef.current === stored) return
-    storedPlanRef.current = stored!
-    void saveActivePlan(uid, store).catch(() => undefined)
+    const { next, changed } = activePlanDay(confirmedPlans, confirmedHome.workouts, newerActivePlan(confirmedHome.profile.activePlan, localPlan?.uid === uid ? localPlan.plan : null), confirmedHome.profile.createdAt)
+    const stored = JSON.stringify([uid, next])
+    if (!changed || storedPlanRef.current === stored) return
+    storedPlanRef.current = stored
+    void saveActivePlan(uid, next).catch((error: unknown) => {
+      if (rejectedByRules(error)) { setLocalPlan(null); setAttempt((value) => value + 1) }
+    })
   }, [uid, confirmedPlans, confirmedHome, localPlan])
   const chosenTemplate = chosen?.template
   const chosenDay = chosen?.day

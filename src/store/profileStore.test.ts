@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UserProfile } from '../lib/userProfile'
 import { useProfileStore } from './profileStore'
 
-const mocks = vi.hoisted(() => ({ getProfile: vi.fn() }))
+const mocks = vi.hoisted(() => ({ getProfile: vi.fn(), saveActivePlan: vi.fn() }))
 
-vi.mock('../lib/userProfile', () => ({ getProfile: mocks.getProfile }))
+vi.mock('../lib/userProfile', () => ({ getProfile: mocks.getProfile, saveActivePlan: mocks.saveActivePlan }))
 
 const lbsProfile: UserProfile = {
   displayName: 'Patryk',
@@ -72,3 +72,32 @@ describe('profileStore readiness', () => {
     })
   })
 })
+
+describe('profileStore active plan', () => {
+  const choice = { templateId: 'plan-a', dayId: 'pull', setAt: 10 }
+
+  beforeEach(() => {
+    mocks.getProfile.mockReset()
+    mocks.saveActivePlan.mockReset()
+    useProfileStore.getState().setProfile('user-1', lbsProfile)
+  })
+
+  it('keeps a choice on screen when its save only failed to reach the server', async () => {
+    mocks.saveActivePlan.mockRejectedValue(Object.assign(new Error('offline'), { code: 'unavailable' }))
+    useProfileStore.getState().setActivePlan('user-1', choice)
+    await vi.waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalled())
+    await Promise.resolve()
+    expect(mocks.getProfile).not.toHaveBeenCalled()
+    expect(useProfileStore.getState().profile?.activePlan).toEqual(choice)
+  })
+
+  it('shows the stored choice when the rules refuse ours as older', async () => {
+    const newer = { templateId: 'plan-b', dayId: null, setAt: 20 }
+    mocks.saveActivePlan.mockRejectedValue(Object.assign(new Error('denied'), { code: 'permission-denied' }))
+    mocks.getProfile.mockResolvedValue({ ...lbsProfile, activePlan: newer })
+    useProfileStore.getState().setActivePlan('user-1', choice)
+    expect(useProfileStore.getState().profile?.activePlan).toEqual(choice)
+    await vi.waitFor(() => expect(useProfileStore.getState().profile?.activePlan).toEqual(newer))
+  })
+})
+

@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
+import { deleteField, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
 import { db } from './firebase'
 import type { ActivePlan } from '../shared/activePlan'
 
@@ -48,8 +48,8 @@ export async function saveProfile(uid: string, profile: UserProfile): Promise<vo
 }
 
 // A preference, not session data: queued while offline and not awaited by the screen.
-export function saveActivePlan(uid: string, activePlan: ActivePlan): Promise<void> {
-  return updateDoc(doc(db, 'users', uid), { activePlan })
+export function saveActivePlan(uid: string, activePlan: ActivePlan | null): Promise<void> {
+  return updateDoc(doc(db, 'users', uid), { activePlan: activePlan ?? deleteField() })
 }
 
 export async function updateProfile(

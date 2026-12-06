@@ -1,6 +1,6 @@
 import type { StepSession } from '../../src/shared/workoutMoments'
 import type { LaunchAttempt } from './launchJournal'
-import type { ActivePlan } from '../../src/shared/activePlan'
+import { createdActivePlan, type ActivePlan } from '../../src/shared/activePlan'
 import { ReplacementRejectedError } from './workoutLaunchController'
 import { getApp, getApps, initializeApp, type FirebaseApp } from '@react-native-firebase/app'
 import {
@@ -27,6 +27,7 @@ import {
   runTransaction,
   setDoc,
   updateDoc,
+  deleteField,
   type QuerySnapshot,
 } from '@react-native-firebase/firestore'
 import Constants from 'expo-constants'
@@ -283,10 +284,10 @@ export async function saveProfile(uid: string, input: ProfileFields): Promise<vo
 }
 
 // A preference, not session data: queued while offline and not awaited by the screen.
-export async function saveActivePlan(uid: string, activePlan: ActivePlan): Promise<void> {
+export async function saveActivePlan(uid: string, activePlan: ActivePlan | null): Promise<void> {
   const { auth, firestore } = await getServices()
   if (auth.currentUser?.uid !== uid) throw new Error('The signed-in account changed.')
-  await updateDoc(doc(firestore, 'users', uid), { activePlan })
+  await updateDoc(doc(firestore, 'users', uid), { activePlan: activePlan ?? deleteField() })
 }
 
 export async function createProfile(uid: string, input: ProfileFields): Promise<Units> {
@@ -408,7 +409,9 @@ export async function savePlan(uid: string, request: PlanSaveRequest): Promise<W
     if (!result || typeof result !== 'object') throw new Error('Invalid save response.')
     if (!('template' in result) || !result.template || typeof result.template !== 'object'
       || !('id' in result.template) || typeof result.template.id !== 'string') throw new Error('Invalid save response.')
-    return parseTemplate(result.template.id, uid, result.template)
+    const template = parseTemplate(result.template.id, uid, result.template)
+    if (!request.id) void saveActivePlan(uid, createdActivePlan(template.id, Date.now())).catch(() => undefined)
+    return template
   } finally { clearTimeout(timeout); forgetReads() }
 }
 

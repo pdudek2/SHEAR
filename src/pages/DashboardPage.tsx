@@ -379,14 +379,14 @@ export default function DashboardPage() {
     }
   }, [loadTemplates, user])
 
-  // Saves the plan Train settles on (first visit without one, or a deleted day) only from this visit's plans and workouts.
+  // Saves the plan Train settles on (repaired from a start, first visit, a deleted plan or day) only from this visit's plans and workouts.
   const freshPlans = templatesResource.uid === user?.uid && templatesResource.fresh && templatesResource.state.status === 'success'
     ? templatesResource.state.data
     : null
   useEffect(() => {
     if (!user || !profile || !freshPlans || !dashboardReady) return
-    const { store } = activePlanDay(freshPlans, snapshotWorkouts, profile.activePlan ?? null, Date.now())
-    if (store) setActivePlan(user.uid, store)
+    const { next, changed } = activePlanDay(freshPlans, snapshotWorkouts, profile.activePlan ?? null, profile.createdAt)
+    if (changed) setActivePlan(user.uid, next)
   }, [user, profile, freshPlans, dashboardReady, snapshotWorkouts, setActivePlan])
 
   const hasActiveSession = active !== null
@@ -449,7 +449,7 @@ export default function DashboardPage() {
   const plansLoading = templatesState.status === 'loading' && !hasActiveSession
   const unavailable = unavailableUid !== null && unavailableUid === user?.uid
   const selectionTarget = templatesState.status === 'success' && !unavailable
-    ? activePlanDay(templates, workouts, profile?.activePlan ?? null, today.getTime()).target
+    ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
     : null
   const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)
   const quickTemplate = selectedWorkout?.template ?? null

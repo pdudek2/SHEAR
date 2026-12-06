@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   createTemplate: vi.fn(),
   loadTemplateExerciseHistory: vi.fn(async () => new Map()),
   toastError: vi.fn(),
-  saveActivePlan: vi.fn<(uid: string, plan: ActivePlan) => Promise<void>>(async () => undefined),
+  saveActivePlan: vi.fn<(uid: string, plan: ActivePlan | null) => Promise<void>>(async () => undefined),
   navigate: vi.fn(),
   preloadRouteByPath: vi.fn(),
   requestTemplateLaunch: vi.fn(),
@@ -1010,7 +1010,8 @@ describe('Dashboard workout projection status', () => {
 
     const first = render(<DashboardPage />)
     expect(await screen.findByRole('button', { name: 'Start Push' })).toBeInTheDocument()
-    await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-a', dayId: null, setAt: expect.any(Number) }))
+    // The first fallback carries the profile's creation time, so it cannot beat a choice made on another device.
+    await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-a', dayId: null, setAt: 1 }))
     first.unmount()
 
     // Plan B was just edited, so it now comes first in the list.
@@ -1045,13 +1046,38 @@ describe('Dashboard workout projection status', () => {
     const saved = mocks.saveActivePlan.mock.calls.at(-1)![1]
     first.unmount()
 
-    // A reload reads the profile back from the server, with a finished workout that would move the queue on.
+    // A reload reads the profile back; the queue alone would offer Upper A again.
     useProfileStore.getState().resetProfile()
-    setStoredProfile(saved)
-    mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, templateId: 'template-1', planDayId: 'upper', materialized: true }])
+    setStoredProfile(saved ?? undefined)
     render(<DashboardPage />)
 
     expect(await screen.findByRole('button', { name: 'Start Lower A' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start Upper A' })).not.toBeInTheDocument()
+  })
+
+  it('makes the plan of a finished start active even when the start never saved it, and saves that behind it', async () => {
+    const exercise = (exerciseId: string) => [{ exerciseId, exerciseSource: 'global' as const, name: exerciseId, sets: 3, targetReps: 8, targetWeight: 60 }]
+    const planA = { id: 'plan-a', userId: 'user-1', name: 'Strength block', createdAt: 1, updatedAt: 2, days: [{ id: 'push', name: 'Push', exercises: exercise('bench') }, { id: 'pull', name: 'Pull', exercises: exercise('row') }] }
+    const planB = { id: 'plan-b', userId: 'user-1', name: 'Other plan', createdAt: 1, updatedAt: 9, days: [{ id: 'legs', name: 'Legs', exercises: exercise('squat') }, { id: 'arms', name: 'Arms', exercises: exercise('curl') }] }
+    // Pull was chosen, then Legs from plan B was started and finished, but the answer to that start was lost.
+    setStoredProfile({ templateId: 'plan-a', dayId: 'pull', setAt: pendingWorkout.startedAt - 1 })
+    mocks.getTemplates.mockResolvedValue([planA, planB])
+    mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, templateId: 'plan-b', planDayId: 'legs', materialized: true }])
+    render(<DashboardPage />)
+
+    expect(await screen.findByRole('button', { name: 'Start Arms' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start Pull' })).not.toBeInTheDocument()
+    await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-b', dayId: null, setAt: pendingWorkout.startedAt }))
+  })
+
+  it('clears the active plan once its plan is deleted and no plan is left', async () => {
+    setStoredProfile({ templateId: 'deleted', dayId: 'x', setAt: 5 })
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    mocks.getTemplates.mockResolvedValue([])
+    render(<DashboardPage />)
+
+    await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', null))
+    expect(useProfileStore.getState().profile?.activePlan).toBeUndefined()
   })
 
   it('shortens without supersets by default and offers them when the day fits only with them', async () => {

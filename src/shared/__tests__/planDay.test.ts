@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { newPlanDayId, planDayId, planDayName, PLAN_DAY_ID_PATTERN } from '../planDay'
-import { activePlanDay, newerActivePlan, startedActivePlan } from '../activePlan'
+import { activePlanDay, newerActivePlan, repairedActivePlan, startedActivePlan } from '../activePlan'
 import { nextPlanWorkout } from '../week'
 
 const day = (id?: string, exercises = 1) => ({ ...(id ? { id } : {}), exercises: Array.from({ length: exercises }, () => ({})) })
 const plan = { id: 'ul', days: [day('upper-a'), day('lower-a'), day('rest', 0), day('upper-b')] }
-const done = (planDayId: string | null, finishedAt: number, templateId: string | null = 'ul') => ({ templateId, planDayId, finishedAt })
+const done = (planDayId: string | null, finishedAt: number, templateId: string | null = 'ul') => ({ templateId, planDayId, startedAt: finishedAt - 1, finishedAt })
 
 describe('planDayId', () => {
   it('reads a stored id and gives a legacy day its index', () => {
@@ -46,20 +46,41 @@ describe('nextPlanWorkout', () => {
 
 describe('activePlanDay', () => {
   const other = { id: 'ppl', days: [day('push'), day('pull')] }
-  const active = (templateId: string, dayId: string | null, setAt = 5) => ({ templateId, dayId, setAt })
+  const active = (templateId: string, dayId: string | null, setAt = 50) => ({ templateId, dayId, setAt })
+  const settled = (plans: Parameters<typeof activePlanDay>[0], workouts: Parameters<typeof activePlanDay>[1], stored: Parameters<typeof activePlanDay>[2]) => {
+    const first = activePlanDay(plans, workouts, stored, 1)
+    expect(activePlanDay(plans, workouts, first.next, 1)).toEqual({ ...first, changed: false })
+    return first
+  }
 
   it('keeps the chosen day, else runs the queue only inside the active plan', () => {
     const workouts = [done('upper-a', 5), done('push', 9, 'ppl')]
-    expect(activePlanDay([other, plan], workouts, active('ul', 'upper-b'), 100)).toEqual({ target: { templateId: 'ul', dayIndex: 3 }, store: null })
-    expect(activePlanDay([other, plan], workouts, active('ul', null), 100)).toEqual({ target: { templateId: 'ul', dayIndex: 1 }, store: null })
+    expect(activePlanDay([other, plan], workouts, active('ul', 'upper-b'), 1)).toEqual({ target: { templateId: 'ul', dayIndex: 3 }, next: active('ul', 'upper-b'), changed: false })
+    expect(activePlanDay([other, plan], workouts, active('ul', null), 1)).toEqual({ target: { templateId: 'ul', dayIndex: 1 }, next: active('ul', null), changed: false })
   })
 
-  it('drops a deleted or emptied day with its old time, and settles once on the queue without a usable plan', () => {
-    expect(activePlanDay([plan], [], active('ul', 'gone'), 100)).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, store: active('ul', null) })
-    expect(activePlanDay([plan], [], active('ul', 'rest'), 100).store).toEqual(active('ul', null))
-    expect(activePlanDay([plan, other], [done('push', 9, 'ppl')], null, 100)).toEqual({ target: { templateId: 'ppl', dayIndex: 1 }, store: active('ppl', null, 100) })
-    expect(activePlanDay([plan], [], active('deleted', 'x'), 100)).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, store: active('ul', null, 100) })
-    expect(activePlanDay([], [], active('deleted', 'x'), 100)).toEqual({ target: null, store: null })
+  it('drops a deleted or emptied day or plan with its old stamp, and clears the plan when none is left', () => {
+    expect(settled([plan], [], active('ul', 'gone'))).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, next: active('ul', null), changed: true })
+    expect(settled([plan], [], active('ul', 'rest')).next).toEqual(active('ul', null))
+    expect(settled([plan], [], active('deleted', 'x'))).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, next: active('ul', null), changed: true })
+    expect(settled([], [], active('deleted', 'x'))).toEqual({ target: null, next: null, changed: true })
+    expect(settled([], [], null)).toEqual({ target: null, next: null, changed: false })
+  })
+
+  it('stamps a first fallback with the profile creation time, older than any deliberate choice', () => {
+    expect(activePlanDay([plan, other], [done('push', 9, 'ppl')], null, 3)).toEqual({ target: { templateId: 'ppl', dayIndex: 1 }, next: active('ppl', null, 8), changed: true })
+    expect(activePlanDay([plan, other], [], null, 3)).toEqual({ target: { templateId: 'ul', dayIndex: 0 }, next: active('ul', null, 3), changed: true })
+  })
+
+  it('repairs the plan from a confirmed start newer than the stored choice and then holds still', () => {
+    // The start's own write was lost: its finished workout still makes its plan active and ends the chosen day.
+    expect(settled([plan, other], [done('push', 60, 'ppl')], active('ul', 'upper-b'))).toEqual({ target: { templateId: 'ppl', dayIndex: 1 }, next: active('ppl', null, 59), changed: true })
+    // A choice made after the start stays.
+    expect(settled([plan, other], [done('push', 40, 'ppl')], active('ul', 'upper-b')).next).toEqual(active('ul', 'upper-b'))
+    // The latest start's plan was deleted: the newest start of a plan that still exists counts.
+    expect(settled([plan, other], [done('x', 90, 'gone'), done('push', 70, 'ppl')], active('ul', 'upper-b')).next).toEqual(active('ppl', null, 69))
+    expect(settled([plan], [done('x', 90, 'gone')], active('ul', 'upper-b')).next).toEqual(active('ul', 'upper-b'))
+    expect(repairedActivePlan([plan], [{ templateId: 'ul', startedAt: 50 }], active('ppl', null))).toEqual(active('ppl', null))
   })
 
   it('never lets an older choice replace a newer one, and a start keeps a later choice in front', () => {

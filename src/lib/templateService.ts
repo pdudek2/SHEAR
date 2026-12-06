@@ -8,6 +8,7 @@ import {
   where,
 } from 'firebase/firestore'
 import type { ActiveWorkout, ExerciseSource } from '../store/workoutStore'
+import { useProfileStore } from '../store/profileStore'
 import { db } from './firebase'
 import { callAuthedApi } from './authedApi'
 import { templateFingerprint, type EditableTemplate } from '../shared/templateFingerprint'
@@ -83,7 +84,9 @@ export async function getTemplate(id: string): Promise<(WorkoutTemplate & { edit
 
 // A retried save reuses its operationId, so a lost response cannot create the plan twice.
 export async function createTemplate(uid: string, input: TemplateInput, operationId?: string): Promise<WorkoutTemplate> {
-  return saveTemplate(input, undefined, uid, operationId ? { operationId } : undefined)
+  const template = await saveTemplate(input, undefined, uid, operationId ? { operationId } : undefined)
+  useProfileStore.getState().activateCreatedPlan(uid, template.id)
+  return template
 }
 
 // With a guard the server refuses the edit when the plan changed since it was loaded, instead of overwriting it.

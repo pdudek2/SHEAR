@@ -9,6 +9,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -560,6 +561,14 @@ describe('users rules', () => {
     await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: 'bad id', setAt: 4_000 } }))
     await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', setAt: 4_000 } }))
     await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: null, setAt: 4_000, extra: true } }))
+    // A fallback carries the profile's creation time, so it cannot replace a choice made on another device.
+    const { createdAt } = validProfile()
+    await assertSucceeds(updateDoc(ref, { activePlan: { templateId: 'plan-b', dayId: 'day-1', setAt: createdAt + 60_000 } }))
+    await assertFails(updateDoc(ref, { activePlan: { templateId: 'plan-a', dayId: null, setAt: createdAt } }))
+    // With no plan left the field is removed; the next saved plan sets it again.
+    await assertSucceeds(updateDoc(ref, { activePlan: deleteField() }))
+    expect((await getDoc(ref)).data()?.activePlan).toBeUndefined()
+    await assertSucceeds(updateDoc(ref, { activePlan: { templateId: 'plan-c', dayId: null, setAt: createdAt } }))
     // Older onboarding JS replaces the document; rules cannot add the field back, so the save passes without it.
     await assertSucceeds(setDoc(ref, validProfile()))
     expect((await getDoc(ref)).data()?.activePlan).toBeUndefined()

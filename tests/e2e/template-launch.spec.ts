@@ -103,7 +103,7 @@ test.describe('Template launch contract', () => {
     await page.goto('/templates')
 
     const launch = page.getByRole('button', {
-      name: `Start day Day 1 from template ${REPLACE_TEMPLATE_NAME}`,
+      name: `Start ${REPLACE_TEMPLATE_NAME}`,
       exact: true,
     })
     await expect(launch).toBeVisible({ timeout: 15_000 })
@@ -141,7 +141,7 @@ test.describe('Template launch contract', () => {
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
     const launch = page.getByRole('button', {
-      name: `Start day Day 1 from template ${OFFLINE_TEMPLATE_NAME}`,
+      name: `Start ${OFFLINE_TEMPLATE_NAME}`,
       exact: true,
     })
     await expect(launch).toHaveCount(1)
