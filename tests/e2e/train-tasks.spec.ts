@@ -88,7 +88,10 @@ test.describe('Train tasks on a phone', () => {
     await atTop(page)
     const taps = { count: 0 }
     await tap(page.getByRole('button', { name: 'Change workout' }), taps)
-    await tap(page.getByRole('dialog', { name: 'Choose a workout' }).getByRole('button', { name: 'Select Plan siłowy' }), taps)
+    const picker = page.getByRole('dialog', { name: 'Choose a workout' })
+    await tap(picker.getByRole('button', { name: 'Select Plan siłowy' }), taps)
+    // The picker as it stands asks for this fourth tap, one over the budget asserted below.
+    await tap(picker.getByRole('button', { name: 'Choose Plan siłowy' }), taps)
     await expect(page.locator('.train-title')).toHaveText('Plan siłowy')
     await expect.poll(async () => (await db.doc(`users/${uid}`).get()).get('activePlan')).toMatchObject({ templateId: plans.silowy, dayId: 'day-1' })
 
@@ -218,7 +221,7 @@ test('from 1024 px Plans is an item in the top bar, lit on Plans and Exercises',
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
-  await nav.getByRole('link', { name: 'Plans' }).click()
+  await nav.getByRole('button', { name: 'Plans', exact: true }).click()
   await expectAppReady(page, '/templates')
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Plans')
   await page.goto('/exercises')

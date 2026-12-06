@@ -153,7 +153,7 @@ test.describe('Template launch contract', () => {
     const minimize = page.getByRole('button', { name: 'Back to Train' })
     if (await minimize.isVisible()) await minimize.click()
     else await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Train', exact: true }).click()
-    await page.getByRole('button', { name: 'Plans', exact: true }).click()
+    await page.getByRole('main').getByRole('button', { name: 'Plans', exact: true }).click()
     await expectAppReady(page, '/templates')
     await expect(launch).toBeVisible({ timeout: 15_000 })
 
