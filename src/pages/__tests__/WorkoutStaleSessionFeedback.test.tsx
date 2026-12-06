@@ -270,6 +270,29 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(mocks.startNewSession).not.toHaveBeenCalled()
   })
 
+  it('opens on the Shorten sheet when Train sends it there, and takes that out of the history entry', () => {
+    mocks.active = {
+      sessionId: 'session-cut',
+      startedAt: Date.now() - 60_000,
+      label: 'Push',
+      exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight: '80', reps: '5', done: true }, { weight: '80', reps: '5', done: false }] }],
+    }
+    mocks.staleSession = null
+    function RouteState() {
+      return <output data-testid="route-state">{JSON.stringify(useLocation().state)}</output>
+    }
+
+    render(
+      <MemoryRouter initialEntries={[{ pathname: '/workout/new', state: { cut: true } }]}>
+        <WorkoutPage />
+        <RouteState />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('dialog', { name: 'Shorten' })).toBeInTheDocument()
+    expect(screen.getByTestId('route-state')).toHaveTextContent('null')
+  })
+
   it('keeps minimize unavailable while session closure is locked', () => {
     mocks.active = {
       sessionId: 'session-closing',

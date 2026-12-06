@@ -195,8 +195,10 @@ export default function WorkoutPage() {
   } = useWorkoutStore()
   const navigate = useNavigate()
   const location = useLocation()
-  const routeState = location.state as { startNew?: unknown; launched?: unknown } | null
+  const routeState = location.state as { startNew?: unknown; launched?: unknown; cut?: unknown } | null
   const shouldStartFromRoute = routeState?.startNew === true
+  // Train's Shorten while a workout runs lands here with the sheet already open.
+  const cutFromRoute = routeState?.cut === true
   // A plan just started on Train is already in the store, so it shows (locked) while the session is confirmed.
   const justLaunched = routeState?.launched === true
   const isDesktop = useMediaQuery('(min-width: 1024px)')
@@ -268,7 +270,7 @@ export default function WorkoutPage() {
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const keepTrainingRef = useRef<HTMLButtonElement>(null)
   const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | null>(null)
-  const [cutOpen, setCutOpen] = useState(false)
+  const [cutOpen, setCutOpen] = useState(cutFromRoute)
   const [confirmFinishEmpty, setConfirmFinishEmpty] = useState(false)
   const [pendingFinish, setPendingFinish] = useState<{ uid: string; sessionId: string } | null>(null)
   const pendingFinishMatches = pendingFinish !== null
@@ -303,10 +305,10 @@ export default function WorkoutPage() {
   const fetchedKeys = useRef(new Set<string>())
 
   useEffect(() => {
-    if (!ready || (!shouldStartFromRoute && !justLaunched)) return
+    if (!ready || (!shouldStartFromRoute && !justLaunched && !cutFromRoute)) return
     navigate(location.pathname, { replace: true, state: null })
     if (shouldStartFromRoute && !active) void startNewSession()
-  }, [active, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
+  }, [active, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
     flushSync(() => {
