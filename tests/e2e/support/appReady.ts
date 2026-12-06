@@ -21,7 +21,7 @@ function workoutTerminalState(page: Page): Locator {
     .first()
 }
 
-// Train's ad-hoc start: the main button without a plan, the "Empty workout" link with one.
+// Train's ad-hoc start: the main button without a plan, "Empty workout" in the dock with one.
 export function emptyWorkoutEntry(page: Page): Locator {
   return page.getByRole('button', { name: /^(?:Start empty workout|Empty workout)$/ }).first()
 }

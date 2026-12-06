@@ -153,7 +153,7 @@ test.describe('Template launch contract', () => {
     const minimize = page.getByRole('button', { name: 'Back to Train' })
     if (await minimize.isVisible()) await minimize.click()
     else await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Train', exact: true }).click()
-    await page.getByRole('main').getByRole('button', { name: 'Plans', exact: true }).click()
+    await page.locator('.train-plan-line').click()
     await expectAppReady(page, '/templates')
     await expect(launch).toBeVisible({ timeout: 15_000 })
 
@@ -244,7 +244,6 @@ test.describe('Chosen day on the server', () => {
     await page.getByRole('button', { name: 'Change workout' }).click()
     const picker = page.getByRole('dialog', { name: 'Choose a workout' })
     await picker.getByRole('button', { name: 'Select Day 3 from plan Four days' }).click()
-    await picker.getByRole('button', { name: 'Choose Day 3' }).click()
     const chosen = (await docWhere(profile, (data) => data?.activePlan?.dayId === 'day-3'))!.activePlan as { setAt: number }
 
     await page.reload()

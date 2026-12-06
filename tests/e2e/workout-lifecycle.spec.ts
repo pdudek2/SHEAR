@@ -93,7 +93,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await expect(returnBar).toBeVisible()
     await expect(emptyWorkoutEntry(page)).toHaveCount(0)
 
-    await returnBar.getByRole('button', { name: /^Resume / }).click()
+    await returnBar.getByRole('button', { name: 'Return to workout' }).click()
     await expectAppReady(page, '/workout/new')
     const returned = await readLifecycleActiveSession()
     expect(returned).toMatchObject({
@@ -144,7 +144,8 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await page.getByRole('button', { name: 'Back to Train' }).click()
     await expect(page).toHaveURL('/dashboard')
     const returnBar = page.getByRole('region', { name: 'Active workout' })
-    await expect(returnBar).toContainText('Resume Phase 1 browse and return with a deliberately long label')
+    await expect(page.locator('.train-title')).toHaveText('Phase 1 browse and return with a deliberately long label')
+    await expect(returnBar.getByRole('button', { name: 'Return to workout' })).toBeVisible()
 
     // Without plans Train has no Plans link; the return bar must survive opening Plans all the same.
     await page.goto('/templates')
@@ -189,7 +190,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
         await page.getByRole('button', { name: 'Back to Train' }).click()
         await expect(returnBar).toBeVisible()
         await expect(returnBar).not.toContainText(/saved|cloud/i)
-        await returnBar.getByRole('button', { name: /^Resume / }).click()
+        await returnBar.getByRole('button', { name: 'Return to workout' }).click()
         await selectSet(page, 1)
         await expect(reps).toHaveValue('7')
         await expect(page.getByRole('region', { name: 'Current set' })).toContainText(/editing set 1/i)
