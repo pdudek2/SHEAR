@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { pickBudget } from '../../src/shared/sessionCut'
-import { offeredPick, spendChoice, trainCutRowHeight, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { spendChoice, trainCutRowHeight, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -24,20 +23,6 @@ test('rows grow when the day is short and shrink to 48 px before the list scroll
   assert.equal(trainCutRowHeight(5, 2, 330), 40)
   assert.equal(trainCutRowHeight(5, 2, 300), 38)
   assert.deepEqual([4, 5, 6, 7, 8, 9].map(trainNameSize), [19, 19, 18, 17, 16, 16])
-})
-
-test('a minutes pick the day no longer offers is Usual, a finish time stays and is measured from now', () => {
-  const half = { kind: 'left', min: 30 } as const
-  assert.equal(offeredPick(half, 54 * 60), half)
-  assert.equal(offeredPick(half, 28 * 60), null)
-  assert.equal(offeredPick(half, 30 * 60), null)
-  assert.equal(offeredPick(null, 28 * 60), null)
-  const noon = new Date(2026, 11, 7, 12).getTime()
-  const by = { kind: 'clock', at: noon + 30 * 60_000 } as const
-  assert.equal(offeredPick(by, 10 * 60), by)
-  assert.equal(pickBudget(by, noon), 30)
-  assert.equal(pickBudget(by, noon + 15 * 60_000), 15)
-  assert.equal(pickBudget(by, noon + 45 * 60_000), 1)
 })
 
 test('the weights of a plan day read again stay, and go once the day, its exercises or the saved workouts change', () => {

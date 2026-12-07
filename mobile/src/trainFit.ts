@@ -1,5 +1,3 @@
-import { offeredMinutes, type CutPick } from '../../src/shared/sessionCut'
-
 // Web's `.train-fill`: 64 px rows up to five exercises, 48 px from eight. `space` is what the screen leaves for the
 // `kept` rows, so a short screen takes them toward 48 px before the list has to scroll.
 export function trainRowHeight(rows: number, kept: number, space: number | null): number {
@@ -14,11 +12,6 @@ export function trainCutRowHeight(kept: number, cut: number, space: number | nul
 }
 
 export const trainNameSize = (rows: number) => Math.min(19, Math.max(16, 19 - (rows - 5)))
-
-// Minutes the day stops offering once it gets shorter (Full sets off after a break) fall back to Usual.
-export function offeredPick(pick: CutPick, fullEstimateSec: number): CutPick {
-  return pick?.kind === 'left' && !offeredMinutes(fullEstimateSec).includes(pick.min) ? null : pick
-}
 
 // What Train's weights depend on: the same plan day read again keeps them; another day, other exercises or a saved
 // workout (a write moves the read generation) reads them again.

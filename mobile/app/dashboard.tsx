@@ -11,7 +11,7 @@ import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
-import { offeredPick, spendChoice, weightsKey } from '../src/trainFit'
+import { spendChoice, weightsKey } from '../src/trainFit'
 import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
@@ -23,7 +23,7 @@ import type { ExerciseMetadata } from '../src/scopedRead'
 import type { SavedWorkout } from '../src/history'
 import { latestRecord, recordLine } from '../../src/shared/workoutMoments'
 import { getGreeting, weekMeasure, weekdayLabel, workoutToday } from '../../src/shared/week'
-import { pickBudget, type CutPick } from '../../src/shared/sessionCut'
+import { offeredMinutes, pickBudget, type CutPick } from '../../src/shared/sessionCut'
 import { getCappedWorkoutFinishedAt, hasRecordedDuration } from '../../src/shared/sessionDuration'
 import { workoutVolume } from '../../src/shared/progress'
 import { pluralize } from '../../src/lib/pluralize'
@@ -257,13 +257,12 @@ export default function DashboardScreen() {
       return next
     } catch { return null }
   }
-  // Minutes the day stops offering once it gets shorter (Full sets off after a break, a load landing late) fall back to Usual.
-  const offered = (pick: CutPick, fullSets: boolean): CutPick => {
-    if (pick?.kind !== 'left') return pick
-    const written = planToday(null, true, fullSets)
-    return written ? offeredPick(pick, written.compression.fullEstimateSec) : pick
-  }
-  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
+  const minutesFor = (pick: CutPick, straight: boolean, fullSets: boolean) => offeredMinutes((left) => planToday(left, straight, fullSets)?.compression, pick)
+  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual.
+  const offered = (pick: CutPick, straight: boolean, fullSets: boolean): CutPick => (
+    pick?.kind === 'left' && planToday(null, true, fullSets) && !minutesFor(pick, straight, fullSets).includes(pick.min) ? null : pick
+  )
+  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.straight, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
   // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
   const clockPicked = choice.pick?.kind === 'clock' && !session && isFocused
   useEffect(() => {
@@ -280,7 +279,7 @@ export default function DashboardScreen() {
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   const chooseTime = (asked: CutPick, grouping: boolean, fullSets = choice.fullSets) => {
     const at = Date.now()
-    const pick = offered(asked, fullSets)
+    const pick = offered(asked, grouping, fullSets)
     const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, at)
     setClock(at)
@@ -420,7 +419,7 @@ export default function DashboardScreen() {
       </View>}
     </View>}
     </View>
-    {timeOpen && today && chosen && <BottomSheet title="Shorten" onClose={() => setTimeOpen(false)}>{(close) => <TrainTimeSheet today={today} plannedSets={plannedSets} pick={choice.pick} budgetMin={budgetMin} passed={passed}
+    {timeOpen && today && chosen && <BottomSheet title="Shorten" onClose={() => setTimeOpen(false)}>{(close) => <TrainTimeSheet today={today} plannedSets={plannedSets} pick={choice.pick} minutesOffered={minutesFor(choice.pick, choice.straight, choice.fullSets)} budgetMin={budgetMin} passed={passed}
       grouped={!choice.straight} canMerge={canMerge} fullSets={choice.fullSets} startLabel={starting ? 'Starting…' : `Start ${chosenName}`} startDisabled={starting || launchState !== 'ready'}
       preview={<TodayList exercises={chosen.day.exercises} today={today} weightOf={startWeightOf} units={units} />}
       onPick={(pick) => chooseTime(pick, choice.straight)} onGrouped={(grouped) => chooseTime(choice.pick, !grouped)} onFullSets={(fullSets) => chooseTime(choice.pick, choice.straight, fullSets)}

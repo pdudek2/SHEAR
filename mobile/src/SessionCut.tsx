@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { CUT_LEFT_MIN, CUT_STEP_MS, finishByClock, offeredMinutes, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
+import { CUT_STEP_MS, finishByClock, offeredMinutes, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
 import type { ExerciseMeta, NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { readExerciseMetadata } from './firebase'
 import { pluralize } from '../../src/lib/pluralize'
@@ -45,10 +45,11 @@ function Preview({ switches, children }: { switches: number; children: ReactNode
 }
 
 // „Shorten” before a start: the session's times, and Full sets when a break or a low check-in took sets off.
-export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, passed, grouped, canMerge, fullSets, startLabel, startDisabled, preview, onPick, onGrouped, onFullSets, onSkip, onStart, close }: {
+export function TrainTimeSheet({ today, plannedSets, pick, minutesOffered, budgetMin, passed, grouped, canMerge, fullSets, startLabel, startDisabled, preview, onPick, onGrouped, onFullSets, onSkip, onStart, close }: {
   today: NextSessionRecommendation
   plannedSets: number
   pick: CutPick
+  minutesOffered: number[]
   budgetMin: number | null
   passed: boolean
   grouped: boolean
@@ -87,7 +88,7 @@ export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, passed, gr
 
     <View accessibilityRole="radiogroup" accessibilityLabel="Time today" style={styles.time}>
       <Choice first label="Usual" checked={pick === null} onPress={() => onPick(null)} />
-      {offeredMinutes(compression.fullEstimateSec).map((left) => <Choice key={left} first={false} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => onPick({ kind: 'left', min: left })} />)}
+      {minutesOffered.map((left) => <Choice key={left} first={false} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => onPick({ kind: 'left', min: left })} />)}
     </View>
     <FinishBy pick={pick} clockAt={clockAt} onPick={onPick} />
     {fullSetsOffered && <Switch label="Full sets" checked={fullSets} onChange={onFullSets} />}
@@ -171,7 +172,7 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
     {canMerge && <Switch label="Supersets" checked={!straight} onChange={(grouped) => setStraight(!grouped)} />}
 
     <View accessibilityRole="radiogroup" accessibilityLabel="Time left" style={styles.time}>
-      {CUT_LEFT_MIN.filter((left) => left < remaining).map((left, index) => <Choice key={left} first={index === 0} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
+      {offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight }, now, meta).result, pick).map((left, index) => <Choice key={left} first={index === 0} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
     </View>
     <FinishBy pick={pick} clockAt={clockAt} onPick={setPick} />
 
