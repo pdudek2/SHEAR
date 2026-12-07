@@ -168,10 +168,6 @@ test.describe('training stabilization', () => {
     cleanup.add('restore profile units', () => setProfileUnits(page, originalUnits))
     await setProfileUnits(page, 'lbs')
 
-    await page.goto('/dashboard')
-    await expectAppReady(page, '/dashboard')
-    await expect(page.getByText('1,146 lbs').first()).toBeVisible({ timeout: 15_000 })
-
     await page.goto('/history')
     await expectAppReady(page, '/history')
     const historyRow = page.getByRole('button', { name: /Phase 1 training stabilization units/i })

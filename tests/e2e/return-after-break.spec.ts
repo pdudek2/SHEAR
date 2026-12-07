@@ -50,7 +50,7 @@ test.describe('Return after a break', () => {
     expect(kept).toBeLessThan(planned!)
 
     // Full sets sits in the time row's sheet; the reason stays under the title.
-    await dock.getByRole('button', { name: 'Change' }).click()
+    await dock.getByRole('button', { name: 'Change', exact: true }).click()
     const sheet = page.getByRole('dialog', { name: 'Shorten' })
     const fullSets = sheet.getByRole('switch', { name: 'Full sets' })
     await fullSets.check()

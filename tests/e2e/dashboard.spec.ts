@@ -113,7 +113,7 @@ test.describe('Dashboard regressions', () => {
     await sheet.getByRole('button', { name: 'Close' }).click()
 
     await expect(dock.locator('.time-control-value')).toHaveText(/of 20 sets$/)
-    await expect(dock.getByRole('button', { name: 'Change' })).toBeVisible()
+    await expect(dock.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
     await dock.getByRole('button', { name: /^Start / }).click()
     await expect(page).toHaveURL('/workout/new', { timeout: 15_000 })
     await expect(page.getByText('Bench Press', { exact: true }).first()).toBeVisible({ timeout: 15_000 })

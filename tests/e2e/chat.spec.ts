@@ -70,7 +70,7 @@ test.describe('Chat UI', () => {
     await page.goto('/chat')
     await expectAppReady(page, '/chat')
     await expect(page.getByText('3 of 20 left today')).toBeVisible()
-    await page.getByRole('button', { name: /^Plan/ }).click()
+    await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: /^Plan/ }).click()
     await expect(page.getByRole('button', { name: 'Generate plan' })).toBeDisabled()
     await page.getByRole('button', { name: /^Chat/ }).click()
 
