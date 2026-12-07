@@ -268,6 +268,20 @@ test.describe('Chosen day on the server', () => {
     const workout = await firstOf(db.collection('workouts').where('userId', '==', uid))
     expect(workout).toMatchObject({ templateId: planId, planDayId: 'day-3' })
 
+    // Back on Train from the summary: every Start it offers from the first frame is the next day's, never the finished one's.
+    await expect(page.locator('.workout-exercise-row').first()).toBeVisible({ timeout: 15_000 })
+    await page.evaluate(() => {
+      const offered: string[] = []
+      ;(window as unknown as { offered: string[] }).offered = offered
+      new MutationObserver(() => {
+        const start = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')?.textContent
+        if (start && offered.at(-1) !== start) offered.push(start)
+      }).observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
+    await page.getByRole('button', { name: 'Back to Train' }).first().click()
+    await expect(page.getByText(/^Done · 1 set/)).toBeVisible({ timeout: 15_000 })
+    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start Day 4'])
+
     await page.goto('/dashboard')
     await expect(page.getByRole('button', { name: 'Start Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
     const settled = (await docWhere(profile, (data) => data?.activePlan?.dayId === null))!.activePlan
