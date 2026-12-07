@@ -847,7 +847,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
     updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
   const [sheet, setSheet] = useState<'options' | 'type' | null>(null)
-  const [cutOpen, setCutOpen] = useState(false)
+  // The Shorten sheet belongs to one session; a session started in its place opens without it.
+  const [cutFor, setCutFor] = useState<string | null>(null)
   const cutRequest = useCutRequest()
   // A request this screen could not honour does not open the sheet on a later visit.
   useFocusEffect(useCallback(() => () => requestCut(null), []))
@@ -1139,6 +1140,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const rejectedEditState = state.status === 'ready' && state.syncStatus === 'storage-error' ? state : null
   const allSets = session?.exercises.flatMap((exercise) => exercise.sets) ?? []
   const sessionSetCount = { done: allSets.filter((set) => set.done).length, total: allSets.length }
+  // Train's request opens the sheet of the session it showed, if sets are left, once this screen settles; either way it is used up.
+  const cutTaken = isFocused && settled ? cutRequest : null
+  if (cutTaken !== null && cutTaken === liveSession?.sessionId && sessionSetCount.total > sessionSetCount.done && cutFor !== cutTaken) setCutFor(cutTaken)
+  useEffect(() => { if (cutTaken !== null) requestCut(null) }, [cutTaken])
+  const cutOpen = cutFor !== null && cutFor === liveSession?.sessionId
   // The saved workout replaces this screen; it stays blank under the summary's entering animation too.
   const hideSaved = handingOff || (!isFocused && completed?.action === 'finish')
   const closingEmptied = state.status === 'empty' && closure?.status === 'submitting'
@@ -1267,7 +1273,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
 
           {state.session.exercises.length > 0 && <View style={styles.sessionTop}>
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.progressTrack}><View style={[styles.progressFill, { width: `${sessionSetCount.total ? sessionSetCount.done / sessionSetCount.total * 100 : 0}%` }]} /></View>
-            <SessionTimeLine boxed session={state.session} onOpen={() => setCutOpen(true)} />
+            <SessionTimeLine boxed session={state.session} onOpen={() => setCutFor(state.session.sessionId)} />
           </View>}
           <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : state.syncStatus === 'local' && !state.stale ? 'Saved on device' : ''}</Text>
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
@@ -1306,8 +1312,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </Pressable>
         </>}
       </BottomSheet>}
-      {(cutOpen || (isFocused && cutRequest === liveSession?.sessionId && sessionSetCount.total > sessionSetCount.done)) && liveSession && <BottomSheet title="Shorten" onClose={() => { setCutOpen(false); requestCut(null) }}>
-        {(close) => <SessionCut uid={user.uid} session={liveSession} disabled={locked} onCut={(...cut) => { setCutOpen(true); requestCut(null); cutRest(...cut) }} onFinish={finish} close={close} />}
+      {cutOpen && liveSession && <BottomSheet title="Shorten" onClose={() => setCutFor(null)}>
+        {(close) => <SessionCut uid={user.uid} session={liveSession} disabled={locked} onCut={cutRest} onFinish={finish} close={close} />}
       </BottomSheet>}
       {menuExercise && <BottomSheet title={menuExercise.name} onClose={() => setExerciseMenu(null)}>
         {(close) => <>
