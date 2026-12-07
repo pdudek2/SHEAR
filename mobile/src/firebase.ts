@@ -546,17 +546,21 @@ export async function readWorkoutHistory(uid: string): Promise<ReadResult<Workou
   }
 }
 
-export async function readRecentProgressWorkouts(uid: string): Promise<ReadResult<Array<{ id: string; materialized: boolean }>>> {
+export async function readRecentProgressWorkouts(uid: string): Promise<ReadResult<SavedWorkout[]>> {
   await currentIdToken(uid)
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(50)))
   return {
-    data: snapshot.docs.map((document) => {
-      const workout = parseSavedWorkout(document.id, uid, document.data())
-      return { id: workout.id, materialized: workout.materialized }
-    }),
+    data: snapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())),
     fromCache: snapshot.metadata.fromCache,
   }
+}
+
+export async function readWeeklyGoal(uid: string): Promise<number> {
+  const { firestore } = await getServices()
+  const goal: unknown = (await getDoc(doc(firestore, 'users', uid))).data()?.weeklyGoal
+  if (typeof goal !== 'number' || !Number.isInteger(goal) || goal < 1) throw new Error('The profile has no weekly goal.')
+  return goal
 }
 
 export async function retryProgressMaterialization(uid: string, workoutId: string): Promise<void> {
