@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react'
 import { loadTemplateExerciseHistory } from '../lib/templateLaunchService'
-import type { TemplateExerciseHistoryMap, WorkoutTemplate } from '../lib/templateService'
+import { templateExerciseKey, type TemplateExerciseHistoryMap, type WorkoutTemplate } from '../lib/templateService'
+
+// What a day's history depends on; the same plan read again from the server has the same key.
+const dayKey = (uid: string, template: WorkoutTemplate, dayIndex: number) => JSON.stringify([
+  uid, template.id, dayIndex, template.days[dayIndex]?.exercises.map((exercise) => templateExerciseKey(exercise.exerciseId, exercise.exerciseSource)),
+])
 
 // The last best set per exercise of a plan day, read once for the list and its preview; null until it belongs to this day.
 export function useDayHistory(uid: string | undefined, template: WorkoutTemplate | null, dayIndex: number): TemplateExerciseHistoryMap | null {
-  const [loaded, setLoaded] = useState<{ uid: string; template: WorkoutTemplate; dayIndex: number; history: TemplateExerciseHistoryMap } | null>(null)
+  const key = uid && template ? dayKey(uid, template, dayIndex) : null
+  const [loaded, setLoaded] = useState<{ key: string; history: TemplateExerciseHistoryMap } | null>(null)
+  const held = loaded?.key === key
   useEffect(() => {
-    if (!uid || !template) return
+    if (!uid || !template || !key || held) return
     let current = true
     void loadTemplateExerciseHistory(uid, template, dayIndex).then((history) => {
-      if (current) setLoaded({ uid, template, dayIndex, history })
+      if (current) setLoaded({ key, history })
     })
     return () => { current = false }
-  }, [uid, template, dayIndex])
-  return loaded && loaded.uid === uid && loaded.template === template && loaded.dayIndex === dayIndex ? loaded.history : null
+  }, [uid, template, dayIndex, key, held])
+  return loaded && held ? loaded.history : null
 }

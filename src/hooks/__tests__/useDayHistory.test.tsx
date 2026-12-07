@@ -14,14 +14,20 @@ describe('useDayHistory', () => {
     const push: TemplateExerciseHistoryMap = new Map([['global:bench-press', { bestSetWeight: 85, bestSetReps: 6 }]])
     const pull: TemplateExerciseHistoryMap = new Map([['global:deadlift', { bestSetWeight: 150, bestSetReps: 5 }]])
 
-    const hook = renderHook(({ dayIndex }) => useDayHistory('user-1', template, dayIndex), { initialProps: { dayIndex: 0 } })
+    const hook = renderHook(({ dayIndex, plan }) => useDayHistory('user-1', plan, dayIndex), { initialProps: { dayIndex: 0, plan: template } })
     expect(hook.result.current).toBeNull()
-    hook.rerender({ dayIndex: 1 })
+    hook.rerender({ dayIndex: 1, plan: template })
     await act(async () => { reads[0]!(push) })
     expect(hook.result.current).toBeNull()
     await act(async () => { reads[1]!(pull) })
     expect(hook.result.current).toBe(pull)
-    hook.rerender({ dayIndex: 0 })
+
+    // The same day read again from the server is a new object: its weights stay and nothing is read twice.
+    hook.rerender({ dayIndex: 1, plan: { ...template } })
+    expect(hook.result.current).toBe(pull)
+    expect(loadTemplateExerciseHistory).toHaveBeenCalledTimes(2)
+
+    hook.rerender({ dayIndex: 0, plan: template })
     expect(hook.result.current).toBeNull()
     expect(loadTemplateExerciseHistory).toHaveBeenLastCalledWith('user-1', template, 0)
   })
