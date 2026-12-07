@@ -1389,7 +1389,7 @@ describe('Dashboard workout projection status', () => {
       view!.rerender(<DashboardPage />)
       act(() => { vi.advanceTimersByTime(5 * 60_000) })
       expect(within(dock).getByText('Doesn’t fit in 10 min')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      fireEvent.click(within(dock).getByRole('button', { name: 'Try again' }))
       expect(mocks.retryTemplateLaunch).toHaveBeenCalledWith(expect.objectContaining({
         compression: expect.objectContaining({ budgetMin: 10 }),
       }))

@@ -10195,6 +10195,11 @@ button.train-fill-row:focus-visible {
     --train-dock: 11.6875rem;
   }
 
+  /* A failed start's one-line notice and its buttons, above Start. */
+  .page-shell:has(.train-dock .action-feedback) {
+    --train-under: calc(var(--plate) + var(--train-dock) + 5.5625rem);
+  }
+
   .train-hero {
     --train-head: 6.75rem;
   }

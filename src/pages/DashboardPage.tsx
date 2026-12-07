@@ -605,6 +605,16 @@ export default function DashboardPage() {
       {todayControls && !plansLoading && (
         <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} onOpen={() => setTimeOpen(true)} />
       )}
+      {quickTemplateLaunchOperation?.status === 'error' && quickTemplateLaunchErrorId && (
+        <ActionFeedback
+          id={quickTemplateLaunchErrorId}
+          status="error"
+          message={quickTemplateLaunchOperation.errorMessage ?? 'Could not start the plan.'}
+          onRetry={() => { void retryTemplateLaunch(launchNow() ?? null) }}
+          onDismiss={dismissTemplateLaunchError}
+          className="dashboard-quick-plan-feedback"
+        />
+      )}
       {/* The open sheet has Start and Skip; hidden here, the dock keeps its height under it. */}
       <div className="train-dock-actions" style={timeSheetOpen ? { visibility: 'hidden' } : undefined}>
         {plansLoading ? <Bone height="3.25rem" style={{ borderRadius: '0.9375rem' }} /> : quickTemplateDay && quickTemplateHasExercises && quickTemplateRequestKey ? (
@@ -779,18 +789,6 @@ export default function DashboardPage() {
                       </button>
                     )}
                   </div>
-                )}
-
-                {quickTemplateLaunchOperation?.status === 'error'
-                  && quickTemplateLaunchErrorId && (
-                  <ActionFeedback
-                    id={quickTemplateLaunchErrorId}
-                    status="error"
-                    message={quickTemplateLaunchOperation.errorMessage ?? 'Could not start the plan.'}
-                    onRetry={() => { void retryTemplateLaunch(launchNow() ?? null) }}
-                    onDismiss={dismissTemplateLaunchError}
-                    className="dashboard-quick-plan-feedback"
-                  />
                 )}
 
                 {!hasActiveSession && <ReadinessWidget onStateChange={handleReadinessStateChange} />}
