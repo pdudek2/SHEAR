@@ -51,7 +51,7 @@ import {
   storedValueToSetInput,
 } from '../src/setInput'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
-import { bestSet, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelRestLabel, setPanelStatus, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
+import { bestSet, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
@@ -422,11 +422,12 @@ function ProgressionHint({ history, exercise, metadata, target, lowReadiness, un
   </>
 }
 
-function ExerciseLedger({ history, exercise, units, metadata, target, lowReadiness, panelSet, onSelectSet, onRemove, drawnSetId, editing }: {
+function ExerciseLedger({ history, exercise, units, metadata, target, lowReadiness, panelSet, onSelectSet, onRemove, drawnSetId, editing, rowRef, onRowLayout }: {
   history: HistoryRead; exercise: WorkoutExercise
   // undefined while the session's plan is still loading
   target: ProgressionInput['target'] | undefined; lowReadiness: boolean
   units: Units; metadata: ExerciseMetadata | undefined; panelSet: number; onSelectSet: (setId: string) => void; onRemove: () => void; drawnSetId: string | null; editing: EditingActions
+  rowRef: React.Ref<View>; onRowLayout: () => void
 }) {
   return <View style={styles.exerciseCard}>
     <View style={styles.exerciseHeadRow}>
@@ -456,7 +457,7 @@ function ExerciseLedger({ history, exercise, units, metadata, target, lowReadine
         return <View key={set.clientId} style={[styles.setGrid, current && styles.setRowCurrent]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${set.done ? 'Unmark' : 'Mark'} set ${index + 1} for ${exercise.name}`}
             onPress={() => editing.setDone(exercise.clientId, set.clientId, !set.done)} style={[styles.setToggleColumn, styles.setTouchTarget]}>
-            {set.done ? <SetTick draw={drawnSetId === set.clientId} />
+            {set.done && !current ? <SetTick draw={drawnSetId === set.clientId} />
               : <Text style={[styles.setToggle, current && styles.setToggleCurrent]}>{index + 1}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={`Edit set ${index + 1}: last ${previousText}, today ${setPairSpokenLabel(set, units)}`} accessibilityState={{ selected: current }}
@@ -466,6 +467,7 @@ function ExerciseLedger({ history, exercise, units, metadata, target, lowReadine
           </Pressable>
           {current ? <RemoveSetButton label={`Remove set ${index + 1}`} set={set} onRemove={() => editing.removeSet(exercise.clientId, set.clientId)} />
             : <View style={styles.setTrailingColumn} />}
+          {current && <View ref={rowRef} onLayout={onRowLayout} style={styles.rowMarker} />}
         </View>
       })}
       {history.state.status === 'error' && <Pressable accessibilityRole="button" onPress={history.retry} style={styles.lookupAction}><Text style={styles.lookupText}>History unavailable · Retry</Text></Pressable>}
@@ -505,10 +507,10 @@ function CollapsedExercise({ exercise, units, onPress }: { exercise: WorkoutExer
 
 const MEMBER_LETTERS = 'ABCDEF'
 // A pair or circuit as one block: its members once, then every set in the order it is done, round by round.
-function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, editing, drawnSetId, onSelect, onRemove, sessionKey, hint, onCurrentRow }: {
+function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, editing, drawnSetId, onSelect, onRemove, sessionKey, hint, onCurrentRow, rowRef }: {
   uid: string; session: ActiveWorkout; indices: number[]; currentIndex: number; panelSet: number; units: Units; editing: EditingActions; drawnSetId: string | null
   onSelect: (exerciseId: string, setId: string) => void; onRemove: (exercise: WorkoutExercise) => void; sessionKey: string
-  hint: React.ReactNode; onCurrentRow: (event: LayoutChangeEvent) => void
+  hint: React.ReactNode; onCurrentRow: (event: LayoutChangeEvent) => void; rowRef: React.Ref<View>
 }) {
   const members = indices.map((index) => session.exercises[index]!)
   const loadHistory = useCallback(async () => {
@@ -549,7 +551,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
         <View style={[styles.setGrid, current && styles.setRowCurrent]}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${set.done ? 'Unmark' : 'Mark'} set ${label} for ${exercise.name}`}
             onPress={() => editing.setDone(exercise.clientId, set.clientId, !set.done)} style={[styles.setToggleColumn, styles.setTouchTarget]}>
-            {set.done ? <SetTick draw={drawnSetId === set.clientId} /> : <Text style={[styles.setToggle, current && styles.setToggleCurrent]}>{label}</Text>}
+            {set.done && !current ? <SetTick draw={drawnSetId === set.clientId} /> : <Text style={[styles.setToggle, current && styles.setToggleCurrent]}>{label}</Text>}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityState={{ selected: current }} accessibilityLabel={`${label}, ${exercise.name}: last ${previous}, today ${setPairSpokenLabel(set, units)}${set.done ? ', logged' : ''}`}
             onPress={() => onSelect(exercise.clientId, set.clientId)} style={styles.setValues}>
@@ -559,7 +561,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
           {current ? <RemoveSetButton label={`Remove set ${label} for ${exercise.name}`} set={set} onRemove={() => editing.removeSet(exercise.clientId, set.clientId)} />
             : <View style={styles.setTrailingColumn} />}
           {/* Mounts again whenever another row becomes current, so the list can bring it into view. */}
-          {current && <View key={set.clientId} onLayout={onCurrentRow} style={styles.rowMarker} />}
+          {current && <View key={set.clientId} ref={rowRef} onLayout={onCurrentRow} style={styles.rowMarker} />}
         </View>
         {roundEnd && rest > 0 && <View style={styles.roundRest}><Text style={styles.roundRestText}>rest {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')}</Text><View style={styles.roundRestRule} /></View>}
       </View>
@@ -577,9 +579,10 @@ function currentExerciseIndex(session: ActiveWorkout, manual: string | null) {
   return picked >= 0 ? picked : focusExerciseIndex(session.exercises)
 }
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId }: {
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, rowRef, onRowLayout, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
   onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: (event: LayoutChangeEvent) => void; onCurrentRow: (event: LayoutChangeEvent) => void
+  rowRef: React.Ref<View>; onRowLayout: () => void
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
   replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
 }) {
@@ -681,7 +684,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
       }
       if (block.kind === 'group') return <View key={block.group} onLayout={onCurrentLayout}>
         <GroupBlock uid={uid} session={session} indices={block.indices} currentIndex={currentIndex} panelSet={panelSet} units={units} editing={editing}
-          drawnSetId={drawnSetId} onSelect={onSelectMemberSet} onRemove={onRemoveExercise} sessionKey={sessionKey} onCurrentRow={onCurrentRow}
+          drawnSetId={drawnSetId} onSelect={onSelectMemberSet} onRemove={onRemoveExercise} sessionKey={sessionKey} onCurrentRow={onCurrentRow} rowRef={rowRef}
           hint={block.indices.includes(currentIndex) && session.exercises[currentIndex] ? <ProgressionHint key={session.exercises[currentIndex]!.clientId} history={history} exercise={session.exercises[currentIndex]!}
             metadata={metadataOf(session.exercises[currentIndex]!)} target={targetOf(session.exercises[currentIndex]!)} lowReadiness={lowReadiness} units={units} editing={editing} /> : null} /></View>
       const exercise = session.exercises[block.index]!
@@ -689,7 +692,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
       return block.index === currentIndex
         ? <View key={id} onLayout={onCurrentLayout}><FadeIn><ExerciseLedger history={history} exercise={exercise} units={units} panelSet={panelSet} onSelectSet={onSelectSet}
           metadata={metadataOf(exercise)} target={targetOf(exercise)} lowReadiness={lowReadiness}
-          editing={editing} onRemove={() => onRemoveExercise(exercise)} drawnSetId={drawnSetId} /></FadeIn></View>
+          editing={editing} onRemove={() => onRemoveExercise(exercise)} drawnSetId={drawnSetId} rowRef={rowRef} onRowLayout={onRowLayout} /></FadeIn></View>
         : <CollapsedExercise key={id} exercise={exercise} units={units} onPress={() => onGoTo(id)} />
     })}
     <Pressable accessibilityRole="button" accessibilityLabel="Add exercise" onPress={openPicker} style={({ pressed }) => [styles.listAdd, pressed && styles.headingPressed]}>
@@ -739,8 +742,8 @@ function SetStepper({ label, step, onStep }: { label: string; step: number; onSt
     style={({ pressed }) => [styles.panelStep, pressed && styles.setStepperPressed]}><Text style={styles.panelStepText}>{step > 0 ? `+${step}` : `−${-step}`}</Text></Pressable>
 }
 
-function SetPanel({ exercise, setIndex, member, units, rejectedEdit, editing, rest, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish }: {
-  exercise: WorkoutExercise; setIndex: number; member: string | null; units: Units; rejectedEdit: object | null; editing: EditingActions; rest: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
+function SetPanel({ exercise, setIndex, letter, rowHidden, units, rejectedEdit, editing, rest, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish }: {
+  exercise: WorkoutExercise; setIndex: number; letter: string | null; rowHidden: boolean; units: Units; rejectedEdit: object | null; editing: EditingActions; rest: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
   nextName: string | null; finishing: boolean; onLog: () => void; onClearSelection: () => void; onNext: () => void; onFinish: () => void
 }) {
   const set = setIndex >= 0 ? exercise.sets[setIndex] : undefined
@@ -748,9 +751,9 @@ function SetPanel({ exercise, setIndex, member, units, rejectedEdit, editing, re
   const adjust = (field: 'weight' | 'reps', delta: number) => set && editing.adjustSet(exercise.clientId, set.clientId, field, delta)
   const openSet = exercise.sets.findIndex(({ done }) => !done)
   const action = set?.done ? openSet >= 0 ? `Back to set ${openSet + 1}` : 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
+  const line = setPanelLine(set, setIndex, exercise.name, letter, rowHidden)
   return <KeyboardLift accessibilityLabel="Current set" rest={inset + 14} gap={8} style={styles.panel}>
-    {rest ?? (member && set ? <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{`${member}${set.done ? ' · editing' : ''}`}</Text></View>
-      : set && !set.done ? null : <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{setPanelStatus(set, setIndex, exercise.sets.length)}</Text></View>)}
+    {rest ?? (line && <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{line}</Text></View>)}
     {set && <View style={styles.panelNums}>
       <View style={styles.panelNum}>
         <SetStepper label="weight" step={-weightStep(units)} onStep={() => adjust('weight', displayWeightDeltaToKg(-weightStep(units), units))} />
@@ -829,6 +832,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const pendingScroll = useRef(false)
   const scrollY = useRef(0)
   const viewportHeight = useRef(0)
+  const currentRow = useRef<View>(null)
+  const [hiddenRow, setHiddenRow] = useState<string | null>(null)
   const isFocused = useIsFocused()
   const router = useRouter()
   const active = useActiveRuntime()
@@ -1047,9 +1052,18 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const history = useSessionRead(JSON.stringify([user.uid, sessionKey, historySource, historyId]), loadHistory, Boolean(historyId))
   const currentSetIndex = panelExercise ? panelSetIndex(panelExercise.sets, selectedSet?.exerciseId === currentId ? selectedSet?.setId ?? null : null) : -1
   const nextExerciseIndex = liveSession ? upNextQueue(liveSession.exercises, panelIndex)[0] ?? -1 : -1
-  // In a pair the panel names the member the numbers go to: "B · Tricep Pushdown".
   const panelGroup = liveSession && panelExercise && typeof panelExercise.group === 'string' ? sessionBlocks(liveSession.exercises).find((block) => block.kind === 'group' && block.indices.includes(panelIndex)) : undefined
-  const panelMember = panelGroup?.kind === 'group' && panelExercise ? `${MEMBER_LETTERS[panelGroup.indices.indexOf(panelIndex)] ?? ''} · ${panelExercise.name}` : null
+  const panelLetter = panelGroup?.kind === 'group' ? MEMBER_LETTERS[panelGroup.indices.indexOf(panelIndex)] ?? '' : null
+  const rowKey = panelExercise?.sets[currentSetIndex] ? `${panelExercise.clientId}:${panelExercise.sets[currentSetIndex]!.clientId}` : null
+  // The panel says which set only while the current row is out of the band between the header and the panel.
+  const checkRow = () => {
+    const inner = scroll.current?.getInnerViewNode()
+    if (!inner || !currentRow.current || !rowKey) return
+    currentRow.current.measureLayout(inner, (_x, y, _w, height) => {
+      const middle = y + height / 2
+      setHiddenRow(middle < scrollY.current + 130 || middle > scrollY.current + viewportHeight.current - 260 ? rowKey : null)
+    })
+  }
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
   const toggleSet = guardClosureInteraction(canEditCurrentSession, (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
     const error = done && liveSession ? setDoneError(liveSession, exerciseId, setId) : null
@@ -1150,7 +1164,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         keyboardShouldPersistTaps="handled"
         stickyHeaderIndices={[0]}
         scrollEventThrottle={16}
-        onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y }}
+        onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; checkRow() }}
         onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height }}
       >
       {state.status === 'ready' && !sessionClosed && !resumePrompt ? (
@@ -1269,13 +1283,13 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </View>}
           <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : state.syncStatus === 'local' && !state.stale ? 'Saved on device' : ''}</Text>
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
-            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={scrollToCurrent} onCurrentRow={revealRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
+            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={scrollToCurrent} onCurrentRow={(event) => { revealRow(event); checkRow() }} rowRef={currentRow} onRowLayout={checkRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
             replacing={state.session.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
         </>)}
       </ScrollView>
-      {panelVisible && <SetPanel exercise={panelExercise} setIndex={currentSetIndex} member={panelMember} units={state.status === 'ready' ? state.units : 'kg'}
+      {panelVisible && <SetPanel exercise={panelExercise} setIndex={currentSetIndex} letter={panelLetter} rowHidden={hiddenRow !== null && hiddenRow === rowKey} units={state.status === 'ready' ? state.units : 'kg'}
         rejectedEdit={rejectedEditState} inset={insets.bottom} weightRef={weightInput} finishing={closure?.status === 'submitting'}
         nextName={nextExerciseIndex >= 0 ? liveSession?.exercises[nextExerciseIndex]?.name ?? null : null}
         editing={panelEditing}
