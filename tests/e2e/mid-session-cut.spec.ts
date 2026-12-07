@@ -52,10 +52,10 @@ test.describe('Shorten mid-session', () => {
     try {
       await sheet.getByRole('radio', { name: '15 min' }).click()
       // Shortening keeps exercises apart unless supersets are switched on.
-      await expect(sheet.getByRole('group', { name: 'Circuit, 3 rounds' })).toHaveCount(0)
+      await expect(sheet.getByRole('group', { name: 'Circuit', exact: true })).toHaveCount(0)
       await sheet.getByRole('switch', { name: 'Supersets' }).click()
       await expect(sheet.getByText(/9 of 12 sets left · Same weights/)).toBeVisible()
-      await expect(sheet.getByRole('group', { name: 'Circuit, 3 rounds' })).toBeVisible()
+      await expect(sheet.getByRole('group', { name: 'Circuit', exact: true })).toBeVisible()
       await expect(sheet.locator('.train-fill-row[data-state="cut"]')).toHaveText('Seated Cable Row3 sets')
       await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
       await expect(sheet).toBeHidden()
@@ -68,7 +68,7 @@ test.describe('Shorten mid-session', () => {
       // The time line now says when it ends, and the circuit is one block done in rounds: raise, curl, pushdown.
       await expect(page.locator('.time-control')).toContainText(/left · finish by /)
       await expect(page.getByRole('button', { name: 'Change', exact: true })).toBeVisible()
-      await expect(page.getByRole('region', { name: 'Circuit, 3 rounds' })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Circuit', exact: true })).toBeVisible()
       const panel = page.getByRole('region', { name: 'Current set' })
       for (const [letter, name] of [['A', 'Lateral Raise'], ['B', 'Dumbbell Curl'], ['C', 'Tricep Pushdown']]) {
         await expect(panel).toContainText(`${letter} · ${name}`)

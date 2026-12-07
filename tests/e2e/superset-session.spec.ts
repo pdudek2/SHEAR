@@ -61,7 +61,7 @@ test.describe('Superset in a session', () => {
       await page.getByRole('button', { name: 'Remove set', exact: true }).click()
       await expect(page.getByRole('button', { name: /^(1A|1B|2A),/ })).toHaveCount(3)
       await expect(page.getByRole('button', { name: /^2B,/ })).toHaveCount(0)
-      await expect(page.getByRole('region', { name: 'Superset, 2 rounds' })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Superset', exact: true })).toBeVisible()
     } finally {
       await deleteApp(app)
     }

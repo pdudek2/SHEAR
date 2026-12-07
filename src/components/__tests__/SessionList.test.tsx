@@ -28,7 +28,7 @@ describe('session list', () => {
     const on = { onSelect: vi.fn(), onToggle: vi.fn(), onRemove: vi.fn(), onRemoveSet: vi.fn(), onAddRound: vi.fn() }
     render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userExercises={new Map()} drawnSetId={null} {...on} />)
 
-    expect(screen.getByRole('region', { name: 'Superset, 2 rounds' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Superset' })).toBeInTheDocument()
     const rows = screen.getAllByRole('button', { name: /^\d[AB],/ })
     expect(rows.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['1A', '1B', '2A', '2B'])
     expect(rows[0]).toHaveAccessibleName(/logged$/)

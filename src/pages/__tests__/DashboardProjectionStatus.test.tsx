@@ -1325,10 +1325,10 @@ describe('Dashboard workout projection status', () => {
       expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['Usual', '30 min'])
       fireEvent.click(within(sheet).getByRole('radio', { name: '30 min' }))
       expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
-      expect(screen.queryByRole('group', { name: /^(Superset|Circuit),/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: /^(Superset|Circuit)$/ })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
       expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
-      expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
+      expect(screen.getAllByRole('group', { name: /^(Superset|Circuit)$/ }).length).toBeGreaterThan(0)
 
       // 20 minutes do not fit even Bench and the treadmill; a finish time gets there and offers Skip today, once.
       const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!

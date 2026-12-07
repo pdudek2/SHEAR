@@ -93,7 +93,6 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
   const previousSessions = usePreviousSessions(userId, members)
   const previous = previousSessions.map((session) => session?.sets ?? [])
   const rows = roundRows(session.exercises, indices)
-  const rounds = Math.max(...members.map((member) => member.sets.length))
   const roles = sessionRoles(session.exercises, userExercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
   const letter = (index: number) => MEMBER_LETTERS[indices.indexOf(index)] ?? '?'
@@ -153,7 +152,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
   if (currentAt < 0 && panel) items.push(panel)
 
   return (
-    <section className="workout-group" aria-label={`${kind}, ${rounds} ${pluralize(rounds, 'round', 'rounds')}`}>
+    <section className="workout-group" aria-label={kind}>
       <p className="workout-group-title"><strong>{kind}</strong></p>
       {members.map((member, position) => (
         <div key={member.clientId ?? position} className="workout-group-member">
