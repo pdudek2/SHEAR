@@ -1,0 +1,21 @@
+import { offeredMinutes, type CutPick } from '../../src/shared/sessionCut'
+
+// Web's `.train-fill`: 64 px rows up to five exercises, 48 px from eight. `space` is what the screen leaves for the
+// `kept` rows, so a short screen takes them toward 48 px before the list has to scroll.
+export function trainRowHeight(rows: number, kept: number, space: number | null): number {
+  const byCount = Math.min(64, Math.max(48, 64 - (rows - 5) * (16 / 3)))
+  if (space === null || kept < 1) return byCount
+  return Math.max(48, Math.min(byCount, Math.floor(space / kept)))
+}
+
+// With the kept rows at 48 px the struck ones, which are not tapped, give up to 6 px each before the list scrolls.
+export function trainCutRowHeight(kept: number, cut: number, space: number | null): number {
+  return space === null ? 44 : Math.min(44, Math.max(38, Math.floor((space - 10 - kept * 48) / Math.max(1, cut))))
+}
+
+export const trainNameSize = (rows: number) => Math.min(19, Math.max(16, 19 - (rows - 5)))
+
+// Minutes the day stops offering once it gets shorter (Full sets off after a break) fall back to Usual.
+export function offeredPick(pick: CutPick, fullEstimateSec: number): CutPick {
+  return pick?.kind === 'left' && !offeredMinutes(fullEstimateSec).includes(pick.min) ? null : pick
+}
