@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ActiveWorkout } from '../../store/workoutStore'
@@ -268,6 +268,42 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(mocks.active).toEqual(session)
     expect(mocks.beginClosure).not.toHaveBeenCalled()
     expect(mocks.startNewSession).not.toHaveBeenCalled()
+  })
+
+  it('opens on the Shorten sheet when Train sends it there, and takes that out of the history entry', () => {
+    mocks.active = {
+      sessionId: 'session-cut',
+      startedAt: Date.now() - 60_000,
+      label: 'Push',
+      exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight: '80', reps: '5', done: true }, { weight: '80', reps: '5', done: false }] }],
+    }
+    mocks.staleSession = null
+    function RouteState() {
+      const navigate = useNavigate()
+      return <output data-testid="route-state" onClick={() => { void navigate('/workout/new', { state: { cut: 'session-cut' } }) }}>{JSON.stringify(useLocation().state)}</output>
+    }
+    const page = () => (
+      <>
+        <WorkoutPage />
+        <RouteState />
+      </>
+    )
+
+    const first = render(<MemoryRouter initialEntries={[{ pathname: '/workout/new', state: { cut: 'session-cut' } }]}>{page()}</MemoryRouter>)
+    expect(screen.getByRole('dialog', { name: 'Shorten' })).toBeInTheDocument()
+    expect(screen.getByTestId('route-state')).toHaveTextContent('null')
+
+    // Train's tap can also arrive once the page is up, after a tap on Return to workout.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('route-state'))
+    expect(screen.getByRole('dialog', { name: 'Shorten' })).toBeInTheDocument()
+    first.unmount()
+
+    // The session Train showed is gone and another stands in its place: no sheet over it.
+    render(<MemoryRouter initialEntries={[{ pathname: '/workout/new', state: { cut: 'session-gone' } }]}>{page()}</MemoryRouter>)
+    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Shorten' })).toBeInTheDocument()
   })
 
   it('keeps minimize unavailable while session closure is locked', () => {

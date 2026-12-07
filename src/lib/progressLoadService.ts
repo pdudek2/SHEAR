@@ -4,7 +4,7 @@ import {
   type ProgressRecordsResult,
   type ProgressSessionsResult,
 } from './progressService'
-import { getFirstWorkoutStartedAt, getRecentWorkouts, retryPendingMaterializations } from './workoutService'
+import { getFirstWorkoutStartedAt, getRecentWorkouts, retryPendingMaterializations, type WorkoutSummary } from './workoutService'
 
 export type ProgressDatasetResult<T> =
   | { status: 'success'; value: T }
@@ -15,6 +15,8 @@ export interface ProgressLoadResult {
   records: ProgressDatasetResult<ProgressRecordsResult>
   // Null when unknown; Progress then compares as if the history were complete.
   firstWorkoutAt: number | null
+  // The latest workouts, the list Train counts its week from; null when the read failed.
+  recentWorkouts: WorkoutSummary[] | null
   freshness: 'fresh' | 'uncertain'
   fetchedAt: number
 }
@@ -31,10 +33,11 @@ export async function loadProgressData(
   now = Date.now(),
 ): Promise<ProgressLoadResult> {
   let freshness: ProgressLoadResult['freshness'] = 'fresh'
+  let recentWorkouts: WorkoutSummary[] | null = null
 
   try {
-    const recent = await getRecentWorkouts(uid, 50)
-    const retry = await retryPendingMaterializations(recent)
+    recentWorkouts = await getRecentWorkouts(uid, 50)
+    const retry = await retryPendingMaterializations(recentWorkouts)
     if (retry.failed > 0) freshness = 'uncertain'
   } catch {
     freshness = 'uncertain'
@@ -50,6 +53,7 @@ export async function loadProgressData(
     sessions: toDatasetResult(sessionsResult),
     records: toDatasetResult(recordsResult),
     firstWorkoutAt: firstResult.status === 'fulfilled' ? firstResult.value : null,
+    recentWorkouts,
     freshness,
     fetchedAt: now,
   }

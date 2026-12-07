@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { exercises as catalogue } from '../../../data/exercises'
-import { exerciseRoles, sessionPace } from '../compression'
+import { compressDay, exerciseRoles, sessionPace } from '../compression'
 import { isShortened, parseCompressionRecord, type CompressionRecord } from '../compressionRecord'
-import { applyCut, cutRest, finishByClock, planCut, type CutChoice, type CutPlan } from '../sessionCut'
-import { buildNextSessionRecommendation } from '../nextSessionRecommendation'
+import { applyCut, cutRest, cutSheet, finishByClock, offeredMinutes, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
+import { buildNextSessionRecommendation, catalogueMeta } from '../nextSessionRecommendation'
 
 const T0 = 1_800_000_000_000
 type Set = { weight: string; reps: string; done: boolean; completedAt?: number }
@@ -265,5 +265,49 @@ describe('finishByClock', () => {
     expect(finishByClock(null, now, 53 * 60)).toBe(Date.UTC(2026, 10, 17, 18, 55))
     expect(finishByClock({ kind: 'left', min: 15 }, now, 53 * 60)).toBe(Date.UTC(2026, 10, 17, 18, 15))
     expect(finishByClock({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 40) }, now, 53 * 60)).toBe(Date.UTC(2026, 10, 17, 18, 40))
+  })
+
+  it('turns a pick into the minutes it leaves, with one minute left for a finish time that has passed', () => {
+    expect(pickBudget(null, now)).toBeNull()
+    expect(pickBudget({ kind: 'left', min: 20 }, now)).toBe(20)
+    expect(pickBudget({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 40) }, now)).toBe(38)
+    expect(pickBudget({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 0) }, now)).toBe(1)
+  })
+})
+
+describe('offeredMinutes', () => {
+  const day = (factor: number, straight: boolean, ...items: [string, number][]) => (budgetMin: number) => compressDay({
+    budgetMin, factor, straight,
+    exercises: items.map(([id, sets]) => ({ exerciseId: id, exerciseSource: 'global', sets, ...catalogueMeta(id, 'global') })),
+  })
+  it('offers a time only when it fits and changes the version of the time before it', () => {
+    // ~54 min Push: 10 minutes do not fit even Bench at 2 sets (~14 min).
+    const push = day(1.2, true, ['bench-press', 4], ['ohp', 3], ['incline-bench', 3], ['db-lateral-raise', 3], ['tricep-pushdown', 3])
+    expect(offeredMinutes(push)).toEqual([30, 20, 15])
+    expect(offeredMinutes(push, { kind: 'left', min: 10 })).toEqual([30, 20, 15])
+    // With supersets 20 and 15 keep the same sets; a pick stays while it fits, also beside a time with the same version.
+    const pair = day(1.2, false, ['squat', 3], ['bench-press', 3])
+    expect(offeredMinutes(pair)).toEqual([20])
+    expect(offeredMinutes(pair, { kind: 'left', min: 15 })).toEqual([20, 15])
+    expect(offeredMinutes(day(0.75, true, ['squat', 12]))).toEqual([30, 20, 15, 10])
+    // The treadmill stays as planned, so 30 is already the shortest version.
+    expect(offeredMinutes(day(1.2, true, ['squat', 4], ['bench-press', 3], ['treadmill', 1]))).toEqual([30])
+  })
+})
+
+describe('cutSheet', () => {
+  const day = session([['bench-press', 4, 0], ['lat-pulldown', 4, 0], ['treadmill', 1, 0]])
+  const at = T0 + 60_000
+  const twenty = { kind: 'left', min: 20 } as const
+  it('drops a minutes pick its chip left, instead of keeping it as a time that does not fit', () => {
+    expect(cutSheet(day, twenty, true, at)).toMatchObject({ shorter: [30, 20], pick: twenty, canMerge: true, choice: { leftMin: 20, straight: false } })
+    // Supersets off: 20 minutes no longer fit, so there is nothing to preview or apply.
+    expect(cutSheet(day, twenty, false, at)).toMatchObject({ shorter: [30], pick: null, canMerge: false, choice: { leftMin: null }, plan: null })
+  })
+
+  it('offers no superset-only minutes while the Supersets switch is hidden', () => {
+    expect(cutSheet(day, { kind: 'left', min: 30 }, true, at)).toMatchObject({ shorter: [30], canMerge: false, choice: { leftMin: 30, straight: true } })
+    // 15 minutes do not fit even as a superset: the pick goes, and with it the switch and the 20 only supersets fit.
+    expect(cutSheet(day, { kind: 'left', min: 15 }, true, at)).toMatchObject({ shorter: [30], pick: null, canMerge: false })
   })
 })

@@ -53,6 +53,7 @@ describe('loadProgressData', () => {
       sessions: { status: 'success', value: sessions },
       records: { status: 'success', value: records },
       firstWorkoutAt: NOW - 400 * 86_400_000,
+      recentWorkouts: [],
       freshness: 'fresh',
       fetchedAt: NOW,
     })
@@ -73,6 +74,7 @@ describe('loadProgressData', () => {
 
     expect(result).toMatchObject({
       freshness: 'uncertain',
+      recentWorkouts: null,
       sessions: { status: 'success', value: sessions },
       records: { status: 'success', value: records },
     })

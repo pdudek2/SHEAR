@@ -40,7 +40,8 @@ export interface TemplateWorkoutLaunch {
   ) => Promise<void>
   confirmTemplateLaunch: () => Promise<void>
   cancelTemplateLaunch: () => void
-  retryTemplateLaunch: () => Promise<void>
+  // A rebuilt launch replaces the failed one; null starts the plan as written.
+  retryTemplateLaunch: (launch?: TemplateLaunch | null) => Promise<void>
   dismissTemplateLaunchError: () => void
 }
 
@@ -188,9 +189,12 @@ export function useTemplateWorkoutLaunch(
     setPendingLaunch(null)
   }, [])
 
-  const retryTemplateLaunch = useCallback(async () => {
+  const retryTemplateLaunch = useCallback(async (launch?: TemplateLaunch | null) => {
     if (!launchOperation || launchOperation.status !== 'error') return
-    await beginLaunch(launchOperation.target, launchOperation.replaceExisting)
+    const { template, dayIndex, requestKey } = launchOperation.target
+    const target = launch === undefined ? launchOperation.target
+      : launch ? { template, dayIndex, requestKey, launch } : { template, dayIndex, requestKey }
+    await beginLaunch(target, launchOperation.replaceExisting)
   }, [beginLaunch, launchOperation])
 
   const dismissTemplateLaunchError = useCallback(() => {

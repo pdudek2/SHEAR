@@ -205,6 +205,10 @@ export default function TemplatesPage() {
         </div>
         </section>
 
+        <div className="plans-links">
+          <Link to="/exercises">Exercises<ChevronRight size={16} aria-hidden="true" /></Link>
+        </div>
+
         <AnimatePresence mode="popLayout">
         {error ? (
           <motion.div
@@ -259,7 +263,8 @@ export default function TemplatesPage() {
             {templates.map((template, index) => {
               const expanded = expandedTemplateId === template.id
               const singleDay = template.days.length === 1
-              const showStructure = shortPlanList || singleDay || expanded
+              // A one-day plan is its own card: its count stands under the name and Start beside the icons.
+              const showStructure = !singleDay && (shortPlanList || expanded)
               const structureId = `template-structure-${template.id}`
               const templateLaunchOperation = launchOperation?.target.template.id === template.id
                 ? launchOperation
@@ -279,6 +284,32 @@ export default function TemplatesPage() {
                 isTemplateLaunching
                 && templateLaunchOperation.target.requestKey === requestKey
               )
+              const dayAction = (dayIndex: number) => {
+                const day = template.days[dayIndex]!
+                const requestKey = `templates:${template.id}:detail:${dayIndex}`
+                return day.exercises.length > 0 ? (
+                  <button
+                    type="button"
+                    aria-label={singleDay ? `Start ${template.name}` : `Start day ${day.name} from template ${template.name}`}
+                    aria-describedby={feedbackDescription}
+                    aria-busy={isLaunchingControl(requestKey) || undefined}
+                    onClick={() => void requestTemplateLaunch(template, dayIndex, requestKey)}
+                    disabled={launchingTemplateId !== null}
+                    className="planner-day-start"
+                  >
+                    {singleDay || !isLaunchingControl(requestKey) ? 'Start' : 'Starting…'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label={singleDay ? `Edit ${template.name} to add exercises` : `Edit ${template.name} to add exercises to ${day.name}`}
+                    className="planner-day-edit"
+                    onClick={() => navigate(`/templates/${template.id}/edit`)}
+                  >
+                    Edit plan
+                  </button>
+                )
+              }
               return (
                 <motion.article
                   key={template.id}
@@ -294,11 +325,12 @@ export default function TemplatesPage() {
                       <h2>
                         {template.name}
                       </h2>
-                      {!singleDay && (
-                        <p>
-                          {template.days.length} {pluralize(template.days.length, 'day', 'days')} · {countPlanExercises(template)} {pluralize(countPlanExercises(template), 'exercise', 'exercises')}
-                        </p>
-                      )}
+                      <p>
+                        {!singleDay && `${template.days.length} ${pluralize(template.days.length, 'day', 'days')} · `}
+                        {singleDay && countPlanExercises(template) === 0
+                          ? 'No exercises'
+                          : `${countPlanExercises(template)} ${pluralize(countPlanExercises(template), 'exercise', 'exercises')}`}
+                      </p>
                     </div>
 
                     <div className="planner-template-actions">
@@ -321,7 +353,7 @@ export default function TemplatesPage() {
                       >
                         <Ellipsis size={18} aria-hidden="true" />
                       </button>
-                      {!shortPlanList && !singleDay && (
+                      {singleDay ? dayAction(0) : !shortPlanList && (
                         <button
                           type="button"
                           onClick={() => setExpandedTemplateId((current) => current === template.id ? null : template.id)}
@@ -374,12 +406,7 @@ export default function TemplatesPage() {
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.18 }}
                       >
-                        {template.days.map((day, dayIndex) => {
-                          const launchable = day.exercises.length > 0
-                          const requestKey = `templates:${template.id}:detail:${dayIndex}`
-                          // A one-day plan has one name, the plan's.
-                          const single = template.days.length === 1
-                          return (
+                        {template.days.map((day, dayIndex) => (
                           <motion.div
                             key={`${template.id}-${dayIndex}`}
                             data-testid={`template-day-detail-${template.id}-${dayIndex}`}
@@ -389,44 +416,22 @@ export default function TemplatesPage() {
                               <button
                                 type="button"
                                 className="planner-day-open"
-                                aria-label={single ? `Open ${template.name}` : `Open ${day.name} in ${template.name}`}
+                                aria-label={`Open ${day.name} in ${template.name}`}
                                 onClick={() => navigate(`/templates/${template.id}/edit`)}
                               >
-                                {!single && <strong className="planner-day-row-title">{day.name}</strong>}
+                                <strong className="planner-day-row-title">{day.name}</strong>
                                 <small>
-                                  {launchable
+                                  {day.exercises.length > 0
                                     ? `${day.exercises.length} ${day.exercises.length === 1 ? 'exercise' : 'exercises'}`
                                     : 'No exercises'}
                                 </small>
                               </button>
 
-                              {launchable ? (
-                                <button
-                                  type="button"
-                                  aria-label={single ? `Start ${template.name}` : `Start day ${day.name} from template ${template.name}`}
-                                  aria-describedby={feedbackDescription}
-                                  aria-busy={isLaunchingControl(requestKey) || undefined}
-                                  onClick={() => void requestTemplateLaunch(template, dayIndex, requestKey)}
-                                  disabled={launchingTemplateId !== null}
-                                  className="planner-day-start"
-                                >
-                                  {isLaunchingControl(requestKey) ? 'Starting…' : 'Start'}
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  aria-label={single ? `Edit ${template.name} to add exercises` : `Edit ${template.name} to add exercises to ${day.name}`}
-                                  className="planner-day-edit"
-                                  onClick={() => navigate(`/templates/${template.id}/edit`)}
-                                >
-                                  Edit plan
-                                </button>
-                              )}
+                              {dayAction(dayIndex)}
                             </span>
 
                           </motion.div>
-                          )
-                        })}
+                        ))}
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -438,7 +443,6 @@ export default function TemplatesPage() {
         </AnimatePresence>
 
         <nav className="plans-links" aria-label="Plan tools">
-          <Link to="/exercises">Exercises<ChevronRight size={16} aria-hidden="true" /></Link>
           <Link to="/chat">Generate a plan with Coach<ChevronRight size={16} aria-hidden="true" /></Link>
           {/* shortcut: plans carry no starter marker, so a plan with the starter's name counts as the starter; add a marker if plans get renamed copies */}
           {templates.length > 0 && !templates.some((template) => template.name === STARTER.name) && (

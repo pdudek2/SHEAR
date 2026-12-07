@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { MEMBER_LETTERS, usePreviousSessions } from './sessionHelpers'
 import OverloadHint from '../OverloadHint'
+import { TimeControl } from '../TimeControl'
 import type { SessionHint } from '../../shared/progression'
 import { Check, ChevronDown, Ellipsis, Plus, X } from 'lucide-react'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
@@ -14,7 +15,7 @@ import { exerciseTargetLabel, formatPreviousSet, lastColumnLabel, roundRows, set
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 
-// Under the header: what is left, and the only way into Short on time.
+// Under the header: what is left, and the only way into Shorten.
 export function SessionTimeLine({ session, userExercises, onOpen }: {
   session: ActiveWorkout
   userExercises: ReadonlyMap<string, ExerciseMeta>
@@ -31,10 +32,11 @@ export function SessionTimeLine({ session, userExercises, onOpen }: {
   const cut = session.compression?.cut
   const finishBy = new Date(now + base.result.fullEstimateSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return (
-    <button type="button" className="workout-time-line" onClick={onOpen} aria-haspopup="dialog">
-      <span><strong>~{left} min</strong> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</span>
-      <span className="workout-time-line-action">{cut ? 'Change' : 'Short on time?'}</span>
-    </button>
+    <TimeControl
+      value={<><strong>~{left} min</strong> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</>}
+      action={cut ? 'Change' : 'Shorten'}
+      onOpen={onOpen}
+    />
   )
 }
 

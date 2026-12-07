@@ -259,6 +259,7 @@ export default function WorkoutDetailPage() {
       .then((nextWorkout) => {
         if (!isCurrent()) return
         setWorkoutResource({ uid, workoutId: id, status: 'ready', workout: nextWorkout })
+        if (nextWorkout) useDashboardStore.getState().patchWorkout(uid, id, nextWorkout)
       })
       .catch(() => {
         if (!isCurrent()) return

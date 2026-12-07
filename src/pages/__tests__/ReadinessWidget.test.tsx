@@ -1,16 +1,13 @@
 import { StrictMode } from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReadinessEntry } from '../../lib/readinessService'
 import ReadinessWidget from '../../components/ReadinessWidget'
-import { NORMAL_DAY, ROUGH_DAY } from '../../shared/readiness'
 
 const mocks = vi.hoisted(() => ({
   currentDate: '2026-07-12',
   currentUser: { uid: 'user-1' },
   getReadiness: vi.fn(),
-  saveReadiness: vi.fn(),
-  toastError: vi.fn(),
 }))
 
 vi.mock('../../store/authStore', () => {
@@ -24,10 +21,7 @@ vi.mock('../../store/authStore', () => {
 vi.mock('../../lib/readinessService', () => ({
   todayKey: () => mocks.currentDate,
   getReadiness: mocks.getReadiness,
-  saveReadiness: mocks.saveReadiness,
 }))
-
-vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -55,80 +49,32 @@ describe('ReadinessWidget data states', () => {
     mocks.currentDate = '2026-07-12'
     mocks.currentUser = { uid: 'user-1' }
     mocks.getReadiness.mockReset()
-    mocks.saveReadiness.mockReset()
-    mocks.toastError.mockReset()
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   })
 
-  it('performs one initial read in StrictMode and offers the rough day once it is known', async () => {
+  it('performs one initial read in StrictMode, reports it and renders nothing', async () => {
+    const onStateChange = vi.fn()
     const request = deferred<ReadinessEntry | null>()
     mocks.getReadiness.mockReturnValueOnce(request.promise)
 
-    render(<StrictMode><ReadinessWidget rough={false} /></StrictMode>)
+    const { container } = render(<StrictMode><ReadinessWidget onStateChange={onStateChange} /></StrictMode>)
 
     await waitFor(() => expect(mocks.getReadiness).toHaveBeenCalledTimes(1))
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    await act(async () => request.resolve(null))
-    expect(await screen.findByRole('button', { name: 'Rough day? Ease the session' })).toBeInTheDocument()
-  })
-
-  it('loads without a line when there is no plan day to ease', async () => {
-    const onStateChange = vi.fn()
-    mocks.getReadiness.mockResolvedValueOnce(entry('2026-07-12'))
-
-    const { container } = render(<ReadinessWidget rough={null} onStateChange={onStateChange} />)
-
-    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: entry('2026-07-12') }))
+    await act(async () => request.resolve(entry('2026-07-12')))
+    expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: entry('2026-07-12') })
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('saves the rough day with one tap, and Undo saves a normal day', async () => {
+  it('reports a failed read as an error', async () => {
     const onStateChange = vi.fn()
-    mocks.getReadiness.mockResolvedValueOnce(null)
-    const rough = { ...entry('2026-07-12'), ...ROUGH_DAY }
-    mocks.saveReadiness.mockResolvedValueOnce(rough)
-
-    const view = render(<ReadinessWidget rough={false} onStateChange={onStateChange} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Rough day? Ease the session' }))
-
-    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: rough }))
-    expect(mocks.saveReadiness).toHaveBeenCalledWith('user-1', ROUGH_DAY)
-
-    const normal = { ...entry('2026-07-12'), ...NORMAL_DAY }
-    mocks.saveReadiness.mockResolvedValueOnce(normal)
-    view.rerender(<ReadinessWidget rough onStateChange={onStateChange} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Rough day. Undo' }))
-    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: normal }))
-    expect(mocks.saveReadiness).toHaveBeenLastCalledWith('user-1', NORMAL_DAY)
-  })
-
-  it('keeps the state when a save fails', async () => {
-    const onStateChange = vi.fn()
-    mocks.getReadiness.mockResolvedValueOnce(null)
-    mocks.saveReadiness.mockRejectedValueOnce(new Error('offline'))
-
-    render(<ReadinessWidget rough={false} onStateChange={onStateChange} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Rough day? Ease the session' }))
-
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
-    expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: null })
-    expect(screen.getByRole('button', { name: 'Rough day? Ease the session' })).toBeEnabled()
-  })
-
-  it('renders a persistent error and recovers through retry', async () => {
-    const onStateChange = vi.fn()
-    mocks.getReadiness
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(entry('2026-07-12'))
+    const failure = new Error('offline')
+    mocks.getReadiness.mockRejectedValueOnce(failure)
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
 
-    render(<ReadinessWidget rough={false} onStateChange={onStateChange} />)
+    render(<ReadinessWidget onStateChange={onStateChange} />)
 
-    expect(await screen.findByText('Could not load today’s check-in.')).toBeInTheDocument()
-    expect(consoleError).toHaveBeenCalledWith('[ReadinessWidget] load failed', expect.any(Error))
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: entry('2026-07-12') }))
-    expect(mocks.getReadiness).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith({ status: 'error', error: failure }))
+    expect(consoleError).toHaveBeenCalledWith('[ReadinessWidget] load failed', failure)
     consoleError.mockRestore()
   })
 
@@ -138,7 +84,7 @@ describe('ReadinessWidget data states', () => {
       (_uid: string, date: string) => Promise.resolve(entry(date)),
     )
 
-    render(<StrictMode><ReadinessWidget rough={false} onStateChange={onStateChange} /></StrictMode>)
+    render(<StrictMode><ReadinessWidget onStateChange={onStateChange} /></StrictMode>)
     await waitFor(() => expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: entry('2026-07-12') }))
 
     act(() => document.dispatchEvent(new Event('visibilitychange')))
@@ -159,7 +105,7 @@ describe('ReadinessWidget data states', () => {
       .mockReturnValueOnce(oldDay.promise)
       .mockReturnValueOnce(newDay.promise)
 
-    render(<ReadinessWidget rough={false} onStateChange={onStateChange} />)
+    render(<ReadinessWidget onStateChange={onStateChange} />)
     await waitFor(() => expect(mocks.getReadiness).toHaveBeenCalledTimes(1))
 
     mocks.currentDate = '2026-07-13'
@@ -171,26 +117,12 @@ describe('ReadinessWidget data states', () => {
     expect(onStateChange).toHaveBeenLastCalledWith({ status: 'success', data: entry('2026-07-13', 5) })
   })
 
-  it('ignores a late save from the previous user', async () => {
-    const onStateChange = vi.fn()
-    const save = deferred<ReadinessEntry>()
-    mocks.getReadiness.mockResolvedValue(null)
-    mocks.saveReadiness.mockReturnValueOnce(save.promise)
-
-    render(<ReadinessWidget rough={false} onStateChange={onStateChange} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Rough day? Ease the session' }))
-
-    mocks.currentUser = { uid: 'user-2' }
-    await act(async () => save.resolve({ ...entry('2026-07-12'), ...ROUGH_DAY }))
-    expect(onStateChange).not.toHaveBeenCalledWith({ status: 'success', data: expect.objectContaining(ROUGH_DAY) })
-  })
-
   it('does not log a load rejection after unmount', async () => {
     const request = deferred<ReadinessEntry | null>()
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     mocks.getReadiness.mockReturnValueOnce(request.promise)
 
-    const { unmount } = render(<ReadinessWidget rough={false} />)
+    const { unmount } = render(<ReadinessWidget onStateChange={vi.fn()} />)
     unmount()
     await act(async () => request.reject(new Error('offline')))
 

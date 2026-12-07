@@ -195,8 +195,10 @@ export default function WorkoutPage() {
   } = useWorkoutStore()
   const navigate = useNavigate()
   const location = useLocation()
-  const routeState = location.state as { startNew?: unknown; launched?: unknown } | null
+  const routeState = location.state as { startNew?: unknown; launched?: unknown; cut?: unknown } | null
   const shouldStartFromRoute = routeState?.startNew === true
+  // Train's Shorten while a workout runs lands here asking for the sheet of the session it showed.
+  const cutFromRoute = typeof routeState?.cut === 'string' ? routeState.cut : null
   // A plan just started on Train is already in the store, so it shows (locked) while the session is confirmed.
   const justLaunched = routeState?.launched === true
   const isDesktop = useMediaQuery('(min-width: 1024px)')
@@ -268,7 +270,14 @@ export default function WorkoutPage() {
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const keepTrainingRef = useRef<HTMLButtonElement>(null)
   const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | null>(null)
-  const [cutOpen, setCutOpen] = useState(false)
+  // The Shorten sheet belongs to one session; a session started in its place opens without it.
+  const [cutFor, setCutFor] = useState(cutFromRoute)
+  const [cutAsked, setCutAsked] = useState(cutFromRoute)
+  if (cutFromRoute !== cutAsked) {
+    setCutAsked(cutFromRoute)
+    if (cutFromRoute) setCutFor(cutFromRoute)
+  }
+  const cutOpen = cutFor !== null && cutFor === active?.sessionId
   const [confirmFinishEmpty, setConfirmFinishEmpty] = useState(false)
   const [pendingFinish, setPendingFinish] = useState<{ uid: string; sessionId: string } | null>(null)
   const pendingFinishMatches = pendingFinish !== null
@@ -303,10 +312,10 @@ export default function WorkoutPage() {
   const fetchedKeys = useRef(new Set<string>())
 
   useEffect(() => {
-    if (!ready || (!shouldStartFromRoute && !justLaunched)) return
+    if (!ready || (!shouldStartFromRoute && !justLaunched && !cutFromRoute)) return
     navigate(location.pathname, { replace: true, state: null })
     if (shouldStartFromRoute && !active) void startNewSession()
-  }, [active, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
+  }, [active, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
     flushSync(() => {
@@ -1234,7 +1243,7 @@ export default function WorkoutPage() {
         {active.exercises.length > 0 && (
           <>
             <div className="workout-progress" aria-hidden="true"><i style={{ width: `${totalSets ? completedSets / totalSets * 100 : 0}%` }} /></div>
-            <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutOpen(true)} />
+            <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />
           </>
         )}
       </div>
@@ -1401,7 +1410,7 @@ export default function WorkoutPage() {
             disabled={closureLocked}
             onCut={(choice, now) => useWorkoutStore.getState().cutRest(choice, now, new Map(userExercises.map((entry) => [`user:${entry.id}`, entry])))}
             onFinish={handleFinish}
-            onClose={() => setCutOpen(false)}
+            onClose={() => setCutFor(null)}
           />
         )}
       </AnimatePresence>

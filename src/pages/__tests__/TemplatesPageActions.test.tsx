@@ -178,7 +178,8 @@ describe('TemplatesPage launch actions', () => {
       name: 'Start Plan B',
     })).not.toBeInTheDocument()
     expect(within(cardFor('Plan B')).getByText('No exercises')).toBeInTheDocument()
-    // A one-day plan shows only its plan name, and its row alone counts the exercises.
+    // A one-day plan shows only its plan name and no day row: its count stands once, under the name.
+    expect(within(cardFor('Plan B')).queryByTestId('template-day-detail-template-b-0')).not.toBeInTheDocument()
     expect(within(cardFor('Plan B')).queryByText('Day B')).not.toBeInTheDocument()
     expect(within(cardFor('Plan B')).queryByText(/^1 day ·/)).not.toBeInTheDocument()
     expect(within(planACard).getByText(/^2 days ·/)).toBeInTheDocument()
@@ -208,6 +209,28 @@ describe('TemplatesPage launch actions', () => {
       1,
       'templates:template-a:detail:1',
     )
+  })
+
+  it('starts a one-day plan from its card, which stays one row while it starts', async () => {
+    const solo: WorkoutTemplate = { ...templates[0]!, id: 'solo', name: 'Solo', days: [templates[0]!.days[0]!] }
+    mocks.getTemplates.mockResolvedValue([solo])
+    const view = render(<TemplatesPage />)
+    const start = await screen.findByRole('button', { name: 'Start Solo' })
+    expect(within(cardFor('Solo')).getByText('1 exercise')).toBeInTheDocument()
+    expect(screen.queryByTestId('template-day-detail-solo-0')).not.toBeInTheDocument()
+
+    fireEvent.click(start)
+    expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(solo, 0, 'templates:solo:detail:0')
+
+    mocks.launchState = {
+      ...idleLaunchState(),
+      launchOperation: { target: { template: solo, dayIndex: 0, requestKey: 'templates:solo:detail:0' }, replaceExisting: false, status: 'pending', errorMessage: null },
+      launchingTemplateId: 'solo',
+    }
+    view.rerender(<TemplatesPage />)
+    const busy = screen.getByRole('button', { name: 'Start Solo' })
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toHaveTextContent(/^Start$/)
   })
 
   it('shows pending copy only on the exact day control', async () => {
@@ -296,7 +319,7 @@ describe('TemplatesPage launch actions', () => {
       name: 'Start day Day A2 from template Plan A',
     }))
       .toHaveAttribute('aria-describedby', alert.id)
-    expect(within(otherCard).getByTestId('template-day-detail-template-b-0'))
+    expect(within(otherCard).getByRole('button', { name: 'Edit Plan B to add exercises' }))
       .not.toHaveAttribute('aria-describedby')
 
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))

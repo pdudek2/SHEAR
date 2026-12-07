@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, ChevronRight } from 'lucide-react'
+import { AnimatePresence } from 'framer-motion'
+import { Check, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import ReadinessWidget from '../components/ReadinessWidget'
-import { TodayExercises, TrainTime } from '../components/TrainToday'
+import { TrainTimeControl, TrainTimeSheet } from '../components/TimeControl'
+import { TodayList, TrainLive, TrainWeek } from '../components/TrainList'
+import { SessionTimeLine } from '../components/workout/SessionList'
 import { buildNextSessionRecommendation, mergesSupersets, todayLaunch, type TodayOptions } from '../shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../shared/compressionRecord'
 import { planDayId as planDayIdOf, planDayName } from '../shared/planDay'
-import { computeReadinessScore } from '../shared/readiness'
+import { offeredMinutes, pickBudget, type CutPick } from '../shared/sessionCut'
 import { useUserExercises } from '../hooks/useUserExercises'
+import { useDayHistory } from '../hooks/useDayHistory'
 import { recordPlanSkip } from '../lib/planSkipService'
 import TemplateLaunchConfirmDialog from '../components/TemplateLaunchConfirmDialog'
 import WorkoutPickerDialog, { type WorkoutSelectionKey } from '../components/WorkoutPickerDialog'
@@ -17,8 +20,6 @@ import { ActionFeedback } from '../components/ActionFeedback'
 import { Bone, Button, PageSkeleton } from '../components/ui'
 import {
   getTemplates,
-  templateExerciseKey,
-  type TemplateExercise,
   type TemplateExerciseHistoryMap,
   type TemplateLaunch,
   type WorkoutTemplate,
@@ -29,26 +30,21 @@ import { usePassiveActiveSessionSync } from '../hooks/usePassiveActiveSessionSyn
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { preloadRouteByPath } from '../router/pageLoaders'
 import {
-  getRecentWorkouts, retryWorkoutMaterialization, countWeeklyWorkouts,
+  getRecentWorkouts, retryWorkoutMaterialization,
   calcStreak, calcVolume, type WorkoutSummary,
 } from '../lib/workoutService'
 import { getCappedWorkoutFinishedAt, hasRecordedDuration } from '../lib/sessionDuration'
 import { pluralize } from '../lib/pluralize'
-import { weekCountLabel, workoutTitle } from '../lib/workoutCopy'
+import { workoutTitle } from '../lib/workoutCopy'
 import { useAuthStore } from '../store/authStore'
 import { useDashboardStore } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
 import { useWorkoutStore } from '../store/workoutStore'
 import type { DataState } from '../types/dataState'
 import { formatCompactVolume, kgStringToDisplayWeight } from '../lib/weightUnits'
-import type { Units } from '../lib/userProfile'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
-import { TrainCoverMedia } from '../components/TrainCoverMedia'
 import { latestRecord, recordLine } from '../shared/workoutMoments'
-import { templateStartWeight } from '../shared/workoutDisplay'
-import { loadTemplateExerciseHistory } from '../lib/templateLaunchService'
-import { WORKOUT_COVERS, workoutCover } from '../shared/workoutCover'
-import { WEEK_LABELS, addLocalDays, getGreeting, getWeekDates, weekdayLabel, workoutToday } from '../shared/week'
+import { getGreeting, weekMeasure, weekdayLabel, workoutToday } from '../shared/week'
 import { activePlanDay, choiceStamp } from '../shared/activePlan'
 import PastePlanSheet from '../components/PastePlanSheet'
 import { useStarterPlan } from '../hooks/useStarterPlan'
@@ -89,28 +85,14 @@ function formatDate(ts: number): string {
   })
 }
 
-function isSameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear()
-    && a.getMonth() === b.getMonth()
-    && a.getDate() === b.getDate()
-}
-
-function fadeUp(delay: number) {
-  return {
-    initial: false,
-    animate: { opacity: 1, y: 0 },
-    transition: { delay: delay > 0 ? 0.04 : 0, duration: 0.22 },
-  }
-}
-
-// Decoded before Train renders, so a cover never pops in behind its title.
-for (const file of ['week', ...WORKOUT_COVERS.flatMap((cover) => [cover, `${cover}-start`])]) new Image().src = `/covers/${file}.jpg`
-
 function DashboardLoadingSkeleton() {
   return (
     <PageSkeleton label="Loading dashboard..." className="dashboard-page">
       <section className="train-hero">
-        <div className="train-cover" />
+        <div className="train-head">
+          <Bone width="9rem" height="2.25rem" />
+          <Bone width="11rem" height="0.875rem" />
+        </div>
         <div className="train-plan">
           <TrainPlanBones />
         </div>
@@ -127,53 +109,17 @@ function TrainPlanBones() {
   )
 }
 
-function TrainExercises({ uid, template, dayIndex, units, onOpen }: {
-  uid: string
-  template: WorkoutTemplate
+// One read of the day's last best sets, shared by the list and its preview in the Shorten sheet.
+function DayHistory({ uid, template, dayIndex, children }: {
+  uid: string | undefined
+  template: WorkoutTemplate | null
   dayIndex: number
-  units: Units
-  onOpen: (exercise: TemplateExercise) => void
+  children: (best: TemplateExerciseHistoryMap | null) => ReactNode
 }) {
-  const [best, setBest] = useState<TemplateExerciseHistoryMap | null>(null)
-
-  useEffect(() => {
-    let current = true
-    void loadTemplateExerciseHistory(uid, template, dayIndex).then((history) => {
-      if (current) setBest(history)
-    })
-    return () => { current = false }
-  }, [uid, template, dayIndex])
-
-  return (
-    <div className="train-exercises">
-      {template.days[dayIndex]?.exercises.map((exercise) => {
-        const weight = best ? templateStartWeight(exercise, best.get(templateExerciseKey(exercise.exerciseId, exercise.exerciseSource))) : 0
-        return (
-          <button
-            key={`${exercise.exerciseSource}:${exercise.exerciseId}`}
-            type="button"
-            className="train-exercise"
-            onClick={() => onOpen(exercise)}
-          >
-            <span>{exercise.name}</span>
-            <span>
-              {exercise.sets} × {exercise.targetReps}
-              {weight > 0 && (
-                <>
-                  {' · '}
-                  <b>{kgStringToDisplayWeight(String(weight), units)} {units}</b>
-                </>
-              )}
-            </span>
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-        )
-      })}
-    </div>
-  )
+  return children(useDayHistory(uid, template, dayIndex))
 }
 
-interface TodayChoice { key: string | null; budgetMin: number | null; straight: boolean; fullSets: boolean; proposals: CompressionProposal[] }
+interface TodayChoice { key: string | null; pick: CutPick; straight: boolean; fullSets: boolean; proposals: CompressionProposal[] }
 
 export default function DashboardPage() {
   const { user } = useAuthStore()
@@ -185,14 +131,12 @@ export default function DashboardPage() {
   const navigate = useNavigate()
   const {
     workouts: snapshotWorkouts,
-    weeklyDone: snapshotWeeklyDone,
     uid: snapshotUid,
     ready: snapshotReady,
     setSnapshot,
   } = useDashboardStore()
   const ownsSnapshot = snapshotUid === user?.uid
   const workouts = ownsSnapshot ? snapshotWorkouts : []
-  const weeklyDone = ownsSnapshot ? snapshotWeeklyDone : 0
   const dashboardReady = ownsSnapshot && snapshotReady
   const [openingWorkout, setOpeningWorkout] = useState(false)
   // The last plans keep Train still on return; loadTemplates refreshes them behind it.
@@ -207,7 +151,23 @@ export default function DashboardPage() {
   // Set when a start finds the day changed; Train then waits for another choice.
   const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
   const [workoutPickerOpen, setWorkoutPickerOpen] = useState(false)
-  const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, budgetMin: null, straight: true, fullSets: false, proposals: [] })
+  const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, pick: null, straight: true, fullSets: false, proposals: [] })
+  // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the tab.
+  const [clock, setClock] = useState(() => Date.now())
+  // Set in render while the shown day holds a finish time and no session runs; the clock is read again when it starts.
+  const [clockPicked, setClockPicked] = useState(false)
+  useEffect(() => {
+    if (!clockPicked) return
+    const tick = () => setClock(Date.now())
+    const shown = () => { if (document.visibilityState === 'visible') tick() }
+    const timer = window.setInterval(tick, 60_000)
+    document.addEventListener('visibilitychange', shown)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', shown)
+    }
+  }, [clockPicked])
+  const [timeOpen, setTimeOpen] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const [pasting, setPasting] = useState(false)
   const starter = useStarterPlan(() => handleRetryTemplates())
@@ -319,7 +279,6 @@ export default function DashboardPage() {
 
     if (setSnapshot(uid, {
       workouts: all,
-      weeklyDone: countWeeklyWorkouts(all),
       streak: calcStreak(all),
     })) {
       workoutsRef.current = all
@@ -422,12 +381,10 @@ export default function DashboardPage() {
   }, [user, profile, freshPlans, dashboardReady, profileChecked, freshWorkoutsUid, snapshotWorkouts, setActivePlan])
 
   const hasActiveSession = active !== null
+  // A workout started on another device closes the Shorten sheet; it must not come back when that workout ends.
+  if (timeOpen && hasActiveSession) setTimeOpen(false)
   const handleReadinessStateChange = useCallback((state: DataState<ReadinessEntry | null>) => {
     setReadinessResource({ uid: user?.uid ?? null, state })
-    // A rough day eases the session, so it ends Full sets.
-    if (state.status === 'success' && state.data && computeReadinessScore(state.data).tone === 'low') {
-      setTodayChoice((choice) => (choice.fullSets ? { ...choice, fullSets: false } : choice))
-    }
   }, [user?.uid])
 
   async function handleOpenWorkout() {
@@ -467,8 +424,8 @@ export default function DashboardPage() {
   }
 
   const weeklyGoal = profile?.weeklyGoal ?? 3
-  const weekDates = getWeekDates(new Date())
   const today = new Date()
+  const week = weekMeasure(workouts, today, calcVolume)
   const templatesState: DataState<WorkoutTemplate[]> =
     templatesResource.uid === user?.uid
       ? templatesResource.state
@@ -506,7 +463,7 @@ export default function DashboardPage() {
       : { status: 'loading' }
   const quickTemplateHasExercises = Boolean(quickTemplateDay)
   // The time chosen today belongs to the day on screen; another day starts from Usual.
-  const choice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, budgetMin: null, straight: true, fullSets: false, proposals: [] }
+  const dayChoice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, pick: null, straight: true, fullSets: false, proposals: [] }
   const userExerciseMeta = new Map(userExerciseList.map((exercise) => [`user:${exercise.id}`, exercise]))
   const todayOptions = (budgetMin: number | null, straight: boolean, fullSets: boolean): TodayOptions => ({
     budgetMin, straight, fullSets, userExercises: userExerciseMeta,
@@ -516,13 +473,48 @@ export default function DashboardPage() {
   const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => quickTemplate && quickTemplateDay?.exercises.length
     ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
     : null
-  const todayPlan = hasActiveSession ? null : planToday(choice.budgetMin, choice.straight, choice.fullSets)
-  const canMerge = !hasActiveSession && choice.budgetMin !== null && mergesSupersets(planToday(choice.budgetMin, false, choice.fullSets))
-  const launchToday = todayLaunch(todayPlan, readinessEntry !== null, choice)
-  function chooseTime(budgetMin: number | null, straight: boolean, fullSets = choice.fullSets) {
-    const proposal = planToday(budgetMin, straight, fullSets)
-    const mode: CompressionProposal['mode'] = budgetMin === null ? 'usual' : proposal?.record?.mode ?? 'usual'
-    setTodayChoice({ key: quickTemplateRequestKey, budgetMin, straight, fullSets, proposals: [...choice.proposals, { budgetMin, mode }].slice(-12) })
+  const minutesFor = (pick: CutPick, straight: boolean, fullSets: boolean) => offeredMinutes((left) => planToday(left, straight, fullSets)?.compression, pick)
+  const merges = (pick: CutPick, fullSets: boolean, at: number) => {
+    const budget = pickBudget(pick, at)
+    return budget !== null && mergesSupersets(planToday(budget, false, fullSets))
+  }
+  const clockShown = dayChoice.pick?.kind === 'clock' && !hasActiveSession
+  if (clockShown !== clockPicked) {
+    setClockPicked(clockShown)
+    if (clockShown) setClock(Date.now())
+  }
+  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual. The Supersets
+  // switch counts only while it shows; with a session running Train builds no day.
+  const askedMerge = !hasActiveSession && merges(dayChoice.pick, dayChoice.fullSets, clock)
+  const askedStraight = askedMerge ? dayChoice.straight : true
+  // Needed to check a minutes pick, or for the open sheet.
+  const minutesOffered = hasActiveSession || (dayChoice.pick?.kind !== 'left' && !timeOpen) ? [] : minutesFor(dayChoice.pick, askedStraight, dayChoice.fullSets)
+  const kept = dayChoice.pick?.kind !== 'left' || hasActiveSession || minutesOffered.includes(dayChoice.pick.min)
+  const choice: TodayChoice = kept ? dayChoice : { ...dayChoice, pick: null, straight: true }
+  const budgetMin = pickBudget(choice.pick, clock)
+  const passed = choice.pick?.kind === 'clock' && choice.pick.at <= clock
+  const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
+  const canMerge = kept && askedMerge
+  const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
+  function chooseTime(asked: CutPick, grouping: boolean, fullSets = choice.fullSets) {
+    const now = Date.now()
+    const shown = merges(asked, fullSets, now) ? grouping : true
+    const pick = asked?.kind === 'left' && !minutesFor(asked, shown, fullSets).includes(asked.min) ? null : asked
+    const straight = pick === null ? true : grouping
+    const budget = pickBudget(pick, now)
+    setClock(now)
+    setTodayChoice({ key: quickTemplateRequestKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
+  }
+  // A finish time is measured again at the tap, also on a retry; a version it changed since the choice joins the proposals.
+  function launchNow() {
+    const budget = pickBudget(choice.pick, Date.now())
+    const plan = planToday(budget, choice.straight, choice.fullSets)
+    const mode = proposalMode(plan, budget)
+    const proposals = choice.proposals.length && choice.proposals.at(-1)!.mode !== mode ? [...choice.proposals, { budgetMin: budget, mode }].slice(-12) : choice.proposals
+    return todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals })
+  }
+  function startToday() {
+    launchSelectedWorkout(launchNow())
   }
   async function skipToday() {
     if (!user || !quickTemplate || !quickTemplateDay || skipping) return
@@ -530,7 +522,8 @@ export default function DashboardPage() {
     try {
       await recordPlanSkip(user.uid, quickTemplate.id, planDayIdOf(quickTemplateDay, quickTemplateDayIndex))
       toast.success(`Skipped today. ${quickTemplateDayName} stays next.`)
-      setTodayChoice({ key: quickTemplateRequestKey, budgetMin: null, straight: true, fullSets: false, proposals: [] })
+      setTodayChoice({ key: quickTemplateRequestKey, pick: null, straight: true, fullSets: false, proposals: [] })
+      setTimeOpen(false)
     } catch {
       toast.error('Could not skip today. Try again.')
     } finally {
@@ -578,110 +571,70 @@ export default function DashboardPage() {
       void requestTemplateLaunch(resolved.template, resolved.dayIndex, requestKey)
     }
   }
-  const weekStart = weekDates[0]?.getTime() ?? 0
-  const weekEnd = addLocalDays(weekDates[6] ?? new Date(weekStart), 1).getTime()
-  const previousWeekStart = addLocalDays(weekDates[0] ?? new Date(weekStart), -7).getTime()
-  const weeklyWorkouts = workouts.filter((workout) => workout.startedAt >= weekStart && workout.startedAt < weekEnd)
-  const previousWeekWorkouts = workouts.filter((workout) => workout.startedAt >= previousWeekStart && workout.startedAt < weekStart)
-  const weeklyVolume = weeklyWorkouts.reduce((sum, workout) => sum + calcVolume(workout), 0)
-  const previousWeeklyVolume = previousWeekWorkouts.reduce((sum, workout) => sum + calcVolume(workout), 0)
-  // Imported workouts carry no time, so they are left out of the average.
-  const timedWorkouts = weeklyWorkouts.filter((workout) => hasRecordedDuration(workout.startedAt, workout.finishedAt))
-  const avgMinutes = timedWorkouts.length
-    ? Math.round(timedWorkouts.reduce((sum, workout) => (
-      sum + (getCappedWorkoutFinishedAt(workout.startedAt, workout.finishedAt) - workout.startedAt)
-    ), 0) / timedWorkouts.length / 60_000)
-    : 0
-  const avgVolumePerSession = weeklyWorkouts.length ? Math.round(weeklyVolume / weeklyWorkouts.length) : 0
-  const weeklySessionsDelta = weeklyDone - previousWeekWorkouts.length
-  const weeklyVolumeDelta = previousWeeklyVolume > 0 && weeklyWorkouts.length > 0
-    ? Math.round(((weeklyVolume - previousWeeklyVolume) / previousWeeklyVolume) * 100)
-    : null
-  const weekDailyStats = weekDates.map((date, index) => {
-    const dayStart = date.getTime()
-    const dayEnd = addLocalDays(date, 1).getTime()
-    const dayWorkouts = weeklyWorkouts.filter((workout) => workout.startedAt >= dayStart && workout.startedAt < dayEnd)
-    const volume = dayWorkouts.reduce((sum, workout) => sum + calcVolume(workout), 0)
-    const sets = dayWorkouts.reduce((sum, workout) => (
-      sum + workout.exercises.reduce((innerSum, exercise) => innerSum + exercise.sets.length, 0)
-    ), 0)
-    return {
-      label: WEEK_LABELS[index],
-      date,
-      volume,
-      sets,
-      workouts: dayWorkouts.length,
-      isToday: isSameDay(date, today),
-    }
-  })
-  const activeDays = weekDailyStats.filter((day) => day.workouts > 0).length
-  const peakDay = [...weekDailyStats].sort((a, b) => b.volume - a.volume)[0]
   const latestWorkout = workouts[0] ?? null
   const supportLine = !hasActiveSession && latestWorkout
     ? `Last: ${workoutTitle(latestWorkout)} · ${formatDate(latestWorkout.startedAt)}`
     : null
-  const weekDetails = [
-    {
-      label: 'Schedule',
-      value: `${activeDays}/7 days`,
-      copy: weeklySessionsDelta >= 0
-        ? `${weeklySessionsDelta === 0 ? 'No change' : `+${weeklySessionsDelta}`} compared with last week`
-        : `${weeklySessionsDelta} compared with last week`,
-    },
-    {
-      label: 'Strong day',
-      value: peakDay?.volume ? peakDay.label : 'None',
-      copy: peakDay?.volume ? `${formatCompactVolume(peakDay.volume, units)} • ${peakDay.sets} ${pluralize(peakDay.sets, 'set', 'sets')}` : 'No workouts this week',
-    },
-    {
-      label: 'Average session',
-      value: avgMinutes ? `${avgMinutes} min` : '—',
-      copy: avgVolumePerSession ? `${formatCompactVolume(avgVolumePerSession, units)} per workout` : 'No average this week',
-    },
-    {
-      label: 'Volume',
-      value: formatCompactVolume(weeklyVolume, units),
-      copy: weeklyVolumeDelta === null ? 'No change data yet' : `${weeklyVolumeDelta >= 0 ? '+' : ''}${weeklyVolumeDelta}% vs last week`,
-    },
-  ]
 
   // Picking a workout means the next session matters more than the finished week.
-  const weekClosed = !plansLoading && !hasActiveSession && !workoutPicked && weeklyDone >= weeklyGoal
+  const weekClosed = !plansLoading && !hasActiveSession && !workoutPicked && week.done >= weeklyGoal
   // After today's workout the plan's next day is what comes next, not a second session today.
   // A new account has no plans and no workouts: the way in matters more than Plans or an empty week.
   // Plans still loading count as none, so the two do not flash before the empty list arrives.
-  const emptyAccount = (noPlans || templatesState.status === 'loading') && workouts.length === 0
+  const emptyAccount = !hasActiveSession && (noPlans || templatesState.status === 'loading') && workouts.length === 0
   const doneToday = !plansLoading && !hasActiveSession && !weekClosed && quickTemplateDay ? workoutToday(workouts, today) : null
   const doneTodaySets = doneToday?.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0) ?? 0
+  const doneMinutes = doneToday && hasRecordedDuration(doneToday.startedAt, doneToday.finishedAt)
+    ? Math.round((getCappedWorkoutFinishedAt(doneToday.startedAt, doneToday.finishedAt) - doneToday.startedAt) / 60_000)
+    : null
   const sessionLabel = active ? active.label?.trim() || 'Workout' : null
-  const coverName = active ? workoutCover(active.label) : weekClosed ? 'week' : workoutCover(quickTemplateDay?.name ?? quickTemplate?.name)
   const record = latestRecord(workouts, today.getTime())
 
   const todayControls = !hasActiveSession && todayPlan && quickTemplateDay
+  const plannedSets = quickTemplateDay?.exercises.reduce((sum, exercise) => sum + exercise.sets, 0) ?? 0
+  const startLabel = quickTemplateLaunchOperation?.status === 'pending' ? 'Starting…' : `Start ${quickTemplateDayName}`
+  const openExercise = (exercise: { exerciseSource: string; exerciseId: string }) => navigate(`/exercises/${exercise.exerciseSource}/${exercise.exerciseId}`)
+  const canChange = templatesState.status === 'success' && templates.some((template) => template.days.some((day) => day.exercises.length > 0))
+  // The plan's name stands once: on this line, or in the title of a one-day plan, which a closed week's title replaces.
+  const linePlan = active ? templates.find((template) => template.id === active.templateId) : quickTemplate
+  const planLineName = !linePlan || (linePlan.days.length === 1 && !weekClosed)
+    ? 'Plans'
+    : active || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
+  const timeSheetOpen = timeOpen && !!quickTemplate && !!todayControls
   const dock = active ? (
     <section className="train-dock" aria-label="Active workout">
-      <button
-        type="button"
-        onClick={() => navigate('/workout/new')}
-        className="workout-set-panel-action"
-        aria-label={`Resume ${sessionLabel}`}
-      >
-        Resume <span>{sessionLabel}</span> · <ElapsedSessionTimer startedAt={active.startedAt} className="tabular-nums" />
+      <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => navigate('/workout/new', { state: { cut: active.sessionId } })} />
+      <button type="button" onClick={() => navigate('/workout/new')} className="workout-set-panel-action">
+        Return to workout
       </button>
     </section>
   ) : (
     <section className="train-dock" aria-label="Start">
-      <div className="train-dock-actions">
+      {todayControls && !plansLoading && (
+        <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} onOpen={() => setTimeOpen(true)} />
+      )}
+      {quickTemplateLaunchOperation?.status === 'error' && quickTemplateLaunchErrorId && (
+        <ActionFeedback
+          id={quickTemplateLaunchErrorId}
+          status="error"
+          message={quickTemplateLaunchOperation.errorMessage ?? 'Could not start the plan.'}
+          onRetry={() => { void retryTemplateLaunch(launchNow() ?? null) }}
+          onDismiss={dismissTemplateLaunchError}
+          className="dashboard-quick-plan-feedback"
+        />
+      )}
+      {/* The open sheet has Start and Skip; hidden here, the dock keeps its height under it. */}
+      <div className="train-dock-actions" style={timeSheetOpen ? { visibility: 'hidden' } : undefined}>
         {plansLoading ? <Bone height="3.25rem" style={{ borderRadius: '0.9375rem' }} /> : quickTemplateDay && quickTemplateHasExercises && quickTemplateRequestKey ? (
           <>
-            {todayControls && choice.budgetMin !== null && !todayPlan.compression.fits && (
+            {todayControls && budgetMin !== null && !todayPlan.compression.fits && (
               <button type="button" className="workout-set-panel-action" data-quiet onClick={() => { void skipToday() }} disabled={skipping}>
                 {skipping ? 'Skipping…' : 'Skip today'}
               </button>
             )}
             <button
               type="button"
-              onClick={() => launchSelectedWorkout(launchToday)}
+              onClick={startToday}
               disabled={launchingTemplateId !== null}
               aria-busy={quickTemplateLaunchOperation?.status === 'pending' ? 'true' : undefined}
               aria-describedby={quickTemplateLaunchOperation?.status === 'error'
@@ -689,7 +642,7 @@ export default function DashboardPage() {
                 : undefined}
               className="workout-set-panel-action"
             >
-              {quickTemplateLaunchOperation?.status === 'pending' ? 'Starting…' : `Start ${quickTemplateDayName}`}
+              {startLabel}
             </button>
           </>
         ) : noPlans ? (
@@ -721,221 +674,183 @@ export default function DashboardPage() {
           </button>
         )}
       </div>
+      {!plansLoading && (canChange || quickTemplateDay || noPlans) && (
+        <div className="train-choice">
+          {canChange && (
+            <button
+              type="button"
+              className="train-choice-button"
+              onClick={() => setWorkoutPickerOpen(true)}
+              disabled={launchingTemplateId !== null}
+            >
+              Change workout
+            </button>
+          )}
+          {(quickTemplateDay || noPlans) && (
+            <button
+              type="button"
+              className="train-choice-button"
+              onClick={() => { void handleOpenWorkout().catch(() => undefined) }}
+              disabled={openingWorkout}
+            >
+              {openingWorkout ? 'Opening workout…' : noPlans ? 'Start empty workout' : 'Empty workout'}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   )
 
   return (
-    <div className="dashboard-page">
-        <section className="train-hero">
-          <motion.div
-            className="train-cover"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.22 }}
-          >
-            {!plansLoading && <TrainCoverMedia key={coverName} cover={coverName} />}
-            <div className="train-cover-copy">
-              <p className="train-date">
-                {new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
-                {doneToday && ' · Up next'}
-              </p>
-              <h1 className="train-title">
+    <DayHistory uid={user?.uid} template={active ? null : quickTemplate} dayIndex={quickTemplateDayIndex}>
+      {(best) => (
+        <div className="dashboard-page">
+            <section className="train-hero">
+              <header className="train-head">
+                <h1 className="train-title">
+                  {plansLoading
+                    ? <Bone width="9rem" height="2.25rem" />
+                    : sessionLabel ?? (doneToday
+                      ? workoutTitle(doneToday)
+                      : weekClosed
+                        ? 'Week done'
+                        : quickTemplateDayName ?? `${getGreeting(new Date())}, ${profile?.displayName ?? 'athlete'}`)}
+                </h1>
                 {plansLoading
-                  ? <Bone width="9rem" height="2.25rem" />
-                  : sessionLabel ?? (weekClosed
-                    ? 'Week done'
-                    : quickTemplateDayName ?? `${getGreeting(new Date())}, ${profile?.displayName ?? 'athlete'}`)}
-              </h1>
-              {plansLoading
-                ? <Bone width="11rem" height="0.875rem" />
-                : active ? null : weekClosed
-                ? <p className="train-meta">{weekCountLabel(weeklyDone, weeklyGoal)} {pluralize(weeklyDone, 'workout', 'workouts')} · {formatCompactVolume(weeklyVolume, units)}</p>
-                : quickTemplate && quickTemplateDay
-                ? quickTemplate.days.length > 1 && <p className="train-meta">{quickTemplate.name} · Day {quickTemplateDayIndex + 1} of {quickTemplate.days.length}</p>
-                : supportLine && <p className="train-meta">{supportLine}</p>}
-              {doneToday && (
-                <p className="train-done">
-                  <Check size={14} aria-hidden="true" />
-                  Done today: {workoutTitle(doneToday)} · {doneTodaySets} {pluralize(doneTodaySets, 'set', 'sets')}
-                </p>
-              )}
-            </div>
-            {record && <i className="train-record-seam" aria-hidden="true" />}
-          </motion.div>
-
-          <div className="train-plan">
-            {todayControls && (
-              <TrainTime
-                today={todayPlan}
-                plannedSets={quickTemplateDay.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)}
-                budgetMin={choice.budgetMin}
-                straight={choice.straight}
-                canMerge={canMerge}
-                fullSets={choice.fullSets}
-                onBudget={(budgetMin) => chooseTime(budgetMin, budgetMin === null ? true : choice.straight)}
-                onStraight={(straight) => chooseTime(choice.budgetMin, straight)}
-                onFullSets={(fullSets) => chooseTime(choice.budgetMin, choice.straight, fullSets)}
-              />
-            )}
-            {record && (
-              <p className="train-record">
-                {recordLine(record, today, (kg) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`)}
-              </p>
-            )}
-            {plansLoading ? <TrainPlanBones /> : weekClosed ? (
-              <div className="train-exercises">
-                {[...weeklyWorkouts].reverse().map((workout) => (
-                  <button
-                    key={workout.id}
-                    type="button"
-                    className="train-exercise"
-                    onClick={() => navigate(`/workout/${workout.id}`, { state: { from: 'train' } })}
-                  >
-                    <span>{weekdayLabel(workout.startedAt)} · {workoutTitle(workout)}</span>
-                    <span>{formatCompactVolume(calcVolume(workout), units)}</span>
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </button>
-                ))}
-              </div>
-            ) : !hasActiveSession && user && quickTemplate && quickTemplateHasExercises && todayPlan && (todayPlan.record || readinessEntry) ? (
-              <TodayExercises
-                uid={user.uid}
-                template={quickTemplate}
-                dayIndex={quickTemplateDayIndex}
-                today={todayPlan}
-                exercises={quickTemplateDay?.exercises ?? []}
-                units={units}
-                onOpen={(exercise) => navigate(`/exercises/${exercise.exerciseSource}/${exercise.exerciseId}`)}
-              />
-            ) : !hasActiveSession && user && quickTemplate && quickTemplateHasExercises ? (
-              <TrainExercises
-                key={quickTemplateRequestKey}
-                uid={user.uid}
-                template={quickTemplate}
-                dayIndex={quickTemplateDayIndex}
-                units={units}
-                onOpen={(exercise) => navigate(`/exercises/${exercise.exerciseSource}/${exercise.exerciseId}`)}
-              />
-            ) : !hasActiveSession && (
-              <div className="dashboard-workout-choice-empty">
-                <strong>
-                  {templatesState.status === 'error'
-                      ? 'Plans unavailable'
-                      : unavailable
-                        ? 'Workout no longer available'
-                        : templates.length === 0 ? 'No plans yet' : 'No workouts in your plans'}
-                </strong>
-                <span>
-                  {unavailable
-                    ? 'Choose another workout before starting.'
-                    : noPlans
-                      ? landingPlan ? 'The plan you pasted is ready. Check it, then save it.' : 'Paste the plan from your notes, start from ours, or build your own.'
-                      : 'You can still start an empty workout.'}
-                </span>
-                {templatesState.status === 'error' && (
-                  <button type="button" className="dashboard-planned-start-change" onClick={handleRetryTemplates}>
-                    Try again
+                  ? <Bone width="11rem" height="0.875rem" />
+                  : active
+                    ? <p className="train-meta train-state">In progress · <ElapsedSessionTimer startedAt={active.startedAt} className="tabular-nums" /></p>
+                    : doneToday
+                      ? (
+                        <p className="train-meta train-done">
+                          <Check size={15} aria-hidden="true" />
+                          Done · {doneTodaySets} {pluralize(doneTodaySets, 'set', 'sets')}{doneMinutes !== null && ` · ${doneMinutes < 1 ? '< 1' : doneMinutes} min`}
+                        </p>
+                      )
+                      : todayControls && todayPlan.breakDays !== null
+                        ? <p className="train-meta train-state">{todayPlan.breakDays} days since your last workout{choice.fullSets ? '' : ' · fewer sets today'}</p>
+                        : !quickTemplate && supportLine && <p className="train-meta">{supportLine}</p>}
+                {!emptyAccount && !plansLoading && (
+                  <button type="button" className="train-plan-line" onClick={() => navigate('/templates')}>
+                    <span>{planLineName}</span>
+                    <ChevronRight size={15} aria-hidden="true" />
                   </button>
                 )}
+              </header>
+
+              <div className="train-plan">
+                {!emptyAccount && !active && <TrainWeek week={week} goal={weeklyGoal} />}
+                {record && !active && (
+                  <p className="train-record">
+                    {recordLine(record, today, (kg) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`)}
+                  </p>
+                )}
+                {doneToday && <h2 className="train-next-head"><span>Next</span> {quickTemplateDayName}</h2>}
+                {plansLoading ? <TrainPlanBones /> : active ? (
+                  <TrainLive session={active} units={units} onOpen={() => navigate('/workout/new')} />
+                ) : weekClosed ? (
+                  <div className="train-exercises">
+                    {[...week.workouts].reverse().map((workout) => (
+                      <button
+                        key={workout.id}
+                        type="button"
+                        className="train-exercise"
+                        onClick={() => navigate(`/workout/${workout.id}`, { state: { from: 'train' } })}
+                      >
+                        <span>{weekdayLabel(workout.startedAt)} · {workoutTitle(workout)}</span>
+                        <span>{formatCompactVolume(calcVolume(workout), units)}</span>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                ) : quickTemplate && todayControls ? (
+                  <TodayList
+                    key={quickTemplateRequestKey}
+                    template={quickTemplate}
+                    dayIndex={quickTemplateDayIndex}
+                    today={todayPlan}
+                    best={best}
+                    units={units}
+                    held={timeSheetOpen}
+                    quiet={doneToday !== null}
+                    onOpen={openExercise}
+                  />
+                ) : (
+                  <div className="dashboard-workout-choice-empty">
+                    <strong>
+                      {templatesState.status === 'error'
+                          ? 'Plans unavailable'
+                          : unavailable
+                            ? 'Workout no longer available'
+                            : templates.length === 0 ? 'No plans yet' : 'No workouts in your plans'}
+                    </strong>
+                    <span>
+                      {unavailable
+                        ? 'Choose another workout before starting.'
+                        : noPlans
+                          ? landingPlan ? 'The plan you pasted is ready. Check it, then save it.' : 'Paste the plan from your notes, start from ours, or build your own.'
+                          : 'You can still start an empty workout.'}
+                    </span>
+                    {templatesState.status === 'error' && (
+                      <button type="button" className="dashboard-planned-start-change" onClick={handleRetryTemplates}>
+                        Try again
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {!hasActiveSession && <ReadinessWidget onStateChange={handleReadinessStateChange} />}
+
+                {!isDesktop && dock}
               </div>
-            )}
 
-            {quickTemplateLaunchOperation?.status === 'error'
-              && quickTemplateLaunchErrorId && (
-              <ActionFeedback
-                id={quickTemplateLaunchErrorId}
-                status="error"
-                message={quickTemplateLaunchOperation.errorMessage ?? 'Could not start the plan.'}
-                onRetry={() => { void retryTemplateLaunch() }}
-                onDismiss={dismissTemplateLaunchError}
-                className="dashboard-quick-plan-feedback"
-              />
-            )}
+              {isDesktop && <div className="train-side">{dock}</div>}
+            </section>
 
-            {/* Without a plan day the line has nothing to ease; the entry still loads for Coach and the plan. */}
-            {!hasActiveSession && (
-              <ReadinessWidget onStateChange={handleReadinessStateChange} rough={todayControls ? todayPlan.tone === 'low' : null} />
-            )}
+          {timeSheetOpen && (
+            <TrainTimeSheet
+              today={todayPlan}
+              plannedSets={plannedSets}
+              pick={choice.pick}
+              minutesOffered={kept || askedStraight ? minutesOffered : minutesFor(null, true, choice.fullSets)}
+              budgetMin={budgetMin}
+              passed={passed}
+              grouped={!choice.straight}
+              canMerge={canMerge}
+              fullSets={choice.fullSets}
+              startLabel={startLabel}
+              skipping={skipping}
+              preview={<TodayList template={quickTemplate} dayIndex={quickTemplateDayIndex} today={todayPlan} best={best} units={units} />}
+              onPick={(pick) => chooseTime(pick, choice.straight)}
+              onGrouped={(grouped) => chooseTime(choice.pick, !grouped)}
+              onFullSets={(fullSets) => chooseTime(choice.pick, choice.straight, fullSets)}
+              onSkip={() => { void skipToday() }}
+              onStart={() => { setTimeOpen(false); startToday() }}
+              onClose={() => setTimeOpen(false)}
+            />
+          )}
 
-            {!isDesktop && dock}
+          {workoutPickerOpen && templatesState.status === 'success' && (
+            <WorkoutPickerDialog
+              templates={templates}
+              selected={selectionTarget}
+              onChoose={chooseWorkout}
+              onCancel={() => setWorkoutPickerOpen(false)}
+              onEdit={editPickerPlan}
+            />
+          )}
 
-            <div className="train-links">
-              {!emptyAccount && <button type="button" className="train-link" onClick={() => navigate('/templates')}>Plans</button>}
-              {!hasActiveSession && templatesState.status === 'success' && templates.some((template) => template.days.some((day) => day.exercises.length > 0)) && (
-                <button
-                  type="button"
-                  className="train-link dashboard-planned-start-change"
-                  onClick={() => setWorkoutPickerOpen(true)}
-                  disabled={launchingTemplateId !== null}
-                >
-                  Change workout
-                </button>
-              )}
-              {!hasActiveSession && (
-                <button
-                  type="button"
-                  className="train-link dashboard-ad-hoc-action"
-                  onClick={() => { void handleOpenWorkout().catch(() => undefined) }}
-                  disabled={openingWorkout}
-                >
-                  {openingWorkout ? 'Opening workout…' : noPlans ? 'Start empty workout' : 'Empty workout'}
-                </button>
-              )}
-            </div>
-          </div>
+          <AnimatePresence>
+            {pasting && <PastePlanSheet key="paste-plan" returnTo="/dashboard" onClose={() => setPasting(false)} />}
+          </AnimatePresence>
 
-          <div className="train-side">
-            {!emptyAccount && <motion.div className="train-week" {...fadeUp(0.09)}>
-              <div className="train-week-head">
-                <h2>This week</h2>
-                <span>
-                  {weekCountLabel(weeklyDone, weeklyGoal)}
-                  {weeklyVolume > 0 && ` · ${formatCompactVolume(weeklyVolume, units)}`}
-                </span>
-              </div>
-              <div className="train-days" aria-label="Days of the current week">
-                {weekDailyStats.map((day) => (
-                  <span key={day.label} data-done={day.workouts > 0} data-today={day.isToday} title={day.label}>
-                    {day.label.charAt(0)}
-                  </span>
-                ))}
-              </div>
-              <details className="train-week-more">
-                <summary>Week details<ChevronDown size={14} aria-hidden="true" /></summary>
-                <dl>
-                  {weekDetails.map((detail) => (
-                    <div key={detail.label}>
-                      <dt>{detail.label}</dt>
-                      <dd>{detail.value}</dd>
-                      <dd>{detail.copy}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-            </motion.div>}
-            {isDesktop && dock}
-          </div>
-        </section>
-
-      {workoutPickerOpen && templatesState.status === 'success' && (
-        <WorkoutPickerDialog
-          templates={templates}
-          selected={selectionTarget}
-          onChoose={chooseWorkout}
-          onCancel={() => setWorkoutPickerOpen(false)}
-          onEdit={editPickerPlan}
-        />
+          <TemplateLaunchConfirmDialog
+            open={pendingLaunch !== null}
+            onConfirm={() => { void confirmTemplateLaunch() }}
+            onCancel={cancelTemplateLaunch}
+          />
+        </div>
       )}
-
-      <AnimatePresence>
-        {pasting && <PastePlanSheet key="paste-plan" returnTo="/dashboard" onClose={() => setPasting(false)} />}
-      </AnimatePresence>
-
-      <TemplateLaunchConfirmDialog
-        open={pendingLaunch !== null}
-        onConfirm={() => { void confirmTemplateLaunch() }}
-        onCancel={cancelTemplateLaunch}
-      />
-    </div>
+    </DayHistory>
   )
 }

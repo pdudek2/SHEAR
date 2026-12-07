@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { CollapsedExercise, GroupBlock } from '../workout/SessionList'
+import { CollapsedExercise, GroupBlock, SessionTimeLine } from '../workout/SessionList'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
 
 vi.mock('../../lib/exerciseDetailService', () => ({
@@ -102,5 +102,27 @@ describe('session list', () => {
     expect(screen.getByRole('button')).toHaveTextContent('Squat2 of 4 sets')
     fireEvent.click(screen.getByRole('button'))
     expect(onOpen).toHaveBeenCalled()
+  })
+
+  it('names the time the rest takes beside one Shorten action, Change after a cut, and nothing once every set is logged', () => {
+    const now = new Date(2026, 10, 26, 12).getTime()
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    const open = (done: number): ActiveWorkout => ({ sessionId: 's', startedAt: now - 10 * 60_000, exercises: [{ ...member('leg-curl', 'Leg Curl', done, 3), group: undefined }] })
+    const onOpen = vi.fn()
+    const view = render(<SessionTimeLine session={open(1)} userExercises={new Map()} onOpen={onOpen} />)
+    expect(document.querySelector('.time-control-value')).toHaveTextContent(/^~\d+ min left · 2 sets$/)
+    const shorten = screen.getByRole('button', { name: 'Shorten' })
+    expect(shorten).toHaveAttribute('aria-haspopup', 'dialog')
+    fireEvent.click(shorten)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+
+    const cut = { atMin: 10, leftMin: 15, estimateMin: 5, clock: false, count: 1, only: true, pace: 'cold' as const }
+    view.rerender(<SessionTimeLine session={{ ...open(1), compression: { v: 1, budgetMin: null, mode: 'compressed', shortRest: false, estimateMin: 5, fullEstimateMin: 8, factor: 1, samples: 0, calibration: 'none', readiness: null, exercises: [], cut } }} userExercises={new Map()} onOpen={onOpen} />)
+    expect(document.querySelector('.time-control-value')).toHaveTextContent(/^~\d+ min left · finish by \d/)
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+
+    view.rerender(<SessionTimeLine session={open(3)} userExercises={new Map()} onOpen={onOpen} />)
+    expect(document.querySelector('.time-control')).toBeNull()
+    vi.restoreAllMocks()
   })
 })
