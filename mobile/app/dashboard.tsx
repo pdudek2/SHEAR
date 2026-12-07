@@ -74,7 +74,7 @@ export default function DashboardScreen() {
   const [now, setNow] = useState(() => new Date())
   const [templatesResult, setTemplatesResult] = useState<{ key: string; state: ReadState<TemplateData>; epoch: number; running?: boolean } | null>(null)
   const [templatesAttempt, setTemplatesAttempt] = useState(0)
-  const [startBest, setStartBest] = useState<{ key: string; best: Map<string, BestSet | null> } | null>(null)
+  const [startBest, setStartBest] = useState<{ key: string; best: Map<string, BestSet | null>; complete: boolean } | null>(null)
   // A start that found the day changed waits for another choice.
   const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
   // A choice or a new plan shows at once; the profile read catches up once the queued write lands.
@@ -176,13 +176,15 @@ export default function DashboardScreen() {
   const chosenDay = chosen?.day
   const bestKey = uid && chosen && target ? weightsKey(uid, chosen.template.id, target.dayIndex, chosen.day.exercises, readGeneration()) : null
   const chosenBest = bestKey !== null && startBest?.key === bestKey ? startBest.best : null
-  const bestHeld = chosenBest !== null
+  // Weights with a failed read show what loaded and are read again with the plans, on the next visit.
+  const bestHeld = chosenBest !== null && startBest?.complete === true
   useEffect(() => {
     if (!uid || !chosenDay || !bestKey || bestHeld) return
     let current = true
+    let complete = true
     void Promise.all(chosenDay.exercises.map(async ({ exerciseId, exerciseSource }) => (
-      [`${exerciseSource}:${exerciseId}`, await readTemplateBestSet(uid, exerciseId, exerciseSource).catch(() => null)] as const
-    ))).then((entries) => { if (current) setStartBest({ key: bestKey, best: new Map(entries) }) })
+      [`${exerciseSource}:${exerciseId}`, await readTemplateBestSet(uid, exerciseId, exerciseSource).catch(() => { complete = false; return null })] as const
+    ))).then((entries) => { if (current) setStartBest({ key: bestKey, best: new Map(entries), complete }) })
     return () => { current = false }
   }, [uid, chosenDay, bestKey, bestHeld])
   const startWeightOf = (exercise: TemplateExercise) => chosenBest
