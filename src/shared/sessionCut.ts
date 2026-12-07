@@ -170,3 +170,24 @@ export function finishByClock(pick: CutPick, now: number, fullEstimateSec: numbe
   const end = now + (pick?.kind === 'left' ? pick.min * 60 : fullEstimateSec) * 1000
   return Math.floor(end / CUT_STEP_MS) * CUT_STEP_MS
 }
+
+// The Shorten sheet's choice in a session: minutes no longer offered (Supersets off, a set logged, the clock) are no pick,
+// and the Supersets switch counts only while it shows.
+export const cutChoice = (pick: CutPick, straight: boolean, time: number): CutChoice => ({
+  leftMin: pick === null ? null : pick.kind === 'left' ? pick.min : Math.max(0, Math.floor((pick.at - time) / 60_000)),
+  clock: pick?.kind === 'clock',
+  straight,
+})
+export function cutSheet(session: CutSession, asked: CutPick, grouped: boolean, now: number, userExercises?: ReadonlyMap<string, ExerciseMeta>) {
+  const askedLeft = cutChoice(asked, false, now)
+  // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
+  const merges = askedLeft.leftMin !== null && askedLeft.leftMin >= 1
+    && planCut(session, askedLeft, now, userExercises).groups.some((group, index) => group && group !== session.exercises[index]?.group)
+  const shorter = offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight: !(grouped && merges) }, now, userExercises).result, asked)
+  const pick = asked?.kind === 'left' && !shorter.includes(asked.min) ? null : asked
+  const canMerge = pick !== null && merges
+  const choice = cutChoice(pick, !(grouped && canMerge), now)
+  const passed = choice.leftMin !== null && choice.leftMin < 1
+  const plan = choice.leftMin !== null && !passed ? planCut(session, choice, now, userExercises) : null
+  return { shorter, pick, canMerge, choice, passed, plan }
+}

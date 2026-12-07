@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { exercises as catalogue } from '../../../data/exercises'
 import { compressDay, exerciseRoles, sessionPace } from '../compression'
 import { isShortened, parseCompressionRecord, type CompressionRecord } from '../compressionRecord'
-import { applyCut, cutRest, finishByClock, offeredMinutes, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
+import { applyCut, cutRest, cutSheet, finishByClock, offeredMinutes, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
 import { buildNextSessionRecommendation, catalogueMeta } from '../nextSessionRecommendation'
 
 const T0 = 1_800_000_000_000
@@ -290,5 +290,20 @@ describe('offeredMinutes', () => {
     expect(offeredMinutes(day(0.75, ['squat', 12]))).toEqual([30, 20, 15, 10])
     // The treadmill stays as planned, so 30 is already the shortest version.
     expect(offeredMinutes(day(1.2, ['squat', 4], ['bench-press', 3], ['treadmill', 1]))).toEqual([30])
+  })
+})
+
+describe('cutSheet', () => {
+  const day = session([['bench-press', 4, 0], ['lat-pulldown', 4, 0], ['treadmill', 1, 0]])
+  const at = T0 + 60_000
+  const twenty = { kind: 'left', min: 20 } as const
+  it('drops a minutes pick its chip left, instead of keeping it as a time that does not fit', () => {
+    expect(cutSheet(day, twenty, true, at)).toMatchObject({ shorter: [30, 20], pick: twenty, canMerge: true, choice: { leftMin: 20, straight: false } })
+    // Supersets off: 20 minutes no longer fit, so there is nothing to preview or apply.
+    expect(cutSheet(day, twenty, false, at)).toMatchObject({ shorter: [30], pick: null, canMerge: false, choice: { leftMin: null }, plan: null })
+  })
+
+  it('offers no superset-only minutes while the Supersets switch is hidden', () => {
+    expect(cutSheet(day, { kind: 'left', min: 30 }, true, at)).toMatchObject({ shorter: [30], canMerge: false, choice: { leftMin: 30, straight: true } })
   })
 })
