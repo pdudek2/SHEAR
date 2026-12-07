@@ -27,3 +27,10 @@ export function spendChoice<C extends { spent?: boolean }>(choice: C | null, run
   if (spent && showing) return null
   return spent === (choice.spent === true) ? choice : { ...choice, spent }
 }
+
+// Start needs a session the server confirmed absent; a failed start keeps its notice while the device is offline.
+export function trainDock(active: string, closure: string | undefined, launch: string): 'start' | 'failed-start' | null {
+  if (closure !== 'ready') return null
+  if (active === 'empty') return 'start'
+  return active === 'cache-miss' && (launch === 'retry' || launch === 'corrupt' || launch === 'starting') ? 'failed-start' : null
+}
