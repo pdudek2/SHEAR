@@ -518,11 +518,10 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
   }, [uid, members.map((member) => `${member.exerciseSource}:${member.exerciseId}`).join('|')])
   const history = useSessionRead(JSON.stringify(['group-history', uid, sessionKey, indices]), loadHistory)
   const rows = roundRows(session.exercises, indices)
-  const rounds = Math.max(...members.map((member) => member.sets.length))
   const roles = sessionRoles(session.exercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
   const letter = (index: number) => MEMBER_LETTERS[indices.indexOf(index)] ?? '?'
-  return <View accessibilityLabel={`${members.length === 2 ? 'Superset' : 'Circuit'}, ${rounds} ${pluralize(rounds, 'round', 'rounds')}`} style={styles.group}>
+  return <View accessibilityLabel={members.length === 2 ? 'Superset' : 'Circuit'} style={styles.group}>
     <Text style={[styles.groupTitle, styles.groupTitleStrong]}>{members.length === 2 ? 'Superset' : 'Circuit'}</Text>
     {members.map((member, position) => <View key={member.clientId} style={styles.groupMember}>
       <Text style={styles.groupLetter}>{MEMBER_LETTERS[position]}</Text>
