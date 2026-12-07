@@ -53,7 +53,7 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
     const cells = <>
       <View style={styles.nameCell}>
         {letter && <Text style={styles.letter}>{letter}</Text>}
-        <Text numberOfLines={1} style={[styles.name, { fontSize: nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone]}>{item.name}</Text>
+        <Text numberOfLines={1} style={[styles.name, { fontSize: nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
       </View>
       <Text onLayout={grow('sets')} style={[styles.sets, quiet && styles.quiet, tone, { minWidth: widths.sets }]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
       <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
@@ -214,7 +214,9 @@ const styles = StyleSheet.create({
   icon: { alignItems: 'flex-end', width: 16 }, chevron: { opacity: 0.7 },
   quiet: { color: colors.muted }, quietSoft: { color: colors.mutedSoft },
   done: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular' },
-  cut: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, textDecorationColor: `${colors.mutedSoft}99`, textDecorationLine: 'line-through' },
+  cut: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', textDecorationColor: `${colors.mutedSoft}99`, textDecorationLine: 'line-through' },
+  // Only the name gets smaller: the sets and kg columns are shared, so cutting a day moves nothing sideways.
+  cutName: { fontSize: 14 },
   groupTitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, marginTop: 8, minHeight: 28 },
   groupKind: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
   seam: { backgroundColor: colors.seam, height: 2, marginVertical: 4 },
