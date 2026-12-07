@@ -8866,10 +8866,14 @@ button.train-fill-row:focus-visible {
 
 .train-fill-row[data-state='cut'] > span {
   color: var(--muted-soft);
-  font-size: 0.875rem;
   font-weight: 400;
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--muted-soft) 60%, transparent);
+}
+
+/* Only the name gets smaller: the sets and kg columns are shared, so cutting a day moves nothing sideways. */
+.train-fill-row[data-state='cut'] > .train-fill-name {
+  font-size: 0.875rem;
 }
 
 .train-fill-seam {
