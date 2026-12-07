@@ -1336,6 +1336,11 @@ describe('Dashboard workout projection status', () => {
       expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
       expect(screen.queryByText('Doesn’t fit in 30 min.')).not.toBeInTheDocument()
       expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
+      expect(screen.getByRole('radio', { name: '30 min' })).toBeInTheDocument()
+      // Past the whole day the switch goes, and so do the times only supersets fit.
+      for (let tap = 0; tap < 20 && screen.queryByRole('switch', { name: 'Supersets' }); tap++) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes later' }))
+      expect(screen.queryByRole('switch', { name: 'Supersets' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('radio', { name: '30 min' })).not.toBeInTheDocument()
 
       // A workout started on another device closes the sheet, and its end does not bring the sheet back.
       act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'elsewhere', startedAt: Date.now(), exercises: [] }))

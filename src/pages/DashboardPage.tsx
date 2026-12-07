@@ -474,24 +474,32 @@ export default function DashboardPage() {
     ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
     : null
   const minutesFor = (pick: CutPick, straight: boolean, fullSets: boolean) => offeredMinutes((left) => planToday(left, straight, fullSets)?.compression, pick)
-  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual.
-  const offered = (pick: CutPick, straight: boolean, fullSets: boolean): CutPick => (
-    pick?.kind === 'left' && planToday(null, true, fullSets) && !minutesFor(pick, straight, fullSets).includes(pick.min) ? null : pick
-  )
-  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.straight, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
-  const clockShown = choice.pick?.kind === 'clock' && !hasActiveSession
+  const merges = (pick: CutPick, fullSets: boolean, at: number) => {
+    const budget = pickBudget(pick, at)
+    return budget !== null && mergesSupersets(planToday(budget, false, fullSets))
+  }
+  const clockShown = dayChoice.pick?.kind === 'clock' && !hasActiveSession
   if (clockShown !== clockPicked) {
     setClockPicked(clockShown)
     if (clockShown) setClock(Date.now())
   }
+  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual. The Supersets
+  // switch counts only while it shows; with a session running Train builds no day.
+  const askedMerge = !hasActiveSession && merges(dayChoice.pick, dayChoice.fullSets, clock)
+  const askedStraight = askedMerge ? dayChoice.straight : true
+  // Needed to check a minutes pick, or for the open sheet.
+  const minutesOffered = hasActiveSession || (dayChoice.pick?.kind !== 'left' && !timeOpen) ? [] : minutesFor(dayChoice.pick, askedStraight, dayChoice.fullSets)
+  const kept = dayChoice.pick?.kind !== 'left' || hasActiveSession || minutesOffered.includes(dayChoice.pick.min)
+  const choice: TodayChoice = kept ? dayChoice : { ...dayChoice, pick: null, straight: true }
   const budgetMin = pickBudget(choice.pick, clock)
   const passed = choice.pick?.kind === 'clock' && choice.pick.at <= clock
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
-  const canMerge = !hasActiveSession && budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
+  const canMerge = kept && askedMerge
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   function chooseTime(asked: CutPick, grouping: boolean, fullSets = choice.fullSets) {
     const now = Date.now()
-    const pick = offered(asked, grouping, fullSets)
+    const shown = merges(asked, fullSets, now) ? grouping : true
+    const pick = asked?.kind === 'left' && !minutesFor(asked, shown, fullSets).includes(asked.min) ? null : asked
     const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, now)
     setClock(now)
@@ -804,7 +812,7 @@ export default function DashboardPage() {
               today={todayPlan}
               plannedSets={plannedSets}
               pick={choice.pick}
-              minutesOffered={minutesFor(choice.pick, choice.straight, choice.fullSets)}
+              minutesOffered={kept || askedStraight ? minutesOffered : minutesFor(null, true, choice.fullSets)}
               budgetMin={budgetMin}
               passed={passed}
               grouped={!choice.straight}
