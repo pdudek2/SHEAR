@@ -19,7 +19,7 @@ export default function LandingPage() {
         <div className="landing-hero">
           <div className="landing-copy">
             <h1>Your plan, cut to the time you have.</h1>
-            <p>Say how long you have today. SHEAR puts your exercises into supersets, then drops extras. Your weights and your saved plan stay the same.</p>
+            <p>Say how long you have today. SHEAR shortens some rests, cuts an exercise another one already covers, then takes sets off. Your weights and your saved plan stay the same.</p>
             <Link to="/register" className="ui-button landing-ink landing-ink--hero">Create account</Link>
           </div>
 
