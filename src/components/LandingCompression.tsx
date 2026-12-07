@@ -1,24 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AnimatePresence, MotionConfig, animate, motion, useIsPresent, useReducedMotion, type HTMLMotionProps } from 'framer-motion'
-import { landingChanges, landingToday, type LandingDay } from '../shared/landingDay'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'framer-motion'
+import { landingToday, type LandingDay } from '../shared/landingDay'
+import { CUT_LEFT_MIN } from '../shared/sessionCut'
+import { pluralize } from '../lib/pluralize'
 
-const BUDGETS = [45, 30, 20] as const
-const LOOP: (number | null)[] = [45, 30, null]
 const minutes = (sec: number) => Math.round(sec / 60)
-const and = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '')
-const exercises = (count: number) => `${count} ${count === 1 ? 'exercise' : 'exercises'}`
 const ease = [0.22, 1, 0.36, 1] as const
 const fade = (delay: number, duration = 0.2) => ({ duration, delay, ease })
-// Leaving rows fade where they stand first, then the rest close up; nothing crosses another row.
 const reflow = { layout: { type: 'spring', visualDuration: 0.4, bounce: 0, delay: 0.12 } } as const
-// A grouped row indents inside its own box (counts stay put) and draws its piece of the group rail.
-const INDENT = 15
-const LABEL = '24px'
-
-// A rapid run of choices can strand a leaving row (invisible, out of flow); it must not stay readable either.
-function Row(props: HTMLMotionProps<'div'>) {
-  return <motion.div {...props} aria-hidden={useIsPresent() ? undefined : true} />
-}
 
 function placeThumb(row: HTMLElement, layer: HTMLElement, instant: boolean) {
   const chip = row.querySelector<HTMLElement>('[aria-checked="true"]')
@@ -38,35 +27,33 @@ function Digit({ value, strong, delay }: { value: number; strong?: boolean; dela
           animate={{ opacity: 1, y: 0, transition: fade(delay, 0.18) }}
           exit={{ opacity: 0, y: '-0.4em', transition: fade(delay, 0.14) }}
         >
-          {strong ? <strong>{value}</strong> : value}
+          {strong ? <b>{value}</b> : value}
         </motion.span>
       </AnimatePresence>
     </span>
   )
 }
 
-// Today's version of one plan day; on the hero it changes the time by itself until touched. The time sits above
-// the list here (not at the thumb, as on Train) because a visitor watches the cause before the effect.
+// Today's version of one plan day in Train's rows; on the hero it changes the time by itself until touched. The times
+// stand on the page above the list (in the app they are in the Shorten sheet) because a visitor watches the cause before the effect.
 export default function LandingCompression({ day, playing: autoplay, label }: { day: LandingDay; playing: boolean; label: string }) {
   const reduceMotion = useReducedMotion()
-  const usual = minutes(landingToday(day, null, false).fullEstimateSec)
-  const shorter = useMemo(() => BUDGETS.filter((budget) => budget < usual), [usual])
+  const usual = minutes(landingToday(day, null).fullEstimateSec)
+  const shorter = useMemo(() => CUT_LEFT_MIN.filter((left) => left < usual), [usual])
   const [budget, setBudget] = useState<number | null>(() => (autoplay && !reduceMotion ? null : shorter[0] ?? null))
+  // Rows and the line come in only after a change of time; the first render stands still.
+  const [moved, setMoved] = useState(false)
   const [touched, setTouched] = useState(false)
   const [held, setHeld] = useState(false)
   const playing = autoplay && !touched && !held && !reduceMotion && shorter.length > 0
-  const step = useRef(0)
   const track = useRef<HTMLDivElement>(null)
   const thumb = useRef<HTMLSpanElement>(null)
   const placed = useRef(false)
 
+  // The loop stays on the longest time offered: on the example day it cuts one exercise, and the hero's line meets the page seam.
   useEffect(() => {
     if (!playing) return
-    const sequence = LOOP.filter((value) => value === null || shorter.includes(value as (typeof BUDGETS)[number]))
-    const timer = window.setTimeout(() => {
-      setBudget(sequence[step.current % sequence.length]!)
-      step.current += 1
-    }, budget === null ? 1600 : 2800)
+    const timer = window.setTimeout(() => { setMoved(true); setBudget(budget === null ? shorter[0]! : null) }, budget === null ? 1600 : 2800)
     return () => window.clearTimeout(timer)
   }, [playing, budget, shorter])
 
@@ -89,93 +76,37 @@ export default function LandingCompression({ day, playing: autoplay, label }: { 
     return () => observer.disconnect()
   }, [])
 
-  const today = useMemo(() => landingToday(day, budget, false), [day, budget])
+  const today = useMemo(() => landingToday(day, budget), [day, budget])
   const planned = day.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)
-  const skipped = day.exercises.flatMap((_, index) => (today.sets[index] === 0 ? [index] : []))
-  const changes = landingChanges(day, today)
-  const changed = and([
-    ...(changes.paired ? [`${exercises(changes.paired)} pair up`] : []),
-    ...(changes.skipped.length === 1 ? [`${changes.skipped[0]} is skipped`] : changes.skipped.length ? [`${exercises(changes.skipped.length)} are skipped`] : []),
-    ...(changes.fewer ? [`${exercises(changes.fewer)} ${changes.fewer === 1 ? 'has' : 'have'} fewer sets`] : []),
-  ])
+  const left = today.sets.reduce((sum, sets) => sum + sets, 0)
+  const items = today.blocks.flatMap((block) => block.items)
+  const kept = items.filter((item) => item.sets > 0)
+  const cut = items.filter((item) => item.sets === 0).sort((a, b) => a.index - b.index)
   const fits = budget === null || today.fits
   const stop = () => setTouched(true)
-  const choose = (value: number | null) => { stop(); setBudget(value) }
+  const choose = (value: number | null) => { stop(); setMoved(true); setBudget(value) }
 
-  const items: ReactNode[] = []
-  // Skipped rows live in their own list: merged into this one, a leaving one would land before a staying row and reorder it.
-  const below: ReactNode[] = []
-  const row = (index: number, sets: number, grouped: boolean, group?: ReactNode) => {
+  const row = ({ index, sets }: { index: number; sets: number }, position: number) => {
     const exercise = day.exercises[index]!
-    const delay = 0.16 + items.length * 0.03
-    const shape = { paddingLeft: grouped ? INDENT : 0, '--rail': grouped ? 1 : 0, '--label': group ? LABEL : '0px' }
-    items.push(
-      <Row
+    // A row is one element while it is kept and another once it is cut: it leaves at once, the rest close up, and it
+    // comes in under the line after the line is drawn. Nothing crosses another row or stays in flow while it leaves.
+    return (
+      <motion.div
         layout="position"
-        key={`row-${index}`}
-        className="train-exercise"
-        initial={{ opacity: 0, ...shape }}
-        animate={{ opacity: 1, ...shape }}
-        exit={{ opacity: 0, transition: fade(0, 0.14) }}
-        transition={{ ...reflow, opacity: fade(0.45), paddingLeft: reflow.layout, '--label': reflow.layout, '--rail': grouped ? fade(0.3) : fade(0, 0.12) }}
+        key={`${sets ? 'kept' : 'cut'}-${index}`}
+        className="train-fill-row"
+        data-state={sets ? undefined : 'cut'}
+        initial={moved ? { opacity: 0 } : false}
+        animate={{ opacity: 1, transition: fade(sets ? 0.45 : 0.56) }}
+        transition={reflow}
       >
-        <span>{exercise.name}</span>
-        <span>
-          <Digit value={sets} strong={sets !== exercise.sets} delay={delay} /> × {exercise.reps}
-          {exercise.weight > 0 && <>{' · '}{exercise.weight} kg</>}
+        <span className="train-fill-name">{exercise.name}</span>
+        {/* A cut row's numbers are plain text: the strike is not drawn through the inline-block digit. */}
+        <span className="train-fill-sets">
+          {sets ? <><Digit value={sets} strong={sets < exercise.sets} delay={0.16 + position * 0.03} /> × {exercise.reps}</> : `${exercise.sets} × ${exercise.reps}`}
         </span>
-        <AnimatePresence initial={false}>
-          {group && (
-            <motion.small
-              key="group"
-              className="train-group-label"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: fade(0.32) }}
-              exit={{ opacity: 0, transition: fade(0, 0.12) }}
-            >
-              {group}
-            </motion.small>
-          )}
-        </AnimatePresence>
-      </Row>,
-    )
-  }
-  for (const block of today.blocks) {
-    const live = block.items.filter((item) => item.sets > 0)
-    const rounds = Math.max(...live.map((item) => item.sets))
-    // The group's label rides on its first row, so forming a group adds no element that would reorder the list.
-    const group = live.length > 1 && <>{live.length === 2 ? 'Superset' : 'Circuit'} · <Digit value={rounds} delay={0.16 + items.length * 0.03} /> {rounds === 1 ? 'round' : 'rounds'}</>
-    live.forEach((item, position) => row(item.index, item.sets, live.length > 1, position === 0 ? group : undefined))
-  }
-  if (skipped.length) {
-    below.push(
-      <motion.i
-        layout="position"
-        key="cut"
-        className="landing-cut"
-        aria-hidden="true"
-        style={{ originX: 0 }}
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: 1, transition: fade(0.38, 0.28) }}
-        exit={{ opacity: 0, transition: fade(0, 0.16) }}
-        transition={reflow}
-      />,
-    )
-  }
-  for (const index of skipped) {
-    below.push(
-      <Row
-        layout="position"
-        key={`skipped-${index}`}
-        className="train-exercise train-exercise--skipped"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1, transition: fade(0.56) }}
-        exit={{ opacity: 0, transition: fade(0, 0.1) }}
-        transition={reflow}
-      >
-        <span>{day.exercises[index]!.name}</span>
-        <span>Skipped today</span>
-      </Row>,
+        <span className="train-fill-kg">{exercise.weight > 0 && `${exercise.weight} kg`}</span>
+      </motion.div>
     )
   }
 
@@ -197,7 +128,7 @@ export default function LandingCompression({ day, playing: autoplay, label }: { 
         {shorter.length > 0 && (
           <div ref={track} className="train-dock-time landing-time" role="radiogroup" aria-label="Time today">
             <button type="button" role="radio" aria-checked={budget === null} onClick={() => choose(null)}>
-              Usual <span>~{usual} min</span>
+              Usual
             </button>
             {shorter.map((value) => (
               <button key={value} type="button" role="radio" aria-checked={budget === value} onClick={() => choose(value)}>
@@ -205,7 +136,7 @@ export default function LandingCompression({ day, playing: autoplay, label }: { 
               </button>
             ))}
             <span ref={thumb} className="landing-time-thumb" aria-hidden="true">
-              <span>Usual <span>~{usual} min</span></span>
+              <span>Usual</span>
               {shorter.map((value) => <span key={value}>{value} min</span>)}
             </span>
           </div>
@@ -221,7 +152,8 @@ export default function LandingCompression({ day, playing: autoplay, label }: { 
               {fits ? (
                 <>
                   <strong>~{minutes(today.estimateSec)} min</strong>
-                  {budget === null ? `. ${planned} sets, as written.` : ` instead of ~${usual}.${changed ? ` ${changed}.` : ''} Weights stay the same.`}
+                  {' · '}{left < planned ? `${left} of ${planned}` : planned} {pluralize(planned, 'set', 'sets')}
+                  {budget !== null && ' · Same weights'}
                 </>
               ) : (
                 <><strong>Doesn’t fit in {budget} min.</strong> The shortest version takes ~{minutes(today.estimateSec)} min.</>
@@ -230,13 +162,20 @@ export default function LandingCompression({ day, playing: autoplay, label }: { 
           </AnimatePresence>
         </p>
 
-        <div className="train-exercises" style={{ '--rows': day.exercises.length } as React.CSSProperties}>
-          <div className="landing-rows">
-            <AnimatePresence mode="popLayout" initial={false}>{items}</AnimatePresence>
-          </div>
-          <div className="landing-rows">
-            <AnimatePresence mode="popLayout" initial={false}>{below}</AnimatePresence>
-          </div>
+        <div className="train-fill" style={{ '--rows': day.exercises.length } as CSSProperties}>
+          {kept.map(row)}
+          {cut.length > 0 && (
+            <motion.i
+              layout="position"
+              className="train-fill-seam"
+              aria-hidden="true"
+              style={{ originX: 0 }}
+              initial={moved ? { scaleX: 0 } : false}
+              animate={{ scaleX: 1, transition: fade(0.38, 0.28) }}
+              transition={reflow}
+            />
+          )}
+          {cut.map(row)}
         </div>
       </section>
     </MotionConfig>

@@ -1,22 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { EXAMPLE_DAY, landingChanges, landingDays, landingToday } from '../landingDay'
+import { EXAMPLE_DAY, landingDays, landingToday } from '../landingDay'
+import { buildNextSessionRecommendation } from '../nextSessionRecommendation'
 import { parsePlanText } from '../planText'
+import { CUT_LEFT_MIN } from '../sessionCut'
 
 const minutes = (sec: number) => Math.round(sec / 60)
+// The example day as a saved plan before its first workout, with supersets off as Train starts.
+const inApp = (budgetMin: number | null) => buildNextSessionRecommendation(
+  { name: 'Example', days: [{ name: EXAMPLE_DAY.name, exercises: EXAMPLE_DAY.exercises.map((exercise) => ({ ...exercise, targetReps: exercise.reps, targetWeight: exercise.weight })) }] },
+  0, null, [], Date.now(), 'kg', { budgetMin, straight: true },
+).compression
 
 describe('landing day', () => {
-  it('shortens the example Upper day the way the hero says: pairs and a circuit first, then sets, never the weights', () => {
-    const at = (budget: number | null) => landingToday(EXAMPLE_DAY, budget, false)
-    expect([null, 45, 30].map((budget) => minutes(at(budget).estimateSec))).toEqual([69, 41, 29])
-    const short = at(45)
-    expect(short.sets).toEqual([4, 3, 0, 3, 2, 2, 2])
-    expect(short.blocks.filter((block) => block.group).map((block) => block.items.length).sort()).toEqual([2, 3])
-    expect(at(30).sets[0]).toBe(2)
-    expect([null, 45, 30].map((budget) => landingChanges(EXAMPLE_DAY, at(budget)))).toEqual([
-      { paired: 0, skipped: [], fewer: 0 },
-      { paired: 5, skipped: ['Seated Cable Row'], fewer: 3 },
-      { paired: 5, skipped: ['Seated Cable Row'], fewer: 6 },
-    ])
+  it('shortens the example Upper day as Train does at each time it offers: nothing grouped, one exercise cut, then sets', () => {
+    const at = (budget: number | null) => landingToday(EXAMPLE_DAY, budget)
+    for (const budget of [null, ...CUT_LEFT_MIN]) expect(at(budget)).toEqual(inApp(budget))
+    expect(CUT_LEFT_MIN.every((budget) => at(budget).blocks.every((block) => block.items.length === 1))).toBe(true)
+    expect([null, 30, 20].map((budget) => minutes(at(budget).estimateSec))).toEqual([69, 30, 19])
+    expect(at(30).sets).toEqual([2, 2, 0, 2, 1, 1, 1])
+    expect(at(20).sets).toEqual([2, 2, 0, 0, 0, 0, 0])
+    expect([15, 10].map((budget) => at(budget).fits)).toEqual([false, false])
   })
 
   it('reads a pasted plan into days, keeping lines the catalogue does not know', () => {
@@ -26,6 +29,6 @@ describe('landing day', () => {
       ['Pull', [['Pull-up', 4, 'global']]],
     ])
     const push = days[0]!
-    expect(landingToday(push, null, false).estimateSec).toBeGreaterThan(landingToday({ ...push, exercises: push.exercises.slice(0, 1) }, null, false).estimateSec)
+    expect(landingToday(push, null).estimateSec).toBeGreaterThan(landingToday({ ...push, exercises: push.exercises.slice(0, 1) }, null).estimateSec)
   })
 })
