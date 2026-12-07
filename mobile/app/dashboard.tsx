@@ -232,17 +232,7 @@ export default function DashboardScreen() {
     return () => { current = false }
   }, [uid])
   const choiceKey = chosen && target ? `${chosen.template.id}:${target.dayIndex}` : ''
-  const choice: TodayChoice = todayChoice?.key === choiceKey ? todayChoice : { key: choiceKey, pick: null, straight: true, fullSets: false, proposals: [] }
-  // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
-  const clockPicked = choice.pick?.kind === 'clock' && !session && isFocused
-  useEffect(() => {
-    if (!clockPicked) return
-    const tick = () => setClock(Date.now())
-    const timer = setInterval(tick, 60_000)
-    const lifecycle = AppState.addEventListener('change', (appState) => { if (appState === 'active') tick() })
-    return () => { clearInterval(timer); lifecycle.remove() }
-  }, [clockPicked])
-  const budgetMin = pickBudget(choice.pick, Math.max(clock, now.getTime()))
+  const dayChoice: TodayChoice = todayChoice?.key === choiceKey ? todayChoice : { key: choiceKey, pick: null, straight: true, fullSets: false, proposals: [] }
   const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => {
     if (view.active.status !== 'empty' || !chosen || !target || !data || state.status !== 'ready' || state.fromCache
       || templatesState.status !== 'ready' || templatesState.fromCache) return null
@@ -255,13 +245,29 @@ export default function DashboardScreen() {
       return next
     } catch { return null }
   }
+  // Minutes the day stops offering once it gets shorter (Full sets off after a break, a load landing late) fall back to Usual.
+  const offered = (pick: CutPick, fullSets: boolean): CutPick => {
+    if (pick?.kind !== 'left') return pick
+    const written = planToday(null, true, fullSets)
+    return written ? offeredPick(pick, written.compression.fullEstimateSec) : pick
+  }
+  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
+  // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
+  const clockPicked = choice.pick?.kind === 'clock' && !session && isFocused
+  useEffect(() => {
+    if (!clockPicked) return
+    const tick = () => setClock(Date.now())
+    const timer = setInterval(tick, 60_000)
+    const lifecycle = AppState.addEventListener('change', (appState) => { if (appState === 'active') tick() })
+    return () => { clearInterval(timer); lifecycle.remove() }
+  }, [clockPicked])
+  const budgetMin = pickBudget(choice.pick, Math.max(clock, now.getTime()))
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   const chooseTime = (asked: CutPick, grouping: boolean, fullSets = choice.fullSets) => {
     const at = Date.now()
-    const written = planToday(null, true, fullSets)
-    const pick = written ? offeredPick(asked, written.compression.fullEstimateSec) : asked
+    const pick = offered(asked, fullSets)
     const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, at)
     setClock(at)
