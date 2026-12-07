@@ -724,8 +724,8 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 }
 
 .landing {
-  /* Panel bottom padding + one skipped row + the cut's margin: the 45-min cut lands on the page seam. */
-  --overhang: calc(3.875rem + 2px);
+  /* Panel bottom padding + one cut row + the line's margin: the example's 30-min line lands on the page seam. */
+  --overhang: calc(3.75rem + 2px);
 }
 
 /* The plan's paper: a fixed brand surface on this page only, ending in the seam the hero panel crosses. */
@@ -821,7 +821,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.landing-hero .landing-cut {
+.landing-hero .train-fill-seam {
   margin-inline: -1.25rem;
 }
 
@@ -941,10 +941,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   font-size: 0.8125rem;
 }
 
-.landing-today .train-exercises {
-  padding: 0 0.25rem;
-}
-
 .landing-today .train-dock-time {
   margin-top: 0.5rem;
 }
@@ -960,8 +956,9 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   color: var(--text);
 }
 
-.landing-today .landing-time button[aria-checked='true'] span {
-  color: var(--muted);
+/* Five times fit a 320 px phone: the chips share the spare width instead of padding it in. */
+.landing-today .landing-time button {
+  padding-inline: 0.125rem;
 }
 
 .landing-time-thumb {
@@ -984,38 +981,28 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   display: grid;
   flex: 1 1 auto;
   place-items: center;
-  padding: 0 0.5rem;
+  padding: 0 0.125rem;
 }
 
 .landing-time-thumb > span:first-child {
-  display: flex;
   flex-grow: 1.6;
-  justify-content: center;
-  align-items: center;
-  gap: 0.25em;
-}
-
-.landing-time-thumb > span span {
-  color: color-mix(in srgb, var(--accent-foreground) 72%, transparent);
-  font-weight: 400;
 }
 
 .landing-today .train-dock-line {
   padding-bottom: 0.25rem;
 }
 
-/* Height of the tallest state (every row plus two group labels), so nothing below jumps while the loop runs. */
-.landing-today .train-exercises {
+/* Train's rows without the column for its chevron: nothing here is a link. */
+.landing-today .train-fill {
+  grid-template-columns: minmax(0, 1fr) auto auto;
   margin-top: 0.5rem;
+  padding: 0 0.25rem;
 }
 
-/* The looping panel keeps its tallest height (rows, two group labels, the cut, a three-line caption), so nothing on the page moves. */
-.landing-today--playing .train-exercises {
-  min-height: calc(var(--rows) * 2.75rem + 3.875rem);
-}
-
-.landing-today--playing .train-dock-line {
-  min-height: calc(3lh + 0.625rem);
+/* The looping panel keeps its tallest height (every row, or one of them cut under the line), so nothing on the page moves. */
+.landing-today--playing .train-fill {
+  align-content: start;
+  min-height: max(calc(var(--rows) * var(--row)), calc((var(--rows) - 1) * var(--row) + 3.25rem + 2px));
 }
 
 .landing-today .train-dock-line {
@@ -1033,49 +1020,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 
 .landing-digit > span {
   display: inline-block;
-}
-
-.landing-rows {
-  position: relative;
-}
-
-/* Rows never change parent, so a reorder never remounts one; the component animates each row's indent, rail and label slot. */
-.landing-today .train-exercise {
-  position: relative;
-  min-height: calc(2.75rem + var(--label, 0px));
-  padding-top: var(--label, 0px);
-}
-
-.landing-today .train-exercise::before {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0.125rem;
-  width: 1px;
-  background: var(--border-strong);
-  content: '';
-  opacity: var(--rail, 0);
-}
-
-.landing-today .train-group-label {
-  position: absolute;
-  top: 0.375rem;
-  left: calc(0.875rem + 1px);
-  color: var(--muted);
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.landing-today .train-exercise span + span strong {
-  color: var(--text-strong);
-  font-weight: 600;
-}
-
-.landing-cut {
-  display: block;
-  height: 2px;
-  margin: 0.375rem 0;
-  background: var(--seam);
 }
 
 .landing-dark {
@@ -1345,10 +1289,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   .landing-copy h1 {
     max-width: 12ch;
     font-size: 3.75rem;
-  }
-
-  .landing-today--playing .train-dock-line {
-    min-height: calc(2lh + 0.625rem);
   }
 
   .landing-close h2 {
