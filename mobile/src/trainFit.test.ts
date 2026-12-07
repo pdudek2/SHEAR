@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { pickBudget } from '../../src/shared/sessionCut'
-import { offeredPick, trainCutRowHeight, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { offeredPick, spendChoice, trainCutRowHeight, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -48,4 +48,18 @@ test('the weights of a plan day read again stay, and go once the day, its exerci
   assert.notEqual(weightsKey('u1', 'plan', 0, [day[1]!, day[0]!], 4), key)
   assert.notEqual(weightsKey('u1', 'plan', 0, [{ ...day[0]!, exerciseSource: 'user' }, day[1]!], 4), key)
   assert.notEqual(weightsKey('u1', 'plan', 0, day, 5), key)
+})
+
+test('a started workout spends the time chosen, which Train drops only once it shows again', () => {
+  const choice = { pick: { kind: 'left', min: 15 } as const, spent: false }
+  assert.equal(spendChoice(null, true, true), null)
+  assert.equal(spendChoice(choice, false, true), choice)
+  // Started from Train: the held layout keeps it until Train shows again, also after the workout ended.
+  const spent = spendChoice(choice, true, false)
+  assert.deepEqual(spent, { ...choice, spent: true })
+  assert.equal(spendChoice(spent, true, false), spent)
+  assert.equal(spendChoice(spent, false, false), spent)
+  assert.equal(spendChoice(spent, false, true), null)
+  // Started on another device while Train is on screen.
+  assert.equal(spendChoice(choice, true, true), null)
 })

@@ -11,7 +11,7 @@ import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
-import { offeredPick, weightsKey } from '../src/trainFit'
+import { offeredPick, spendChoice, weightsKey } from '../src/trainFit'
 import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
@@ -52,7 +52,7 @@ import { revealApp } from '../src/splash'
 type HomeData = Awaited<ReturnType<typeof readHome>>['data']
 type TemplateData = WorkoutTemplate[]
 // The time chosen today belongs to the day on screen; another day starts from Usual.
-type TodayChoice = { key: string; pick: CutPick; straight: boolean; fullSets: boolean; proposals: CompressionProposal[] }
+type TodayChoice = { key: string; pick: CutPick; straight: boolean; fullSets: boolean; proposals: CompressionProposal[]; spent?: boolean }
 const volumeOf = (workout: SavedWorkout) => workoutVolume(workout.exercises)
 const CONTENT_BOTTOM = 8
 
@@ -85,16 +85,7 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets()
   const [picked, setPicked] = useState(false)
   const [todayChoice, setTodayChoice] = useState<TodayChoice | null>(null)
-  // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
   const [clock, setClock] = useState(() => Date.now())
-  const clockPicked = todayChoice?.pick?.kind === 'clock'
-  useEffect(() => {
-    if (!clockPicked) return
-    const tick = () => setClock(Date.now())
-    const timer = setInterval(tick, 60_000)
-    const lifecycle = AppState.addEventListener('change', (appState) => { if (appState === 'active') tick() })
-    return () => { clearInterval(timer); lifecycle.remove() }
-  }, [clockPicked])
   const [timeOpen, setTimeOpen] = useState(false)
   // What the screen leaves for the day's rows: the scroll viewport below the list's top edge.
   const [fit, setFit] = useState<{ viewport: number | null; plan: number | null; list: number | null }>({ viewport: null, plan: null, list: null })
@@ -205,6 +196,8 @@ export default function DashboardScreen() {
   const handingOver = shown.launch === 'starting' && !launchFailed && (live.launch === 'starting' || live.active.status !== 'empty')
   if (!isFocused) { if (!shown.blurred) setShown({ ...shown, blurred: true }) }
   else if (shown.blurred || (!handingOver && (shown.active !== live.active || shown.launch !== live.launch))) setShown(live)
+  const keptChoice = spendChoice(todayChoice, active.state.status === 'ready', isFocused && !handingOver)
+  if (keptChoice !== todayChoice) setTodayChoice(keptChoice)
   const view = !isFocused || handingOver ? shown : live
   // The press, not the launch state, starts the hold: the session reloads in the same tick.
   const startWith = (request: Parameters<NonNullable<typeof launch>['start']>[0]) => { setShown({ ...live, launch: 'starting' }); void launch?.start(request) }
@@ -237,6 +230,15 @@ export default function DashboardScreen() {
   }, [uid])
   const choiceKey = chosen && target ? `${chosen.template.id}:${target.dayIndex}` : ''
   const choice: TodayChoice = todayChoice?.key === choiceKey ? todayChoice : { key: choiceKey, pick: null, straight: true, fullSets: false, proposals: [] }
+  // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
+  const clockPicked = choice.pick?.kind === 'clock' && !session && isFocused
+  useEffect(() => {
+    if (!clockPicked) return
+    const tick = () => setClock(Date.now())
+    const timer = setInterval(tick, 60_000)
+    const lifecycle = AppState.addEventListener('change', (appState) => { if (appState === 'active') tick() })
+    return () => { clearInterval(timer); lifecycle.remove() }
+  }, [clockPicked])
   const budgetMin = pickBudget(choice.pick, Math.max(clock, now.getTime()))
   const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => {
     if (view.active.status !== 'empty' || !chosen || !target || !data || state.status !== 'ready' || state.fromCache

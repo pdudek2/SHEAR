@@ -25,3 +25,12 @@ export function offeredPick(pick: CutPick, fullEstimateSec: number): CutPick {
 export const weightsKey = (uid: string, templateId: string, dayIndex: number, exercises: readonly { exerciseSource: string; exerciseId: string }[], generation: number) => (
   JSON.stringify([uid, templateId, dayIndex, exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`), generation])
 )
+
+// A started workout spends the time chosen for today. Train drops it once it shows again, not under the hand-over
+// hold or behind the session, where the list built from it is still on screen.
+export function spendChoice<C extends { spent?: boolean }>(choice: C | null, running: boolean, showing: boolean): C | null {
+  if (!choice) return null
+  const spent = choice.spent === true || running
+  if (spent && showing) return null
+  return spent === (choice.spent === true) ? choice : { ...choice, spent }
+}
