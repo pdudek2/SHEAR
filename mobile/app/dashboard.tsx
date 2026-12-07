@@ -74,7 +74,7 @@ export default function DashboardScreen() {
   const [now, setNow] = useState(() => new Date())
   const [templatesResult, setTemplatesResult] = useState<{ key: string; state: ReadState<TemplateData>; epoch: number; running?: boolean } | null>(null)
   const [templatesAttempt, setTemplatesAttempt] = useState(0)
-  const [startBest, setStartBest] = useState<{ day: WorkoutTemplate['days'][number]; best: Map<string, BestSet | null> } | null>(null)
+  const [startBest, setStartBest] = useState<{ key: string; best: Map<string, BestSet | null> } | null>(null)
   // A start that found the day changed waits for another choice.
   const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
   // A choice or a new plan shows at once; the profile read catches up once the queued write lands.
@@ -182,17 +182,21 @@ export default function DashboardScreen() {
     publishActivePlan(uid, next)
     save(uid, next)
   }, [uid, confirmedPlans, confirmedHome, localPlan, save])
-  const chosenTemplate = chosen?.template
   const chosenDay = chosen?.day
+  // The same plan read again from the server keeps its weights; another day or other exercises read them again.
+  const bestKey = uid && chosen && target
+    ? JSON.stringify([uid, chosen.template.id, target.dayIndex, chosen.day.exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`)])
+    : null
+  const chosenBest = bestKey !== null && startBest?.key === bestKey ? startBest.best : null
+  const bestHeld = chosenBest !== null
   useEffect(() => {
-    if (!uid || !chosenTemplate || !chosenDay) return
+    if (!uid || !chosenDay || !bestKey || bestHeld) return
     let current = true
     void Promise.all(chosenDay.exercises.map(async ({ exerciseId, exerciseSource }) => (
       [`${exerciseSource}:${exerciseId}`, await readTemplateBestSet(uid, exerciseId, exerciseSource).catch(() => null)] as const
-    ))).then((entries) => { if (current) setStartBest({ day: chosenDay, best: new Map(entries) }) })
+    ))).then((entries) => { if (current) setStartBest({ key: bestKey, best: new Map(entries) }) })
     return () => { current = false }
-  }, [uid, chosenTemplate, chosenDay])
-  const chosenBest = startBest?.day === chosenDay ? startBest?.best : null
+  }, [uid, chosenDay, bestKey, bestHeld])
   const startWeightOf = (exercise: TemplateExercise) => chosenBest
     ? templateStartWeight(exercise, chosenBest.get(`${exercise.exerciseSource}:${exercise.exerciseId}`))
     : 0
