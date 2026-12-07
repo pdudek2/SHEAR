@@ -117,6 +117,7 @@ function Plans({ uid }: { uid: string }) {
     <HistoryHeader />
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]}>
       <View style={styles.heading}><View><Text accessibilityRole="header" style={styles.title}>Plans</Text>{plans.length > 0 && <Text style={styles.count}>{plans.length} {pluralize(plans.length, 'plan', 'plans')}</Text>}</View><View style={styles.headerActions}><Pressable accessibilityRole="button" onPress={() => setPasting(true)} style={empty ? styles.pastePrimary : styles.newPlan}><LineIcon name="paste" size={15} color={empty ? colors.onPrimary : colors.text} /><Text style={empty ? styles.pastePrimaryText : styles.newPlanText}>Paste a plan</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.navigate('/templates/new')} style={styles.newPlan}><LineIcon name="plus" size={15} color={colors.text} /><Text style={styles.newPlanText}>New plan</Text></Pressable></View></View>
+      <View style={styles.links}><Pressable accessibilityRole="button" onPress={() => router.navigate('/exercises')} style={styles.tool}><Text style={styles.toolText}>Exercises</Text><LineIcon name="chevron-right" /></Pressable></View>
       {saved === '1' && <Text accessibilityLiveRegion="polite" style={styles.savedNotice}>Plan saved</Text>}
       {feedback && !feedbackPlan && launchFeedback}
       {launch.state.status === 'loading' && <Text style={styles.noticeCopy}>Checking workout start…</Text>}
@@ -130,26 +131,27 @@ function Plans({ uid }: { uid: string }) {
           {starter.error && <Text accessibilityRole="alert" style={styles.copy}>{starter.error}</Text>}
         </View></View>}
       {plans.length > 0 && <View style={styles.board}>{plans.map((plan) => {
-        // A one-day plan has nothing to choose, so its Start is always visible.
+        // A one-day plan is its own card: its count stands under the name and Start beside the icons.
         const single = plan.days.length === 1
-        const open = shortList || single || (expanded.uid === uid && expanded.id === plan.id)
+        const open = !single && (shortList || (expanded.uid === uid && expanded.id === plan.id))
         const exerciseCount = plan.days.reduce((sum, day) => sum + day.exercises.length, 0)
+        const dayAction = (dayIndex: number) => {
+          const day = plan.days[dayIndex]!
+          const pending = !single && starting && launch.state.selection?.templateId === plan.id && launch.state.selection.dayIndex === dayIndex
+          return day.exercises.length > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={single ? `Start ${plan.name}` : `Start day ${day.name} from plan ${plan.name}`} accessibilityState={{ disabled: !canStart, busy: pending }} disabled={!canStart} onPress={() => void launch.start({ kind: 'template', selection: { templateId: plan.id, dayIndex }, snapshot: plan })} style={[styles.start, !canStart && styles.disabled]}><Text style={styles.startText}>{pending ? 'Starting…' : 'Start'}</Text></Pressable>
+            : <Pressable accessibilityRole="button" accessibilityLabel={single ? `Edit empty plan ${plan.name}` : `Edit empty day ${day.name} in plan ${plan.name}`} onPress={() => router.navigate(`/templates/${plan.id}/edit`)} style={styles.start}><Text style={styles.startText}>Edit plan</Text></Pressable>
+        }
         return <View key={plan.id} style={styles.plan}>
-          <View style={styles.planHead}><View style={styles.planTitleCopy}><Text accessibilityRole="header" numberOfLines={2} style={styles.planTitle}>{plan.name}</Text>{!single && <Text style={styles.daysCount}>{plan.days.length} {pluralize(plan.days.length, 'day', 'days')} · {exerciseCount} {pluralize(exerciseCount, 'exercise', 'exercises')}</Text>}</View><View style={styles.planActions}><Pressable accessibilityRole="button" accessibilityLabel={`Edit plan ${plan.name}`} disabled={!!planAction} onPress={() => router.navigate(`/templates/${plan.id}/edit`)} style={styles.planAction}><Icon kind="edit" color={colors.muted} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`More actions for plan ${plan.name}`} disabled={!!planAction} onPress={() => setMoreTarget(plan)} style={styles.planAction}><LineIcon name="more" size={18} /></Pressable>{!shortList && !single && <Pressable accessibilityRole="button" accessibilityLabel={`${open ? 'Collapse' : 'Structure'} ${plan.name}`} accessibilityState={{ expanded: open }} onPress={() => setExpanded({ uid, id: open ? null : plan.id })} style={styles.structure}><Icon kind={open ? 'up' : 'down'} color={colors.muted} /></Pressable>}</View></View>
+          <View style={styles.planHead}><View style={styles.planTitleCopy}><Text accessibilityRole="header" numberOfLines={2} style={styles.planTitle}>{plan.name}</Text><Text style={styles.daysCount}>{!single && `${plan.days.length} ${pluralize(plan.days.length, 'day', 'days')} · `}{single && exerciseCount === 0 ? 'No exercises' : `${exerciseCount} ${pluralize(exerciseCount, 'exercise', 'exercises')}`}</Text></View><View style={styles.planActions}><Pressable accessibilityRole="button" accessibilityLabel={`Edit plan ${plan.name}`} disabled={!!planAction} onPress={() => router.navigate(`/templates/${plan.id}/edit`)} style={styles.planAction}><Icon kind="edit" color={colors.muted} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel={`More actions for plan ${plan.name}`} disabled={!!planAction} onPress={() => setMoreTarget(plan)} style={styles.planAction}><LineIcon name="more" size={18} /></Pressable>{single ? dayAction(0) : !shortList && <Pressable accessibilityRole="button" accessibilityLabel={`${open ? 'Collapse' : 'Structure'} ${plan.name}`} accessibilityState={{ expanded: open }} onPress={() => setExpanded({ uid, id: open ? null : plan.id })} style={styles.structure}><Icon kind={open ? 'up' : 'down'} color={colors.muted} /></Pressable>}</View></View>
           {planAction?.id === plan.id && <View accessibilityRole="alert" style={styles.feedback}><Text style={styles.copy}>{planAction.status === 'checking' ? 'Checking plan…' : planAction.status === 'deleting' ? 'Deleting plan…' : planAction.error}</Text>{planAction.status === 'error' && <Pressable accessibilityRole="button" onPress={() => { void askDelete(plan, true) }} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}</View>}
           {feedback && feedbackPlan?.id === plan.id && launchFeedback}
-          {open && <View style={styles.days}>{plan.days.map((day, dayIndex) => {
-            const pending = starting && launch.state.selection?.templateId === plan.id && launch.state.selection.dayIndex === dayIndex
-            // A one-day plan has one name, the plan's.
-            const single = plan.days.length === 1
-            return <View key={`${plan.id}:${dayIndex}`} style={styles.day}>
-              <View style={styles.dayHead}><Pressable accessibilityRole="button" accessibilityLabel={single ? `Open ${plan.name}` : `Open ${day.name} in ${plan.name}`} onPress={() => router.navigate(`/templates/${plan.id}/edit`)} style={styles.dayCopy}>{!single && <Text style={styles.dayTitle}>{day.name}</Text>}<Text style={styles.exerciseCount}>{day.exercises.length ? `${day.exercises.length} ${pluralize(day.exercises.length, 'exercise', 'exercises')}` : 'No exercises'}</Text></Pressable>{day.exercises.length > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={single ? `Start ${plan.name}` : `Start day ${day.name} from plan ${plan.name}`} accessibilityState={{ disabled: !canStart, busy: pending }} disabled={!canStart} onPress={() => void launch.start({ kind: 'template', selection: { templateId: plan.id, dayIndex }, snapshot: plan })} style={[styles.start, !canStart && styles.disabled]}><Text style={styles.startText}>{pending ? 'Starting…' : 'Start'}</Text></Pressable> : <Pressable accessibilityRole="button" accessibilityLabel={single ? `Edit empty plan ${plan.name}` : `Edit empty day ${day.name} in plan ${plan.name}`} onPress={() => router.navigate(`/templates/${plan.id}/edit`)} style={styles.start}><Text style={styles.startText}>Edit</Text></Pressable>}</View>
-            </View>
-          })}</View>}
+          {open && <View style={styles.days}>{plan.days.map((day, dayIndex) => <View key={`${plan.id}:${dayIndex}`} style={styles.dayHead}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Open ${day.name} in ${plan.name}`} onPress={() => router.navigate(`/templates/${plan.id}/edit`)} style={styles.dayCopy}><Text style={styles.dayTitle}>{day.name}</Text><Text style={styles.exerciseCount}>{day.exercises.length ? `${day.exercises.length} ${pluralize(day.exercises.length, 'exercise', 'exercises')}` : 'No exercises'}</Text></Pressable>
+            {dayAction(dayIndex)}
+          </View>)}</View>}
         </View>
       })}</View>}
       <View style={styles.tools}>
-        <Pressable accessibilityRole="button" onPress={() => router.navigate('/exercises')} style={styles.tool}><Text style={styles.toolText}>Exercises</Text><LineIcon name="chevron-right" /></Pressable>
         <Pressable accessibilityRole="button" onPress={() => router.navigate('/coach')} style={styles.tool}><Text style={styles.toolText}>Generate a plan with Coach</Text><LineIcon name="chevron-right" /></Pressable>
         {/* shortcut: plans carry no starter marker, so a plan with the starter's name counts as the starter */}
         {plans.length > 0 && !plans.some((plan) => plan.name === STARTER.name) && <Pressable accessibilityRole="button" disabled={starter.saving} onPress={() => void starter.create()} style={styles.tool}><Text style={styles.toolText}>{starter.saving ? 'Adding the starter plan…' : `Use the starter plan · ${STARTER.name}`}</Text><LineIcon name="chevron-right" /></Pressable>}
@@ -195,13 +197,12 @@ const styles = StyleSheet.create({
   planTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 20, lineHeight: 25, letterSpacing: -0.3 }, daysCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 18, marginTop: 2 },
   structure: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   days: { gap: 2 },
-  day: { }, 
   dayHead: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }, dayCopy: { flex: 1, minWidth: 0, minHeight: 50, justifyContent: 'center', gap: 1 },
   dayTitle: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5, lineHeight: 21 }, exerciseCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 18 },
   start: { minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: 12 }, startText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   sheetRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 50 }, sheetRowQuiet: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 }, disabled: { opacity: 0.62 },
   
-  tools: { marginTop: 8 }, tool: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }, toolText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
+  links: { marginTop: 16 }, tools: { marginTop: 8 }, tool: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }, toolText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
   copy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 22 },
   status: { alignItems: 'flex-start', paddingVertical: 24 }, loading: { alignItems: 'center', gap: 12 }, statusCopy: { lineHeight: 24, marginTop: 8 }, statusTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18, lineHeight: 28 },
   readRetry: { minHeight: 45, minWidth: 192, marginTop: 24, paddingHorizontal: 16, borderRadius: 8, boxShadow: '0 12px 28px rgba(244, 238, 232, 0.12)', alignItems: 'center', justifyContent: 'center', backgroundColor: '#d9cfc2', experimental_backgroundImage: primaryGradient }, readRetryText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_700Bold', fontSize: 14 },

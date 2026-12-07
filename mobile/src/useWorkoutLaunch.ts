@@ -8,6 +8,7 @@ import {
 } from './firebase'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from './runtime'
 import { WorkoutLaunchController, type LaunchState, type LaunchTarget } from './workoutLaunchController'
+import type { TemplateLaunch } from '../../src/shared/nextSessionRecommendation'
 import { shouldOpenLaunchResult } from './workoutLaunch'
 import { showDialog } from './dialog'
 
@@ -81,7 +82,7 @@ export function useWorkoutLaunch(uid: string) {
     cancelReplacement: () => setConfirmation(null),
     state: owned.uid === uid ? owned.state : initial,
     start,
-    retry: () => { initiatingPath.current = current.current.pathname; return controller.retry(() => canStart() || canReplace()) },
+    retry: (launch?: TemplateLaunch | null) => { initiatingPath.current = current.current.pathname; return controller.retry(() => canStart() || canReplace(), launch) },
     dismissUnavailable: () => controller.dismissUnavailable(),
   }
 }

@@ -13,7 +13,7 @@ const record: RecordSummary = { id: 'record', exerciseId: 'bench', exerciseSourc
   maxWeight: 80, maxReps: 3, bestVolume: 240, totalSessions: 1, lastPerformedAt: now }
 const successful = (sessions = [session()]): ProgressLoadResult => ({
   sessions: { status: 'success', value: { sessions, truncated: false } },
-  records: { status: 'success', value: { records: [record], truncated: false } }, firstWorkoutAt: now - 400 * 86_400_000, freshness: 'fresh', fetchedAt: now,
+  records: { status: 'success', value: { records: [record], truncated: false } }, firstWorkoutAt: now - 400 * 86_400_000, recentWorkouts: null, weeklyGoal: null, freshness: 'fresh', fetchedAt: now,
 })
 
 test('native progress parser preserves source identity and rejects other owners or malformed data', () => {
@@ -37,13 +37,24 @@ test('recent pending projection recovery precedes independent period and record 
     sessions: async (uid, from) => { calls.push(`sessions:${uid}:${from}`); return { data: { sessions: [], truncated: false }, fromCache: false } },
     records: async (uid) => { calls.push(`records:${uid}`); throw new Error('offline') },
     firstWorkout: async () => now - 400 * 86_400_000,
+    weeklyGoal: async () => 4,
   }, now)
+  assert.deepEqual(result.recentWorkouts, [{ id: 'pending', materialized: false }])
+  assert.equal(result.weeklyGoal, 4)
   assert.deepEqual(calls.slice(0, 2), ['recent:alice', 'retry:alice:pending'])
   assert.ok(calls.includes(`sessions:alice:${now - 180 * 86_400_000}`))
   assert.equal(result.sessions.status, 'success')
   assert.equal(result.records.status, 'error')
   assert.equal(result.firstWorkoutAt, now - 400 * 86_400_000)
   assert.equal(result.freshness, 'fresh')
+  // A goal that could not be read hides This week, so the load asks for a retry.
+  const goalFailed = await loadProgressData('alice', 90, {
+    recent: async () => ({ data: [], fromCache: false }), retryMaterialization: async () => {},
+    sessions: async () => ({ data: { sessions: [], truncated: false }, fromCache: false }), records: async () => ({ data: { records: [], truncated: false }, fromCache: false }),
+    firstWorkout: async () => null, weeklyGoal: async () => { throw new Error('offline') },
+  }, now)
+  assert.equal(goalFailed.weeklyGoal, null)
+  assert.equal(goalFailed.freshness, 'uncertain')
 })
 
 test('cached reads and failed materialization stay uncertain without replacing verified datasets', async () => {
@@ -53,7 +64,14 @@ test('cached reads and failed materialization stay uncertain without replacing v
     sessions: async () => ({ data: { sessions: [], truncated: false }, fromCache: true }),
     records: async () => ({ data: { records: [], truncated: false }, fromCache: false }),
     firstWorkout: async () => { throw new Error('offline') },
+    weeklyGoal: async () => { throw new Error('offline') },
   }, now)
+  assert.equal(result.weeklyGoal, null)
+  // A device copy with no workouts is not an empty week; one with workouts still shows.
+  const offline = { retryMaterialization: async () => {}, sessions: async () => ({ data: { sessions: [], truncated: false }, fromCache: true }), records: async () => ({ data: { records: [], truncated: false }, fromCache: true }), firstWorkout: async () => null, weeklyGoal: async () => 3 }
+  assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [], fromCache: true }) }, now)).recentWorkouts, null)
+  assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [{ id: 'kept', materialized: true }], fromCache: true }) }, now)).recentWorkouts?.length, 1)
+  assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => { throw new Error('offline') } }, now)).recentWorkouts, null)
   assert.equal(result.firstWorkoutAt, null)
   assert.equal(result.freshness, 'uncertain')
   assert.equal(result.sessions.status, 'error')

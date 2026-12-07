@@ -1,0 +1,29 @@
+// Web's `.train-fill`: 64 px rows up to five exercises, 48 px from eight. `space` is what the screen leaves for the
+// `kept` rows, so a short screen takes them toward 48 px before the list has to scroll.
+export function trainRowHeight(rows: number, kept: number, space: number | null): number {
+  const byCount = Math.min(64, Math.max(48, 64 - (rows - 5) * (16 / 3)))
+  if (space === null || kept < 1) return byCount
+  return Math.max(48, Math.min(byCount, Math.floor(space / kept)))
+}
+
+// With the kept rows at 48 px the struck ones, which are not tapped, give up to 6 px each before the list scrolls.
+export function trainCutRowHeight(kept: number, cut: number, space: number | null): number {
+  return space === null ? 44 : Math.min(44, Math.max(38, Math.floor((space - 10 - kept * 48) / Math.max(1, cut))))
+}
+
+export const trainNameSize = (rows: number) => Math.min(19, Math.max(16, 19 - (rows - 5)))
+
+// What Train's weights depend on: the same plan day read again keeps them; another day, other exercises or a saved
+// workout (a write moves the read generation) reads them again.
+export const weightsKey = (uid: string, templateId: string, dayIndex: number, exercises: readonly { exerciseSource: string; exerciseId: string }[], generation: number) => (
+  JSON.stringify([uid, templateId, dayIndex, exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`), generation])
+)
+
+// A started workout spends the time chosen for today. Train drops it once it shows again, not under the hand-over
+// hold or behind the session, where the list built from it is still on screen.
+export function spendChoice<C extends { spent?: boolean }>(choice: C | null, running: boolean, showing: boolean): C | null {
+  if (!choice) return null
+  const spent = choice.spent === true || running
+  if (spent && showing) return null
+  return spent === (choice.spent === true) ? choice : { ...choice, spent }
+}

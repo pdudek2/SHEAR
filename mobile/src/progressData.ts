@@ -52,25 +52,32 @@ export function compareProgressRecords(a: RecordSummary, b: RecordSummary): numb
 
 export type Dataset<T> = { status: 'success'; value: T } | { status: 'error'; error: unknown }
 export type ProgressRead<T> = { data: T; fromCache: boolean }
-export interface ProgressLoadResult {
+type RecentWorkout = { id: string; materialized: boolean }
+export interface ProgressLoadResult<W extends RecentWorkout = RecentWorkout> {
   sessions: Dataset<ProgressSessionsResult>
   records: Dataset<ProgressRecordsResult>
   // Null when unknown; Progress then compares as if the history were complete.
   firstWorkoutAt: number | null
+  // This week's tiles need both; null when the read failed or the device's copy holds no workouts to show.
+  recentWorkouts: W[] | null
+  weeklyGoal: number | null
   freshness: 'fresh' | 'uncertain'
   fetchedAt: number
 }
 
-export async function loadProgressData(uid: string, rangeDays: number, dependencies: {
-  recent: (uid: string) => Promise<ProgressRead<Array<{ id: string; materialized: boolean }>>>
+export async function loadProgressData<W extends RecentWorkout>(uid: string, rangeDays: number, dependencies: {
+  recent: (uid: string) => Promise<ProgressRead<W[]>>
   retryMaterialization: (uid: string, workoutId: string) => Promise<void>
   sessions: (uid: string, fromMs: number) => Promise<ProgressRead<ProgressSessionsResult>>
   records: (uid: string) => Promise<ProgressRead<ProgressRecordsResult>>
   firstWorkout: (uid: string) => Promise<number | null>
-}, now = Date.now()): Promise<ProgressLoadResult> {
+  weeklyGoal: (uid: string) => Promise<number>
+}, now = Date.now()): Promise<ProgressLoadResult<W>> {
   let freshness: ProgressLoadResult['freshness'] = 'fresh'
+  let recentWorkouts: W[] | null = null
   try {
     const recent = await dependencies.recent(uid)
+    if (!recent.fromCache || recent.data.length > 0) recentWorkouts = recent.data
     if (recent.fromCache) freshness = 'uncertain'
     else {
       const attempts = await Promise.allSettled(recent.data.filter((workout) => !workout.materialized)
@@ -78,14 +85,19 @@ export async function loadProgressData(uid: string, rangeDays: number, dependenc
       if (attempts.some((attempt) => attempt.status === 'rejected')) freshness = 'uncertain'
     }
   } catch { freshness = 'uncertain' }
-  const [sessionResult, recordResult, firstResult] = await Promise.allSettled([
-    dependencies.sessions(uid, now - 2 * rangeDays * 86_400_000), dependencies.records(uid), dependencies.firstWorkout(uid),
+  const [sessionResult, recordResult, firstResult, goalResult] = await Promise.allSettled([
+    dependencies.sessions(uid, now - 2 * rangeDays * 86_400_000), dependencies.records(uid), dependencies.firstWorkout(uid), dependencies.weeklyGoal(uid),
   ])
   const dataset = <T>(result: PromiseSettledResult<ProgressRead<T>>): Dataset<T> => result.status === 'rejected'
     ? { status: 'error', error: result.reason }
     : result.value.fromCache ? { status: 'error', error: new Error('Only cached data was available.') }
       : { status: 'success', value: result.value.data }
-  return { sessions: dataset(sessionResult), records: dataset(recordResult), firstWorkoutAt: firstResult.status === 'fulfilled' ? firstResult.value : null, freshness, fetchedAt: now }
+  return {
+    sessions: dataset(sessionResult), records: dataset(recordResult), firstWorkoutAt: firstResult.status === 'fulfilled' ? firstResult.value : null,
+    recentWorkouts, weeklyGoal: goalResult.status === 'fulfilled' ? goalResult.value : null,
+    // Without the goal This week cannot show, so its failed read asks for a retry like the others.
+    freshness: goalResult.status === 'rejected' ? 'uncertain' : freshness, fetchedAt: now,
+  }
 }
 
 export interface ProgressSnapshot {
@@ -109,7 +121,7 @@ export function mergeProgressSnapshot(previous: ProgressSnapshot | null, result:
 export const recallProgress = (uid: string) => recallRead<ProgressSnapshot>(`progress:${uid}`)?.data ?? null
 export const rememberProgress = (uid: string, snapshot: ProgressSnapshot, since: number) => rememberRead(`progress:${uid}`, { data: snapshot, fromCache: false }, since)
 
-export function startProgressRead(load: () => Promise<ProgressLoadResult>, publish: (result: ProgressLoadResult) => void,
+export function startProgressRead<R extends ProgressLoadResult>(load: () => Promise<R>, publish: (result: R) => void,
   fail: () => void, finish: () => void): () => void {
   let current = true
   void Promise.resolve().then(load).then((result) => { if (current) publish(result) }, () => { if (current) fail() })

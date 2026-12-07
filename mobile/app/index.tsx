@@ -4,7 +4,7 @@ import { KeyboardLift } from '../src/KeyboardLift'
 import { getRest, setRest, useRest, type Rest } from '../src/restClock'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
-import { useIsFocused, useRouter } from 'expo-router'
+import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Linking,
   AccessibilityInfo,
@@ -54,7 +54,6 @@ import { getAuthErrorMessage } from '../../src/shared/authErrors'
 import { bestSet, EQUIPMENT_LABELS, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelRestLabel, setPanelStatus, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
-import { planCut } from '../../src/shared/sessionCut'
 import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
 import { acceptSetInput, lastSessionBest, weightSlip } from '../../src/shared/setInput'
 import { weightStep } from '../../src/shared/weightUnits'
@@ -66,7 +65,9 @@ import { colors, primaryGradient, fieldColors } from '../src/theme'
 import { showDialog } from '../src/dialog'
 import HistoryHeader from '../src/HistoryHeader'
 import { takeAccountDeletedNotice } from '../src/accountData'
-import { SessionCut } from '../src/SessionCut'
+import { SessionCut, useUserExerciseMeta } from '../src/SessionCut'
+import { SessionTimeLine } from '../src/TimeControl'
+import { requestCut, useCutRequest } from '../src/cutRequest'
 import { BottomSheet } from '../src/BottomSheet'
 import { pluralize } from '../../src/lib/pluralize'
 import { BrandMark, Icon } from '../src/icons'
@@ -260,27 +261,6 @@ function Elapsed({ session }: { session: ActiveWorkout }) {
 
   return <>{formatSessionLength(session.startedAt, now)}</>
 }
-
-// Under the header: the time the rest takes and the one way into Short on time.
-function TimeLine({ session, onOpen }: { session: ActiveWorkout; onOpen: () => void }) {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 15_000)
-    const lifecycle = AppState.addEventListener('change', (state) => { if (state === 'active') setNow(Date.now()) })
-    return () => { clearInterval(interval); lifecycle.remove() }
-  }, [])
-  const base = planCut(session, { leftMin: null, clock: false, straight: false }, now)
-  const left = Math.round(base.result.fullEstimateSec / 60)
-  if (base.openBefore === 0) return null
-  const cut = session.compression?.cut
-  const finishBy = new Date(now + base.result.fullEstimateSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  return <Pressable accessibilityRole="button" accessibilityLabel={cut ? `About ${left} minutes left, finish by ${finishBy}. Change` : `About ${left} minutes left, ${base.openBefore} sets. Short on time?`} onPress={onOpen}
-    style={({ pressed }) => [styles.timeLine, pressed && styles.headingPressed]}>
-    <Text numberOfLines={1} style={styles.timeLineText}><Text style={styles.timeLineStrong}>~{left} min</Text> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</Text>
-    <Text style={styles.timeLineAction}>{cut ? 'Change' : 'Short on time?'}</Text>
-  </Pressable>
-}
-
 
 function SetValueInput({ value, units, field, label, unit, rejectedEdit, inputRef, onChange }: {
   value: string
@@ -867,7 +847,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
     updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
   const [sheet, setSheet] = useState<'options' | 'type' | null>(null)
-  const [cutOpen, setCutOpen] = useState(false)
+  // The Shorten sheet belongs to one session; a session started in its place opens without it.
+  const [cutFor, setCutFor] = useState<string | null>(null)
+  const cutRequest = useCutRequest()
+  // A request this screen could not honour does not open the sheet on a later visit.
+  useFocusEffect(useCallback(() => () => requestCut(null), []))
   const [finishPrompt, setFinishPrompt] = useState<string | null>(null)
   const [finishEmptyPrompt, setFinishEmptyPrompt] = useState<string | null>(null)
   const [loggingAll, setLoggingAll] = useState<string | null>(null)
@@ -909,6 +893,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   }
 
   const session = state.status === 'ready' ? state.session : null
+  const userExercises = useUserExerciseMeta(user.uid, session)
   if (session) {
     const next = reconcileRest(getRest(), restChecked, session, sessionRoles(session.exercises), session.compression?.shortRest === true, Date.now())
     restChecked = next.checked
@@ -1156,6 +1141,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const rejectedEditState = state.status === 'ready' && state.syncStatus === 'storage-error' ? state : null
   const allSets = session?.exercises.flatMap((exercise) => exercise.sets) ?? []
   const sessionSetCount = { done: allSets.filter((set) => set.done).length, total: allSets.length }
+  // Train's request opens the sheet of the session it showed, if sets are left, once this screen settles; either way it is used up.
+  const cutTaken = isFocused && settled ? cutRequest : null
+  if (cutTaken !== null && cutTaken === liveSession?.sessionId && sessionSetCount.total > sessionSetCount.done && cutFor !== cutTaken) setCutFor(cutTaken)
+  useEffect(() => { if (cutTaken !== null) requestCut(null) }, [cutTaken])
+  const cutOpen = cutFor !== null && cutFor === liveSession?.sessionId
   // The saved workout replaces this screen; it stays blank under the summary's entering animation too.
   const hideSaved = handingOff || (!isFocused && completed?.action === 'finish')
   const closingEmptied = state.status === 'empty' && closure?.status === 'submitting'
@@ -1284,7 +1274,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
 
           {state.session.exercises.length > 0 && <View style={styles.sessionTop}>
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.progressTrack}><View style={[styles.progressFill, { width: `${sessionSetCount.total ? sessionSetCount.done / sessionSetCount.total * 100 : 0}%` }]} /></View>
-            <TimeLine session={state.session} onOpen={() => setCutOpen(true)} />
+            <SessionTimeLine boxed session={state.session} userExercises={userExercises} onOpen={() => setCutFor(state.session.sessionId)} />
           </View>}
           <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : state.syncStatus === 'local' && !state.stale ? 'Saved on device' : ''}</Text>
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
@@ -1323,7 +1313,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </Pressable>
         </>}
       </BottomSheet>}
-      {cutOpen && liveSession && <BottomSheet title="Short on time" onClose={() => setCutOpen(false)}>
+      {cutOpen && liveSession && <BottomSheet title="Shorten" onClose={() => setCutFor(null)}>
         {(close) => <SessionCut uid={user.uid} session={liveSession} disabled={locked} onCut={cutRest} onFinish={finish} close={close} />}
       </BottomSheet>}
       {menuExercise && <BottomSheet title={menuExercise.name} onClose={() => setExerciseMenu(null)}>
@@ -1394,10 +1384,6 @@ const styles = StyleSheet.create({
   backButton: { alignItems: 'center', height: 44, justifyContent: 'center', marginLeft: -10, marginRight: 4, width: 40 },
   progressTrack: { backgroundColor: colors.line, height: 2, marginHorizontal: -16 },
   progressFill: { backgroundColor: colors.seam, height: 2 },
-  timeLine: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 44 },
-  timeLineText: { color: colors.muted, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, fontVariant: ['tabular-nums'] },
-  timeLineStrong: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
-  timeLineAction: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   listRow: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 52 },
   listName: { color: colors.text, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 16 },
   listNameDone: { color: colors.muted },

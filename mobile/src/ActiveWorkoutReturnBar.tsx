@@ -9,7 +9,7 @@ import { Icon } from './icons'
 import { useRest } from './restClock'
 import { colors } from './theme'
 
-function useElapsed(startedAt: number | undefined) {
+export function useElapsed(startedAt: number | undefined) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     if (startedAt === undefined) return
@@ -33,20 +33,9 @@ export function useReturnBar() {
     && (closure.completed.action === 'finish' ? closure.completed.workoutId : closure.completed.sessionId) === session.sessionId
   // Without the session a failed closure has no other way back to the workout screen, where it is resolved.
   const unresolved = closure.closure.status !== 'ready' && closure.closure.status !== 'loading'
-  // Train offers Resume as its main button instead.
+  // Train's dock returns to the workout instead.
   const hidden = justFinished || pathname === '/' || (session && pathname === '/dashboard') || (!session && !unresolved)
   return { session: justFinished ? null : session, visible: !hidden }
-}
-
-export function ResumeButton() {
-  const { session } = useReturnBar()
-  const router = useRouter()
-  const elapsed = useElapsed(session?.startedAt)
-  if (!session) return null
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Resume ${session.label?.trim() || 'workout'}, ${elapsed}`} onPress={() => router.dismissTo('/')}
-    style={({ pressed }) => [styles.resume, pressed && styles.pressed]}>
-    <Text numberOfLines={1} style={styles.resumeText}>Resume {session.label?.trim() || 'workout'} · {elapsed}</Text>
-  </Pressable>
 }
 
 // The running workout as one row: name, time and the rest left, the whole row returns. Its top edge is the rest line.
@@ -80,6 +69,4 @@ const styles = StyleSheet.create({
   meta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontVariant: ['tabular-nums'] },
   returnText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14.5 },
   pressed: { opacity: 0.7 },
-  resume: { alignItems: 'center', backgroundColor: colors.accent, borderRadius: 15, height: 52, justifyContent: 'center', paddingHorizontal: 16 },
-  resumeText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, fontVariant: ['tabular-nums'] },
 })

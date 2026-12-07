@@ -141,9 +141,14 @@ export class WorkoutLaunchController {
     } finally { this.finishBusy() }
   }
 
-  async retry(canStart: () => boolean): Promise<void> {
+  // A launch rebuilt at the retry replaces the failed one's (null: the plan as written); a saved attempt keeps its own.
+  async retry(canStart: () => boolean, launch?: TemplateLaunch | null): Promise<void> {
     if (!this.attempt && !this.lastTarget) return this.load()
-    return this.launch(this.attempt ? { kind: 'empty' } : this.lastTarget!, canStart)
+    if (this.attempt) return this.launch({ kind: 'empty' }, canStart)
+    const last = this.lastTarget!
+    if (launch === undefined || last.kind !== 'template') return this.launch(last, canStart)
+    const { selection, snapshot, replaces } = last
+    return this.launch({ kind: 'template', selection, snapshot, ...(replaces ? { replaces } : {}), ...(launch ? { launch } : {}) }, canStart)
   }
 
   dismissUnavailable(): void {

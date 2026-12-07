@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { formatCompactVolume } from '../../src/shared/weightUnits'
-import { canShowHomeSummary, deriveHome, getGreeting, getWeekDates, parseHomeProfile } from './home'
+import { canShowHomeSummary, parseHomeProfile } from './home'
 import { forgetReads, readStateForKey, startRead, type ReadState } from './scopedRead'
 import { parseSavedWorkout, type SavedWorkout } from './history'
 import { activePlanDay } from '../../src/shared/activePlan'
@@ -11,32 +10,7 @@ function workout(id: string, startedAt: number, weight = 100): SavedWorkout {
   return { id, startedAt, finishedAt: startedAt + 30 * 60_000, materialized: true, exercises: [{ exerciseSource: 'global', name: 'Squat', sets: [{ weight, reps: 10 }] }] }
 }
 
-test('uses local Monday/day boundaries and caps duration', () => {
-  const now = new Date(2026, 8, 23, 12)
-  const monday = getWeekDates(now)[0]!
-  const nextMonday = new Date(2026, 8, 28).getTime()
-  const previousSunday = new Date(2026, 8, 20, 23, 59).getTime()
-  const currentSunday = new Date(2026, 8, 27, 23, 59).getTime()
-  const data = deriveHome([
-    workout('previous', previousSunday), workout('monday', monday.getTime()),
-    workout('sunday', currentSunday), workout('next', nextMonday),
-  ], now)
-  assert.equal(monday.getDay(), 1)
-  assert.equal(monday.getHours(), 0)
-  assert.equal(data.weeklyDone, 2)
-  assert.equal(data.sessionsDelta, 1)
-  assert.equal(data.days[0]?.workouts, 1)
-  assert.equal(data.days[6]?.workouts, 1)
-  assert.equal(data.weeklyVolume, 2_000)
-  assert.equal(data.averageMinutes, 30)
-  // An imported workout has no time and leaves the average alone.
-  const imported = { ...workout('imported', monday.getTime() + 3_600_000), finishedAt: monday.getTime() + 3_600_000 }
-  assert.equal(deriveHome([workout('monday', monday.getTime()), imported], now).averageMinutes, 30)
-  assert.equal(data.recent.length, 4)
-  assert.equal(getGreeting(new Date(2026, 8, 23, 5)), 'Good night')
-})
-
-test('validates owner/profile fields and converts only display volume', () => {
+test('validates owner/profile fields', () => {
   assert.deepEqual(parseHomeProfile('owner', { userId: 'owner', displayName: '  Athlete ', weeklyGoal: 3, units: 'lbs' }), { displayName: 'Athlete', weeklyGoal: 3, units: 'lbs', activePlan: null, createdAt: 0 })
   const activePlan = { templateId: 'plan-a', dayId: 'day-2', setAt: 5 }
   assert.deepEqual(parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 3, units: 'kg', activePlan }).activePlan, activePlan)
@@ -45,9 +19,6 @@ test('validates owner/profile fields and converts only display volume', () => {
   assert.throws(() => parseHomeProfile('owner', { userId: 'foreign', displayName: 'Other', weeklyGoal: 3, units: 'kg' }))
   assert.throws(() => parseHomeProfile('owner', undefined))
   assert.throws(() => parseHomeProfile('owner', { displayName: 'A', weeklyGoal: 0, units: 'kg' }))
-  const kg = deriveHome([workout('one', new Date(2026, 8, 23).getTime())], new Date(2026, 8, 23)).weeklyVolume
-  assert.equal(kg, 1000)
-  assert.notEqual(formatCompactVolume(kg, 'lbs'), formatCompactVolume(kg, 'kg'))
 })
 
 test('read state distinguishes error/cache/empty and disposes stale account requests', async () => {

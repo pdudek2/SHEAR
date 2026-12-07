@@ -6,14 +6,17 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 
 import { pluralize } from '../../src/lib/pluralize'
-import { formatRoundedVolume, kgToDisplayWeight } from '../../src/shared/weightUnits'
+import { formatCompactVolume, formatRoundedVolume, kgToDisplayWeight } from '../../src/shared/weightUnits'
+import { weekCountLabel } from '../../src/lib/workoutCopy'
+import { weekMeasure } from '../../src/shared/week'
 import {
   aggregateStrengthProgression, defaultStrengthKey, formatBestSet, formatCountChange, formatPercentChange, formatSetChange,
-  previousPeriodLabel, strengthDeltaLabel, formatAverageBasis, summarizeAllExercises, type ProgressSessionLite,
+  previousPeriodLabel, strengthDeltaLabel, formatAverageBasis, summarizeAllExercises, workoutVolume, type ProgressSessionLite,
 } from '../../src/shared/progress'
+import type { SavedWorkout } from '../src/history'
 import HistoryHeader from '../src/HistoryHeader'
 import { MuscleBars, StrengthChart, WeeklyVolumeChart } from '../src/ProgressCharts'
-import { readFirstWorkoutAt, readProgressRecords, readProgressSessions, readRecentProgressWorkouts, retryProgressMaterialization } from '../src/firebase'
+import { readFirstWorkoutAt, readProgressRecords, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
 import { loadProgressData, mergeProgressSnapshot, recallProgress, rememberProgress, startProgressRead, type ProgressSnapshot } from '../src/progressData'
 import { readGeneration } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
@@ -37,6 +40,8 @@ function ProgressContent({ uid }: { uid: string }) {
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => recallProgress(uid))
+  // Null until the latest workouts and the goal are read, and again when either read fails: no tiles then, not an empty week.
+  const [recent, setRecent] = useState<{ workouts: SavedWorkout[]; goal: number; at: number } | null>(null)
   const [strengthKey, setStrengthKey] = useState<string | null>(null)
   const [inspected, setInspected] = useState<{ key: string; index: number } | null>(null)
   const [picker, setPicker] = useState<'strength' | 'calendar' | null>(null)
@@ -48,14 +53,20 @@ function ProgressContent({ uid }: { uid: string }) {
     const since = readGeneration()
     return startProgressRead(() => loadProgressData(uid, rangeDays, {
       recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
-      sessions: readProgressSessions, records: readProgressRecords, firstWorkout: readFirstWorkoutAt,
-    }), (result) => setSnapshot((previous) => {
-      const next = mergeProgressSnapshot(previous, result, rangeDays)
-      rememberProgress(uid, next, since)
-      return next
-    }),
-    () => setSnapshot((previous) => ({ sessions: previous?.sessions ?? null, records: previous?.records ?? null,
-      sessionsError: true, recordsError: true, freshnessUncertain: true })), () => setLoading(false))
+      sessions: readProgressSessions, records: readProgressRecords, firstWorkout: readFirstWorkoutAt, weeklyGoal: readWeeklyGoal,
+    }), (result) => {
+      setRecent(result.recentWorkouts && result.weeklyGoal !== null ? { workouts: result.recentWorkouts, goal: result.weeklyGoal, at: result.fetchedAt } : null)
+      setSnapshot((previous) => {
+        const next = mergeProgressSnapshot(previous, result, rangeDays)
+        rememberProgress(uid, next, since)
+        return next
+      })
+    },
+    () => {
+      setRecent(null)
+      setSnapshot((previous) => ({ sessions: previous?.sessions ?? null, records: previous?.records ?? null,
+        sessionsError: true, recordsError: true, freshnessUncertain: true }))
+    }, () => setLoading(false))
   }, [uid, rangeDays, attempt]))
 
   const coverage = (snapshot?.sessions?.rangeDays ?? 0) >= rangeDays
@@ -125,6 +136,7 @@ function ProgressContent({ uid }: { uid: string }) {
             {summary.comparable && <Text style={[styles.heroLabel, styles.heroStrong]}>{formatCountChange(summary.workouts - summary.previousWorkouts)}</Text>}
           </View>}
           <View style={styles.weekly}><WeeklyVolumeChart key={rangeDays} weeks={summary.weeks} trainingWeeks={summary.trainingWeeks} average={summary.averageVolume} units={units} width={chartWidth} /></View>
+          {recent && <WeekTiles workouts={recent.workouts} goal={recent.goal} at={recent.at} units={units} />}
         </View>
         {summary.muscles.length > 0 && <View>
           <View style={styles.panelHead}><Text accessibilityRole="header" style={styles.panelTitle}>Sets per muscle group</Text><Text style={styles.panelBadge}>{summary.muscleBasis === 'average' ? 'avg / training week' : 'this week'}</Text></View>
@@ -167,7 +179,31 @@ function ChoiceModal({ visible, title, options, selected, onSelect, onClose }: {
   return <Modal animationType="fade" transparent visible={visible} onRequestClose={onClose} statusBarTranslucent><View style={styles.modalShade}><View style={styles.modal}><Text accessibilityRole="header" style={styles.modalTitle}>{title}</Text><ScrollView style={styles.modalList}>{options.map((option) => <Pressable key={option.key} accessibilityRole="button" accessibilityState={{ selected: option.key === selected }} onPress={() => onSelect(option.key)} style={styles.modalOption}><Text numberOfLines={2} style={[styles.modalOptionText, option.key === selected && styles.link]}>{option.label}</Text></Pressable>)}</ScrollView><Pressable accessibilityRole="button" onPress={onClose} style={styles.modalClose}><Text style={styles.link}>Cancel</Text></Pressable></View></View></Modal>
 }
 
+// This week in Train's measure; a tile without a value is left out.
+function WeekTiles({ workouts, goal, at, units }: { workouts: SavedWorkout[]; goal: number; at: number; units: 'kg' | 'lbs' }) {
+  const week = weekMeasure(workouts, new Date(at), (workout) => workoutVolume(workout.exercises))
+  const delta = week.done - week.previousDone
+  const peak = week.peakDay
+  const tiles = [
+    { label: 'Workouts', value: weekCountLabel(week.done, goal), copy: `${delta === 0 ? 'No change' : formatCountChange(delta)} compared with last week` },
+    // With one training day its volume is the week's, which the chart above already shows.
+    peak && { label: 'Strong day', value: peak.label, copy: `${peak.volume === week.volume ? '' : `${formatCompactVolume(peak.volume, units)} • `}${peak.sets} ${pluralize(peak.sets, 'set', 'sets')}` },
+    week.averageMinutes > 0 && {
+      label: 'Average session', value: `${week.averageMinutes} min`,
+      copy: week.done > 1 && week.volume > 0 ? `${formatCompactVolume(Math.round(week.volume / week.done), units)} per workout` : null,
+    },
+  ].filter((tile) => !!tile)
+  return <View style={styles.week}>
+    <Text accessibilityRole="header" style={styles.panelTitle}>This week</Text>
+    <View style={styles.weekTiles}>{tiles.map((tile) => <View key={tile.label} accessible style={styles.weekTile}>
+      <Text style={styles.weekLabel}>{tile.label}</Text><Text style={styles.weekValue}>{tile.value}</Text>{tile.copy && <Text style={styles.weekCopy}>{tile.copy}</Text>}
+    </View>)}</View>
+  </View>
+}
+
 const styles = StyleSheet.create({
+  week: { marginTop: 24 }, weekTiles: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 16, marginTop: 8 }, weekTile: { flexBasis: '45%', flexGrow: 1 },
+  weekLabel: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 }, weekValue: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18, fontVariant: ['tabular-nums'] }, weekCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 16 },
   screen: { flex: 1, backgroundColor: colors.background }, content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 44 },
   heading: { gap: 12, paddingBottom: 20 }, title: pageTitle, link: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, subtitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21 }, muted: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20 },
   ranges: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)' }, rangeButton: { flex: 1, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 9 }, rangeActive: { backgroundColor: colors.choiceSelected }, rangeText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 }, rangeTextActive: { color: colors.text },
