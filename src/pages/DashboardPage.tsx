@@ -461,8 +461,7 @@ export default function DashboardPage() {
       : { status: 'loading' }
   const quickTemplateHasExercises = Boolean(quickTemplateDay)
   // The time chosen today belongs to the day on screen; another day starts from Usual.
-  const choice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, pick: null, straight: true, fullSets: false, proposals: [] }
-  const budgetMin = pickBudget(choice.pick, clock)
+  const dayChoice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, pick: null, straight: true, fullSets: false, proposals: [] }
   const userExerciseMeta = new Map(userExerciseList.map((exercise) => [`user:${exercise.id}`, exercise]))
   const todayOptions = (budgetMin: number | null, straight: boolean, fullSets: boolean): TodayOptions => ({
     budgetMin, straight, fullSets, userExercises: userExerciseMeta,
@@ -472,14 +471,20 @@ export default function DashboardPage() {
   const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => quickTemplate && quickTemplateDay?.exercises.length
     ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
     : null
+  // Minutes the day stops offering once it gets shorter (Full sets off after a break, a load landing late) fall back to Usual.
+  const offered = (pick: CutPick, fullSets: boolean): CutPick => {
+    if (pick?.kind !== 'left') return pick
+    const written = planToday(null, true, fullSets)
+    return written && !offeredMinutes(written.compression.fullEstimateSec).includes(pick.min) ? null : pick
+  }
+  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
+  const budgetMin = pickBudget(choice.pick, clock)
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = !hasActiveSession && budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   function chooseTime(asked: CutPick, grouping: boolean, fullSets = choice.fullSets) {
     const now = Date.now()
-    // Minutes the day stops offering once it gets shorter (Full sets off after a break) fall back to Usual.
-    const written = planToday(null, true, fullSets)
-    const pick = asked?.kind === 'left' && written && !offeredMinutes(written.compression.fullEstimateSec).includes(asked.min) ? null : asked
+    const pick = offered(asked, fullSets)
     const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, now)
     setClock(now)

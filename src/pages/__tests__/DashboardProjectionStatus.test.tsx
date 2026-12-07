@@ -1063,6 +1063,21 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByRole('switch', { name: 'Full sets' })).toBeChecked()
     expect(within(dock).queryByText(/of 7 sets/)).not.toBeInTheDocument()
     expect(screen.queryByText(/rough day/i)).not.toBeInTheDocument()
+
+    // Back on Train with last visit's plans: minutes picked before this visit's read of a shorter day fall back to Usual too.
+    view.unmount()
+    const reread = deferred<WorkoutTemplate[]>()
+    mocks.getTemplates.mockReturnValueOnce(reread.promise)
+    render(<DashboardPage />)
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Start' })).getByRole('button', { name: 'Change' }))
+    const cachedSheet = screen.getByRole('dialog', { name: 'Shorten' })
+    const offeredChip = within(cachedSheet).getAllByRole('radio')[1]!
+    fireEvent.click(offeredChip)
+    expect(offeredChip).toBeChecked()
+    const shorter = { ...template, days: [{ ...template.days[0]!, exercises: template.days[0]!.exercises.map((exercise) => ({ ...exercise, sets: 1 })) }] }
+    await act(async () => reread.resolve([shorter]))
+    expect(within(cachedSheet).getAllByRole('radio').map((chip) => chip.textContent)).not.toContain(offeredChip.textContent)
+    expect(within(cachedSheet).getByRole('radio', { name: 'Usual' })).toBeChecked()
   })
 
   it('stays on the active plan after another plan is edited, saving the plan it first settles on', async () => {
