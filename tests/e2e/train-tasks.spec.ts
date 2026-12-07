@@ -97,6 +97,23 @@ test.describe('Train tasks on a phone', () => {
     await expect(page.locator('.train-title')).toHaveText('Plan siłowy')
     await expect(page.getByText('Dzień 1')).toHaveCount(0)
 
+    // A short screen takes its height from the rows before the page scrolls; at 48 px they stop and the last row is reached by scrolling.
+    const fit = () => page.evaluate(() => {
+      const scroll = document.documentElement.scrollHeight - window.innerHeight
+      window.scrollTo(0, scroll)
+      const rows = [...document.querySelectorAll('.train-fill-row')].map((row) => row.getBoundingClientRect())
+      const hidden = Math.max(0, Math.round(rows.at(-1)!.bottom - document.querySelector('.train-dock')!.getBoundingClientRect().top))
+      window.scrollTo(0, 0)
+      return { row: Math.round(rows[0]!.height), scroll: Math.sign(scroll), hidden }
+    })
+    await expect(page.locator('.train-fill-row')).toHaveCount(3)
+    expect(await fit()).toEqual({ row: 64, scroll: 0, hidden: 0 })
+    await page.setViewportSize({ width: 393, height: 640 })
+    expect(await fit()).toEqual({ row: 57, scroll: 0, hidden: 0 })
+    await page.setViewportSize({ width: 393, height: 560 })
+    expect(await fit()).toEqual({ row: 48, scroll: 1, hidden: 0 })
+    await page.setViewportSize({ width: 393, height: 852 })
+
     await tap(page.getByRole('button', { name: 'Start Plan siłowy' }), taps)
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     expect(taps.count).toBeLessThanOrEqual(3)
@@ -159,6 +176,8 @@ test.describe('Train tasks on a phone', () => {
     expect(cut).toBeGreaterThan(0)
     await expect(page.locator('button.train-fill-row[data-state="cut"]')).toHaveCount(0)
     await expect(page.locator('button.train-fill-row')).toHaveCount(8 - cut)
+    // The shortened day fits this screen exactly, so the page does not scroll.
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
 
     await page.getByRole('button', { name: 'Start Legs' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })

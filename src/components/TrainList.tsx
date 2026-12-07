@@ -51,9 +51,11 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
     )
   }
   const rows = kept.reduce((sum, item) => sum + ('members' in item ? item.members.length : 1), cut.length)
+  // What the row height is worked out from: every row, the struck ones among them, the group headings.
+  const counts = { '--rows': rows, '--cut': cut.length, '--heads': kept.filter((item) => 'members' in item).length } as CSSProperties
   return (
     <MotionConfig reducedMotion="user">
-      <div className="train-fill" data-quiet={quiet || undefined} data-preview={preview || undefined} style={{ '--rows': rows } as CSSProperties}>
+      <div className="train-fill" data-quiet={quiet || undefined} data-preview={preview || undefined} style={counts}>
         {kept.map((item) => {
           if (!('members' in item)) return row(item)
           // The session's marking of a pair or circuit: its kind, its rounds and a letter per member.
