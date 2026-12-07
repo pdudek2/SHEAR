@@ -1045,6 +1045,15 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByText(/^\d+ days since your last workout$/)).toBeInTheDocument()
     expect(within(dock).queryByText(/of 7 sets/)).not.toBeInTheDocument()
 
+    // Minutes picked for the full day that the shorter day no longer offers fall back to Usual.
+    const chips = () => within(sheet).getAllByRole('radio').map((chip) => chip.textContent)
+    const longest = chips()[1]!
+    fireEvent.click(within(sheet).getByRole('radio', { name: longest }))
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Full sets' }))
+    expect(chips()).not.toContain(longest)
+    expect(within(sheet).getByRole('radio', { name: 'Usual' })).toBeChecked()
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Full sets' }))
+
     // A low check-in saved by an older app takes sets off too; Full sets stays on and stays the way out.
     mocks.readinessEntry = { ...day, sleep: 2, mood: 2, soreness: 4 }
     view.rerender(<DashboardPage />)

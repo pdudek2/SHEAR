@@ -10,7 +10,7 @@ import { SessionTimeLine } from '../components/workout/SessionList'
 import { buildNextSessionRecommendation, mergesSupersets, todayLaunch, type TodayOptions } from '../shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../shared/compressionRecord'
 import { planDayId as planDayIdOf, planDayName } from '../shared/planDay'
-import { pickBudget, type CutPick } from '../shared/sessionCut'
+import { offeredMinutes, pickBudget, type CutPick } from '../shared/sessionCut'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { useDayHistory } from '../hooks/useDayHistory'
 import { recordPlanSkip } from '../lib/planSkipService'
@@ -475,8 +475,12 @@ export default function DashboardPage() {
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = !hasActiveSession && budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
-  function chooseTime(pick: CutPick, straight: boolean, fullSets = choice.fullSets) {
+  function chooseTime(asked: CutPick, grouping: boolean, fullSets = choice.fullSets) {
     const now = Date.now()
+    // Minutes the day stops offering once it gets shorter (Full sets off after a break) fall back to Usual.
+    const written = planToday(null, true, fullSets)
+    const pick = asked?.kind === 'left' && written && !offeredMinutes(written.compression.fullEstimateSec).includes(asked.min) ? null : asked
+    const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, now)
     setClock(now)
     setTodayChoice({ key: quickTemplateRequestKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
@@ -794,7 +798,7 @@ export default function DashboardPage() {
               startLabel={startLabel}
               skipping={skipping}
               preview={<TodayList template={quickTemplate} dayIndex={quickTemplateDayIndex} today={todayPlan} best={best} units={units} />}
-              onPick={(pick) => chooseTime(pick, pick === null ? true : choice.straight)}
+              onPick={(pick) => chooseTime(pick, choice.straight)}
               onGrouped={(grouped) => chooseTime(choice.pick, !grouped)}
               onFullSets={(fullSets) => chooseTime(choice.pick, choice.straight, fullSets)}
               onSkip={() => { void skipToday() }}

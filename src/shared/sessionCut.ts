@@ -143,6 +143,8 @@ export const CUT_STEP_MS = 5 * 60_000
 // The minutes offered before a start and in a session; only those shorter than the work left are shown.
 export const CUT_LEFT_MIN = [30, 20, 15, 10] as const
 export type CutPick = { kind: 'left'; min: number } | { kind: 'clock'; at: number } | null
+// The minute picks a workout of this length offers.
+export const offeredMinutes = (fullEstimateSec: number): number[] => CUT_LEFT_MIN.filter((left) => left < Math.round(fullEstimateSec / 60))
 
 // Minutes the pick leaves from `now`; a finish time already passed still leaves one minute to fail on.
 export const pickBudget = (pick: CutPick, now: number): number | null => (
