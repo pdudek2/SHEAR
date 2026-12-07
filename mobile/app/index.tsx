@@ -51,7 +51,7 @@ import {
   storedValueToSetInput,
 } from '../src/setInput'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
-import { bestSet, EQUIPMENT_LABELS, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelRestLabel, setPanelStatus, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
+import { bestSet, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelRestLabel, setPanelStatus, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
@@ -428,15 +428,12 @@ function ExerciseLedger({ history, exercise, units, metadata, target, lowReadine
   target: ProgressionInput['target'] | undefined; lowReadiness: boolean
   units: Units; metadata: ExerciseMetadata | undefined; panelSet: number; onSelectSet: (setId: string) => void; onRemove: () => void; drawnSetId: string | null; editing: EditingActions
 }) {
-  const category = metadata ? EXERCISE_CATEGORY_LABELS[metadata.category] : undefined
-  const equipment = metadata ? EQUIPMENT_LABELS[metadata.equipment] : undefined
   return <View style={styles.exerciseCard}>
     <View style={styles.exerciseHeadRow}>
       <View style={styles.exerciseHeading}>
         <View style={styles.flex}>
           {/* Android needs an explicit break opportunity after a hyphen to match browser wrapping. */}
           <Text accessibilityLabel={exercise.name} textBreakStrategy="simple" style={styles.exerciseName}>{exercise.name.replaceAll('-', '-\u200b')}</Text>
-          {(category || equipment) && <Text style={styles.exerciseMeta}>{category}{category && equipment ? ' · ' : ''}{equipment}</Text>}
         </View>
       </View>
       <MoreButton label={`More for ${exercise.name}`} onPress={onRemove} />
@@ -524,21 +521,16 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
   const rounds = Math.max(...members.map((member) => member.sets.length))
   const roles = sessionRoles(session.exercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
-  const planned = Math.max(...members.map((member) => session.compression?.exercises.find((entry) => entry.exerciseId === member.exerciseId && entry.exerciseSource === member.exerciseSource)?.plannedSets ?? 0))
   const letter = (index: number) => MEMBER_LETTERS[indices.indexOf(index)] ?? '?'
   return <View accessibilityLabel={`${members.length === 2 ? 'Superset' : 'Circuit'}, ${rounds} ${pluralize(rounds, 'round', 'rounds')}`} style={styles.group}>
-    <Text style={styles.groupTitle}><Text style={styles.groupTitleStrong}>{members.length === 2 ? 'Superset' : 'Circuit'}</Text> · {rounds} {pluralize(rounds, 'round', 'rounds')}</Text>
-    {members.map((member, position) => {
-      const meta = member.exerciseSource === 'global' ? exerciseCatalog.find(({ id }) => id === member.exerciseId) : undefined
-      return <View key={member.clientId} style={styles.groupMember}>
-        <Text style={styles.groupLetter}>{MEMBER_LETTERS[position]}</Text>
-        <View style={styles.flex}>
-          <Text numberOfLines={1} style={styles.groupMemberName}>{member.name}</Text>
-          {meta && <Text style={styles.exerciseMeta}>{EXERCISE_CATEGORY_LABELS[meta.category]} · {EQUIPMENT_LABELS[meta.equipment]}</Text>}
-        </View>
-        <MoreButton label={`More for ${member.name}`} onPress={() => onRemove(member)} />
+    <Text style={[styles.groupTitle, styles.groupTitleStrong]}>{members.length === 2 ? 'Superset' : 'Circuit'}</Text>
+    {members.map((member, position) => <View key={member.clientId} style={styles.groupMember}>
+      <Text style={styles.groupLetter}>{MEMBER_LETTERS[position]}</Text>
+      <View style={styles.flex}>
+        <Text numberOfLines={1} style={styles.groupMemberName}>{member.name}</Text>
       </View>
-    })}
+      <MoreButton label={`More for ${member.name}`} onPress={() => onRemove(member)} />
+    </View>)}
     {hint}
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
       <Text style={[styles.setHeaderCell, styles.setToggleColumn, styles.setHeaderCentered]}>Set</Text>
@@ -573,7 +565,6 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
         {roundEnd && rest > 0 && <View style={styles.roundRest}><Text style={styles.roundRestText}>rest {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')}</Text><View style={styles.roundRestRule} /></View>}
       </View>
     })}
-    {planned > rounds && <Text style={styles.groupCut}>{Array.from({ length: planned - rounds }, (_, extra) => indices.map((index) => `${rounds + extra + 1}${letter(index)}`).join(' ')).join(' · ')} · cut today · was {planned} {pluralize(planned, 'round', 'rounds')}</Text>}
     <Pressable accessibilityRole="button" onPress={() => members.forEach((member) => editing.addSet(member.clientId))}
       style={({ pressed }) => [styles.addSetButton, pressed && styles.setStepperPressed]}><View style={styles.addSetContent}>
         <Svg width={15} height={15} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={colors.muted} strokeWidth={2.4} strokeLinecap="round" /></Svg>
@@ -759,7 +750,8 @@ function SetPanel({ exercise, setIndex, member, units, rejectedEdit, editing, re
   const openSet = exercise.sets.findIndex(({ done }) => !done)
   const action = set?.done ? openSet >= 0 ? `Back to set ${openSet + 1}` : 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
   return <KeyboardLift accessibilityLabel="Current set" rest={inset + 14} gap={8} style={styles.panel}>
-    {rest ?? <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{member && set ? `${member} · ${set.done ? 'editing' : `round ${setIndex + 1}`}` : setPanelStatus(set, setIndex, exercise.sets.length)}</Text></View>}
+    {rest ?? (member && set ? <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{`${member}${set.done ? ' · editing' : ''}`}</Text></View>
+      : set && !set.done ? null : <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{setPanelStatus(set, setIndex, exercise.sets.length)}</Text></View>)}
     {set && <View style={styles.panelNums}>
       <View style={styles.panelNum}>
         <SetStepper label="weight" step={-weightStep(units)} onStep={() => adjust('weight', displayWeightDeltaToKg(-weightStep(units), units))} />
@@ -1395,7 +1387,6 @@ const styles = StyleSheet.create({
   groupMember: { alignItems: 'center', flexDirection: 'row', gap: 12, minHeight: 48 },
   groupLetter: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 14, width: 16 },
   groupMemberName: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 16 },
-  groupCut: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20, paddingTop: 6, paddingLeft: 8 },
   rowMarker: { bottom: 0, left: 0, position: 'absolute', top: 0, width: 1 },
   roundRest: { alignItems: 'center', flexDirection: 'row', gap: 8, height: 22, paddingLeft: 44 },
   roundRestText: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, fontVariant: ['tabular-nums'] },
@@ -1504,7 +1495,6 @@ const styles = StyleSheet.create({
   exerciseHeading: { flex: 1, flexDirection: 'row', minHeight: 44 },
   exerciseRemove: { alignItems: 'center', justifyContent: 'center', width: 44, height: 44, marginTop: -4, marginRight: -12, borderRadius: 10 },
   headingPressed: { opacity: 0.72 },
-  exerciseMeta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20, marginTop: 2 },
   exerciseName: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 30, lineHeight: 34, letterSpacing: -0.78 },
   exercisePositionRow: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 4, marginVertical: -12, minHeight: 44 },
   exercisePosition: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20 },
