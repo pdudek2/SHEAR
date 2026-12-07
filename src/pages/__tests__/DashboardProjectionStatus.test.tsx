@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   preloadRouteByPath: vi.fn(),
   requestTemplateLaunch: vi.fn(),
+  retryTemplateLaunch: vi.fn(),
   launchOperation: null as null | object,
   targetUnavailable: null as null | ((target: {
     template: { id: string }
@@ -79,7 +80,7 @@ vi.mock('../../hooks/useTemplateWorkoutLaunch', () => ({
       requestTemplateLaunch: mocks.requestTemplateLaunch,
       confirmTemplateLaunch: vi.fn(),
       cancelTemplateLaunch: vi.fn(),
-      retryTemplateLaunch: vi.fn(),
+      retryTemplateLaunch: mocks.retryTemplateLaunch,
       dismissTemplateLaunchError: vi.fn(),
     })
   },
@@ -200,6 +201,7 @@ describe('Dashboard workout projection status', () => {
     mocks.preloadRouteByPath.mockReset()
     mocks.preloadRouteByPath.mockResolvedValue(undefined)
     mocks.requestTemplateLaunch.mockReset()
+    mocks.retryTemplateLaunch.mockReset()
     mocks.launchOperation = null
     mocks.targetUnavailable = null
     mocks.reportedReadinessEntry = null
@@ -1322,7 +1324,7 @@ describe('Dashboard workout projection status', () => {
     expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
   })
 
-  it('counts a chosen finish time down: fifteen minutes later the time row and the start carry the minutes left', async () => {
+  it('counts a chosen finish time down: the time row, the start and its retry carry the minutes left', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-10T12:00:00'))
     const exercise = (exerciseId: string, name: string, sets: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps: 10, targetWeight: 20 })
@@ -1355,6 +1357,17 @@ describe('Dashboard workout projection status', () => {
       fireEvent.click(within(dock).getByRole('button', { name: 'Start Upper' }))
       expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(template, 0, 'dashboard:template-1:selection:0', expect.objectContaining({
         compression: expect.objectContaining({ budgetMin: 15 }),
+      }))
+
+      // That start failed; five minutes later Try again launches the ten minutes left, not the fifteen of the first tap.
+      const target = { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0', launch: mocks.requestTemplateLaunch.mock.calls[0]![3] }
+      mocks.launchOperation = { target, replaceExisting: true, status: 'error', errorMessage: 'Could not start the plan.' }
+      view!.rerender(<DashboardPage />)
+      act(() => { vi.advanceTimersByTime(5 * 60_000) })
+      expect(within(dock).getByText('Doesn’t fit in 10 min')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(mocks.retryTemplateLaunch).toHaveBeenCalledWith(expect.objectContaining({
+        compression: expect.objectContaining({ budgetMin: 10 }),
       }))
     } finally {
       view?.unmount()

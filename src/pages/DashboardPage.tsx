@@ -485,13 +485,16 @@ export default function DashboardPage() {
     setClock(now)
     setTodayChoice({ key: quickTemplateRequestKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
   }
-  // A finish time is measured again at the tap; a version it changed since the choice joins the proposals.
-  function startToday() {
+  // A finish time is measured again at the tap, also on a retry; a version it changed since the choice joins the proposals.
+  function launchNow() {
     const budget = pickBudget(choice.pick, Date.now())
-    const plan = budget === budgetMin ? todayPlan : planToday(budget, choice.straight, choice.fullSets)
+    const plan = planToday(budget, choice.straight, choice.fullSets)
     const mode = proposalMode(plan, budget)
     const proposals = choice.proposals.length && choice.proposals.at(-1)!.mode !== mode ? [...choice.proposals, { budgetMin: budget, mode }].slice(-12) : choice.proposals
-    launchSelectedWorkout(todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals }))
+    return todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals })
+  }
+  function startToday() {
+    launchSelectedWorkout(launchNow())
   }
   async function skipToday() {
     if (!user || !quickTemplate || !quickTemplateDay || skipping) return
@@ -772,7 +775,7 @@ export default function DashboardPage() {
                     id={quickTemplateLaunchErrorId}
                     status="error"
                     message={quickTemplateLaunchOperation.errorMessage ?? 'Could not start the plan.'}
-                    onRetry={() => { void retryTemplateLaunch() }}
+                    onRetry={() => { void retryTemplateLaunch(launchNow() ?? null) }}
                     onDismiss={dismissTemplateLaunchError}
                     className="dashboard-quick-plan-feedback"
                   />

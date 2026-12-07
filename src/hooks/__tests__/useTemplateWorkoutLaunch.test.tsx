@@ -258,6 +258,7 @@ describe('useTemplateWorkoutLaunch', () => {
     const overrides = { items: [{ dayExerciseIndex: 0, sets: 2, weight: 102.5, reps: 5 }] }
     mocks.createPersistedTemplateWorkout
       .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(workout)
     const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
@@ -281,6 +282,12 @@ describe('useTemplateWorkoutLaunch', () => {
       false,
       overrides,
     )
+
+    // A retry rebuilt as the plan as written drops the failed launch's overrides.
+    await act(async () => {
+      await result.current.retryTemplateLaunch(null)
+    })
+    expect(mocks.createPersistedTemplateWorkout).toHaveBeenLastCalledWith('user-1', template, 0, false)
   })
 
   it('opens the conflict dialog without calling the service when local work exists', async () => {
@@ -304,7 +311,8 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
   })
 
-  it('keeps replaceExisting true after a failed confirmation and retry', async () => {
+  it('keeps replaceExisting true after a failed confirmation and retry, also with a launch rebuilt for the retry', async () => {
+    const rebuilt = { items: [{ dayExerciseIndex: 0, sets: 1 }] }
     mocks.active = { ...workout, label: 'Trwająca session' }
     mocks.createPersistedTemplateWorkout
       .mockRejectedValueOnce(new Error('offline'))
@@ -326,7 +334,7 @@ describe('useTemplateWorkoutLaunch', () => {
     })
 
     await act(async () => {
-      await result.current.retryTemplateLaunch()
+      await result.current.retryTemplateLaunch(rebuilt)
     })
 
     expect(mocks.createPersistedTemplateWorkout).toHaveBeenNthCalledWith(
@@ -335,6 +343,7 @@ describe('useTemplateWorkoutLaunch', () => {
       template,
       0,
       true,
+      rebuilt,
     )
   })
 
