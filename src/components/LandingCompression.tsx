@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'framer-motion'
 import { landingToday, type LandingDay } from '../shared/landingDay'
-import { CUT_LEFT_MIN } from '../shared/sessionCut'
+import { offeredMinutes } from '../shared/sessionCut'
 import { pluralize } from '../lib/pluralize'
 
 const minutes = (sec: number) => Math.round(sec / 60)
@@ -38,8 +38,7 @@ function Digit({ value, strong, delay }: { value: number; strong?: boolean; dela
 // stand on the page above the list (in the app they are in the Shorten sheet) because a visitor watches the cause before the effect.
 export default function LandingCompression({ day, playing: autoplay, label }: { day: LandingDay; playing: boolean; label: string }) {
   const reduceMotion = useReducedMotion()
-  const usual = minutes(landingToday(day, null).fullEstimateSec)
-  const shorter = useMemo(() => CUT_LEFT_MIN.filter((left) => left < usual), [usual])
+  const shorter = useMemo(() => offeredMinutes((left) => landingToday(day, left)), [day])
   const [budget, setBudget] = useState<number | null>(() => (autoplay && !reduceMotion ? null : shorter[0] ?? null))
   // Rows and the line come in only after a change of time; the first render stands still.
   const [moved, setMoved] = useState(false)

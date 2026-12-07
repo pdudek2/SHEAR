@@ -16,7 +16,7 @@ test.describe('Landing', () => {
     const time = (label: string) => hero.getByRole('radio', { name: label })
     await expect(time('Usual')).toBeChecked({ timeout: 15_000 })
     // The minutes the app offers for a 69-minute day.
-    await expect(hero.getByRole('radio')).toHaveText(['Usual', '30 min', '20 min', '15 min', '10 min'])
+    await expect(hero.getByRole('radio')).toHaveText(['Usual', '30 min', '20 min'])
     await expect(hero.getByText('~69 min')).toBeVisible()
     await expect(cut(hero)).toHaveCount(0)
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { EXAMPLE_DAY, landingDays, landingToday } from '../landingDay'
 import { buildNextSessionRecommendation } from '../nextSessionRecommendation'
 import { parsePlanText } from '../planText'
-import { CUT_LEFT_MIN } from '../sessionCut'
+import { CUT_LEFT_MIN, offeredMinutes } from '../sessionCut'
 
 const minutes = (sec: number) => Math.round(sec / 60)
 // The example day as a saved plan before its first workout, with supersets off as Train starts.
@@ -20,6 +20,7 @@ describe('landing day', () => {
     expect(at(30).sets).toEqual([2, 2, 0, 2, 1, 1, 1])
     expect(at(20).sets).toEqual([2, 2, 0, 0, 0, 0, 0])
     expect([15, 10].map((budget) => at(budget).fits)).toEqual([false, false])
+    expect(offeredMinutes(at)).toEqual([30, 20])
   })
 
   it('reads a pasted plan into days, keeping lines the catalogue does not know', () => {
