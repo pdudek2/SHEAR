@@ -258,13 +258,8 @@ export default function DashboardScreen() {
     } catch { return null }
   }
   const minutesFor = (pick: CutPick, straight: boolean, fullSets: boolean) => offeredMinutes((left) => planToday(left, straight, fullSets)?.compression, pick)
-  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual.
-  const offered = (pick: CutPick, straight: boolean, fullSets: boolean): CutPick => (
-    pick?.kind === 'left' && planToday(null, true, fullSets) && !minutesFor(pick, straight, fullSets).includes(pick.min) ? null : pick
-  )
-  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.straight, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
   // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
-  const clockPicked = choice.pick?.kind === 'clock' && !session && isFocused
+  const clockPicked = dayChoice.pick?.kind === 'clock' && !session && isFocused
   useEffect(() => {
     if (!clockPicked) return
     const tick = () => setClock(Date.now())
@@ -272,14 +267,28 @@ export default function DashboardScreen() {
     const lifecycle = AppState.addEventListener('change', (appState) => { if (appState === 'active') tick() })
     return () => { clearInterval(timer); lifecycle.remove() }
   }, [clockPicked])
+  const merges = (pick: CutPick, fullSets: boolean, at: number) => {
+    const budget = pickBudget(pick, at)
+    return budget !== null && mergesSupersets(planToday(budget, false, fullSets))
+  }
+  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual. The Supersets
+  // switch counts only while it shows; with a session running Train builds no day.
+  const running = view.active.status !== 'empty'
+  const askedMerge = !running && merges(dayChoice.pick, dayChoice.fullSets, Math.max(clock, now.getTime()))
+  const askedStraight = askedMerge ? dayChoice.straight : true
+  // Needed to check a minutes pick, or for the open sheet.
+  const minutesOffered = running || (dayChoice.pick?.kind !== 'left' && !timeOpen) ? [] : minutesFor(dayChoice.pick, askedStraight, dayChoice.fullSets)
+  const kept = dayChoice.pick?.kind !== 'left' || running || minutesOffered.includes(dayChoice.pick.min)
+  const choice: TodayChoice = kept ? dayChoice : { ...dayChoice, pick: null, straight: true }
   const budgetMin = pickBudget(choice.pick, Math.max(clock, now.getTime()))
   const passed = choice.pick?.kind === 'clock' && choice.pick.at <= Math.max(clock, now.getTime())
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
-  const canMerge = budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
+  const canMerge = kept && askedMerge
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   const chooseTime = (asked: CutPick, grouping: boolean, fullSets = choice.fullSets) => {
     const at = Date.now()
-    const pick = offered(asked, grouping, fullSets)
+    const shown = merges(asked, fullSets, at) ? grouping : true
+    const pick = asked?.kind === 'left' && !minutesFor(asked, shown, fullSets).includes(asked.min) ? null : asked
     const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, at)
     setClock(at)
@@ -419,7 +428,7 @@ export default function DashboardScreen() {
       </View>}
     </View>}
     </View>
-    {timeOpen && today && chosen && <BottomSheet title="Shorten" onClose={() => setTimeOpen(false)}>{(close) => <TrainTimeSheet today={today} plannedSets={plannedSets} pick={choice.pick} minutesOffered={minutesFor(choice.pick, choice.straight, choice.fullSets)} budgetMin={budgetMin} passed={passed}
+    {timeOpen && today && chosen && <BottomSheet title="Shorten" onClose={() => setTimeOpen(false)}>{(close) => <TrainTimeSheet today={today} plannedSets={plannedSets} pick={choice.pick} minutesOffered={kept || askedStraight ? minutesOffered : minutesFor(null, true, choice.fullSets)} budgetMin={budgetMin} passed={passed}
       grouped={!choice.straight} canMerge={canMerge} fullSets={choice.fullSets} startLabel={starting ? 'Starting…' : `Start ${chosenName}`} startDisabled={starting || launchState !== 'ready'}
       preview={<TodayList exercises={chosen.day.exercises} today={today} weightOf={startWeightOf} units={units} />}
       onPick={(pick) => chooseTime(pick, choice.straight)} onGrouped={(grouped) => chooseTime(choice.pick, !grouped)} onFullSets={(fullSets) => chooseTime(choice.pick, choice.straight, fullSets)}
