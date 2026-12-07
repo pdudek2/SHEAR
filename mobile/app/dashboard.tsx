@@ -365,7 +365,7 @@ export default function DashboardScreen() {
     {/* The docks keep their place above the tab bar whether it shows or not. */}
     <View>
     {data && session && <View accessibilityLabel="Active workout" style={[plateRow, styles.dock]}>
-      <SessionTimeLine session={session} onOpen={() => { requestCut(session.sessionId); openWorkout() }} />
+      <SessionTimeLine session={session} userExercises={userExercises?.uid === uid ? userExercises.meta : undefined} onOpen={() => { requestCut(session.sessionId); openWorkout() }} />
       <Pressable accessibilityRole="button" onPress={openWorkout} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>Return to workout</Text></Pressable>
     </View>}
     {data && (canOfferStart || plansPending) && <View accessibilityLabel="Start" style={[plateRow, styles.dock]}>

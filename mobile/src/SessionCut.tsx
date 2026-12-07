@@ -101,6 +101,20 @@ export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, grouped, c
   </View>
 }
 
+// Own exercises need their muscles for roles and pairs, as on web and the dashboard; one joining the session reads them again.
+export function useUserExerciseMeta(uid: string, session: ActiveWorkout | null): ReadonlyMap<string, ExerciseMeta> | undefined {
+  const [userExercises, setUserExercises] = useState<{ key: string; meta: Map<string, ExerciseMeta> } | null>(null)
+  const custom = session?.exercises.filter((exercise) => exercise.exerciseSource === 'user').map((exercise) => exercise.exerciseId).join(',') ?? ''
+  const key = `${uid}:${custom}`
+  useEffect(() => {
+    if (!custom) return
+    let current = true
+    void readExerciseMetadata(uid).then(({ data }) => { if (current) setUserExercises({ key, meta: new Map(data.map((exercise) => [`user:${exercise.id}`, exercise])) }) }, () => {})
+    return () => { current = false }
+  }, [uid, custom, key])
+  return userExercises?.key === key ? userExercises.meta : undefined
+}
+
 // „Shorten” in a session, the same sheet as web: the time left, a preview of the rest and one tap that cuts it.
 export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
   uid: string
@@ -113,20 +127,11 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
   const [now, setNow] = useState(() => Date.now())
   const [pick, setPick] = useState<CutPick>(null)
   const [straight, setStraight] = useState(true)
-  // Own exercises need their muscles for roles and pairs, as on web and the dashboard.
-  const [userExercises, setUserExercises] = useState<{ uid: string; meta: Map<string, ExerciseMeta> } | null>(null)
-  const hasCustom = session.exercises.some((exercise) => exercise.exerciseSource === 'user')
+  const meta = useUserExerciseMeta(uid, session)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 15_000)
     return () => clearInterval(timer)
   }, [])
-  useEffect(() => {
-    if (!hasCustom) return
-    let current = true
-    void readExerciseMetadata(uid).then(({ data }) => { if (current) setUserExercises({ uid, meta: new Map(data.map((exercise) => [`user:${exercise.id}`, exercise])) }) }, () => {})
-    return () => { current = false }
-  }, [uid, hasCustom])
-  const meta = userExercises?.uid === uid ? userExercises.meta : undefined
 
   const choiceAt = (time: number): CutChoice => ({
     leftMin: pick === null ? null : pick.kind === 'left' ? pick.min : Math.max(0, Math.floor((pick.at - time) / 60_000)),

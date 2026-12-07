@@ -65,7 +65,7 @@ import { colors, primaryGradient, fieldColors } from '../src/theme'
 import { showDialog } from '../src/dialog'
 import HistoryHeader from '../src/HistoryHeader'
 import { takeAccountDeletedNotice } from '../src/accountData'
-import { SessionCut } from '../src/SessionCut'
+import { SessionCut, useUserExerciseMeta } from '../src/SessionCut'
 import { SessionTimeLine } from '../src/TimeControl'
 import { requestCut, useCutRequest } from '../src/cutRequest'
 import { BottomSheet } from '../src/BottomSheet'
@@ -893,6 +893,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   }
 
   const session = state.status === 'ready' ? state.session : null
+  const userExercises = useUserExerciseMeta(user.uid, session)
   if (session) {
     const next = reconcileRest(getRest(), restChecked, session, sessionRoles(session.exercises), session.compression?.shortRest === true, Date.now())
     restChecked = next.checked
@@ -1273,7 +1274,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
 
           {state.session.exercises.length > 0 && <View style={styles.sessionTop}>
             <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.progressTrack}><View style={[styles.progressFill, { width: `${sessionSetCount.total ? sessionSetCount.done / sessionSetCount.total * 100 : 0}%` }]} /></View>
-            <SessionTimeLine boxed session={state.session} onOpen={() => setCutFor(state.session.sessionId)} />
+            <SessionTimeLine boxed session={state.session} userExercises={userExercises} onOpen={() => setCutFor(state.session.sessionId)} />
           </View>}
           <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : state.syncStatus === 'local' && !state.stale ? 'Saved on device' : ''}</Text>
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
