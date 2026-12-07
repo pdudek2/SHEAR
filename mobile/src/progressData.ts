@@ -94,7 +94,9 @@ export async function loadProgressData<W extends RecentWorkout>(uid: string, ran
       : { status: 'success', value: result.value.data }
   return {
     sessions: dataset(sessionResult), records: dataset(recordResult), firstWorkoutAt: firstResult.status === 'fulfilled' ? firstResult.value : null,
-    recentWorkouts, weeklyGoal: goalResult.status === 'fulfilled' ? goalResult.value : null, freshness, fetchedAt: now,
+    recentWorkouts, weeklyGoal: goalResult.status === 'fulfilled' ? goalResult.value : null,
+    // Without the goal This week cannot show, so its failed read asks for a retry like the others.
+    freshness: goalResult.status === 'rejected' ? 'uncertain' : freshness, fetchedAt: now,
   }
 }
 

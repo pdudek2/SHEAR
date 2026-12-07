@@ -47,6 +47,14 @@ test('recent pending projection recovery precedes independent period and record 
   assert.equal(result.records.status, 'error')
   assert.equal(result.firstWorkoutAt, now - 400 * 86_400_000)
   assert.equal(result.freshness, 'fresh')
+  // A goal that could not be read hides This week, so the load asks for a retry.
+  const goalFailed = await loadProgressData('alice', 90, {
+    recent: async () => ({ data: [], fromCache: false }), retryMaterialization: async () => {},
+    sessions: async () => ({ data: { sessions: [], truncated: false }, fromCache: false }), records: async () => ({ data: { records: [], truncated: false }, fromCache: false }),
+    firstWorkout: async () => null, weeklyGoal: async () => { throw new Error('offline') },
+  }, now)
+  assert.equal(goalFailed.weeklyGoal, null)
+  assert.equal(goalFailed.freshness, 'uncertain')
 })
 
 test('cached reads and failed materialization stay uncertain without replacing verified datasets', async () => {
