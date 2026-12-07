@@ -8891,7 +8891,7 @@ button.train-fill-row:focus-visible {
 
 /* With the kept rows at 48 px the struck ones, which are not tapped, give up to 6 px each before the page scrolls. */
 .train-plan > .train-fill:not([data-quiet]) .train-fill-row[data-state='cut'] {
-  min-height: clamp(2.375rem, calc((var(--train-room) - 0.625rem - (var(--rows) - var(--cut)) * 3rem) / max(1, var(--cut))), 2.75rem);
+  min-height: clamp(2.375rem, calc((var(--train-room) - 0.625rem - var(--heads) * 2.25rem - (var(--rows) - var(--cut)) * 3rem) / max(1, var(--cut))), 2.75rem);
 }
 
 /* A preview has no links, so no column for their chevron. */
