@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { loadTemplateExerciseHistory } from '../lib/templateLaunchService'
 import { templateExerciseKey, type TemplateExerciseHistoryMap, type WorkoutTemplate } from '../lib/templateService'
 
@@ -12,13 +12,15 @@ export function useDayHistory(uid: string | undefined, template: WorkoutTemplate
   const key = uid && template ? dayKey(uid, template, dayIndex) : null
   const [loaded, setLoaded] = useState<{ key: string; history: TemplateExerciseHistoryMap } | null>(null)
   const held = loaded?.key === key
+  // A key implies a uid and a plan; an equal plan read again while a read is in flight does not restart it.
+  const read = useEffectEvent(() => loadTemplateExerciseHistory(uid!, template!, dayIndex))
   useEffect(() => {
-    if (!uid || !template || !key || held) return
+    if (!key || held) return
     let current = true
-    void loadTemplateExerciseHistory(uid, template, dayIndex).then((history) => {
+    void read().then((history) => {
       if (current) setLoaded({ key, history })
     })
     return () => { current = false }
-  }, [uid, template, dayIndex, key, held])
+  }, [key, held])
   return loaded && held ? loaded.history : null
 }

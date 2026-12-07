@@ -16,6 +16,9 @@ describe('useDayHistory', () => {
 
     const hook = renderHook(({ dayIndex, plan }) => useDayHistory('user-1', plan, dayIndex), { initialProps: { dayIndex: 0, plan: template } })
     expect(hook.result.current).toBeNull()
+    // The plans read again while the first read is in flight do not start a second one.
+    hook.rerender({ dayIndex: 0, plan: { ...template } })
+    expect(loadTemplateExerciseHistory).toHaveBeenCalledTimes(1)
     hook.rerender({ dayIndex: 1, plan: template })
     await act(async () => { reads[0]!(push) })
     expect(hook.result.current).toBeNull()
