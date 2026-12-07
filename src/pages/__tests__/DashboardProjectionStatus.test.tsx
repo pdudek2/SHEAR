@@ -1304,7 +1304,7 @@ describe('Dashboard workout projection status', () => {
     })
   })
 
-  it('shortens without supersets by default and offers them when the day fits only with them', async () => {
+  it('shortens without supersets by default, offers them where grouping keeps more, and says when a time does not fit', async () => {
     const exercise = (exerciseId: string, name: string, sets: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps: 10, targetWeight: 20 })
     const template = {
       id: 'template-1', userId: 'user-1', name: 'Upper', createdAt: 1, updatedAt: 2,
@@ -1321,26 +1321,21 @@ describe('Dashboard workout projection status', () => {
     try {
       await act(async () => { render(<DashboardPage />) })
       fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
-      // 30 minutes fit only with supersets, so the chips leave them out; a finish time 30 minutes away still gets there.
-      expect(screen.queryByRole('radio', { name: '30 min' })).not.toBeInTheDocument()
       const sheet = screen.getByRole('dialog', { name: 'Shorten' })
-      const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
-      while (!finishBy().textContent!.includes('12:30')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
-      expect(screen.getByText('Doesn’t fit in 30 min.')).toBeInTheDocument()
+      expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['Usual', '30 min'])
+      fireEvent.click(within(sheet).getByRole('radio', { name: '30 min' }))
       expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
       expect(screen.queryByRole('group', { name: /^(Superset|Circuit),/ })).not.toBeInTheDocument()
-      // One Skip today, in the sheet, while it is open.
-      expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
-
       fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
       expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
-      expect(screen.queryByText('Doesn’t fit in 30 min.')).not.toBeInTheDocument()
       expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
-      expect(screen.getByRole('radio', { name: '30 min' })).toBeInTheDocument()
-      // Past the whole day the switch goes, and so do the times only supersets fit.
-      for (let tap = 0; tap < 20 && screen.queryByRole('switch', { name: 'Supersets' }); tap++) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes later' }))
-      expect(screen.queryByRole('switch', { name: 'Supersets' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('radio', { name: '30 min' })).not.toBeInTheDocument()
+
+      // 20 minutes do not fit even Bench and the treadmill; a finish time gets there and offers Skip today, once.
+      const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
+      while (!finishBy().textContent!.includes('12:20')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
+      fireEvent.click(finishBy())
+      expect(screen.getByText('Doesn’t fit in 20 min.')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
 
       // A workout started on another device closes the sheet, and its end does not bring the sheet back.
       act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'elsewhere', startedAt: Date.now(), exercises: [] }))
@@ -1348,6 +1343,33 @@ describe('Dashboard workout projection status', () => {
       act(() => useWorkoutStore.setState({ active: null }))
       expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
       expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('works out the times without supersets once the Supersets switch is hidden', async () => {
+    const exercise = (exerciseId: string, name: string, sets: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps: 5, targetWeight: 60 })
+    const template = { id: 'template-1', userId: 'user-1', name: 'Full body', createdAt: 1, updatedAt: 2, days: [{ name: 'A', exercises: [exercise('squat', 'Squat', 5), exercise('bench-press', 'Bench Press', 5)] }] }
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    mocks.getTemplates.mockResolvedValue([template])
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-10T12:00:00'))
+
+    try {
+      await act(async () => { render(<DashboardPage />) })
+      fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
+      const sheet = screen.getByRole('dialog', { name: 'Shorten' })
+      const times = () => within(sheet).getAllByRole('radio').map((option) => option.textContent)
+      expect(times()).toEqual(['Usual', '30 min', '20 min', '15 min'])
+      // As a superset 15 minutes keep what 20 do; the picked 15 stays.
+      fireEvent.click(within(sheet).getByRole('radio', { name: '15 min' }))
+      fireEvent.click(within(sheet).getByRole('switch', { name: 'Supersets' }))
+      expect(times()).toEqual(['Usual', '30 min', '20 min', '15 min'])
+      // Past the whole day the switch goes, and the times are those without it, not the superset ones.
+      for (let tap = 0; tap < 20 && within(sheet).queryByRole('switch', { name: 'Supersets' }); tap++) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes later' }))
+      expect(within(sheet).queryByRole('switch', { name: 'Supersets' })).not.toBeInTheDocument()
+      expect(times()).toEqual(['Usual', '30 min', '20 min', '15 min'])
     } finally {
       vi.useRealTimers()
     }
@@ -1375,31 +1397,31 @@ describe('Dashboard workout projection status', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
       const sheet = screen.getByRole('dialog', { name: 'Shorten' })
       const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
-      // The control starts at the end of the full workout; step back to 12:30.
-      while (!finishBy().textContent!.includes('12:30')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
-      expect(within(sheet).getByText('Doesn’t fit in 30 min.')).toBeInTheDocument()
+      // The control starts at the end of the full workout; step back to 12:25.
+      while (!finishBy().textContent!.includes('12:25')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
+      expect(within(sheet).getByText('Doesn’t fit in 25 min.')).toBeInTheDocument()
       fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
 
       act(() => { vi.advanceTimersByTime(15 * 60_000) })
       const dock = screen.getByRole('region', { name: 'Start' })
-      expect(within(dock).getByText('Doesn’t fit in 15 min')).toBeInTheDocument()
+      expect(within(dock).getByText('Doesn’t fit in 10 min')).toBeInTheDocument()
       fireEvent.click(within(dock).getByRole('button', { name: 'Start Upper' }))
       expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(template, 0, 'dashboard:template-1:selection:0', expect.objectContaining({
-        compression: expect.objectContaining({ budgetMin: 15 }),
+        compression: expect.objectContaining({ budgetMin: 10 }),
       }))
 
-      // That start failed; five minutes later Try again launches the ten minutes left, not the fifteen of the first tap.
+      // That start failed; five minutes later Try again launches the five minutes left, not the ten of the first tap.
       const target = { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0', launch: mocks.requestTemplateLaunch.mock.calls[0]![3] }
       mocks.launchOperation = { target, replaceExisting: true, status: 'error', errorMessage: 'Could not start the plan.' }
       view!.rerender(<DashboardPage />)
       act(() => { vi.advanceTimersByTime(5 * 60_000) })
-      expect(within(dock).getByText('Doesn’t fit in 10 min')).toBeInTheDocument()
+      expect(within(dock).getByText('Doesn’t fit in 5 min')).toBeInTheDocument()
       fireEvent.click(within(dock).getByRole('button', { name: 'Try again' }))
       expect(mocks.retryTemplateLaunch).toHaveBeenCalledWith(expect.objectContaining({
-        compression: expect.objectContaining({ budgetMin: 10 }),
+        compression: expect.objectContaining({ budgetMin: 5 }),
       }))
 
-      // Past 12:30 Train and its sheet say the time passed, as the session's sheet does.
+      // Past 12:25 Train and its sheet say the time passed, as the session's sheet does.
       act(() => { vi.advanceTimersByTime(10 * 60_000) })
       expect(within(dock).getByText('That time has passed')).toBeInTheDocument()
       fireEvent.click(within(dock).getByRole('button', { name: 'Change' }))

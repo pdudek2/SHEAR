@@ -276,20 +276,22 @@ describe('finishByClock', () => {
 })
 
 describe('offeredMinutes', () => {
-  const day = (factor: number, ...items: [string, number][]) => (budgetMin: number) => compressDay({
-    budgetMin, factor, straight: true,
+  const day = (factor: number, straight: boolean, ...items: [string, number][]) => (budgetMin: number) => compressDay({
+    budgetMin, factor, straight,
     exercises: items.map(([id, sets]) => ({ exerciseId: id, exerciseSource: 'global', sets, ...catalogueMeta(id, 'global') })),
   })
   it('offers a time only when it fits and changes the version of the time before it', () => {
-    // ~54 min Push: 20, 15 and 10 all keep Bench at 2 sets (~14 min), which 10 does not fit.
-    const push = day(1.2, ['bench-press', 4], ['ohp', 3], ['incline-bench', 3], ['db-lateral-raise', 3], ['tricep-pushdown', 3])
-    expect(offeredMinutes(push)).toEqual([30, 20])
-    // A pick stays while it fits, also beside a time with the same version.
-    expect(offeredMinutes(push, { kind: 'left', min: 15 })).toEqual([30, 20, 15])
-    expect(offeredMinutes(push, { kind: 'left', min: 10 })).toEqual([30, 20])
-    expect(offeredMinutes(day(0.75, ['squat', 12]))).toEqual([30, 20, 15, 10])
+    // ~54 min Push: 10 minutes do not fit even Bench at 2 sets (~14 min).
+    const push = day(1.2, true, ['bench-press', 4], ['ohp', 3], ['incline-bench', 3], ['db-lateral-raise', 3], ['tricep-pushdown', 3])
+    expect(offeredMinutes(push)).toEqual([30, 20, 15])
+    expect(offeredMinutes(push, { kind: 'left', min: 10 })).toEqual([30, 20, 15])
+    // With supersets 20 and 15 keep the same sets; a pick stays while it fits, also beside a time with the same version.
+    const pair = day(1.2, false, ['squat', 3], ['bench-press', 3])
+    expect(offeredMinutes(pair)).toEqual([20])
+    expect(offeredMinutes(pair, { kind: 'left', min: 15 })).toEqual([20, 15])
+    expect(offeredMinutes(day(0.75, true, ['squat', 12]))).toEqual([30, 20, 15, 10])
     // The treadmill stays as planned, so 30 is already the shortest version.
-    expect(offeredMinutes(day(1.2, ['squat', 4], ['bench-press', 3], ['treadmill', 1]))).toEqual([30])
+    expect(offeredMinutes(day(1.2, true, ['squat', 4], ['bench-press', 3], ['treadmill', 1]))).toEqual([30])
   })
 })
 

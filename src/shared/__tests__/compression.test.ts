@@ -77,18 +77,28 @@ describe('compressDay on the Upper day (cold-start pace)', () => {
     for (const [result, budget] of [[at35, 35], [at30, 30], [at20, 20]] as const) invariants(result, exercises, budget)
   })
 
-  it('falls back to the maintenance pair, and says when even that does not fit', () => {
+  it('falls back to the maintenance pair, and gives the shortest version when nothing fits', () => {
     const exercises = upper()
     const fifteen = compressDay({ exercises, budgetMin: 15 })
     expect(fifteen).toMatchObject({ mode: 'maintenance', fits: true })
     expect(ids(fifteen, exercises)).toEqual(['bench-press×2 + lat-pulldown×2'])
     expect(min(fifteen)).toBe(14.7)
     expect(ids(compressDay({ exercises, budgetMin: 19.5 }), exercises)).toEqual(['bench-press×2 + lat-pulldown×2', 'db-lateral-raise×1 + db-curl×1 + tricep-pushdown×1'])
+    // Bench alone is shorter than the pair.
     const twelve = compressDay({ exercises, budgetMin: 12 })
-    expect(twelve).toMatchObject({ mode: 'maintenance', fits: false })
-    expect(min(twelve)).toBe(14.7)
+    expect(twelve).toMatchObject({ fits: false })
+    expect(ids(twelve, exercises)).toEqual(['bench-press×2'])
+    expect(min(twelve)).toBe(13.5)
     invariants(fifteen, exercises, 15)
     invariants(twelve, exercises, 12)
+  })
+
+  it('drops whole accessories at one set before falling back to the main lift alone', () => {
+    const push = day(['bench-press', 4], ['ohp', 3], ['incline-bench', 3], ['db-lateral-raise', 3], ['tricep-pushdown', 3])
+    const at20 = compressDay({ exercises: push, budgetMin: 20, straight: true })
+    expect(at20).toMatchObject({ mode: 'straight', fits: true })
+    expect(ids(at20, push)).toEqual(['bench-press×2', 'ohp×1', 'incline-bench×1', 'db-lateral-raise×1'])
+    invariants(at20, push, 20)
   })
 
   it('without supersets keeps every set at 58 min through shorter rests and cuts more at 30', () => {
@@ -100,7 +110,10 @@ describe('compressDay on the Upper day (cold-start pace)', () => {
     expect(ids(at30, exercises)).toEqual(['bench-press×2', 'lat-pulldown×2', 'db-lateral-raise×2', 'db-curl×2', 'tricep-pushdown×1'])
     expect(total(at30)).toBe(9)
     expect(total(compressDay({ exercises, budgetMin: 30 }))).toBe(10)
-    expect(ids(compressDay({ exercises, budgetMin: 15, straight: true }), exercises)).toEqual(['bench-press×2', 'lat-pulldown×2'])
+    // The maintenance pair takes longer than 15 minutes without a superset; Bench alone fits.
+    const at15 = compressDay({ exercises, budgetMin: 15, straight: true })
+    expect(ids(at15, exercises)).toEqual(['bench-press×2'])
+    expect(at15.fits).toBe(true)
   })
 
   it('keeps 90 s rests on a low-readiness day and the main lift at 2 sets or more', () => {

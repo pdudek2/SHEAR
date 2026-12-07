@@ -331,34 +331,53 @@ export function compressDay(input: CompressionInput): CompressionResult {
   }
   if (trimAccessories(1)) return result(mode)
 
-  // 7. Maintenance: the main lift and one non-competing partner, two sets each, then one circuit round if it fits.
-  // Cardio stays as planned here too.
+  // Mid-session the shortest finish follows; dropping open sets one exercise at a time would end at none.
   if (session) return shortestRest()
-  exercises.forEach((exercise, index) => { sets[index] = roles[index] === 'cardio' ? exercise.sets : 0 })
-  groups = []
-  shortRest = !low
-  if (main < 0) return result('maintenance')
-  sets[main] = Math.min(2, exercises[main]!.sets)
-  const partner = exercises
-    .map((exercise, index) => ({ exercise, index }))
-    .filter(({ exercise, index }) => index !== main && known(roles[index]!) && exercise.sets > 0 && nonCompeting(exercise.muscles, exercises[main]!.muscles))
-    .sort((a, b) => Number(roles[a.index] !== 'compound') - Number(roles[b.index] !== 'compound')
-      || protection(b.index) - protection(a.index) || a.index - b.index)[0]
-  if (partner) {
-    sets[partner.index] = Math.min(2, partner.exercise.sets)
-    if (!input.straight) groups = [[Math.min(main, partner.index), Math.max(main, partner.index)]]
+
+  // 6b. Whole accessories at one set, least protected and least work first, the latest in the day on a tie; cardio stays.
+  for (;;) {
+    const candidates = exercises.flatMap((_, index) => (sets[index]! > 0 && roles[index] !== 'main' && roles[index] !== 'cardio' ? [index] : []))
+    if (!candidates.length || fits()) break
+    candidates.sort((a, b) => protection(a) - protection(b) || sets[a]! - sets[b]! || b - a)
+    sets[candidates[0]!] = 0
   }
-  if (!input.straight) {
-    const rest = exercises.map((exercise, index) => (index === main || index === partner?.index ? { ...exercise, sets: 0 } : exercise))
-    const circuit = formGroups(rest, roles).find((members) => members.length === 3)
-    if (circuit) {
-      const before = { sets: [...sets], groups }
-      circuit.forEach((index) => { sets[index] = 1 })
-      groups = [...groups, circuit]
-      if (!fits()) { sets.splice(0, sets.length, ...before.sets); groups = before.groups }
+  const trimmed = result(mode)
+
+  // 7. Maintenance when it keeps more sets and fits, or is shorter when neither fits.
+  const shortest = maintenance()
+  const total = (version: CompressionResult) => version.sets.reduce((sum, count) => sum + count, 0)
+  if (shortest.fits) return trimmed.fits && total(trimmed) >= total(shortest) ? trimmed : shortest
+  return trimmed.fits || trimmed.estimateSec < shortest.estimateSec ? trimmed : shortest
+
+  // Maintenance: the main lift and one non-competing partner, two sets each, then one circuit round if it fits.
+  // Cardio stays as planned here too.
+  function maintenance(): CompressionResult {
+    exercises.forEach((exercise, index) => { sets[index] = roles[index] === 'cardio' ? exercise.sets : 0 })
+    groups = []
+    shortRest = !low
+    if (main < 0) return result('maintenance')
+    sets[main] = Math.min(2, exercises[main]!.sets)
+    const partner = exercises
+      .map((exercise, index) => ({ exercise, index }))
+      .filter(({ exercise, index }) => index !== main && known(roles[index]!) && exercise.sets > 0 && nonCompeting(exercise.muscles, exercises[main]!.muscles))
+      .sort((a, b) => Number(roles[a.index] !== 'compound') - Number(roles[b.index] !== 'compound')
+        || protection(b.index) - protection(a.index) || a.index - b.index)[0]
+    if (partner) {
+      sets[partner.index] = Math.min(2, partner.exercise.sets)
+      if (!input.straight) groups = [[Math.min(main, partner.index), Math.max(main, partner.index)]]
     }
+    if (!input.straight) {
+      const rest = exercises.map((exercise, index) => (index === main || index === partner?.index ? { ...exercise, sets: 0 } : exercise))
+      const circuit = formGroups(rest, roles).find((members) => members.length === 3)
+      if (circuit) {
+        const before = { sets: [...sets], groups }
+        circuit.forEach((index) => { sets[index] = 1 })
+        groups = [...groups, circuit]
+        if (!fits()) { sets.splice(0, sets.length, ...before.sets); groups = before.groups }
+      }
+    }
+    return result('maintenance')
   }
-  return result('maintenance')
 
   // Mid-session: open sets only for the main lift and one partner (a started one first), two sets in all; a new pair only
   // when neither has started.
