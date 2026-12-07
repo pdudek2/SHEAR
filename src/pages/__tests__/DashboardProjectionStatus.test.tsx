@@ -542,7 +542,7 @@ describe('Dashboard workout projection status', () => {
     expect(mocks.navigate).toHaveBeenLastCalledWith('/templates')
 
     fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
-    expect(mocks.navigate).toHaveBeenLastCalledWith('/workout/new', { state: { cut: true } })
+    expect(mocks.navigate).toHaveBeenLastCalledWith('/workout/new', { state: { cut: 'active-session' } })
   })
 
   it('puts today\'s finished workout on top and the next day under it, quieter, with the week count once', async () => {

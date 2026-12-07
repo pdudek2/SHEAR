@@ -576,7 +576,7 @@ export default function DashboardPage() {
   const timeSheetOpen = timeOpen && !!quickTemplate && !!todayControls
   const dock = active ? (
     <section className="train-dock" aria-label="Active workout">
-      <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => navigate('/workout/new', { state: { cut: true } })} />
+      <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => navigate('/workout/new', { state: { cut: active.sessionId } })} />
       <button type="button" onClick={() => navigate('/workout/new')} className="workout-set-panel-action">
         Return to workout
       </button>
