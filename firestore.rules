@@ -160,9 +160,19 @@ service cloud.firestore {
              && isMillis(data.createdAt);
     }
 
+    function isActivePlan(plan) {
+      return plan is map
+             && plan.keys().hasOnly(['templateId', 'dayId', 'setAt'])
+             && plan.keys().hasAll(['templateId', 'dayId', 'setAt'])
+             && isDocumentId(plan.templateId)
+             && (plan.dayId == null || (plan.dayId is string && plan.dayId.matches('^[A-Za-z0-9_-]{1,64}$')))
+             && isMillis(plan.setAt);
+    }
+
     function isUserProfile(data) {
-      return data.keys().hasOnly(['displayName', 'weeklyGoal', 'primaryGoal', 'units', 'createdAt'])
+      return data.keys().hasOnly(['displayName', 'weeklyGoal', 'primaryGoal', 'units', 'createdAt', 'activePlan'])
              && data.keys().hasAll(['displayName', 'weeklyGoal', 'primaryGoal', 'units', 'createdAt'])
+             && (!('activePlan' in data) || isActivePlan(data.activePlan))
              && isNonEmptyString(data.displayName, 80)
              && data.weeklyGoal is int
              && data.weeklyGoal >= 1
@@ -294,9 +304,16 @@ service cloud.firestore {
 
     match /users/{id} {
       allow read: if signedIn() && currentUid() == id;
-      allow create, update: if signedIn()
-                            && currentUid() == id
-                            && isUserProfile(request.resource.data);
+      allow create: if signedIn()
+                    && currentUid() == id
+                    && isUserProfile(request.resource.data);
+      // An older active-plan choice never replaces a newer one; writes that leave the field as it is still pass.
+      allow update: if signedIn()
+                    && currentUid() == id
+                    && isUserProfile(request.resource.data)
+                    && (!('activePlan' in resource.data)
+                        || !('activePlan' in request.resource.data)
+                        || request.resource.data.activePlan.setAt >= resource.data.activePlan.setAt);
       allow delete: if signedIn() && currentUid() == id;
     }
 

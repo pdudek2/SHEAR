@@ -242,14 +242,19 @@ describe('TemplateEditorPage accessibility', () => {
     )
   })
 
-  it('labels the plan and day names and gives delete action full context', async () => {
+  it('shows one name for a one-day plan, brings the day name and day tabs back with a second day, and gives delete action full context', async () => {
     renderEditor()
 
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Upper / Lower')
-    expect(screen.getByRole('textbox', { name: 'Day name 1' })).toHaveValue('Upper A')
+    expect(screen.queryByRole('textbox', { name: 'Day name 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
     expect(screen.getByRole('button', {
       name: 'Remove exercise Bench Press from day Upper A',
     })).toBeInTheDocument()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add day' })[0])
+    fireEvent.click(screen.getByRole('tab', { name: /^Day 1: Upper A,/ }))
+    expect(screen.getByRole('textbox', { name: 'Day name 1' })).toHaveValue('Upper A')
   })
 
   it('renders related day tabs with summaries and only the selected panel', async () => {
@@ -309,7 +314,7 @@ describe('TemplateEditorPage accessibility', () => {
   it('selects a newly added day', async () => {
     renderEditor()
 
-    await screen.findByRole('tab', { name: /Upper A/ })
+    await screen.findByRole('textbox', { name: 'Name' })
     fireEvent.click(screen.getAllByRole('button', { name: 'Add day' })[0])
 
     const tabs = screen.getAllByRole('tab')

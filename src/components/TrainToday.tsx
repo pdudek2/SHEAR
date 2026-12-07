@@ -12,11 +12,13 @@ const TIME_BUDGETS = [45, 30, 20] as const
 const minutes = (sec: number) => Math.round(sec / 60)
 
 // Today's time choice and its line, in the page above the plan: what Start launches, before it is pressed.
-export function TrainTime({ today, plannedSets, budgetMin, straight, fullSets, onBudget, onStraight, onFullSets }: {
+// `canMerge`: grouping into supersets would change today's version, whether or not it fits without it.
+export function TrainTime({ today, plannedSets, budgetMin, straight, canMerge, fullSets, onBudget, onStraight, onFullSets }: {
   today: NextSessionRecommendation
   plannedSets: number
   budgetMin: number | null
   straight: boolean
+  canMerge: boolean
   fullSets: boolean
   onBudget: (budgetMin: number | null) => void
   onStraight: (straight: boolean) => void
@@ -27,7 +29,6 @@ export function TrainTime({ today, plannedSets, budgetMin, straight, fullSets, o
   const usual = minutes(compression.fullEstimateSec)
   const shorter = TIME_BUDGETS.filter((budget) => budget < usual)
   const kept = compression.sets.reduce((sum, sets) => sum + sets, 0)
-  const grouped = compression.blocks.some((block) => block.group && block.items.filter((item) => item.sets > 0).length > 1)
 
   return (
     <div className="train-dock-today train-today">
@@ -65,10 +66,10 @@ export function TrainTime({ today, plannedSets, budgetMin, straight, fullSets, o
           <input type="checkbox" role="switch" checked={fullSets} onChange={(event) => onFullSets(event.target.checked)} />
         </label>
       )}
-      {budgetMin !== null && compression.fits && (grouped || straight) && (
+      {budgetMin !== null && canMerge && (
         <label className="train-time-switch">
-          <span>Without supersets</span>
-          <input type="checkbox" role="switch" checked={straight} onChange={(event) => onStraight(event.target.checked)} />
+          <span>Supersets</span>
+          <input type="checkbox" role="switch" checked={!straight} onChange={(event) => onStraight(!event.target.checked)} />
         </label>
       )}
     </div>

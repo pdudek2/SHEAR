@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence } from 'framer-motion'
-import { Check, Search, X } from 'lucide-react'
+import { Check, Plus, Search, X } from 'lucide-react'
 import { exercises as exerciseDb, rankByQuery, searchExercises, type Category, type Exercise } from '../data/exercises'
 import type { ExerciseSource } from '../store/workoutStore'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../lib/exerciseLabels'
@@ -10,6 +11,8 @@ import { togglePick, type ExercisePick } from '../shared/exercisePicks'
 import type { DataState } from '../types/dataState'
 import { ActionFeedback } from './ActionFeedback'
 import BottomSheet from './BottomSheet'
+import CreateExerciseForm from './CreateExerciseForm'
+import type { UserExerciseInput } from '../lib/userExercisesService'
 
 const CATEGORIES: { value: Category | 'all'; label: string }[] = [
   { value: 'all',       label: 'All' },
@@ -37,6 +40,8 @@ interface Props {
   initialCategory?: Category | 'all'
   // With it, taps tick exercises and one button adds them all, in tap order.
   onSelectMany?: (picks: ExercisePick[]) => void
+  // With it, a search that finds nothing offers to create the typed name as an own exercise.
+  onCreate?: (input: UserExerciseInput) => Promise<Exercise>
 }
 
 function ResultRow({ exercise, onSelect, picked }: { exercise: SearchResult; onSelect: Props['onSelect']; picked?: boolean }) {
@@ -56,7 +61,7 @@ function ResultRow({ exercise, onSelect, picked }: { exercise: SearchResult; onS
   )
 }
 
-function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Omit<Props, 'open'>) {
+function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Omit<Props, 'open'>) {
   const [picks, setPicks] = useState<ExercisePick[]>([])
   // Reopened during its exit animation the sheet keeps its state, so picks must not outlive a close.
   const onClose = () => {
@@ -69,6 +74,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExe
   const picked = (exercise: SearchResult) => onSelectMany ? picks.some((pick) => pick.exerciseId === exercise.id && pick.source === exercise.source) : undefined
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category | 'all'>(initialCategory)
+  const [creating, setCreating] = useState<string | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // On a phone the keyboard would cover the list before anything is chosen.
@@ -94,6 +100,25 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExe
     const exercise = (ref.exerciseSource === 'user' ? userExercises : exerciseDb).find(({ id }) => id === ref.exerciseId)
     return exercise ? [{ ...exercise, source: ref.exerciseSource }] : []
   })
+
+  const typed = query.trim()
+  // The form takes the picker's place; a new exercise comes back chosen (ticked when choosing several).
+  if (creating !== null && onCreate) {
+    return createPortal(
+      <CreateExerciseForm
+        mode="create"
+        initialValue={{ name: creating, category: category === 'all' ? 'chest' : category, equipment: 'barbell', muscles: [] }}
+        onSubmit={async (input) => {
+          const created = await onCreate(input)
+          setCreating(null)
+          if (!onSelectMany) selectOne(created.id, created.name, 'user')
+          else if (!picks.some((pick) => pick.exerciseId === created.id && pick.source === 'user')) onSelect(created.id, created.name, 'user')
+        }}
+        onClose={() => setCreating(null)}
+      />,
+      document.body,
+    )
+  }
 
   return (
     <BottomSheet title={title} tall onClose={onClose} initialFocusRef={touch ? undefined : searchInputRef}>
@@ -174,10 +199,17 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onClose: close, userExe
             ))}
           </>
         ) : userExercisesState.status === 'success' ? (
-          <div className="exercise-picker-empty">
-            <strong>No results</strong>
-            <p>{category === 'all' ? 'Try a shorter name, like “curl”, or clear the search.' : 'Change your search or choose All.'}</p>
-          </div>
+          onCreate && typed.length >= 2 ? (
+            <button type="button" className="exercise-picker-create" onClick={() => setCreating(typed)}>
+              <Plus size={16} aria-hidden="true" />
+              <span>Create “{typed}”</span>
+            </button>
+          ) : (
+            <div className="exercise-picker-empty">
+              <strong>No results</strong>
+              <p>{category === 'all' ? 'Try a shorter name, like “curl”, or clear the search.' : 'Change your search or choose All.'}</p>
+            </div>
+          )
         ) : null}
       </div>
       {onSelectMany && picks.length > 0 && (

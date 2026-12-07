@@ -14,3 +14,9 @@ export function newPlanDayId(): string {
 export function planDayIndex(plan: { days: { id?: unknown }[] }, dayId: string | null | undefined): number {
   return dayId ? plan.days.findIndex((day, index) => planDayId(day, index) === dayId) : -1
 }
+
+// A one-day plan shows one name, the plan's; the day keeps its own name in the plan.
+export function planDayName(plan: { name: string; days: { name: string }[] }, index: number): string {
+  const day = plan.days[index]
+  return plan.days.length === 1 || !day?.name?.trim() ? plan.name.trim() : day.name.trim()
+}

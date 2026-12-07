@@ -1,5 +1,7 @@
 import type { StepSession } from '../../src/shared/workoutMoments'
 import type { LaunchAttempt } from './launchJournal'
+import { parseActivePlan, type ActivePlan } from '../../src/shared/activePlan'
+import { activateCreatedPlan } from './activePlanStore'
 import { ReplacementRejectedError } from './workoutLaunchController'
 import { getApp, getApps, initializeApp, type FirebaseApp } from '@react-native-firebase/app'
 import {
@@ -25,6 +27,8 @@ import {
   onSnapshot,
   runTransaction,
   setDoc,
+  updateDoc,
+  deleteField,
   type QuerySnapshot,
 } from '@react-native-firebase/firestore'
 import Constants from 'expo-constants'
@@ -280,6 +284,13 @@ export async function saveProfile(uid: string, input: ProfileFields): Promise<vo
   }, { maxAttempts: 1 })
 }
 
+// A preference, not session data: queued while offline and not awaited by the screen.
+export async function saveActivePlan(uid: string, activePlan: ActivePlan | null): Promise<void> {
+  const { auth, firestore } = await getServices()
+  if (auth.currentUser?.uid !== uid) throw new Error('The signed-in account changed.')
+  await updateDoc(doc(firestore, 'users', uid), { activePlan: activePlan ?? deleteField() })
+}
+
 export async function createProfile(uid: string, input: ProfileFields): Promise<Units> {
   const { auth, firestore } = await getServices()
   const reference = doc(firestore, 'users', uid)
@@ -399,7 +410,14 @@ export async function savePlan(uid: string, request: PlanSaveRequest): Promise<W
     if (!result || typeof result !== 'object') throw new Error('Invalid save response.')
     if (!('template' in result) || !result.template || typeof result.template !== 'object'
       || !('id' in result.template) || typeof result.template.id !== 'string') throw new Error('Invalid save response.')
-    return parseTemplate(result.template.id, uid, result.template)
+    const template = parseTemplate(result.template.id, uid, result.template)
+    // Published before this returns, so Train shows the new plan without waiting for the write.
+    if (!request.id) void activateCreatedPlan(uid, template.id, {
+      save: (plan) => saveActivePlan(uid, plan),
+      readStored: async () => parseActivePlan((await getDocFromServer(doc((await getServices()).firestore, 'users', uid))).data()?.activePlan),
+      now: Date.now,
+    }).catch(() => undefined)
+    return template
   } finally { clearTimeout(timeout); forgetReads() }
 }
 

@@ -175,11 +175,15 @@ describe('TemplatesPage launch actions', () => {
       name: /Start day Day A2? from template Plan A/,
     })).toHaveLength(2)
     expect(within(cardFor('Plan B')).queryByRole('button', {
-      name: 'Start day Day B from template Plan B',
+      name: 'Start Plan B',
     })).not.toBeInTheDocument()
     expect(within(cardFor('Plan B')).getByText('No exercises')).toBeInTheDocument()
+    // A one-day plan shows only its plan name, and its row alone counts the exercises.
+    expect(within(cardFor('Plan B')).queryByText('Day B')).not.toBeInTheDocument()
+    expect(within(cardFor('Plan B')).queryByText(/^1 day ·/)).not.toBeInTheDocument()
+    expect(within(planACard).getByText(/^2 days ·/)).toBeInTheDocument()
     expect(within(cardFor('Plan B')).getByRole('button', {
-      name: 'Edit Plan B to add exercises to Day B',
+      name: 'Edit Plan B to add exercises',
     })).toBeInTheDocument()
     expect(within(planACard).queryByRole('button', { name: 'Start plan Plan A' }))
       .not.toBeInTheDocument()

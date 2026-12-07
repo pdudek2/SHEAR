@@ -32,8 +32,9 @@ export function RoughDay({ state, controller, rough, onEase }: { state: Readines
 }
 
 // Today's time choice, its line and the switches, in the page above the plan: what Start launches, before it is pressed.
-export function TrainTime({ today, plannedSets, budgetMin, straight, fullSets, onBudget, onStraight, onFullSets }: {
-  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; straight: boolean; fullSets: boolean
+// `canMerge`: grouping into supersets would change today's version, whether or not it fits without it.
+export function TrainTime({ today, plannedSets, budgetMin, straight, canMerge, fullSets, onBudget, onStraight, onFullSets }: {
+  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; straight: boolean; canMerge: boolean; fullSets: boolean
   onBudget: (budgetMin: number | null) => void; onStraight: (straight: boolean) => void; onFullSets: (fullSets: boolean) => void
 }) {
   const approx = today.calibration.source === 'none' ? '~' : ''
@@ -41,7 +42,6 @@ export function TrainTime({ today, plannedSets, budgetMin, straight, fullSets, o
   const usual = minutes(compression.fullEstimateSec)
   const shorter = TIME_BUDGETS.filter((budget) => budget < usual)
   const kept = compression.sets.reduce((sum, sets) => sum + sets, 0)
-  const grouped = compression.blocks.some((block) => block.group && block.items.filter((item) => item.sets > 0).length > 1)
   return <>
     {today.breakDays !== null && <Text style={styles.todayLine}>{today.breakDays} days since your last workout{fullSets ? '' : ' · fewer sets today'}</Text>}
     {(shorter.length > 0 || budgetMin !== null) && <View accessibilityRole="radiogroup" accessibilityLabel="Time today" style={styles.time}>
@@ -60,9 +60,9 @@ export function TrainTime({ today, plannedSets, budgetMin, straight, fullSets, o
       <Text style={styles.switchText}>Full sets</Text>
       <View style={[styles.track, fullSets && styles.trackOn]}><View style={[styles.thumb, fullSets && styles.thumbOn]} /></View>
     </Pressable>}
-    {budgetMin !== null && compression.fits && (grouped || straight) && <Pressable accessibilityRole="switch" accessibilityState={{ checked: straight }} accessibilityLabel="Without supersets" onPress={() => onStraight(!straight)} style={styles.switchRow}>
-      <Text style={styles.switchText}>Without supersets</Text>
-      <View style={[styles.track, straight && styles.trackOn]}><View style={[styles.thumb, straight && styles.thumbOn]} /></View>
+    {budgetMin !== null && canMerge && <Pressable accessibilityRole="switch" accessibilityState={{ checked: !straight }} accessibilityLabel="Supersets" onPress={() => onStraight(!straight)} style={styles.switchRow}>
+      <Text style={styles.switchText}>Supersets</Text>
+      <View style={[styles.track, !straight && styles.trackOn]}><View style={[styles.thumb, !straight && styles.thumbOn]} /></View>
     </Pressable>}
   </>
 }

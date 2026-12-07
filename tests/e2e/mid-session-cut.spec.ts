@@ -51,6 +51,9 @@ test.describe('Short on time mid-session', () => {
     const { app, db, uid, sheet } = await openSheet(page, request)
     try {
       await sheet.getByRole('radio', { name: '15 min' }).click()
+      // Shortening keeps exercises apart unless supersets are switched on.
+      await expect(sheet.getByRole('group', { name: 'Circuit, 3 rounds' })).toHaveCount(0)
+      await sheet.getByRole('switch', { name: 'Supersets' }).click()
       await expect(sheet.getByText(/9 of 12 sets left · Same weights/)).toBeVisible()
       await expect(sheet.getByRole('group', { name: 'Circuit, 3 rounds' })).toBeVisible()
       await expect(sheet.getByText('Skipped today')).toBeVisible()

@@ -8,10 +8,11 @@ import {
   where,
 } from 'firebase/firestore'
 import type { ActiveWorkout, ExerciseSource } from '../store/workoutStore'
+import { useProfileStore } from '../store/profileStore'
 import { db } from './firebase'
 import { callAuthedApi } from './authedApi'
 import { templateFingerprint, type EditableTemplate } from '../shared/templateFingerprint'
-import { planDayId } from '../shared/planDay'
+import { planDayId, planDayName } from '../shared/planDay'
 import { createSessionId } from './sessionIdentity'
 import { templateStartWeight } from '../shared/workoutDisplay'
 import { confirmedQuery } from './confirmedQuery'
@@ -83,7 +84,9 @@ export async function getTemplate(id: string): Promise<(WorkoutTemplate & { edit
 
 // A retried save reuses its operationId, so a lost response cannot create the plan twice.
 export async function createTemplate(uid: string, input: TemplateInput, operationId?: string): Promise<WorkoutTemplate> {
-  return saveTemplate(input, undefined, uid, operationId ? { operationId } : undefined)
+  const template = await saveTemplate(input, undefined, uid, operationId ? { operationId } : undefined)
+  useProfileStore.getState().activateCreatedPlan(uid, template.id)
+  return template
 }
 
 // With a guard the server refuses the edit when the plan changed since it was loaded, instead of overwriting it.
@@ -113,9 +116,7 @@ export function buildActiveWorkoutFromTemplate(
 ): ActiveWorkout {
   const resolvedIndex = template.days[dayIndex] ? dayIndex : 0
   const day = template.days[resolvedIndex]
-  const label = day?.name?.trim()
-    ? day.name.trim()
-    : template.name.trim()
+  const label = planDayName(template, resolvedIndex)
 
   return {
     sessionId: createSessionId(),

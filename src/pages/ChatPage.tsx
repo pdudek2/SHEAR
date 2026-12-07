@@ -1093,7 +1093,7 @@ export default function ChatPage() {
                       unavailableSources={planUnavailableSources}
                     />
 
-                    <div className="coach-chip-row mt-5" role="group" aria-label="Plan preview day">
+                    {planPreview.days.length > 1 && <div className="coach-chip-row mt-5" role="group" aria-label="Plan preview day">
                       {planPreview.days.map((day, index) => (
                         <button
                           key={`${day.name}-${index}`}
@@ -1105,20 +1105,20 @@ export default function ChatPage() {
                           {day.name}
                         </button>
                       ))}
-                    </div>
+                    </div>}
 
                     {previewDay && (
                       <div className="coach-preview-day">
                         <div className="flex items-center justify-between gap-3 border-b px-4 py-4" style={{ borderColor: 'var(--border)' }}>
                           <div>
-                            <p className="text-sm font-semibold text-white">{previewDay.name}</p>
+                            {planPreview.days.length > 1 && <p className="text-sm font-semibold text-white">{previewDay.name}</p>}
                             <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
                               Exercises in this session: {previewDay.exercises.length}
                             </p>
                           </div>
-                          <div className="coach-preview-sequence">
+                          {planPreview.days.length > 1 && <div className="coach-preview-sequence">
                             Day {selectedPreviewDay + 1}
-                          </div>
+                          </div>}
                         </div>
 
                         <div className="px-4 py-3">

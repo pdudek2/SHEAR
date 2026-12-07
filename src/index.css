@@ -4212,6 +4212,11 @@ button.progress-exercise-row:hover .progress-exercise-name {
   border-top: 1px solid rgba(244, 238, 232, 0.1);
 }
 
+/* A one-day plan has no day name above the list; the editor's own top border already separates it. */
+.template-day-editor > .template-exercise-list:first-child {
+  border-top: 0;
+}
+
 .template-name-panel .planner-kicker,
 .template-day-editor-head .planner-kicker {
   font-size: 0.75rem;
@@ -9241,6 +9246,39 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
 .exercise-picker-empty p {
   color: var(--muted);
   font-size: 0.82rem;
+}
+
+.exercise-picker-create {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  padding: 0 0.875rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-strong);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.exercise-picker-create:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.exercise-picker-create svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.exercise-picker-create span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bottom-sheet-grab {

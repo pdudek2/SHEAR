@@ -58,7 +58,7 @@ describe('atomic active-session replacement', () => {
   it('rejects reuse of a receipt with a changed payload', async () => {
     await replace(); request.candidate.label = 'Changed request'
     await expect(replace()).rejects.toMatchObject({ status: 409 })
-    expect((await active().get()).data()?.label).toBe('Pull')
+    expect((await active().get()).data()?.label).toBe('Replacement plan')
   })
   it('serializes concurrent replacement requests to one winner', async () => {
     const other = structuredClone(request); other.candidate.sessionId = `other-${nextId}`

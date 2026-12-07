@@ -9,6 +9,8 @@ import type { RecentExercisePick } from '../../src/shared/recentExercises'
 import type { ExerciseRef } from '../../src/shared/exerciseMatch'
 import { togglePick, type ExercisePick } from '../../src/shared/exercisePicks'
 import { BottomSheet } from './BottomSheet'
+import ExerciseForm from './ExerciseForm'
+import { Icon } from './icons'
 import { KeyboardLift } from './KeyboardLift'
 import type { ExerciseSource } from './session'
 import type { ExerciseMetadata, ReadState } from './scopedRead'
@@ -21,7 +23,7 @@ const PICKER_CATEGORIES: { value: Category | 'all'; label: string }[] = [
 
 type PickerResult = { id: string; name: string; category: string; equipment: string; source: ExerciseSource }
 
-export default function ExercisePicker({ userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory, onRetryUserExercises, onSelect, onClose }: {
+export default function ExercisePicker({ userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory, onRetryUserExercises, onSelect, onClose, createFor }: {
   userExercises: ReadState<ExerciseMetadata[]>
   recent?: RecentExercisePick[]
   // Closest matches for a pasted line, listed first.
@@ -33,11 +35,15 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
   // With it, taps tick exercises and one button adds them all, in tap order.
   onSelectMany?: (picks: ExercisePick[]) => void
   onClose: () => void
+  // The signed-in uid: a search that finds nothing then offers to create the typed name as an own exercise.
+  createFor?: string
 }) {
   const insets = useSafeAreaInsets()
   const [picks, setPicks] = useState<ExercisePick[]>([])
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category | 'all'>(PICKER_CATEGORIES.find(({ value }) => value === initialCategory)?.value ?? 'all')
+  const [creating, setCreating] = useState<string | null>(null)
+  const typed = query.trim()
   const list = useRef<FlatList<PickerResult>>(null)
   const filtered = query.trim() !== '' || category !== 'all'
   // Matches web ordering: the user's own exercises first, then the shared library.
@@ -103,10 +109,15 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
           {recentRows.map(row)}
           {results.length > 0 && <Text accessibilityRole="header" style={styles.pickerGroup}>{filtered ? `${results.length} found` : 'All exercises'}</Text>}
         </>}
-        ListEmptyComponent={userExercises.status === 'ready' ? <View style={styles.pickerEmpty}>
-          <Text style={styles.pickerEmptyTitle}>No results</Text>
-          <Text style={styles.pickerEmptyCopy}>{category === 'all' ? 'Try a shorter name, like “curl”, or clear the search.' : 'Change your search or choose All.'}</Text>
-        </View> : null}
+        ListEmptyComponent={userExercises.status !== 'ready' ? null : createFor && typed.length >= 2
+          ? <Pressable accessibilityRole="button" onPress={() => setCreating(typed)} style={({ pressed }) => [styles.pickerCreate, pressed && styles.pickerPressed]}>
+            <Icon name="plus" size={16} color={colors.muted} />
+            <Text numberOfLines={1} style={styles.pickerCreateText}>Create “{typed}”</Text>
+          </Pressable>
+          : <View style={styles.pickerEmpty}>
+            <Text style={styles.pickerEmptyTitle}>No results</Text>
+            <Text style={styles.pickerEmptyCopy}>{category === 'all' ? 'Try a shorter name, like “curl”, or clear the search.' : 'Change your search or choose All.'}</Text>
+          </View>}
         renderItem={({ item }) => row(item)}
         extraData={picks}
       />
@@ -115,6 +126,14 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
           <Text style={styles.pickerAddText}>Add {picks.length} {picks.length === 1 ? 'exercise' : 'exercises'}</Text>
         </Pressable>
       </KeyboardLift>}
+      {/* The form opens over the search; a new exercise comes back chosen (ticked when choosing several). */}
+      {createFor && creating !== null && <ExerciseForm uid={createFor} exercise={null} initialName={creating} initialCategory={category === 'all' ? undefined : category} onClose={() => setCreating(null)} onSaved={(created) => {
+        setCreating(null)
+        onRetryUserExercises()
+        if (!created) return
+        if (!onSelectMany) close(() => onSelect(created.id, created.name, 'user'))
+        else setPicks((current) => current.some((pick) => pick.exerciseId === created.id && pick.source === 'user') ? current : togglePick(current, { exerciseId: created.id, name: created.name, source: 'user' }))
+      }} />}
     </>
   }}</BottomSheet>
 }
@@ -145,6 +164,8 @@ const styles = StyleSheet.create({
   pickerAdd: { alignItems: 'center', backgroundColor: colors.primaryStart, borderRadius: 15, justifyContent: 'center', marginTop: 10, minHeight: 50 },
   pickerAddText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
   pickerEmpty: { alignItems: 'center', gap: 5.6, justifyContent: 'center', minHeight: 208 },
+  pickerCreate: { alignItems: 'center', backgroundColor: colors.surfaceRaised, borderRadius: 12, flexDirection: 'row', gap: 8, marginTop: 8, minHeight: 48, paddingHorizontal: 14 },
+  pickerCreateText: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15 },
   pickerEmptyTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 16 },
   pickerEmptyCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13.12, textAlign: 'center' },
 })

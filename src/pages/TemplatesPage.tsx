@@ -294,9 +294,11 @@ export default function TemplatesPage() {
                       <h2>
                         {template.name}
                       </h2>
-                      <p>
-                        {template.days.length} {pluralize(template.days.length, 'day', 'days')} · {countPlanExercises(template)} {pluralize(countPlanExercises(template), 'exercise', 'exercises')}
-                      </p>
+                      {!singleDay && (
+                        <p>
+                          {template.days.length} {pluralize(template.days.length, 'day', 'days')} · {countPlanExercises(template)} {pluralize(countPlanExercises(template), 'exercise', 'exercises')}
+                        </p>
+                      )}
                     </div>
 
                     <div className="planner-template-actions">
@@ -375,6 +377,8 @@ export default function TemplatesPage() {
                         {template.days.map((day, dayIndex) => {
                           const launchable = day.exercises.length > 0
                           const requestKey = `templates:${template.id}:detail:${dayIndex}`
+                          // A one-day plan has one name, the plan's.
+                          const single = template.days.length === 1
                           return (
                           <motion.div
                             key={`${template.id}-${dayIndex}`}
@@ -385,10 +389,10 @@ export default function TemplatesPage() {
                               <button
                                 type="button"
                                 className="planner-day-open"
-                                aria-label={`Open ${day.name} in ${template.name}`}
+                                aria-label={single ? `Open ${template.name}` : `Open ${day.name} in ${template.name}`}
                                 onClick={() => navigate(`/templates/${template.id}/edit`)}
                               >
-                                <strong className="planner-day-row-title">{day.name}</strong>
+                                {!single && <strong className="planner-day-row-title">{day.name}</strong>}
                                 <small>
                                   {launchable
                                     ? `${day.exercises.length} ${day.exercises.length === 1 ? 'exercise' : 'exercises'}`
@@ -399,7 +403,7 @@ export default function TemplatesPage() {
                               {launchable ? (
                                 <button
                                   type="button"
-                                  aria-label={`Start day ${day.name} from template ${template.name}`}
+                                  aria-label={single ? `Start ${template.name}` : `Start day ${day.name} from template ${template.name}`}
                                   aria-describedby={feedbackDescription}
                                   aria-busy={isLaunchingControl(requestKey) || undefined}
                                   onClick={() => void requestTemplateLaunch(template, dayIndex, requestKey)}
@@ -411,7 +415,7 @@ export default function TemplatesPage() {
                               ) : (
                                 <button
                                   type="button"
-                                  aria-label={`Edit ${template.name} to add exercises to ${day.name}`}
+                                  aria-label={single ? `Edit ${template.name} to add exercises` : `Edit ${template.name} to add exercises to ${day.name}`}
                                   className="planner-day-edit"
                                   onClick={() => navigate(`/templates/${template.id}/edit`)}
                                 >

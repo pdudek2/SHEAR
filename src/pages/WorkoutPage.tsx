@@ -6,6 +6,7 @@ import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, Trash
 import { toast } from 'sonner'
 import { useWorkoutStore, type WorkoutExercise } from '../store/workoutStore'
 import { useAuthStore } from '../store/authStore'
+import { createUserExercise, type UserExerciseInput } from '../lib/userExercisesService'
 import { useProfileStore } from '../store/profileStore'
 import { pluralize } from '../lib/pluralize'
 import { getRecentWorkouts } from '../lib/workoutService'
@@ -280,7 +281,16 @@ export default function WorkoutPage() {
     state: userExercisesState,
     exercises: userExercises,
     retry: retryUserExercises,
+    updateExercises,
   } = useUserExercises(user?.uid ?? null)
+  async function createExercise(input: UserExerciseInput) {
+    const operationUid = user?.uid
+    if (!operationUid) throw new Error('Sign in again to add the exercise.')
+    const created = await createUserExercise(operationUid, input)
+    if (useAuthStore.getState().user?.uid !== operationUid) throw new Error('Sign in again to add the exercise.')
+    updateExercises(operationUid, (current) => [created, ...current])
+    return created
+  }
   const loadedUserExercises = userExercisesState.status === 'success' ? userExercisesState.data : null
   useEffect(() => {
     if (loadedUserExercises) useWorkoutStore.getState().setExerciseMeta(new Map(loadedUserExercises.map((entry) => [`user:${entry.id}`, entry])))
@@ -1407,6 +1417,7 @@ export default function WorkoutPage() {
         onClose={() => setShowPicker(false)}
         userExercisesState={userExercisesState}
         onRetryUserExercises={retryUserExercises}
+        onCreate={createExercise}
       />
 
       <ExercisePicker
@@ -1420,6 +1431,7 @@ export default function WorkoutPage() {
         onClose={() => setReplacingClientId(null)}
         userExercisesState={userExercisesState}
         onRetryUserExercises={retryUserExercises}
+        onCreate={createExercise}
       />
 
       <AnimatePresence>

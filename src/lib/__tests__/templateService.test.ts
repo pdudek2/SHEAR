@@ -15,7 +15,8 @@ vi.mock('firebase/firestore', () => ({
   getDoc: vi.fn(),
   getDocs: vi.fn(),
   query: vi.fn(),
-  updateDoc: vi.fn(),
+  updateDoc: vi.fn(async () => undefined),
+  deleteField: vi.fn(),
   where: vi.fn(),
 }))
 
@@ -28,6 +29,8 @@ import {
   type WorkoutTemplate,
 } from '../templateService'
 import { templateFingerprint, type EditableTemplate } from '../../shared/templateFingerprint'
+import { useProfileStore } from '../../store/profileStore'
+import { updateDoc } from 'firebase/firestore'
 
 function template(overrides: Partial<WorkoutTemplate> = {}): WorkoutTemplate {
   return {
@@ -162,6 +165,24 @@ describe('template saves', () => {
       headers: expect.objectContaining({ Authorization: 'Bearer id-token' }),
       body: JSON.stringify(input),
     }))
+  })
+
+  it('makes every confirmed new plan the active one, never one whose save was not confirmed', async () => {
+    useProfileStore.setState({ profileUid: 'user-1', status: 'ready', profile: { displayName: 'P', weeklyGoal: 3, primaryGoal: 'strength', units: 'kg', createdAt: 1 } })
+    vi.mocked(updateDoc).mockClear()
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('answer lost'))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ template: template({ id: 'first' }) }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ template: template({ id: 'second' }) }) })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(createTemplate('user-1', { name: 'Plan', days: template().days })).rejects.toThrow()
+    expect(useProfileStore.getState().profile?.activePlan).toBeUndefined()
+    await createTemplate('user-1', { name: 'Plan', days: template().days })
+    await createTemplate('user-1', { name: 'Plan', days: template().days })
+
+    expect(useProfileStore.getState().profile?.activePlan).toMatchObject({ templateId: 'second', dayId: null })
+    expect(vi.mocked(updateDoc).mock.calls.map((call) => (call[1] as unknown as { activePlan: { templateId: string } }).activePlan.templateId)).toEqual(['first', 'second'])
   })
 
   it('updates through the endpoint with the template id', async () => {

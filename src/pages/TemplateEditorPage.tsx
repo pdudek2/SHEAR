@@ -362,6 +362,15 @@ export default function TemplateEditorPage() {
     resolveRow(target.dayIndex, target.rowId, created.id, created.name, 'user')
   }
 
+  async function createFromPicker(input: UserExerciseInput) {
+    const operationUid = user?.uid
+    if (!operationUid) throw new Error('Sign in again to add the exercise.')
+    const created = await createUserExercise(operationUid, input)
+    if (useAuthStore.getState().user?.uid !== operationUid) throw new Error('Sign in again to add the exercise.')
+    updateExercises(operationUid, (current) => [created, ...current])
+    return created
+  }
+
   function updateExercise(dayIndex: number, exerciseIndex: number, updater: (exercise: DraftExercise) => DraftExercise) {
     setDays((prev) => prev.map((day, index) => {
       if (index !== dayIndex) return day
@@ -516,7 +525,7 @@ export default function TemplateEditorPage() {
             )}
 
             <div className="template-day-selector">
-              <div
+              {days.length > 1 && <div
                 className="planner-template-days"
                 role="tablist"
                 aria-label="Plan days"
@@ -549,7 +558,7 @@ export default function TemplateEditorPage() {
                   </button>
                 )
                 })}
-              </div>
+              </div>}
 
               <motion.button
                 type="button"
@@ -566,11 +575,11 @@ export default function TemplateEditorPage() {
               <section
                 key={selectedDay._id}
                 id={`template-day-panel-${selectedDay._id}`}
-                role="tabpanel"
-                aria-labelledby={`template-day-tab-${selectedDay._id}`}
+                role={days.length > 1 ? 'tabpanel' : undefined}
+                aria-labelledby={days.length > 1 ? `template-day-tab-${selectedDay._id}` : undefined}
                 className="template-day-editor"
               >
-                <div className="template-day-editor-head">
+                {(days.length > 1 || selectedDay.name.trim().length > 80) && <div className="template-day-editor-head">
                   <div className="min-w-0 flex-1">
                     <label
                       htmlFor={`template-day-name-${selectedDay._id}`}
@@ -602,7 +611,7 @@ export default function TemplateEditorPage() {
                       Remove day
                     </button>
                   )}
-                </div>
+                </div>}
 
                 <div className="template-exercise-list">
                   {selectedDay.exercises.length > 0 && (
@@ -801,6 +810,7 @@ export default function TemplateEditorPage() {
         onClose={() => setPickerDayIndex(null)}
         onSelect={() => undefined}
         onSelectMany={(picks) => { if (pickerDayIndex !== null) addExercisesToDay(pickerDayIndex, picks) }}
+        onCreate={createFromPicker}
       />
 
       {leaveGuard.blocked && (

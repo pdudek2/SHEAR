@@ -5,9 +5,9 @@ import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import ReadinessWidget from '../components/ReadinessWidget'
 import { TodayExercises, TrainTime } from '../components/TrainToday'
-import { buildNextSessionRecommendation, todayLaunch, type TodayOptions } from '../shared/nextSessionRecommendation'
+import { buildNextSessionRecommendation, mergesSupersets, todayLaunch, type TodayOptions } from '../shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../shared/compressionRecord'
-import { planDayId as planDayIdOf } from '../shared/planDay'
+import { planDayId as planDayIdOf, planDayName } from '../shared/planDay'
 import { computeReadinessScore } from '../shared/readiness'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { recordPlanSkip } from '../lib/planSkipService'
@@ -48,7 +48,8 @@ import { latestRecord, recordLine } from '../shared/workoutMoments'
 import { templateStartWeight } from '../shared/workoutDisplay'
 import { loadTemplateExerciseHistory } from '../lib/templateLaunchService'
 import { WORKOUT_COVERS, workoutCover } from '../shared/workoutCover'
-import { WEEK_LABELS, addLocalDays, getGreeting, getWeekDates, nextPlanWorkout, weekdayLabel, workoutToday } from '../shared/week'
+import { WEEK_LABELS, addLocalDays, getGreeting, getWeekDates, weekdayLabel, workoutToday } from '../shared/week'
+import { activePlanDay, choiceStamp } from '../shared/activePlan'
 import PastePlanSheet from '../components/PastePlanSheet'
 import { useStarterPlan } from '../hooks/useStarterPlan'
 import { readLandingPlan } from '../lib/landingPlanStorage'
@@ -57,18 +58,15 @@ import { importPlanText } from '../shared/planImport'
 interface TemplatesResource {
   uid: string | null
   state: DataState<WorkoutTemplate[]>
+  // Read from the server in this visit, not the plans kept from the last one.
+  fresh?: boolean
+  // The profile's active-plan epoch when the read started; an older one may miss a plan that profile names.
+  epoch?: number
 }
 
 interface ReadinessResource {
   uid: string | null
   state: DataState<ReadinessEntry | null>
-}
-
-interface WorkoutSelectionResource {
-  uid: string | null
-  initialized: boolean
-  target: WorkoutSelectionKey | null
-  unavailable: boolean
 }
 
 function resolveWorkoutSelection(
@@ -181,7 +179,7 @@ export default function DashboardPage() {
   const { user } = useAuthStore()
   usePassiveActiveSessionSync(user?.uid)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
-  const { profile } = useProfileStore()
+  const { profile, setActivePlan, refreshActivePlan, activePlanEpoch } = useProfileStore()
   const units = profile?.units ?? 'kg'
   const storeActive = useWorkoutStore((state) => state.active)
   const navigate = useNavigate()
@@ -206,20 +204,18 @@ export default function DashboardPage() {
     uid: user?.uid ?? null,
     state: cachedPlans ? { status: 'success', data: cachedPlans.templates } : { status: 'loading' },
   })
-  const [workoutSelection, setWorkoutSelection] = useState<WorkoutSelectionResource>({
-    uid: cachedPlans?.uid ?? null,
-    initialized: false,
-    target: cachedPlans ? nextPlanWorkout(cachedPlans.templates, ownsSnapshot ? snapshotWorkouts : []) : null,
-    unavailable: false,
-  })
+  // Set when a start finds the day changed; Train then waits for another choice.
+  const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
   const [workoutPickerOpen, setWorkoutPickerOpen] = useState(false)
-  const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, budgetMin: null, straight: false, fullSets: false, proposals: [] })
+  const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, budgetMin: null, straight: true, fullSets: false, proposals: [] })
   const [skipping, setSkipping] = useState(false)
   const [pasting, setPasting] = useState(false)
   const starter = useStarterPlan(() => handleRetryTemplates())
   const { exercises: userExerciseList } = useUserExercises(user?.uid ?? null)
   const [workoutPicked, setWorkoutPicked] = useState(false)
-  const workoutPickedRef = useRef(false)
+  const [profileCheckedUid, setProfileCheckedUid] = useState<string | null>(null)
+  const [freshWorkoutsUid, setFreshWorkoutsUid] = useState<string | null>(null)
+  const attemptedPlanRef = useRef(new Set<string>())
   const {
     pendingLaunch,
     launchOperation,
@@ -229,16 +225,10 @@ export default function DashboardPage() {
     cancelTemplateLaunch,
     retryTemplateLaunch,
     dismissTemplateLaunchError,
-  } = useTemplateWorkoutLaunch(user?.uid, (target, currentTemplates) => {
+  } = useTemplateWorkoutLaunch(user?.uid, (_target, currentTemplates) => {
     if (!user) return
-    setWorkoutSelection((current) => (
-      current.uid === user.uid
-        && current.target?.templateId === target.template.id
-        && current.target.dayIndex === target.dayIndex
-        ? { ...current, target: null, unavailable: true }
-        : current
-    ))
-    setTemplatesResource({ uid: user.uid, state: { status: 'success', data: currentTemplates } })
+    setUnavailableUid(user.uid)
+    setTemplatesResource({ uid: user.uid, state: { status: 'success', data: currentTemplates }, fresh: true, epoch: useProfileStore.getState().activePlanEpoch })
   })
   // A started plan stays on screen as it was until the session page takes over.
   const active = launchOperation?.status === 'pending' ? null : storeActive
@@ -276,30 +266,17 @@ export default function DashboardPage() {
       && useAuthStore.getState().user?.uid === uid
   }, [])
 
-  const loadTemplates = useCallback((uid: string) => {
-    if (inFlightTemplatesUserRef.current === uid) return
+  const loadTemplates = useCallback((uid: string, supersede = false) => {
+    if (!supersede && inFlightTemplatesUserRef.current === uid) return
     const requestId = ++templatesRequestRef.current
     inFlightTemplatesUserRef.current = uid
+    const epoch = useProfileStore.getState().activePlanEpoch
 
     getTemplates(uid)
       .then((data) => {
         if (!templatesMountedRef.current || requestId !== templatesRequestRef.current) return
-        setTemplatesResource({ uid, state: { status: 'success', data } })
+        setTemplatesResource({ uid, state: { status: 'success', data }, fresh: true, epoch })
         useDashboardStore.getState().setPlans(uid, data)
-        setWorkoutSelection((current) => {
-          if (current.uid !== uid || !current.initialized) {
-            return {
-              uid,
-              initialized: true,
-              target: nextPlanWorkout(data, workoutsRef.current),
-              unavailable: false,
-            }
-          }
-          // A first plan added on Train (the starter plan) becomes today's workout.
-          if (!current.target) return current.unavailable ? current : { ...current, target: nextPlanWorkout(data, workoutsRef.current) }
-          if (resolveWorkoutSelection(data, current.target)) return current
-          return { ...current, target: null, unavailable: true }
-        })
       })
       .catch((error: unknown) => {
         if (!templatesMountedRef.current || requestId !== templatesRequestRef.current) return
@@ -346,13 +323,6 @@ export default function DashboardPage() {
       streak: calcStreak(all),
     })) {
       workoutsRef.current = all
-      // The queue moves on once the finished workout is in; a day the user picked stays.
-      const plans = useDashboardStore.getState().plans
-      if (plans?.uid === uid && !workoutPickedRef.current) {
-        setWorkoutSelection((current) => (current.uid === uid && current.initialized && !current.unavailable
-          ? { ...current, target: nextPlanWorkout(plans.templates, all) }
-          : current))
-      }
     }
     return all
   }, [captureDashboardScope, setSnapshot])
@@ -380,7 +350,10 @@ export default function DashboardPage() {
     setDashboardError(false)
     try {
       const all = await refreshDashboardSnapshot(uid)
-      if (all && isCurrent()) void retryPendingProjections(uid, all)
+      if (all && isCurrent()) {
+        setFreshWorkoutsUid(uid)
+        void retryPendingProjections(uid, all)
+      }
     } catch (error) {
       if (!isCurrent()) return
       console.error('[DashboardPage] getRecentWorkouts failed', error)
@@ -414,6 +387,39 @@ export default function DashboardPage() {
       templatesMountedRef.current = false
     }
   }, [loadTemplates, user])
+
+  // Another device may have chosen a day or made a plan since the profile was loaded: read once per visit. Train shows the
+  // loaded profile meanwhile; only the background save waits for it.
+  useEffect(() => {
+    if (!user) return
+    const uid = user.uid
+    void refreshActivePlan(uid).then(() => setProfileCheckedUid(uid))
+  }, [user, refreshActivePlan])
+  const profileChecked = !!user && profileCheckedUid === user.uid
+
+  // Saves the plan Train settles on (repaired from a start, first visit, a deleted plan or day) only from this visit's
+  // profile, workouts and plans read after the active plan became known, once per value.
+  const freshPlans = templatesResource.uid === user?.uid && templatesResource.fresh && templatesResource.state.status === 'success'
+    && templatesResource.epoch === activePlanEpoch
+    ? templatesResource.state.data
+    : null
+  const stalePlans = templatesResource.uid === user?.uid && templatesResource.fresh && templatesResource.state.status === 'success'
+    && templatesResource.epoch !== activePlanEpoch
+  // Last visit's plans can predate a plan made on another device; this visit's read decides the day then.
+  const cachedPlansLack = templatesResource.uid === user?.uid && !templatesResource.fresh && templatesResource.state.status === 'success'
+    && !!profile?.activePlan && !templatesResource.state.data.some((template) => template.id === profile.activePlan?.templateId)
+  const plansPending = stalePlans || cachedPlansLack
+  useEffect(() => {
+    if (user && stalePlans) loadTemplates(user.uid, true)
+  }, [user, stalePlans, activePlanEpoch, loadTemplates])
+  useEffect(() => {
+    if (!user || !profile || !freshPlans || !dashboardReady || !profileChecked || freshWorkoutsUid !== user.uid) return
+    const { next, changed } = activePlanDay(freshPlans, snapshotWorkouts, profile.activePlan ?? null, profile.createdAt)
+    const key = JSON.stringify([user.uid, next])
+    if (!changed || attemptedPlanRef.current.has(key)) return
+    attemptedPlanRef.current.add(key)
+    setActivePlan(user.uid, next)
+  }, [user, profile, freshPlans, dashboardReady, profileChecked, freshWorkoutsUid, snapshotWorkouts, setActivePlan])
 
   const hasActiveSession = active !== null
   const handleReadinessStateChange = useCallback((state: DataState<ReadinessEntry | null>) => {
@@ -472,15 +478,18 @@ export default function DashboardPage() {
   const noPlans = templatesState.status === 'success' && templates.length === 0
   // shortcut: matches the catalogue only, since an account without plans rarely has its own exercises yet
   const landingPlan = noPlans ? importPlanText(readLandingPlan() ?? '', [], units) : null
-  const plansLoading = templatesState.status === 'loading' && !hasActiveSession
-  const selectedWorkout = workoutSelection.uid === user?.uid
-    ? resolveWorkoutSelection(templates, workoutSelection.target)
+  const plansLoading = (templatesState.status === 'loading' || plansPending) && !hasActiveSession
+  const unavailable = unavailableUid !== null && unavailableUid === user?.uid
+  const selectionTarget = templatesState.status === 'success' && !plansPending && !unavailable
+    ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
     : null
+  const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)
   const quickTemplate = selectedWorkout?.template ?? null
   const quickTemplateDayIndex = selectedWorkout?.dayIndex ?? -1
   const quickTemplateDay = quickTemplateDayIndex >= 0
     ? quickTemplate?.days[quickTemplateDayIndex] ?? null
     : null
+  const quickTemplateDayName = quickTemplate && quickTemplateDay ? planDayName(quickTemplate, quickTemplateDayIndex) : null
   const quickTemplateRequestKey = quickTemplate
     ? `dashboard:${quickTemplate.id}:selection:${quickTemplateDayIndex}`
     : null
@@ -497,7 +506,7 @@ export default function DashboardPage() {
       : { status: 'loading' }
   const quickTemplateHasExercises = Boolean(quickTemplateDay)
   // The time chosen today belongs to the day on screen; another day starts from Usual.
-  const choice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, budgetMin: null, straight: false, fullSets: false, proposals: [] }
+  const choice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, budgetMin: null, straight: true, fullSets: false, proposals: [] }
   const userExerciseMeta = new Map(userExerciseList.map((exercise) => [`user:${exercise.id}`, exercise]))
   const todayOptions = (budgetMin: number | null, straight: boolean, fullSets: boolean): TodayOptions => ({
     budgetMin, straight, fullSets, userExercises: userExerciseMeta,
@@ -508,6 +517,7 @@ export default function DashboardPage() {
     ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
     : null
   const todayPlan = hasActiveSession ? null : planToday(choice.budgetMin, choice.straight, choice.fullSets)
+  const canMerge = !hasActiveSession && choice.budgetMin !== null && mergesSupersets(planToday(choice.budgetMin, false, choice.fullSets))
   const launchToday = todayLaunch(todayPlan, readinessEntry !== null, choice)
   function chooseTime(budgetMin: number | null, straight: boolean, fullSets = choice.fullSets) {
     const proposal = planToday(budgetMin, straight, fullSets)
@@ -519,8 +529,8 @@ export default function DashboardPage() {
     setSkipping(true)
     try {
       await recordPlanSkip(user.uid, quickTemplate.id, planDayIdOf(quickTemplateDay, quickTemplateDayIndex))
-      toast.success(`Skipped today. ${quickTemplateDay.name} stays next.`)
-      setTodayChoice({ key: quickTemplateRequestKey, budgetMin: null, straight: false, fullSets: false, proposals: [] })
+      toast.success(`Skipped today. ${quickTemplateDayName} stays next.`)
+      setTodayChoice({ key: quickTemplateRequestKey, budgetMin: null, straight: true, fullSets: false, proposals: [] })
     } catch {
       toast.error('Could not skip today. Try again.')
     } finally {
@@ -535,16 +545,16 @@ export default function DashboardPage() {
   }
 
   function chooseWorkout(selection: WorkoutSelectionKey) {
-    if (!user || !resolveWorkoutSelection(templates, selection)) return
+    const resolved = resolveWorkoutSelection(templates, selection)
+    if (!user || !resolved) return
     dismissTemplateLaunchError()
-    setWorkoutSelection({
-      uid: user.uid,
-      initialized: true,
-      target: selection,
-      unavailable: false,
+    setActivePlan(user.uid, {
+      templateId: resolved.template.id,
+      dayId: planDayIdOf(resolved.template.days[resolved.dayIndex]!, resolved.dayIndex),
+      setAt: choiceStamp(Date.now(), profile?.activePlan),
     })
+    setUnavailableUid(null)
     setWorkoutPicked(true)
-    workoutPickedRef.current = true
     setWorkoutPickerOpen(false)
   }
 
@@ -554,11 +564,11 @@ export default function DashboardPage() {
   }
 
   function launchSelectedWorkout(launch?: TemplateLaunch) {
-    if (!user || workoutSelection.uid !== user.uid || !workoutSelection.target) return
-    const resolved = resolveWorkoutSelection(templates, workoutSelection.target)
+    if (!user || !selectionTarget) return
+    const resolved = resolveWorkoutSelection(templates, selectionTarget)
     if (!resolved) {
       dismissTemplateLaunchError()
-      setWorkoutSelection((current) => ({ ...current, target: null, unavailable: true }))
+      setUnavailableUid(user.uid)
       return
     }
     const requestKey = `dashboard:${resolved.template.id}:selection:${resolved.dayIndex}`
@@ -679,7 +689,7 @@ export default function DashboardPage() {
                 : undefined}
               className="workout-set-panel-action"
             >
-              {quickTemplateLaunchOperation?.status === 'pending' ? 'Starting…' : `Start ${quickTemplateDay.name}`}
+              {quickTemplateLaunchOperation?.status === 'pending' ? 'Starting…' : `Start ${quickTemplateDayName}`}
             </button>
           </>
         ) : noPlans ? (
@@ -734,14 +744,14 @@ export default function DashboardPage() {
                   ? <Bone width="9rem" height="2.25rem" />
                   : sessionLabel ?? (weekClosed
                     ? 'Week done'
-                    : quickTemplateDay?.name ?? `${getGreeting(new Date())}, ${profile?.displayName ?? 'athlete'}`)}
+                    : quickTemplateDayName ?? `${getGreeting(new Date())}, ${profile?.displayName ?? 'athlete'}`)}
               </h1>
               {plansLoading
                 ? <Bone width="11rem" height="0.875rem" />
                 : active ? null : weekClosed
                 ? <p className="train-meta">{weekCountLabel(weeklyDone, weeklyGoal)} {pluralize(weeklyDone, 'workout', 'workouts')} · {formatCompactVolume(weeklyVolume, units)}</p>
                 : quickTemplate && quickTemplateDay
-                ? <p className="train-meta">{quickTemplate.name} · Day {quickTemplateDayIndex + 1} of {quickTemplate.days.length}</p>
+                ? quickTemplate.days.length > 1 && <p className="train-meta">{quickTemplate.name} · Day {quickTemplateDayIndex + 1} of {quickTemplate.days.length}</p>
                 : supportLine && <p className="train-meta">{supportLine}</p>}
               {doneToday && (
                 <p className="train-done">
@@ -760,8 +770,9 @@ export default function DashboardPage() {
                 plannedSets={quickTemplateDay.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)}
                 budgetMin={choice.budgetMin}
                 straight={choice.straight}
+                canMerge={canMerge}
                 fullSets={choice.fullSets}
-                onBudget={(budgetMin) => chooseTime(budgetMin, budgetMin === null ? false : choice.straight)}
+                onBudget={(budgetMin) => chooseTime(budgetMin, budgetMin === null ? true : choice.straight)}
                 onStraight={(straight) => chooseTime(choice.budgetMin, straight)}
                 onFullSets={(fullSets) => chooseTime(choice.budgetMin, choice.straight, fullSets)}
               />
@@ -810,12 +821,12 @@ export default function DashboardPage() {
                 <strong>
                   {templatesState.status === 'error'
                       ? 'Plans unavailable'
-                      : workoutSelection.unavailable
+                      : unavailable
                         ? 'Workout no longer available'
                         : templates.length === 0 ? 'No plans yet' : 'No workouts in your plans'}
                 </strong>
                 <span>
-                  {workoutSelection.unavailable
+                  {unavailable
                     ? 'Choose another workout before starting.'
                     : noPlans
                       ? landingPlan ? 'The plan you pasted is ready. Check it, then save it.' : 'Paste the plan from your notes, start from ours, or build your own.'
@@ -909,7 +920,7 @@ export default function DashboardPage() {
       {workoutPickerOpen && templatesState.status === 'success' && (
         <WorkoutPickerDialog
           templates={templates}
-          selected={workoutSelection.uid === user?.uid ? workoutSelection.target : null}
+          selected={selectionTarget}
           onChoose={chooseWorkout}
           onCancel={() => setWorkoutPickerOpen(false)}
           onEdit={editPickerPlan}
