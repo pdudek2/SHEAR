@@ -10311,7 +10311,7 @@ button.train-fill-row:focus-visible {
 }
 
 .workout-block {
-  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 7rem);
+  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 7.5rem);
 }
 
 .workout-focus-shell .workout-exercise-card {
@@ -10446,7 +10446,7 @@ button.train-fill-row:focus-visible {
 
 /* The current set stays between the sticky header and the thumb panel when it moves on. */
 .workout-group .workout-set-row {
-  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 6.5rem);
+  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 7.25rem);
   scroll-margin-bottom: 13rem;
 }
 
