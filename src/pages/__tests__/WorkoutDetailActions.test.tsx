@@ -8,6 +8,7 @@ import { clearWorkoutDeleteRecovery, writeWorkoutDeleteRecovery } from '../../li
 import type { WorkoutSummary } from '../../lib/workoutService'
 import WorkoutDetailPage from '../WorkoutDetailPage'
 import { useAuthStore } from '../../store/authStore'
+import { useDashboardStore } from '../../store/dashboardStore'
 import { useProfileStore } from '../../store/profileStore'
 import type { User } from 'firebase/auth'
 
@@ -182,6 +183,7 @@ describe('WorkoutDetailPage delete action', () => {
   })
 
   it('shows a scoped completion state and sends its onward action home', async () => {
+    useDashboardStore.getState().setSnapshot('user-1', { workouts: [], streak: 0 })
     renderPage([{
       pathname: '/workout/workout-1',
       state: { workoutResult: { workoutId: 'workout-1', status: 'materialized' } },
@@ -189,6 +191,8 @@ describe('WorkoutDetailPage delete action', () => {
 
     expect(await screen.findByRole('heading', { name: 'Workout saved' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Push day' })).toBeInTheDocument()
+    // Train's last read predates this workout; it shows the workout at once on return.
+    expect(useDashboardStore.getState().workouts).toEqual([workout])
     fireEvent.click(screen.getByRole('button', { name: 'Back to Train' }))
 
     expect(await screen.findByText('Dashboard home')).toBeInTheDocument()

@@ -19,5 +19,10 @@ describe('dashboard snapshot after an edit or delete elsewhere', () => {
     expect(useDashboardStore.getState().workouts).toHaveLength(2)
     useDashboardStore.getState().patchWorkout('u1', 'a', null)
     expect(useDashboardStore.getState().workouts.map((item) => item.id)).toEqual(['b'])
+
+    // A workout finished since the last read joins on top; an older one the snapshot never held stays out.
+    useDashboardStore.getState().patchWorkout('u1', 'old', { ...workout('old', 1), startedAt: 0 })
+    useDashboardStore.getState().patchWorkout('u1', 'new', { ...workout('new', 1), startedAt: 2 })
+    expect(useDashboardStore.getState().workouts.map((item) => item.id)).toEqual(['new', 'b'])
   })
 })

@@ -14,7 +14,8 @@ interface DashboardState extends DashboardSnapshot {
   plans: { uid: string; templates: WorkoutTemplate[] } | null
   setSnapshot: (uid: string, snapshot: DashboardSnapshot) => boolean
   setPlans: (uid: string, templates: WorkoutTemplate[]) => void
-  // An edit or delete elsewhere replaces or drops the workout, so Train does not show it stale until its reread.
+  // A workout edited, deleted or just finished elsewhere in the app is replaced, dropped or added, so Train does not
+  // show the old day until its reread.
   patchWorkout: (uid: string, workoutId: string, next: WorkoutSummary | null) => void
   clearSnapshot: () => void
 }
@@ -34,9 +35,12 @@ export const useDashboardStore = create<DashboardState>((set) => ({
     if (useAuthStore.getState().user?.uid === uid) set({ plans: { uid, templates } })
   },
   patchWorkout: (uid, workoutId, next) => set((state) => state.uid !== uid ? state : {
-    workouts: next
-      ? state.workouts.map((workout) => workout.id === workoutId ? next : workout)
-      : state.workouts.filter((workout) => workout.id !== workoutId),
+    workouts: !next
+      ? state.workouts.filter((workout) => workout.id !== workoutId)
+      : state.workouts.some((workout) => workout.id === workoutId)
+        ? state.workouts.map((workout) => workout.id === workoutId ? next : workout)
+        // Unknown and newer than the newest: finished after the last read. An older unknown one lies beyond the snapshot.
+        : next.startedAt > (state.workouts[0]?.startedAt ?? 0) ? [next, ...state.workouts] : state.workouts,
   }),
   clearSnapshot: () => set({
     plans: null,
