@@ -332,6 +332,10 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByText('Paste the plan from your notes, start from ours, or build your own.')).toBeInTheDocument()
     expect(screen.queryByText('0 of 3')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Plans' })).not.toBeInTheDocument()
+
+    // An empty workout on the new account still leaves the way to Plans.
+    act(() => useWorkoutStore.setState({ active: { sessionId: 'first', startedAt: 1, exercises: [] } }))
+    expect(screen.getByRole('button', { name: 'Plans' })).toBeInTheDocument()
   })
 
   it('uses the same compact goal summary when a returning user has an empty week', async () => {
@@ -544,13 +548,15 @@ describe('Dashboard workout projection status', () => {
   it('puts today\'s finished workout on top and the next day under it, quieter, with the week count once', async () => {
     // Today also in the first hour after midnight.
     const startedAt = Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 3_600_000)
-    mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, startedAt, finishedAt: startedAt + 45 * 60_000, materialized: true, templateId: 'template-1', planDayId: 'push' }])
-    mocks.getTemplates.mockResolvedValue([{
+    const done = { ...pendingWorkout, startedAt, finishedAt: startedAt + 45 * 60_000, materialized: true, templateId: 'template-1', planDayId: 'push' }
+    const plan = {
       id: 'template-1', userId: 'user-1', name: 'Push Pull', createdAt: 1, updatedAt: 2,
       days: ['Push', 'Pull'].map((name) => ({ id: name.toLowerCase(), name, exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global' as const, name: 'Bench Press', sets: 3, targetReps: 8, targetWeight: 60 }] })),
-    }])
+    }
+    mocks.getRecentWorkouts.mockResolvedValue([done])
+    mocks.getTemplates.mockResolvedValue([plan])
 
-    render(<DashboardPage />)
+    const first = render(<DashboardPage />)
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Push day' })).toBeInTheDocument()
     expect(screen.getByText(/^Done · 1 set · 45 min$/)).toBeInTheDocument()
@@ -559,6 +565,14 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByRole('button', { name: 'Push Pull' })).toBeInTheDocument()
     expect(screen.getAllByText('1 of 3')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Start Pull' })).toBeEnabled()
+    first.unmount()
+
+    // A closed week keeps the plan's name on the line, also for a one-day plan, whose name the title no longer carries.
+    mocks.getRecentWorkouts.mockResolvedValue(['a', 'b', 'c'].map((id) => ({ ...done, id })))
+    mocks.getTemplates.mockResolvedValue([{ ...plan, days: plan.days.slice(0, 1) }])
+    render(<DashboardPage />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Week done' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Push Pull' })).toBeInTheDocument()
   })
 
   it('retries a pending workout on reconnect after a failed automatic retry', async () => {

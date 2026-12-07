@@ -554,7 +554,7 @@ export default function DashboardPage() {
   // After today's workout the plan's next day is what comes next, not a second session today.
   // A new account has no plans and no workouts: the way in matters more than Plans or an empty week.
   // Plans still loading count as none, so the two do not flash before the empty list arrives.
-  const emptyAccount = (noPlans || templatesState.status === 'loading') && workouts.length === 0
+  const emptyAccount = !hasActiveSession && (noPlans || templatesState.status === 'loading') && workouts.length === 0
   const doneToday = !plansLoading && !hasActiveSession && !weekClosed && quickTemplateDay ? workoutToday(workouts, today) : null
   const doneTodaySets = doneToday?.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0) ?? 0
   const doneMinutes = doneToday && hasRecordedDuration(doneToday.startedAt, doneToday.finishedAt)
@@ -568,11 +568,11 @@ export default function DashboardPage() {
   const startLabel = quickTemplateLaunchOperation?.status === 'pending' ? 'Starting…' : `Start ${quickTemplateDayName}`
   const openExercise = (exercise: { exerciseSource: string; exerciseId: string }) => navigate(`/exercises/${exercise.exerciseSource}/${exercise.exerciseId}`)
   const canChange = templatesState.status === 'success' && templates.some((template) => template.days.some((day) => day.exercises.length > 0))
-  // The plan's name stands once: on this line, or in the title when the plan has one day.
-  const linePlan = active ? templates.find((template) => template.id === active.templateId) : weekClosed ? null : quickTemplate
-  const planLineName = !linePlan || linePlan.days.length === 1
+  // The plan's name stands once: on this line, or in the title of a one-day plan, which a closed week's title replaces.
+  const linePlan = active ? templates.find((template) => template.id === active.templateId) : quickTemplate
+  const planLineName = !linePlan || (linePlan.days.length === 1 && !weekClosed)
     ? 'Plans'
-    : active || doneToday ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
+    : active || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
   const timeSheetOpen = timeOpen && !!quickTemplate && !!todayControls
   const dock = active ? (
     <section className="train-dock" aria-label="Active workout">
