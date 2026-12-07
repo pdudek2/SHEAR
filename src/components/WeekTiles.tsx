@@ -18,7 +18,7 @@ export function WeekTiles({ week, goal, units }: { week: Week; goal: number; uni
     week.averageMinutes > 0 && {
       label: 'Average session',
       value: `${week.averageMinutes} min`,
-      copy: week.done > 1 ? `${formatCompactVolume(Math.round(week.volume / week.done), units)} per workout` : null,
+      copy: week.done > 1 && week.volume > 0 ? `${formatCompactVolume(Math.round(week.volume / week.done), units)} per workout` : null,
     },
   ].filter((tile) => !!tile)
   return (

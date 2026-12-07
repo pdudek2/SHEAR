@@ -228,9 +228,9 @@ describe('ProgressPage', () => {
   })
 
   it('shows this week in Train\'s measure, leaves out tiles without a value and shows none when the latest workouts did not load', async () => {
-    const workout = (id: string, daysAgo: number): WorkoutSummary => ({
+    const workout = (id: string, daysAgo: number, weight = 100): WorkoutSummary => ({
       id, startedAt: NOW - daysAgo * DAY_MS, finishedAt: NOW - daysAgo * DAY_MS + 45 * 60_000, materialized: true,
-      exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight: 100, reps: 5 }, { weight: 100, reps: 5 }, { weight: 100, reps: 5 }] }],
+      exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight, reps: 5 }, { weight, reps: 5 }, { weight, reps: 5 }] }],
     })
     const tiles = () => Array.from(document.querySelectorAll('.progress-week dl > div')).map((tile) => tile.textContent)
     const sessions = [session('recent', 3)]
@@ -247,6 +247,13 @@ describe('ProgressPage', () => {
     await screen.findByRole('region', { name: 'All exercises' })
     expect(tiles()).toEqual(['Workouts0 of 3No change compared with last week'])
     empty.unmount()
+
+    // Two workouts without weights have no volume to average.
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: [workout('a', 1, 0), workout('b', 3, 0)] }))
+    const bodyweight = render(<ProgressPage />)
+    await screen.findByRole('region', { name: 'All exercises' })
+    expect(tiles().at(-1)).toBe('Average session45 min')
+    bodyweight.unmount()
 
     mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: null, freshness: 'uncertain' }))
     render(<ProgressPage />)
