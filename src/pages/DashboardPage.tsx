@@ -154,15 +154,17 @@ export default function DashboardPage() {
   const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, pick: null, straight: true, fullSets: false, proposals: [] })
   // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the tab.
   const [clock, setClock] = useState(() => Date.now())
-  const clockPicked = todayChoice.pick?.kind === 'clock'
+  // Set in render while the shown day holds a finish time and no session runs; the clock is read again when it starts.
+  const [clockPicked, setClockPicked] = useState(false)
   useEffect(() => {
     if (!clockPicked) return
     const tick = () => setClock(Date.now())
+    const shown = () => { if (document.visibilityState === 'visible') tick() }
     const timer = window.setInterval(tick, 60_000)
-    document.addEventListener('visibilitychange', tick)
+    document.addEventListener('visibilitychange', shown)
     return () => {
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
+      document.removeEventListener('visibilitychange', shown)
     }
   }, [clockPicked])
   const [timeOpen, setTimeOpen] = useState(false)
@@ -478,6 +480,11 @@ export default function DashboardPage() {
     return written && !offeredMinutes(written.compression.fullEstimateSec).includes(pick.min) ? null : pick
   }
   const choice: TodayChoice = offered(dayChoice.pick, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
+  const clockShown = choice.pick?.kind === 'clock' && !hasActiveSession
+  if (clockShown !== clockPicked) {
+    setClockPicked(clockShown)
+    if (clockShown) setClock(Date.now())
+  }
   const budgetMin = pickBudget(choice.pick, clock)
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = !hasActiveSession && budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
