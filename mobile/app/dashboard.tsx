@@ -119,12 +119,13 @@ export default function DashboardScreen() {
   }, [uid, key, attempt, completion, readiness?.controller, router, local.epoch]))
 
   useFocusEffect(useCallback(() => {
-    if (!uid || active.state.status === 'loading') return
+    // A session not yet confirmed (a damaged draft, or none on the device offline) offers neither a start nor a plan day.
+    if (!uid || (active.state.status !== 'empty' && active.state.status !== 'ready')) return
     const epoch = activePlanEpoch()
     const running = active.state.status === 'ready'
     return startRead(() => readTemplates(uid), (state) => {
-      // Beside a running workout the plans only name the plan line: they fill in when Train holds none, never blank it, and save nothing.
-      setTemplatesResult((held) => (running && (state.status !== 'ready' || held?.key === uid) ? held : { key: uid, state, epoch, running }))
+      // Beside a running workout the plans only name the plan line: a fresh read renames it, a pending or failed one never blanks it, and they save nothing.
+      setTemplatesResult((held) => (running && state.status !== 'ready' ? held : { key: uid, state, epoch, running }))
     })
   }, [uid, active.state.status, templatesAttempt, local.epoch]))
 
