@@ -486,6 +486,7 @@ export default function DashboardPage() {
     if (clockShown) setClock(Date.now())
   }
   const budgetMin = pickBudget(choice.pick, clock)
+  const passed = choice.pick?.kind === 'clock' && choice.pick.at <= clock
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = !hasActiveSession && budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
@@ -603,7 +604,7 @@ export default function DashboardPage() {
   ) : (
     <section className="train-dock" aria-label="Start">
       {todayControls && !plansLoading && (
-        <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={budgetMin} onOpen={() => setTimeOpen(true)} />
+        <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} onOpen={() => setTimeOpen(true)} />
       )}
       {/* The open sheet has Start and Skip; hidden here, the dock keeps its height under it. */}
       <div className="train-dock-actions" style={timeSheetOpen ? { visibility: 'hidden' } : undefined}>
@@ -807,6 +808,7 @@ export default function DashboardPage() {
               plannedSets={plannedSets}
               pick={choice.pick}
               budgetMin={budgetMin}
+              passed={passed}
               grouped={!choice.straight}
               canMerge={canMerge}
               fullSets={choice.fullSets}

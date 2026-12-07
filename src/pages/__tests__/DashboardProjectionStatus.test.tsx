@@ -1339,7 +1339,7 @@ describe('Dashboard workout projection status', () => {
     expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
   })
 
-  it('counts a chosen finish time down: the time row, the start and its retry carry the minutes left', async () => {
+  it('counts a chosen finish time down: the time row, the start and its retry carry the minutes left, then say the time passed', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-10T12:00:00'))
     const exercise = (exerciseId: string, name: string, sets: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps: 10, targetWeight: 20 })
@@ -1384,6 +1384,12 @@ describe('Dashboard workout projection status', () => {
       expect(mocks.retryTemplateLaunch).toHaveBeenCalledWith(expect.objectContaining({
         compression: expect.objectContaining({ budgetMin: 10 }),
       }))
+
+      // Past 12:30 Train and its sheet say the time passed, as the session's sheet does.
+      act(() => { vi.advanceTimersByTime(10 * 60_000) })
+      expect(within(dock).getByText('That time has passed')).toBeInTheDocument()
+      fireEvent.click(within(dock).getByRole('button', { name: 'Change' }))
+      expect(within(screen.getByRole('dialog', { name: 'Shorten' })).getByText('That time has passed.')).toBeInTheDocument()
     } finally {
       view?.unmount()
       vi.useRealTimers()

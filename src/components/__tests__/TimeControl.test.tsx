@@ -26,7 +26,7 @@ describe('TrainTimeControl', () => {
     ['Full sets after a break', today({ fullSets: true }, { breakDays: 40 }), null, '~54 min · 16 sets', 'Change'],
   ])('reads %s', (_, plan, budgetMin, value, action) => {
     const onOpen = vi.fn()
-    render(<TrainTimeControl today={plan} plannedSets={16} budgetMin={budgetMin} onOpen={onOpen} />)
+    render(<TrainTimeControl today={plan} plannedSets={16} budgetMin={budgetMin} passed={false} onOpen={onOpen} />)
     expect(document.querySelector('.time-control-value')).toHaveTextContent(value)
     const button = screen.getByRole('button', { name: action })
     expect(button).toHaveAttribute('aria-haspopup', 'dialog')
@@ -44,7 +44,7 @@ describe('TrainTimeSheet', () => {
   const sheet = (props: Partial<ComponentProps<typeof TrainTimeSheet>>, handlers = on()) => {
     render(
       <TrainTimeSheet
-        today={today()} plannedSets={16} pick={null} budgetMin={null} grouped={false} canMerge={false} fullSets={false}
+        today={today()} plannedSets={16} pick={null} budgetMin={null} passed={false} grouped={false} canMerge={false} fullSets={false}
         startLabel="Start Push" skipping={false} preview={<p>preview</p>} {...handlers} {...props}
       />,
     )

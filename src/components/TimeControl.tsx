@@ -25,15 +25,17 @@ export function TimeControl({ value, action, onOpen }: { value: ReactNode; actio
   )
 }
 
-// The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day.
-export function TrainTimeControl({ today, plannedSets, budgetMin, onOpen }: {
+// The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day; `passed`
+// marks a finish time already reached.
+export function TrainTimeControl({ today, plannedSets, budgetMin, passed, onOpen }: {
   today: NextSessionRecommendation
   plannedSets: number
   budgetMin: number | null
+  passed: boolean
   onOpen: () => void
 }) {
   const { compression } = today
-  const value = budgetMin !== null && !compression.fits ? <strong>Doesn’t fit in {budgetMin} min</strong> : (
+  const value = passed ? <strong>That time has passed</strong> : budgetMin !== null && !compression.fits ? <strong>Doesn’t fit in {budgetMin} min</strong> : (
     <>
       <strong>{approx(today)}{minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min</strong>
       {' · '}{setsLabel(today, plannedSets)}
@@ -44,11 +46,12 @@ export function TrainTimeControl({ today, plannedSets, budgetMin, onOpen }: {
 }
 
 // The control's choices before a start: the session's times, and Full sets when a break or a low check-in took sets off.
-export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, grouped, canMerge, fullSets, startLabel, skipping, preview, onPick, onGrouped, onFullSets, onSkip, onStart, onClose }: {
+export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, passed, grouped, canMerge, fullSets, startLabel, skipping, preview, onPick, onGrouped, onFullSets, onSkip, onStart, onClose }: {
   today: NextSessionRecommendation
   plannedSets: number
   pick: CutPick
   budgetMin: number | null
+  passed: boolean
   grouped: boolean
   // Grouping into supersets would change today's version.
   canMerge: boolean
@@ -78,7 +81,9 @@ export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, grouped, c
       onClose={onClose}
     >
       <div className="session-cut">
-        {!fits ? (
+        {passed ? (
+          <p className="train-dock-line" role="status">That time has passed.</p>
+        ) : !fits ? (
           <p className="train-dock-line" role="status">
             <strong>Doesn’t fit in {budgetMin} min.</strong> The shortest version takes {approx(today)}{minutes(compression.estimateSec)} min.
           </p>
