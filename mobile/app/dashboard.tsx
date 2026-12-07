@@ -217,6 +217,8 @@ export default function DashboardScreen() {
   // Picking a workout means the next session matters more than the finished week.
   const weekClosed = week !== null && !plansPending && canOfferStart && !picked && week.done >= goal
   const session = view.active.status === 'ready' ? view.active.session : null
+  // A workout started on another device closes the Shorten sheet; it must not come back when that workout ends.
+  if (timeOpen && session) setTimeOpen(false)
   // A new account has no plans and no workouts: the way in matters more than Plans or an empty week.
   // Plans still loading count as none, so the two do not flash before the empty list arrives.
   const emptyAccount = !session && (noPlans || templatesState.status === 'loading') && history.length === 0
