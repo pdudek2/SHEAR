@@ -232,7 +232,7 @@ test.describe('Active workout shell reduction', () => {
     })
     expect(exerciseIndicatorLayout.sideIndicator).toBe('none')
     expect(exerciseIndicatorLayout.headerInset).toBeLessThanOrEqual(1)
-    await expect(exerciseCard.locator('.workout-exercise-meta')).toBeVisible()
+    await expect(exerciseCard.locator('.workout-exercise-meta')).toHaveCount(0)
 
     await expect(page.getByTestId('elapsed-session-timer')).toHaveCount(1)
     await expect(page.locator('.workout-session-top')).toHaveCSS(

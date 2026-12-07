@@ -15,7 +15,7 @@ interface WorkoutSetPanelProps {
   exerciseIndex: number
   exerciseName: string
   // Which exercise and set the numbers go to.
-  title: string
+  title: string | null
   set: WorkoutSet | null
   setIndex: number
   units: Units
@@ -63,11 +63,11 @@ export default function WorkoutSetPanel({
 
   return (
     <section className="workout-set-panel" aria-label="Current set">
-      {rest ?? (
+      {rest ?? (title && (
         <div className="workout-set-panel-status" data-plain={(set && !set.done) || undefined}>
           <strong>{title}</strong>
         </div>
-      )}
+      ))}
 
       {set ? (
         <div className="workout-set-panel-row">

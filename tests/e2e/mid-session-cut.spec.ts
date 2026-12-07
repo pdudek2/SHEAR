@@ -71,13 +71,13 @@ test.describe('Shorten mid-session', () => {
       await expect(page.getByRole('region', { name: 'Circuit, 3 rounds' })).toBeVisible()
       const panel = page.getByRole('region', { name: 'Current set' })
       for (const [letter, name] of [['A', 'Lateral Raise'], ['B', 'Dumbbell Curl'], ['C', 'Tricep Pushdown']]) {
-        await expect(panel).toContainText(`${letter} · ${name} · round 1 of 3`)
+        await expect(panel).toContainText(`${letter} · ${name}`)
         await page.getByRole('button', { name: 'Log set' }).click()
       }
-      // The rest bar names only the rest; the round shows again once it is skipped.
+      // The rest bar names only the rest; the next round's first member shows again once it is skipped.
       await expect(panel).toContainText('Rest')
       await page.getByRole('button', { name: 'Skip rest' }).click()
-      await expect(panel).toContainText('A · Lateral Raise · round 2 of 3')
+      await expect(panel).toContainText('A · Lateral Raise')
       await page.getByRole('button', { name: 'Finish', exact: true }).first().click()
       await page.getByRole('button', { name: /Save \d+ sets and finish/ }).click()
       await expect.poll(async () => (await db.doc(`workouts/cut-${uid}`).get()).data()?.compression?.cut?.leftMin, { timeout: 20_000 }).toBe(15)

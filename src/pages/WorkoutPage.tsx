@@ -46,7 +46,7 @@ import {
 import { useMobileInteraction } from '../components/MobileInteractionProvider'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, EQUIPMENT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
+import { WORKOUT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelRestLabel, setPanelStatus, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
@@ -970,22 +970,11 @@ export default function WorkoutPage() {
     setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
   }
   const userExerciseMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
-  const metaLine = (exercise: WorkoutExercise) => {
-    const meta = exerciseCatalog.get(exercise.exerciseId)
-    const category = meta?.category ? (EXERCISE_CATEGORY_LABELS[meta.category] ?? meta.category) : undefined
-    const equipment = meta?.equipment ? (EQUIPMENT_LABELS[meta.equipment] ?? meta.equipment) : undefined
-    return [category, equipment].filter(Boolean).join(' · ') || null
-  }
   const panelSet = (currentSetIndex >= 0 ? panelExercise?.sets[currentSetIndex] : null) ?? null
-  // The panel names the exercise and set its numbers go to; in a pair or circuit, the member and its round.
-  const panelTitle = (() => {
-    if (!panelExercise || !panelSet) return 'All sets done'
-    if (currentBlock?.kind === 'group') {
-      const rounds = Math.max(...currentBlock.indices.map((index) => active.exercises[index]?.sets.length ?? 0))
-      return `${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?'} · ${panelExercise.name} · ${panelSet.done ? 'editing ' : ''}round ${currentSetIndex + 1} of ${rounds}`
-    }
-    return `${panelExercise.name} · ${panelSet.done ? 'editing ' : ''}set ${currentSetIndex + 1} of ${panelExercise.sets.length}`
-  })()
+  // In a pair or circuit the panel names the member its numbers go to; the highlighted row already says which set.
+  const panelTitle = panelExercise && panelSet && currentBlock?.kind === 'group'
+    ? `${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?'} · ${panelExercise.name}${panelSet.done ? ' · editing' : ''}`
+    : panelSet && !panelSet.done ? null : setPanelStatus(panelSet, currentSetIndex, panelExercise?.sets.length ?? 0)
   const setPanel = panelExercise && (
     <WorkoutSetPanel
       exerciseIndex={panelIndex}
@@ -1038,7 +1027,6 @@ export default function WorkoutPage() {
   }
   const ledgerItem = (exercise: WorkoutExercise, index: number) => {
     const clientId = getExerciseClientId(exercise, index)
-    const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
     const { hint, hintKey } = progressionHint(exercise)
     return (
       <WorkoutExerciseLedgerItem
@@ -1046,8 +1034,6 @@ export default function WorkoutPage() {
         exerciseClientId={clientId}
         exerciseIndex={index}
         fallbackExercise={exerciseSnapshotByClientId.get(clientId) ?? exercise}
-        categoryLabel={exerciseMeta?.category ? (EXERCISE_CATEGORY_LABELS[exerciseMeta.category] ?? exerciseMeta.category) : undefined}
-        equipmentLabel={exerciseMeta?.equipment ? (EQUIPMENT_LABELS[exerciseMeta.equipment] ?? exerciseMeta.equipment) : undefined}
         panelSetIndex={currentSetIndex}
         inlinePanel={isDesktop ? setPanel : undefined}
         hintDismissed={dismissedHints.has(hintKey)}
@@ -1314,7 +1300,6 @@ export default function WorkoutPage() {
                         units={units}
                         userId={user?.uid}
                         userExercises={userExerciseMeta}
-                        metaOf={metaLine}
                         inlinePanel={isDesktop ? setPanel : undefined}
                         hint={hint && !dismissedHints.has(hintKey) ? {
                           suggestion: hint,

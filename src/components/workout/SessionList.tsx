@@ -71,7 +71,7 @@ export function CollapsedGroup({ session, indices, onOpen }: { session: ActiveWo
 }
 
 // A pair or circuit as one block: its members once, then every set in the order it is done, round by round.
-export function GroupBlock({ session, indices, currentIndex, panelSet, units, userId, userExercises, metaOf, inlinePanel, hint, drawnSetId, onSelect, onToggle, onRemove, onRemoveSet, onAddRound }: {
+export function GroupBlock({ session, indices, currentIndex, panelSet, units, userId, userExercises, inlinePanel, hint, drawnSetId, onSelect, onToggle, onRemove, onRemoveSet, onAddRound }: {
   session: ActiveWorkout
   indices: number[]
   currentIndex: number
@@ -79,7 +79,6 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
   units: Units
   userId?: string
   userExercises: ReadonlyMap<string, ExerciseMeta>
-  metaOf: (exercise: WorkoutExercise) => string | null
   inlinePanel?: ReactNode
   // The current member's progression hint, as its own ledger would show it.
   hint?: { suggestion: SessionHint; onApply: () => void; onDismiss: () => void } | null
@@ -97,7 +96,6 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
   const rounds = Math.max(...members.map((member) => member.sets.length))
   const roles = sessionRoles(session.exercises, userExercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
-  const planned = Math.max(...members.map((member) => session.compression?.exercises.find((entry) => entry.exerciseId === member.exerciseId && entry.exerciseSource === member.exerciseSource)?.plannedSets ?? 0))
   const letter = (index: number) => MEMBER_LETTERS[indices.indexOf(index)] ?? '?'
   const kind = members.length === 2 ? 'Superset' : 'Circuit'
   const reducedMotion = useReducedMotion()
@@ -156,22 +154,18 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
 
   return (
     <section className="workout-group" aria-label={`${kind}, ${rounds} ${pluralize(rounds, 'round', 'rounds')}`}>
-      <p className="workout-group-title"><strong>{kind}</strong> · {rounds} {pluralize(rounds, 'round', 'rounds')}</p>
-      {members.map((member, position) => {
-        const meta = metaOf(member)
-        return (
-          <div key={member.clientId ?? position} className="workout-group-member">
-            <span className="workout-group-letter">{MEMBER_LETTERS[position]}</span>
-            <span className="min-w-0 flex-1">
-              <span className="workout-group-name">{member.name}</span>
-              {meta && <small>{meta}</small>}
-            </span>
-            <button type="button" className="workout-exercise-more" onClick={() => onRemove(indices[position]!)} aria-label={`More for ${member.name}`}>
-              <Ellipsis size={18} aria-hidden="true" />
-            </button>
-          </div>
-        )
-      })}
+      <p className="workout-group-title"><strong>{kind}</strong></p>
+      {members.map((member, position) => (
+        <div key={member.clientId ?? position} className="workout-group-member">
+          <span className="workout-group-letter">{MEMBER_LETTERS[position]}</span>
+          <span className="min-w-0 flex-1">
+            <span className="workout-group-name">{member.name}</span>
+          </span>
+          <button type="button" className="workout-exercise-more" onClick={() => onRemove(indices[position]!)} aria-label={`More for ${member.name}`}>
+            <Ellipsis size={18} aria-hidden="true" />
+          </button>
+        </div>
+      ))}
       {hint && hinted && hinted.sets.some((set) => !set.done) && (
         <OverloadHint hint={hint.suggestion} onApply={hint.onApply} onDismiss={hint.onDismiss} />
       )}
@@ -182,11 +176,6 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
         <span />
       </div>
       <div className="workout-set-list">{items}</div>
-      {planned > rounds && (
-        <p className="workout-group-cut tabular-nums">
-          {Array.from({ length: planned - rounds }, (_, extra) => indices.map((index) => `${rounds + extra + 1}${letter(index)}`).join(' ')).join(' · ')} · cut today · was {planned} {pluralize(planned, 'round', 'rounds')}
-        </p>
-      )}
       <button type="button" className="workout-add-set" onClick={() => onAddRound(indices)}>
         <span className="inline-flex items-center justify-center gap-2"><Plus size={15} strokeWidth={2.4} />Add round</span>
       </button>
