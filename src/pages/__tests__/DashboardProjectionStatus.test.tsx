@@ -1299,6 +1299,46 @@ describe('Dashboard workout projection status', () => {
     expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
   })
 
+  it('counts a chosen finish time down: fifteen minutes later the time row and the start carry the minutes left', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-10T12:00:00'))
+    const exercise = (exerciseId: string, name: string, sets: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps: 10, targetWeight: 20 })
+    const template = {
+      id: 'template-1', userId: 'user-1', name: 'Upper', createdAt: 1, updatedAt: 2,
+      days: [{ name: 'Upper A', exercises: [
+        exercise('bench-press', 'Bench Press', 4), exercise('lat-pulldown', 'Lat Pulldown', 4), exercise('db-lateral-raise', 'Lateral Raise', 3),
+        exercise('db-curl', 'Dumbbell Curl', 3), exercise('tricep-pushdown', 'Tricep Pushdown', 3), exercise('treadmill', 'Treadmill', 2),
+      ] }],
+    }
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    mocks.getTemplates.mockResolvedValue([template])
+    let view: ReturnType<typeof render> | undefined
+
+    try {
+      await act(async () => {
+        view = render(<DashboardPage />)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
+      const sheet = screen.getByRole('dialog', { name: 'Shorten' })
+      const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
+      // The control starts at the end of the full workout; step back to 12:30.
+      while (!finishBy().textContent!.includes('12:30')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
+      expect(within(sheet).getByText('Doesn’t fit in 30 min.')).toBeInTheDocument()
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+
+      act(() => { vi.advanceTimersByTime(15 * 60_000) })
+      const dock = screen.getByRole('region', { name: 'Start' })
+      expect(within(dock).getByText('Doesn’t fit in 15 min')).toBeInTheDocument()
+      fireEvent.click(within(dock).getByRole('button', { name: 'Start Upper' }))
+      expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(template, 0, 'dashboard:template-1:selection:0', expect.objectContaining({
+        compression: expect.objectContaining({ budgetMin: 15 }),
+      }))
+    } finally {
+      view?.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps Train as it was while a started plan hands over to the session page', async () => {
     const template = {
       id: 'template-1', userId: 'user-1', name: 'Upper / Lower', createdAt: 1, updatedAt: 2,

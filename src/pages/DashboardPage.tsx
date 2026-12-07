@@ -119,7 +119,7 @@ function DayHistory({ uid, template, dayIndex, children }: {
   return children(useDayHistory(uid, template, dayIndex))
 }
 
-interface TodayChoice { key: string | null; pick: CutPick; budgetMin: number | null; straight: boolean; fullSets: boolean; proposals: CompressionProposal[] }
+interface TodayChoice { key: string | null; pick: CutPick; straight: boolean; fullSets: boolean; proposals: CompressionProposal[] }
 
 export default function DashboardPage() {
   const { user } = useAuthStore()
@@ -151,7 +151,20 @@ export default function DashboardPage() {
   // Set when a start finds the day changed; Train then waits for another choice.
   const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
   const [workoutPickerOpen, setWorkoutPickerOpen] = useState(false)
-  const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, pick: null, budgetMin: null, straight: true, fullSets: false, proposals: [] })
+  const [todayChoice, setTodayChoice] = useState<TodayChoice>({ key: null, pick: null, straight: true, fullSets: false, proposals: [] })
+  // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the tab.
+  const [clock, setClock] = useState(() => Date.now())
+  const clockPicked = todayChoice.pick?.kind === 'clock'
+  useEffect(() => {
+    if (!clockPicked) return
+    const tick = () => setClock(Date.now())
+    const timer = window.setInterval(tick, 60_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [clockPicked])
   const [timeOpen, setTimeOpen] = useState(false)
   const [skipping, setSkipping] = useState(false)
   const [pasting, setPasting] = useState(false)
@@ -448,7 +461,8 @@ export default function DashboardPage() {
       : { status: 'loading' }
   const quickTemplateHasExercises = Boolean(quickTemplateDay)
   // The time chosen today belongs to the day on screen; another day starts from Usual.
-  const choice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, pick: null, budgetMin: null, straight: true, fullSets: false, proposals: [] }
+  const choice: TodayChoice = todayChoice.key === quickTemplateRequestKey ? todayChoice : { key: quickTemplateRequestKey, pick: null, straight: true, fullSets: false, proposals: [] }
+  const budgetMin = pickBudget(choice.pick, clock)
   const userExerciseMeta = new Map(userExerciseList.map((exercise) => [`user:${exercise.id}`, exercise]))
   const todayOptions = (budgetMin: number | null, straight: boolean, fullSets: boolean): TodayOptions => ({
     budgetMin, straight, fullSets, userExercises: userExerciseMeta,
@@ -458,14 +472,22 @@ export default function DashboardPage() {
   const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => quickTemplate && quickTemplateDay?.exercises.length
     ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
     : null
-  const todayPlan = hasActiveSession ? null : planToday(choice.budgetMin, choice.straight, choice.fullSets)
-  const canMerge = !hasActiveSession && choice.budgetMin !== null && mergesSupersets(planToday(choice.budgetMin, false, choice.fullSets))
-  const launchToday = todayLaunch(todayPlan, readinessEntry !== null, choice)
+  const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
+  const canMerge = !hasActiveSession && budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
+  const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   function chooseTime(pick: CutPick, straight: boolean, fullSets = choice.fullSets) {
-    const budgetMin = pickBudget(pick, Date.now())
-    const proposal = planToday(budgetMin, straight, fullSets)
-    const mode: CompressionProposal['mode'] = budgetMin === null ? 'usual' : proposal?.record?.mode ?? 'usual'
-    setTodayChoice({ key: quickTemplateRequestKey, pick, budgetMin, straight, fullSets, proposals: [...choice.proposals, { budgetMin, mode }].slice(-12) })
+    const now = Date.now()
+    const budget = pickBudget(pick, now)
+    setClock(now)
+    setTodayChoice({ key: quickTemplateRequestKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
+  }
+  // A finish time is measured again at the tap; a version it changed since the choice joins the proposals.
+  function startToday() {
+    const budget = pickBudget(choice.pick, Date.now())
+    const plan = budget === budgetMin ? todayPlan : planToday(budget, choice.straight, choice.fullSets)
+    const mode = proposalMode(plan, budget)
+    const proposals = choice.proposals.length && choice.proposals.at(-1)!.mode !== mode ? [...choice.proposals, { budgetMin: budget, mode }].slice(-12) : choice.proposals
+    launchSelectedWorkout(todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals }))
   }
   async function skipToday() {
     if (!user || !quickTemplate || !quickTemplateDay || skipping) return
@@ -473,7 +495,7 @@ export default function DashboardPage() {
     try {
       await recordPlanSkip(user.uid, quickTemplate.id, planDayIdOf(quickTemplateDay, quickTemplateDayIndex))
       toast.success(`Skipped today. ${quickTemplateDayName} stays next.`)
-      setTodayChoice({ key: quickTemplateRequestKey, pick: null, budgetMin: null, straight: true, fullSets: false, proposals: [] })
+      setTodayChoice({ key: quickTemplateRequestKey, pick: null, straight: true, fullSets: false, proposals: [] })
       setTimeOpen(false)
     } catch {
       toast.error('Could not skip today. Try again.')
@@ -562,20 +584,20 @@ export default function DashboardPage() {
   ) : (
     <section className="train-dock" aria-label="Start">
       {todayControls && !plansLoading && (
-        <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={choice.budgetMin} onOpen={() => setTimeOpen(true)} />
+        <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={budgetMin} onOpen={() => setTimeOpen(true)} />
       )}
       {/* The open sheet has Start and Skip; hidden here, the dock keeps its height under it. */}
       <div className="train-dock-actions" style={timeSheetOpen ? { visibility: 'hidden' } : undefined}>
         {plansLoading ? <Bone height="3.25rem" style={{ borderRadius: '0.9375rem' }} /> : quickTemplateDay && quickTemplateHasExercises && quickTemplateRequestKey ? (
           <>
-            {todayControls && choice.budgetMin !== null && !todayPlan.compression.fits && (
+            {todayControls && budgetMin !== null && !todayPlan.compression.fits && (
               <button type="button" className="workout-set-panel-action" data-quiet onClick={() => { void skipToday() }} disabled={skipping}>
                 {skipping ? 'Skipping…' : 'Skip today'}
               </button>
             )}
             <button
               type="button"
-              onClick={() => launchSelectedWorkout(launchToday)}
+              onClick={startToday}
               disabled={launchingTemplateId !== null}
               aria-busy={quickTemplateLaunchOperation?.status === 'pending' ? 'true' : undefined}
               aria-describedby={quickTemplateLaunchOperation?.status === 'error'
@@ -765,7 +787,7 @@ export default function DashboardPage() {
               today={todayPlan}
               plannedSets={plannedSets}
               pick={choice.pick}
-              budgetMin={choice.budgetMin}
+              budgetMin={budgetMin}
               grouped={!choice.straight}
               canMerge={canMerge}
               fullSets={choice.fullSets}
@@ -776,7 +798,7 @@ export default function DashboardPage() {
               onGrouped={(grouped) => chooseTime(choice.pick, !grouped)}
               onFullSets={(fullSets) => chooseTime(choice.pick, choice.straight, fullSets)}
               onSkip={() => { void skipToday() }}
-              onStart={() => { setTimeOpen(false); launchSelectedWorkout(launchToday) }}
+              onStart={() => { setTimeOpen(false); startToday() }}
               onClose={() => setTimeOpen(false)}
             />
           )}
