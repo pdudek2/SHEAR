@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { CUT_STEP_MS, finishByClock, offeredMinutes, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
+import { CUT_STEP_MS, cutChoice, cutSheet, finishByClock, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
 import type { ExerciseMeta, NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { readExerciseMetadata } from './firebase'
 import { pluralize } from '../../src/lib/pluralize'
@@ -128,7 +128,7 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
   close: (after?: () => void) => void
 }) {
   const [now, setNow] = useState(() => Date.now())
-  const [pick, setPick] = useState<CutPick>(null)
+  const [asked, setPick] = useState<CutPick>(null)
   const [straight, setStraight] = useState(true)
   const meta = useUserExerciseMeta(uid, session)
   useEffect(() => {
@@ -136,20 +136,11 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
     return () => clearInterval(timer)
   }, [])
 
-  const choiceAt = (time: number): CutChoice => ({
-    leftMin: pick === null ? null : pick.kind === 'left' ? pick.min : Math.max(0, Math.floor((pick.at - time) / 60_000)),
-    clock: pick?.kind === 'clock',
-    straight,
-  })
+  const { shorter, pick, canMerge, choice, passed, plan } = cutSheet(session, asked, !straight, now, meta)
   const base = planCut(session, { leftMin: null, clock: false, straight: false }, now, meta)
   const remaining = minutes(base.result.fullEstimateSec)
-  const choice = choiceAt(now)
-  const passed = choice.leftMin !== null && choice.leftMin < 1
-  const plan = choice.leftMin !== null && !passed ? planCut(session, choice, now, meta) : null
   const clockAt = finishByClock(pick, now, base.result.fullEstimateSec)
-  // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
-  const merged = choice.leftMin !== null && !passed ? planCut(session, { ...choice, straight: false }, now, meta) : null
-  const canMerge = merged?.groups.some((group, index) => group && group !== session.exercises[index]?.group) ?? false
+  const choiceAt = (time: number) => cutChoice(pick, choice.straight, time)
   const apply = () => {
     const time = Date.now()
     // A finish time that ran out since the preview would cut every open set; show that instead.
@@ -171,9 +162,9 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
 
     {canMerge && <Switch label="Supersets" checked={!straight} onChange={(grouped) => setStraight(!grouped)} />}
 
-    <View accessibilityRole="radiogroup" accessibilityLabel="Time left" style={styles.time}>
-      {offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight }, now, meta).result, pick).map((left, index) => <Choice key={left} first={index === 0} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
-    </View>
+    {shorter.length > 0 && <View accessibilityRole="radiogroup" accessibilityLabel="Time left" style={styles.time}>
+      {shorter.map((left, index) => <Choice key={left} first={index === 0} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
+    </View>}
     <FinishBy pick={pick} clockAt={clockAt} onPick={setPick} />
 
     {/* The time controls and the button stay put under the thumb; what changes grows above them. */}
