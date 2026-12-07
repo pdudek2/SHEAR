@@ -1315,28 +1315,37 @@ describe('Dashboard workout projection status', () => {
     }
     mocks.getRecentWorkouts.mockResolvedValue([])
     mocks.getTemplates.mockResolvedValue([template])
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-07-10T12:00:00'))
 
-    render(<DashboardPage />)
+    try {
+      await act(async () => { render(<DashboardPage />) })
+      fireEvent.click(screen.getByRole('button', { name: 'Shorten' }))
+      // 30 minutes fit only with supersets, so the chips leave them out; a finish time 30 minutes away still gets there.
+      expect(screen.queryByRole('radio', { name: '30 min' })).not.toBeInTheDocument()
+      const sheet = screen.getByRole('dialog', { name: 'Shorten' })
+      const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
+      while (!finishBy().textContent!.includes('12:30')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
+      expect(screen.getByText('Doesn’t fit in 30 min.')).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
+      expect(screen.queryByRole('group', { name: /^(Superset|Circuit),/ })).not.toBeInTheDocument()
+      // One Skip today, in the sheet, while it is open.
+      expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Shorten' }))
-    fireEvent.click(screen.getByRole('radio', { name: '30 min' }))
-    expect(screen.getByText('Doesn’t fit in 30 min.')).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
-    expect(screen.queryByRole('group', { name: /^(Superset|Circuit),/ })).not.toBeInTheDocument()
-    // One Skip today, in the sheet, while it is open.
-    expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
+      fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
+      expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
+      expect(screen.queryByText('Doesn’t fit in 30 min.')).not.toBeInTheDocument()
+      expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
-    expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
-    expect(screen.queryByText('Doesn’t fit in 30 min.')).not.toBeInTheDocument()
-    expect(screen.getAllByRole('group', { name: /^(Superset|Circuit),/ }).length).toBeGreaterThan(0)
-
-    // A workout started on another device closes the sheet, and its end does not bring the sheet back.
-    act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'elsewhere', startedAt: Date.now(), exercises: [] }))
-    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
-    act(() => useWorkoutStore.setState({ active: null }))
-    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+      // A workout started on another device closes the sheet, and its end does not bring the sheet back.
+      act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'elsewhere', startedAt: Date.now(), exercises: [] }))
+      expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+      act(() => useWorkoutStore.setState({ active: null }))
+      expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+      expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('counts a chosen finish time down: the time row, the start and its retry carry the minutes left, then say the time passed', async () => {

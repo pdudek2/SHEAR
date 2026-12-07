@@ -44,7 +44,7 @@ describe('TrainTimeSheet', () => {
   const sheet = (props: Partial<ComponentProps<typeof TrainTimeSheet>>, handlers = on()) => {
     render(
       <TrainTimeSheet
-        today={today()} plannedSets={16} pick={null} budgetMin={null} passed={false} grouped={false} canMerge={false} fullSets={false}
+        today={today()} plannedSets={16} pick={null} minutesOffered={[30, 20]} budgetMin={null} passed={false} grouped={false} canMerge={false} fullSets={false}
         startLabel="Start Push" skipping={false} preview={<p>preview</p>} {...handlers} {...props}
       />,
     )
@@ -55,7 +55,7 @@ describe('TrainTimeSheet', () => {
     const { handlers, dialog } = sheet({})
     expect(dialog).toHaveTextContent('~54 min · 16 sets')
     const times = within(dialog).getByRole('radiogroup', { name: 'Time today' })
-    expect(within(times).getAllByRole('radio').map((option) => [option.textContent, option.getAttribute('aria-checked')])).toEqual([['Usual', 'true'], ['30 min', 'false'], ['20 min', 'false'], ['15 min', 'false'], ['10 min', 'false']])
+    expect(within(times).getAllByRole('radio').map((option) => [option.textContent, option.getAttribute('aria-checked')])).toEqual([['Usual', 'true'], ['30 min', 'false'], ['20 min', 'false']])
     expect(within(dialog).queryByRole('switch')).toBeNull()
     expect(within(dialog).queryByText('preview')).toBeNull()
     expect(within(dialog).queryByRole('button', { name: 'Skip today' })).toBeNull()

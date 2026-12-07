@@ -473,13 +473,12 @@ export default function DashboardPage() {
   const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => quickTemplate && quickTemplateDay?.exercises.length
     ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
     : null
-  // Minutes the day stops offering once it gets shorter (Full sets off after a break, a load landing late) fall back to Usual.
-  const offered = (pick: CutPick, fullSets: boolean): CutPick => {
-    if (pick?.kind !== 'left') return pick
-    const written = planToday(null, true, fullSets)
-    return written && !offeredMinutes(written.compression.fullEstimateSec).includes(pick.min) ? null : pick
-  }
-  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
+  const minutesFor = (pick: CutPick, straight: boolean, fullSets: boolean) => offeredMinutes((left) => planToday(left, straight, fullSets)?.compression, pick)
+  // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual.
+  const offered = (pick: CutPick, straight: boolean, fullSets: boolean): CutPick => (
+    pick?.kind === 'left' && planToday(null, true, fullSets) && !minutesFor(pick, straight, fullSets).includes(pick.min) ? null : pick
+  )
+  const choice: TodayChoice = offered(dayChoice.pick, dayChoice.straight, dayChoice.fullSets) === dayChoice.pick ? dayChoice : { ...dayChoice, pick: null, straight: true }
   const clockShown = choice.pick?.kind === 'clock' && !hasActiveSession
   if (clockShown !== clockPicked) {
     setClockPicked(clockShown)
@@ -492,7 +491,7 @@ export default function DashboardPage() {
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   function chooseTime(asked: CutPick, grouping: boolean, fullSets = choice.fullSets) {
     const now = Date.now()
-    const pick = offered(asked, fullSets)
+    const pick = offered(asked, grouping, fullSets)
     const straight = pick === null ? true : grouping
     const budget = pickBudget(pick, now)
     setClock(now)
@@ -807,6 +806,7 @@ export default function DashboardPage() {
               today={todayPlan}
               plannedSets={plannedSets}
               pick={choice.pick}
+              minutesOffered={minutesFor(choice.pick, choice.straight, choice.fullSets)}
               budgetMin={budgetMin}
               passed={passed}
               grouped={!choice.straight}

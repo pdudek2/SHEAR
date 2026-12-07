@@ -4,7 +4,7 @@ import BottomSheet from './BottomSheet'
 import { CutList } from './TrainList'
 import type { ActiveWorkout } from '../store/workoutStore'
 import type { ExerciseMeta } from '../shared/nextSessionRecommendation'
-import { CUT_LEFT_MIN, CUT_STEP_MS, finishByClock, planCut, type CutChoice, type CutPick } from '../shared/sessionCut'
+import { CUT_STEP_MS, finishByClock, offeredMinutes, planCut, type CutChoice, type CutPick } from '../shared/sessionCut'
 import { pluralize } from '../lib/pluralize'
 
 const minutes = (sec: number) => Math.round(sec / 60)
@@ -27,6 +27,7 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
     return () => window.clearInterval(timer)
   }, [])
 
+  const shorter = offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight }, now, userExercises).result, pick)
   const choiceAt = (time: number): CutChoice => ({
     leftMin: pick === null ? null : pick.kind === 'left' ? pick.min : Math.max(0, Math.floor((pick.at - time) / 60_000)),
     clock: pick?.kind === 'clock',
@@ -37,7 +38,6 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
   const choice = choiceAt(now)
   const passed = choice.leftMin !== null && choice.leftMin < 1
   const plan = choice.leftMin !== null && !passed ? planCut(session, choice, now, userExercises) : null
-  const shorter = CUT_LEFT_MIN.filter((left) => left < remaining)
   const clockAt = finishByClock(pick, now, base.result.fullEstimateSec)
   // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
   const merged = choice.leftMin !== null && !passed ? planCut(session, { ...choice, straight: false }, now, userExercises) : null

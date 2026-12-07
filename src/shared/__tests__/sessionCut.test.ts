@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { exercises as catalogue } from '../../../data/exercises'
-import { exerciseRoles, sessionPace } from '../compression'
+import { compressDay, exerciseRoles, sessionPace } from '../compression'
 import { isShortened, parseCompressionRecord, type CompressionRecord } from '../compressionRecord'
-import { applyCut, cutRest, finishByClock, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
-import { buildNextSessionRecommendation } from '../nextSessionRecommendation'
+import { applyCut, cutRest, finishByClock, offeredMinutes, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
+import { buildNextSessionRecommendation, catalogueMeta } from '../nextSessionRecommendation'
 
 const T0 = 1_800_000_000_000
 type Set = { weight: string; reps: string; done: boolean; completedAt?: number }
@@ -272,5 +272,23 @@ describe('finishByClock', () => {
     expect(pickBudget({ kind: 'left', min: 20 }, now)).toBe(20)
     expect(pickBudget({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 40) }, now)).toBe(38)
     expect(pickBudget({ kind: 'clock', at: Date.UTC(2026, 10, 17, 18, 0) }, now)).toBe(1)
+  })
+})
+
+describe('offeredMinutes', () => {
+  const day = (factor: number, ...items: [string, number][]) => (budgetMin: number) => compressDay({
+    budgetMin, factor, straight: true,
+    exercises: items.map(([id, sets]) => ({ exerciseId: id, exerciseSource: 'global', sets, ...catalogueMeta(id, 'global') })),
+  })
+  it('offers a time only when it fits and changes the version of the time before it', () => {
+    // ~54 min Push: 20, 15 and 10 all keep Bench at 2 sets (~14 min), which 10 does not fit.
+    const push = day(1.2, ['bench-press', 4], ['ohp', 3], ['incline-bench', 3], ['db-lateral-raise', 3], ['tricep-pushdown', 3])
+    expect(offeredMinutes(push)).toEqual([30, 20])
+    // A pick stays while it fits, also beside a time with the same version.
+    expect(offeredMinutes(push, { kind: 'left', min: 15 })).toEqual([30, 20, 15])
+    expect(offeredMinutes(push, { kind: 'left', min: 10 })).toEqual([30, 20])
+    expect(offeredMinutes(day(0.75, ['squat', 12]))).toEqual([30, 20, 15, 10])
+    // The treadmill stays as planned, so 30 is already the shortest version.
+    expect(offeredMinutes(day(1.2, ['squat', 4], ['bench-press', 3], ['treadmill', 1]))).toEqual([30])
   })
 })

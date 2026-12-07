@@ -140,11 +140,24 @@ function cutRecord(session: CutSession, plan: CutPlan, leftMin: number, clock: b
 
 // Finish times move on a 5-minute grid.
 export const CUT_STEP_MS = 5 * 60_000
-// The minutes offered before a start and in a session; only those shorter than the work left are shown.
+// The minutes offered before a start and in a session, when `offeredMinutes` keeps them.
 export const CUT_LEFT_MIN = [30, 20, 15, 10] as const
 export type CutPick = { kind: 'left'; min: number } | { kind: 'clock'; at: number } | null
-// The minute picks a workout of this length offers.
-export const offeredMinutes = (fullEstimateSec: number): number[] => CUT_LEFT_MIN.filter((left) => left < Math.round(fullEstimateSec / 60))
+// The minute picks worth offering, longest first: shorter than the work, fitting, and a version unlike the last one offered.
+// The picked minutes stay while they fit, so a Supersets switch does not take the pick away.
+export function offeredMinutes(versionAt: (min: number) => Pick<CompressionResult, 'fits' | 'sets' | 'fullEstimateSec'> | null | undefined, pick: CutPick = null): number[] {
+  const offered: number[] = []
+  let last: readonly number[] | null = null
+  for (const left of CUT_LEFT_MIN) {
+    const version = versionAt(left)
+    if (!version?.fits || left >= Math.round(version.fullEstimateSec / 60)) continue
+    const picked = pick?.kind === 'left' && pick.min === left
+    if (!picked && last && version.sets.every((sets, index) => sets === last![index])) continue
+    offered.push(left)
+    last = version.sets
+  }
+  return offered
+}
 
 // Minutes the pick leaves from `now`; a finish time already passed still leaves one minute to fail on.
 export const pickBudget = (pick: CutPick, now: number): number | null => (

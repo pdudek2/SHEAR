@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Clock, Minus, Plus } from 'lucide-react'
 import BottomSheet from './BottomSheet'
-import { CUT_STEP_MS, finishByClock, offeredMinutes, type CutPick } from '../shared/sessionCut'
+import { CUT_STEP_MS, finishByClock, type CutPick } from '../shared/sessionCut'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
 import { pluralize } from '../lib/pluralize'
 
@@ -46,10 +46,11 @@ export function TrainTimeControl({ today, plannedSets, budgetMin, passed, onOpen
 }
 
 // The control's choices before a start: the session's times, and Full sets when a break or a low check-in took sets off.
-export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, passed, grouped, canMerge, fullSets, startLabel, skipping, preview, onPick, onGrouped, onFullSets, onSkip, onStart, onClose }: {
+export function TrainTimeSheet({ today, plannedSets, pick, minutesOffered, budgetMin, passed, grouped, canMerge, fullSets, startLabel, skipping, preview, onPick, onGrouped, onFullSets, onSkip, onStart, onClose }: {
   today: NextSessionRecommendation
   plannedSets: number
   pick: CutPick
+  minutesOffered: number[]
   budgetMin: number | null
   passed: boolean
   grouped: boolean
@@ -106,7 +107,7 @@ export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, passed, gr
           <button type="button" role="radio" aria-checked={pick === null} onClick={() => onPick(null)}>
             Usual
           </button>
-          {offeredMinutes(compression.fullEstimateSec).map((left) => (
+          {minutesOffered.map((left) => (
             <button key={left} type="button" role="radio" aria-checked={pick?.kind === 'left' && pick.min === left} onClick={() => onPick({ kind: 'left', min: left })}>
               {left} min
             </button>
