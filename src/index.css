@@ -1536,6 +1536,13 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease;
 }
 
+/* On the narrowest desktop five links, a streak and Resume workout meet in the middle; tighter links keep them apart. */
+@media (min-width: 1024px) and (max-width: 1099px) {
+  .top-nav-link {
+    padding-inline: 0.625rem;
+  }
+}
+
 .top-nav-link:hover {
   color: var(--text-strong);
   background: rgba(255, 255, 255, 0.04);
