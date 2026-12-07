@@ -16,11 +16,11 @@ describe('landing day', () => {
     const at = (budget: number | null) => landingToday(EXAMPLE_DAY, budget)
     for (const budget of [null, ...CUT_LEFT_MIN]) expect(at(budget)).toEqual(inApp(budget))
     expect(CUT_LEFT_MIN.every((budget) => at(budget).blocks.every((block) => block.items.length === 1))).toBe(true)
-    expect([null, 30, 20].map((budget) => minutes(at(budget).estimateSec))).toEqual([69, 30, 19])
+    expect([null, 30, 20].map((budget) => minutes(at(budget).estimateSec))).toEqual([69, 30, 20])
     expect(at(30).sets).toEqual([2, 2, 0, 2, 1, 1, 1])
-    expect(at(20).sets).toEqual([2, 2, 0, 0, 0, 0, 0])
-    expect([15, 10].map((budget) => at(budget).fits)).toEqual([false, false])
-    expect(offeredMinutes(at)).toEqual([30, 20])
+    expect(at(20).sets).toEqual([2, 1, 0, 1, 1, 0, 0])
+    expect([15, 10].map((budget) => at(budget).fits)).toEqual([true, false])
+    expect(offeredMinutes(at)).toEqual([30, 20, 15])
   })
 
   it('reads a pasted plan into days, keeping lines the catalogue does not know', () => {
