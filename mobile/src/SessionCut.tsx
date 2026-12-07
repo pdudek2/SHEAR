@@ -45,11 +45,12 @@ function Preview({ switches, children }: { switches: number; children: ReactNode
 }
 
 // „Shorten” before a start: the session's times, and Full sets when a break or a low check-in took sets off.
-export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, grouped, canMerge, fullSets, startLabel, startDisabled, preview, onPick, onGrouped, onFullSets, onSkip, onStart, close }: {
+export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, passed, grouped, canMerge, fullSets, startLabel, startDisabled, preview, onPick, onGrouped, onFullSets, onSkip, onStart, close }: {
   today: NextSessionRecommendation
   plannedSets: number
   pick: CutPick
   budgetMin: number | null
+  passed: boolean
   grouped: boolean
   // Grouping into supersets would change today's version.
   canMerge: boolean
@@ -75,7 +76,8 @@ export function TrainTimeSheet({ today, plannedSets, pick, budgetMin, grouped, c
 
   return <View style={styles.body}>
     <Text style={styles.lead}>{approx(today)}{full} min · {fullSetCount} {pluralize(fullSetCount, 'set', 'sets')}</Text>
-    {!fits ? <Text accessibilityLiveRegion="polite" style={styles.line}><Text style={styles.strong}>Doesn’t fit in {budgetMin} min.</Text> The shortest version takes {approx(today)}{minutes(compression.estimateSec)} min.</Text>
+    {passed ? <Text accessibilityLiveRegion="polite" style={styles.line}>That time has passed.</Text>
+      : !fits ? <Text accessibilityLiveRegion="polite" style={styles.line}><Text style={styles.strong}>Doesn’t fit in {budgetMin} min.</Text> The shortest version takes {approx(today)}{minutes(compression.estimateSec)} min.</Text>
       : today.record ? <Text accessibilityLiveRegion="polite" style={styles.line}><Text style={styles.strong}>{approx(today)}{minutes(compression.estimateSec)} min</Text> · {setsLabel(today, plannedSets)} · Same weights</Text>
       : null}
 

@@ -262,6 +262,7 @@ export default function DashboardScreen() {
     return () => { clearInterval(timer); lifecycle.remove() }
   }, [clockPicked])
   const budgetMin = pickBudget(choice.pick, Math.max(clock, now.getTime()))
+  const passed = choice.pick?.kind === 'clock' && choice.pick.at <= Math.max(clock, now.getTime())
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = budgetMin !== null && mergesSupersets(planToday(budgetMin, false, choice.fullSets))
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
@@ -376,7 +377,7 @@ export default function DashboardScreen() {
       <Pressable accessibilityRole="button" onPress={openWorkout} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>Return to workout</Text></Pressable>
     </View>}
     {data && (canOfferStart || plansPending) && <View accessibilityLabel="Start" style={[plateRow, styles.dock]}>
-      {today && chosen && !plansPending && <TrainTimeControl today={today} plannedSets={plannedSets} budgetMin={budgetMin} onOpen={() => setTimeOpen(true)} />}
+      {today && chosen && !plansPending && <TrainTimeControl today={today} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} onOpen={() => setTimeOpen(true)} />}
       <View style={styles.dockActions}>
         {plansPending ? <View style={styles.startPending} /> : chosen ? <>
           {today && budgetMin !== null && !today.compression.fits && <Pressable accessibilityRole="button" disabled={skipping} onPress={() => void skipToday()} style={[styles.skip, skipping && styles.disabled]}><Text style={styles.skipText}>{skipping ? 'Skipping…' : 'Skip today'}</Text></Pressable>}
@@ -398,7 +399,7 @@ export default function DashboardScreen() {
       </View>}
     </View>}
     </View>
-    {timeOpen && today && chosen && <BottomSheet title="Shorten" onClose={() => setTimeOpen(false)}>{(close) => <TrainTimeSheet today={today} plannedSets={plannedSets} pick={choice.pick} budgetMin={budgetMin}
+    {timeOpen && today && chosen && <BottomSheet title="Shorten" onClose={() => setTimeOpen(false)}>{(close) => <TrainTimeSheet today={today} plannedSets={plannedSets} pick={choice.pick} budgetMin={budgetMin} passed={passed}
       grouped={!choice.straight} canMerge={canMerge} fullSets={choice.fullSets} startLabel={starting ? 'Starting…' : `Start ${chosenName}`} startDisabled={starting || launchState !== 'ready'}
       preview={<TodayList exercises={chosen.day.exercises} today={today} weightOf={startWeightOf} units={units} />}
       onPick={(pick) => chooseTime(pick, choice.straight)} onGrouped={(grouped) => chooseTime(choice.pick, !grouped)} onFullSets={(fullSets) => chooseTime(choice.pick, choice.straight, fullSets)}

@@ -26,13 +26,14 @@ function TimeControl({ value, action, boxed, onOpen }: { value: ReactNode; actio
   </View>
 }
 
-// The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day.
-export function TrainTimeControl({ today, plannedSets, budgetMin, onOpen }: {
-  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; onOpen: () => void
+// The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day; `passed`
+// marks a finish time already reached.
+export function TrainTimeControl({ today, plannedSets, budgetMin, passed, onOpen }: {
+  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; passed: boolean; onOpen: () => void
 }) {
   const { compression } = today
   // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
-  return <TimeControl action={today.record ? 'Change' : 'Shorten'} onOpen={onOpen} value={budgetMin !== null && !compression.fits
+  return <TimeControl action={today.record ? 'Change' : 'Shorten'} onOpen={onOpen} value={passed ? <Text style={styles.strong}>That time has passed</Text> : budgetMin !== null && !compression.fits
     ? <Text style={styles.strong}>Doesn’t fit in {budgetMin} min</Text>
     : <><Text style={styles.strong}>{approx(today)}{minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min</Text> · {setsLabel(today, plannedSets)}</>} />
 }
