@@ -8177,6 +8177,17 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
 
 }
 
+@media (max-width: 359px) {
+  /* Three 44 px actions leave a long plan name too little room; their own side room replaces the gaps. */
+  .planner-template-main {
+    column-gap: 0.25rem;
+  }
+
+  .planner-template-actions {
+    gap: 0;
+  }
+}
+
 /* Train */
 .train-hero {
   display: grid;
