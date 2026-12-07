@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { pickBudget } from '../../src/shared/sessionCut'
-import { offeredPick, trainCutRowHeight, trainNameSize, trainRowHeight } from './trainFit'
+import { offeredPick, trainCutRowHeight, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -38,4 +38,14 @@ test('a minutes pick the day no longer offers is Usual, a finish time stays and 
   assert.equal(pickBudget(by, noon), 30)
   assert.equal(pickBudget(by, noon + 15 * 60_000), 15)
   assert.equal(pickBudget(by, noon + 45 * 60_000), 1)
+})
+
+test('the weights of a plan day read again stay, and go once the day, its exercises or the saved workouts change', () => {
+  const day = [{ exerciseSource: 'global', exerciseId: 'squat', sets: 3 }, { exerciseSource: 'user', exerciseId: 'own', sets: 2 }]
+  const key = weightsKey('u1', 'plan', 0, day, 4)
+  assert.equal(weightsKey('u1', 'plan', 0, day.map((exercise) => ({ ...exercise, sets: 5 })), 4), key)
+  assert.notEqual(weightsKey('u1', 'plan', 1, day, 4), key)
+  assert.notEqual(weightsKey('u1', 'plan', 0, [day[1]!, day[0]!], 4), key)
+  assert.notEqual(weightsKey('u1', 'plan', 0, [{ ...day[0]!, exerciseSource: 'user' }, day[1]!], 4), key)
+  assert.notEqual(weightsKey('u1', 'plan', 0, day, 5), key)
 })

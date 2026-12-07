@@ -19,3 +19,9 @@ export const trainNameSize = (rows: number) => Math.min(19, Math.max(16, 19 - (r
 export function offeredPick(pick: CutPick, fullEstimateSec: number): CutPick {
   return pick?.kind === 'left' && !offeredMinutes(fullEstimateSec).includes(pick.min) ? null : pick
 }
+
+// What Train's weights depend on: the same plan day read again keeps them; another day, other exercises or a saved
+// workout (a write moves the read generation) reads them again.
+export const weightsKey = (uid: string, templateId: string, dayIndex: number, exercises: readonly { exerciseSource: string; exerciseId: string }[], generation: number) => (
+  JSON.stringify([uid, templateId, dayIndex, exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`), generation])
+)

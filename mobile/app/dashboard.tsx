@@ -11,7 +11,7 @@ import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
-import { offeredPick } from '../src/trainFit'
+import { offeredPick, weightsKey } from '../src/trainFit'
 import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
@@ -37,7 +37,7 @@ import { exerciseSummary, templateStartWeight } from '../../src/shared/workoutDi
 import { canShowHomeSummary } from '../src/home'
 import { publishStreak } from '../src/streak'
 import { calcStreak } from '../../src/shared/streak'
-import { readStateForKey, startRead, type ReadState } from '../src/scopedRead'
+import { readGeneration, readStateForKey, startRead, type ReadState } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime, useOptionalClosureRuntime } from '../src/runtime'
 import { useElapsed } from '../src/ActiveWorkoutReturnBar'
 import HistoryHeader from '../src/HistoryHeader'
@@ -183,10 +183,7 @@ export default function DashboardScreen() {
     save(uid, next)
   }, [uid, confirmedPlans, confirmedHome, localPlan, save])
   const chosenDay = chosen?.day
-  // The same plan read again from the server keeps its weights; another day or other exercises read them again.
-  const bestKey = uid && chosen && target
-    ? JSON.stringify([uid, chosen.template.id, target.dayIndex, chosen.day.exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`)])
-    : null
+  const bestKey = uid && chosen && target ? weightsKey(uid, chosen.template.id, target.dayIndex, chosen.day.exercises, readGeneration()) : null
   const chosenBest = bestKey !== null && startBest?.key === bestKey ? startBest.best : null
   const bestHeld = chosenBest !== null
   useEffect(() => {
