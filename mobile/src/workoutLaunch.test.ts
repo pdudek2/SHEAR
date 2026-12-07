@@ -396,6 +396,28 @@ test('edited plan on retry invalidates recommended candidate rather than applyin
   assert.equal(h.states.at(-1)?.status,'unavailable'); assert.equal(h.claimCalls,1); assert.equal(await h.journal.load('owner'),null)
 })
 
+test('Try again after a start that saved nothing launches the version rebuilt at the retry, or the plan as written', async () => {
+  const plan = template()
+  const failedStart = async () => {
+    const h = harness(), controller = h.controller(); await controller.load()
+    const read = h.port.readTemplate
+    h.port.readTemplate = async () => { throw new Error('offline') }
+    await controller.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan, launch: { items: [{ dayExerciseIndex: 0, sets: 1, weight: 57.5, reps: 7 }] } }, () => true)
+    assert.equal(h.states.at(-1)?.status, 'retry')
+    return { h, controller, online: () => { h.port.readTemplate = read } }
+  }
+  const rebuilt = await failedStart()
+  // A rebuilt version that fails again is the one the next retry keeps.
+  await rebuilt.controller.retry(() => true, { items: [{ dayExerciseIndex: 1, sets: 1, weight: 27.5, reps: 11 }] })
+  rebuilt.online()
+  await rebuilt.controller.retry(() => true)
+  assert.deepEqual(rebuilt.h.results.at(-1)?.session.exercises.map((exercise) => [exercise.sets.length, exercise.sets[0]?.weight]), [[1, '27.5']])
+  const written = await failedStart()
+  written.online()
+  await written.controller.retry(() => true, null)
+  assert.deepEqual(written.h.results.at(-1)?.session.exercises.map((exercise) => exercise.sets.length), [2, 1])
+})
+
 test('recommended values are copied on tap before asynchronous template validation', async () => {
   const h = harness(), plan = template(), controller = h.controller(); await controller.load()
   const overrides = { items: [{ dayExerciseIndex: 0, sets: 1, weight: 57.5, reps: 7 }, { dayExerciseIndex: 1, sets: 1, weight: 27.5, reps: 11 }] }

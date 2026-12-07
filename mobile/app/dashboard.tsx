@@ -294,18 +294,27 @@ export default function DashboardScreen() {
       showDialog('Could not skip today', 'Try again.')
     } finally { setSkipping(false) }
   }
-  const startToday = () => {
-    readiness?.controller.refreshDay()
-    // A check-in from before midnight does not describe today.
-    if (!chosen || !target || (readinessEntry && readinessEntry.date !== readiness?.controller.state.date)) return
-    // A finish time is measured again at the tap; a version it changed since the choice joins the proposals.
+  // A finish time is measured again at the tap, also on a retry; a version it changed since the choice joins the proposals.
+  const launchNow = () => {
     const budget = pickBudget(choice.pick, Date.now())
     const plan = budget === budgetMin ? todayPlan : planToday(budget, choice.straight, choice.fullSets)
     const mode = proposalMode(plan, budget)
     const last = choice.proposals[choice.proposals.length - 1]
     const proposals = last && last.mode !== mode ? [...choice.proposals, { budgetMin: budget, mode }].slice(-12) : choice.proposals
-    const launchToday = todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals })
+    return { plan, launch: todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals }) }
+  }
+  const startToday = () => {
+    readiness?.controller.refreshDay()
+    // A check-in from before midnight does not describe today.
+    if (!chosen || !target || (readinessEntry && readinessEntry.date !== readiness?.controller.state.date)) return
+    const { launch: launchToday } = launchNow()
     startWith({ kind: 'template', selection: target, snapshot: chosen.template, ...(launchToday ? { launch: launchToday } : {}) })
+  }
+  // Try again rebuilds the failed day's launch from the time picked now; without today's version (the device's copy) it keeps the failed one.
+  const retryStart = () => {
+    const failed = launch?.state.selection
+    const rebuilt = failed && target && failed.templateId === target.templateId && failed.dayIndex === target.dayIndex ? launchNow() : null
+    void launch?.retry(rebuilt?.plan ? rebuilt.launch ?? null : undefined)
   }
 
   // Today's choices belong to a plan day on screen, not to a closed week.
@@ -374,7 +383,7 @@ export default function DashboardScreen() {
           {canOfferStart && templatesState.status === 'error' && <Pressable accessibilityRole="button" onPress={() => setTemplatesAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.actionText}>Retry plans</Text></Pressable>}
           {canOfferStart && templatesState.status === 'ready' && templatesState.fromCache && <Text style={styles.planEmptyCopy}>Showing plans saved on this device. Starting requires a connection.</Text>}
           {canOfferStart && launchState === 'loading' && <Text style={styles.planEmptyCopy}>Checking workout start…</Text>}
-          {canOfferStart && (launchState === 'retry' || launchState === 'unavailable' || launchState === 'corrupt') && <View accessibilityRole="alert" style={styles.launchFeedback}><Text style={styles.planEmptyCopy}>{launch?.state.message ?? 'Could not start workout.'}</Text>{launchState !== 'corrupt' && <Pressable accessibilityRole="button" onPress={() => { if (launchState === 'unavailable') { launch?.dismissUnavailable(); setUnavailableUid(uid); setTemplatesAttempt((value) => value + 1) } else void launch?.retry() }} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}</View>}
+          {canOfferStart && (launchState === 'retry' || launchState === 'unavailable' || launchState === 'corrupt') && <View accessibilityRole="alert" style={styles.launchFeedback}><Text style={styles.planEmptyCopy}>{launch?.state.message ?? 'Could not start workout.'}</Text>{launchState !== 'corrupt' && <Pressable accessibilityRole="button" onPress={() => { if (launchState === 'unavailable') { launch?.dismissUnavailable(); setUnavailableUid(uid); setTemplatesAttempt((value) => value + 1) } else retryStart() }} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}</View>}
         </View>
       </>}
     </ScrollView>
