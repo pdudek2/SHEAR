@@ -183,8 +183,11 @@ export function cutSheet(session: CutSession, asked: CutPick, grouped: boolean, 
   // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
   const merges = askedLeft.leftMin !== null && askedLeft.leftMin >= 1
     && planCut(session, askedLeft, now, userExercises).groups.some((group, index) => group && group !== session.exercises[index]?.group)
-  const shorter = offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight: !(grouped && merges) }, now, userExercises).result, asked)
-  const pick = asked?.kind === 'left' && !shorter.includes(asked.min) ? null : asked
+  const minutesFor = (straight: boolean, kept: CutPick) => offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight }, now, userExercises).result, kept)
+  const offered = minutesFor(!(grouped && merges), asked)
+  const pick = asked?.kind === 'left' && !offered.includes(asked.min) ? null : asked
+  // A dropped pick hides the switch too, so the times are those without supersets.
+  const shorter = pick === null && asked !== null && grouped && merges ? minutesFor(true, null) : offered
   const canMerge = pick !== null && merges
   const choice = cutChoice(pick, !(grouped && canMerge), now)
   const passed = choice.leftMin !== null && choice.leftMin < 1

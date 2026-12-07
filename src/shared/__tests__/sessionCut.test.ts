@@ -307,5 +307,7 @@ describe('cutSheet', () => {
 
   it('offers no superset-only minutes while the Supersets switch is hidden', () => {
     expect(cutSheet(day, { kind: 'left', min: 30 }, true, at)).toMatchObject({ shorter: [30], canMerge: false, choice: { leftMin: 30, straight: true } })
+    // 15 minutes do not fit even as a superset: the pick goes, and with it the switch and the 20 only supersets fit.
+    expect(cutSheet(day, { kind: 'left', min: 15 }, true, at)).toMatchObject({ shorter: [30], pick: null, canMerge: false })
   })
 })
