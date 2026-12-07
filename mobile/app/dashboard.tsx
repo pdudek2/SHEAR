@@ -181,6 +181,7 @@ export default function DashboardScreen() {
   const bestHeld = chosenBest !== null && (startBest?.complete === true || startBest?.visit === now.getTime())
   // A day's weights are read once: plans read again (and loading meanwhile) while the read is in flight start no other.
   const bestReading = useRef<string | null>(null)
+  const bestWanted = useRef<string | null>(null)
   // A key implies a uid and a plan day.
   const readBest = useEffectEvent(async (key: string) => {
     const visit = now.getTime()
@@ -189,9 +190,12 @@ export default function DashboardScreen() {
       [`${exerciseSource}:${exerciseId}`, await readTemplateBestSet(uid!, exerciseId, exerciseSource).catch(() => { complete = false; return null })] as const
     )))
     if (bestReading.current === key) bestReading.current = null
+    // A read for a day no longer shown must not replace the shown day's weights.
+    if (bestWanted.current !== key) return
     setStartBest({ key, best: new Map(entries), complete, visit })
   })
   useEffect(() => {
+    bestWanted.current = bestKey
     if (!bestKey || bestHeld || bestReading.current === bestKey) return
     bestReading.current = bestKey
     void readBest(bestKey)
