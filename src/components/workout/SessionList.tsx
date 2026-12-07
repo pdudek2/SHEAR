@@ -128,7 +128,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
       <div key={`${id}${side(position)}`} ref={current ? followCurrent(id) : undefined} className="workout-set-row" data-done={set.done || undefined} data-current={current || undefined}>
         <button type="button" className="workout-set-toggle" onClick={() => onToggle(member, setIndex)}
           aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${label} for ${exercise.name}`}>
-          {set.done ? <Check size={16} aria-hidden="true" data-drawn={drawnSetId === set.clientId || undefined} /> : label}
+          {set.done && !current ? <Check size={16} aria-hidden="true" data-drawn={drawnSetId === set.clientId || undefined} /> : label}
         </button>
         <button
           type="button"

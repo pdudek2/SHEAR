@@ -46,7 +46,7 @@ import {
 import { useMobileInteraction } from '../components/MobileInteractionProvider'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelRestLabel, setPanelStatus, upNextQueue } from '../shared/workoutDisplay'
+import { WORKOUT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
@@ -183,6 +183,22 @@ function WorkoutLoadingSkeleton() {
   )
 }
 
+// Reports the current set row while it is hidden between the sticky header and the set panel.
+function CurrentRowWatch({ rowKey, resting, onHidden }: { rowKey: string; resting: boolean; onHidden: (rowKey: string | null) => void }) {
+  useEffect(() => {
+    const row = document.querySelector('.workout-set-row[data-current]')
+    if (!row || typeof IntersectionObserver === 'undefined') return
+    const top = document.querySelector('.workout-session-top')?.getBoundingClientRect().bottom ?? 0
+    const panelTop = document.querySelector('.workout-set-panel')?.getBoundingClientRect().top ?? window.innerHeight
+    const observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), {
+      rootMargin: `-${Math.round(top)}px 0px -${Math.round(Math.max(0, window.innerHeight - panelTop))}px 0px`,
+    })
+    observer.observe(row)
+    return () => observer.disconnect()
+  }, [rowKey, resting, onHidden])
+  return null
+}
+
 export default function WorkoutPage() {
   const { user } = useAuthStore()
   const { profile } = useProfileStore()
@@ -265,6 +281,7 @@ export default function WorkoutPage() {
   const [handlingStaleSession, setHandlingStaleSession] = useState(false)
   const scrolledBlockRef = useRef<string | null>(null)
   const [lastLogged, setLastLogged] = useState<{ exerciseId: string; setIndex: number; draw: boolean } | null>(null)
+  const [hiddenRow, setHiddenRow] = useState<string | null>(null)
   const [manualExerciseClientId, setManualExerciseClientId] = useState<string | null>(null)
   const [selectedSet, setSelectedSet] = useState<{ exerciseId: string; setId: string } | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -971,10 +988,10 @@ export default function WorkoutPage() {
   }
   const userExerciseMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
   const panelSet = (currentSetIndex >= 0 ? panelExercise?.sets[currentSetIndex] : null) ?? null
-  // In a pair or circuit the panel names the member its numbers go to; the highlighted row already says which set.
-  const panelTitle = panelExercise && panelSet && currentBlock?.kind === 'group'
-    ? `${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?'} · ${panelExercise.name}${panelSet.done ? ' · editing' : ''}`
-    : panelSet && !panelSet.done ? null : setPanelStatus(panelSet, currentSetIndex, panelExercise?.sets.length ?? 0)
+  const currentRowKey = panelSet ? `${currentExerciseClientId}:${panelSet.clientId ?? currentSetIndex}` : null
+  const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
+    currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
+    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
   const setPanel = panelExercise && (
     <WorkoutSetPanel
       exerciseIndex={panelIndex}
@@ -1337,6 +1354,7 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
+      {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} resting={rest !== null} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
         {sessionSheet && (

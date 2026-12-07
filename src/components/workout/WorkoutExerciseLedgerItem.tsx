@@ -113,7 +113,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
           ? `Unmark set ${setIndex + 1} for ${exercise.name}`
           : `Mark set ${setIndex + 1} for ${exercise.name}`}
       >
-        {set.done ? <SetTick draw={drawnSetIndex === setIndex} /> : setIndex + 1}
+        {set.done && setIndex !== panelSetIndex ? <SetTick draw={drawnSetIndex === setIndex} /> : setIndex + 1}
       </motion.button>
       <button
         type="button"
