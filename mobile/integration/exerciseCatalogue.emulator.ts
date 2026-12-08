@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
 import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp } from 'firebase-admin/app'
 import { getFirestore as adminFirestore } from 'firebase-admin/firestore'
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth'
@@ -114,4 +116,16 @@ async function main() {
     await terminate(firestore); await deleteAdminApp(admin)
   }
 }
-void main().catch(error => { console.error(error); process.exitCode = 1 })
+// Creating an exercise goes through the API; it runs here against the same emulators and fails if port 3000 is taken.
+function startApi() {
+  const api = spawn(process.execPath, ['--import', 'tsx', 'scripts/dev-api.ts'], {
+    cwd: join(__dirname, '../..'),
+    env: { ...process.env, FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080', FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099', GCLOUD_PROJECT: 'demo-ironlog', OPENROUTER_API_KEY: '' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  return new Promise<typeof api>((resolve, reject) => {
+    api.stdout.on('data', (chunk: Buffer) => { if (chunk.toString().includes('Local API server ready')) resolve(api) })
+    api.on('exit', (code) => reject(new Error(`The local API exited with code ${code}.`)))
+  })
+}
+void startApi().then(api => main().finally(() => api.kill())).catch(error => { console.error(error); process.exitCode = 1 })
