@@ -60,6 +60,10 @@ describe('session flow', () => {
     expect(focusExerciseIndex(afterA1)).toBe(2)
     expect(focusExerciseIndex([exercise(2, 4), exercise(1, 2, 'g1'), exercise(1, 2, 'g1')])).toBe(1)
     expect(focusExerciseIndex([exercise(2, 4), exercise(2, 2, 'g1'), exercise(2, 2, 'g1')])).toBe(0)
+    // Two pairs started: the one logged last keeps the turn.
+    const logged = (at: number[], total: number, group: string) => ({ group, sets: Array.from({ length: total }, (_, index) => ({ done: index < at.length, completedAt: at[index] })) })
+    expect(focusExerciseIndex([logged([1], 2, 'g1'), logged([], 2, 'g1'), logged([2], 2, 'g2'), logged([], 2, 'g2')])).toBe(3)
+    expect(focusExerciseIndex([logged([3], 2, 'g1'), logged([], 2, 'g1'), logged([2], 2, 'g2'), logged([], 2, 'g2')])).toBe(1)
     expect(nextGroupMember(afterA1, 1)).toBe(2)
     expect(nextGroupMember([exercise(2, 4), exercise(1, 2, 'g1'), exercise(1, 2, 'g1')], 2)).toBe(1)
     expect(nextGroupMember([exercise(0, 1), exercise(2, 2, 'g1'), exercise(2, 2, 'g1')], 1)).toBeNull()
