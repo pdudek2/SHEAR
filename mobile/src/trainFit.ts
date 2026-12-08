@@ -42,3 +42,7 @@ export function trainTarget<S>(launch: { saved?: boolean; status?: string; selec
   if (!launch.selection) return launch.status === 'starting' ? planned() : null
   return listed(launch.selection) ? launch.selection : null
 }
+
+// Try again starts a saved attempt as it was saved, so Train's day and time stay as chosen; an unsaved failure is
+// rebuilt from the time picked at the retry.
+export const trainChoiceLocked = (launch: { saved?: boolean } | undefined, starting: boolean) => starting || launch?.saved === true
