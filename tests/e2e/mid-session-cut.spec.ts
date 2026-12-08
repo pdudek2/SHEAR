@@ -8,8 +8,18 @@ const SETS: [string, string, number, number, string, string][] = [
   ['db-lateral-raise', 'Lateral Raise', 3, 0, '10', '12'], ['db-curl', 'Dumbbell Curl', 3, 0, '14', '10'], ['tricep-pushdown', 'Tricep Pushdown', 3, 0, '30', '12'],
 ]
 
-// A fresh account in an Upper session: Bench and Pulldown logged, a set every 3.4 min from minute 4, the sheet open at minute 31.
-async function openSheet(page: Page, request: APIRequestContext) {
+// The plan an Upper session can come from, as written: the session's exercises at their logged weights and reps.
+const PLAN = {
+  name: 'Upper Lower',
+  days: [
+    { id: 'lower', name: 'Lower', exercises: [{ exerciseId: 'back-squat', exerciseSource: 'global', name: 'Back Squat', sets: 4, targetReps: 6, targetWeight: 100 }] },
+    { id: 'upper', name: 'Upper Body', exercises: SETS.map(([exerciseId, name, sets, , weight, reps]) => ({ exerciseId, exerciseSource: 'global', name, sets, targetReps: Number(reps), targetWeight: Number(weight) })) },
+  ],
+}
+
+// A fresh account in an Upper session at minute 31: Bench and Pulldown logged, a set every 3.4 min from minute 4.
+// From a plan, Bench's last session had 82.5 kg as its best set.
+async function openSession(page: Page, request: APIRequestContext, fromPlan = false) {
   const email = `cut-${Date.now()}-${Math.round(Math.random() * 1e6)}@ironlog.local`
   const signUp = await request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key', { data: { email, password: process.env.TEST_PASSWORD!, returnSecureToken: true } })
   expect(signUp.ok()).toBe(true)
@@ -33,14 +43,26 @@ async function openSheet(page: Page, request: APIRequestContext) {
       ? { weight, reps, done: true, completedAt: startedAt + Math.round((4 + 3.4 * n++) * 60_000) }
       : { weight, reps, done: false })),
   }))
-  await db.doc(`activeSessions/${uid}`).set({ userId: uid, sessionId: `cut-${uid}`, sessionRevision: 'cut-1', startedAt, templateId: null, label: 'Upper Body', exercises, updatedAt: Date.now() })
+  if (fromPlan) {
+    await db.doc(`templates/plan-${uid}`).set({ ...PLAN, userId: uid, createdAt: startedAt, updatedAt: startedAt })
+    await db.doc(`exerciseSessions/last-${uid}`).set({ userId: uid, workoutId: `last-${uid}`, exerciseId: 'bench-press', exerciseSource: 'global', startedAt: startedAt - 3 * 86_400_000, totalSets: 4, totalReps: 32, totalVolume: 2640, bestSetWeight: 82.5, bestSetReps: 8, sets: [] })
+  }
+  await db.doc(`activeSessions/${uid}`).set({
+    userId: uid, sessionId: `cut-${uid}`, sessionRevision: 'cut-1', startedAt, label: 'Upper Body', exercises, updatedAt: Date.now(),
+    ...(fromPlan ? { templateId: `plan-${uid}`, planDayId: 'upper' } : { templateId: null }),
+  })
 
   await page.goto('/dashboard')
   await page.getByRole('button', { name: 'Return to workout' }).click()
+  return { app, db, uid }
+}
+
+async function openSheet(page: Page, request: APIRequestContext) {
+  const opened = await openSession(page, request)
   await page.getByRole('button', { name: 'Shorten', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'Shorten' })
   await expect(sheet.getByText(/min of work left · 12 sets/)).toBeVisible()
-  return { app, db, uid, sheet }
+  return { ...opened, sheet }
 }
 
 test.describe('Shorten mid-session', () => {
@@ -106,6 +128,35 @@ test.describe('Shorten mid-session', () => {
       await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
       await expect(sheet).toBeHidden()
       await expect.poll(async () => (await db.doc(`activeSessions/${uid}`).get()).data()?.compression?.cut?.clock, { timeout: 15_000 }).toBe(true)
+    } finally {
+      await deleteApp(app)
+    }
+  })
+
+  test('Plan in the header shows the day as written with last time\'s weights, also after Shorten', async ({ page, request }) => {
+    test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
+    const { app, db, uid } = await openSession(page, request, true)
+    try {
+      const asWritten = ['Bench Press4 × 882.5 kg', 'Lat Pulldown3 × 1065 kg', 'Seated Cable Row3 × 1060 kg', 'Lateral Raise3 × 1210 kg', 'Dumbbell Curl3 × 1014 kg', 'Tricep Pushdown3 × 1230 kg']
+      const planButton = page.getByRole('button', { name: 'Plan', exact: true })
+      const preview = page.getByRole('dialog', { name: 'Upper Body' })
+      await planButton.click()
+      await expect(preview.getByText('Upper Lower · Day 2 of 2')).toBeVisible()
+      await expect(preview.locator('.train-fill-row')).toHaveText(asWritten)
+      await preview.getByRole('button', { name: 'Close' }).click()
+      await expect(preview).toBeHidden()
+
+      await page.getByRole('button', { name: 'Shorten', exact: true }).click()
+      const sheet = page.getByRole('dialog', { name: 'Shorten' })
+      await sheet.getByRole('radio', { name: '15 min' }).click()
+      await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
+      await expect(sheet).toBeHidden()
+      await expect.poll(async () => (await db.doc(`activeSessions/${uid}`).get()).data()?.compression?.cut?.leftMin, { timeout: 15_000 }).toBe(15)
+
+      // The session lost Seated Cable Row and sets elsewhere; the plan's day did not.
+      await planButton.click()
+      await expect(preview.locator('.train-fill-row')).toHaveText(asWritten)
+      await expect(preview.locator('[data-state], .train-fill-seam, .train-fill b')).toHaveCount(0)
     } finally {
       await deleteApp(app)
     }

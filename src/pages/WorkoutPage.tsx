@@ -25,6 +25,10 @@ import { CollapsedExercise, CollapsedGroup, GroupBlock, SessionTimeLine } from '
 import { MEMBER_LETTERS } from '../components/workout/sessionHelpers'
 import ExercisePicker from '../components/ExercisePicker'
 import BottomSheet from '../components/BottomSheet'
+import { TodayList } from '../components/TrainList'
+import { useDayHistory } from '../hooks/useDayHistory'
+import { planDayIndex, planDayName } from '../shared/planDay'
+import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
@@ -170,6 +174,11 @@ function getExerciseClientId(exercise: WorkoutExercise, exerciseIndex: number): 
   return exercise.clientId ?? `${exercise.exerciseSource}:${exercise.exerciseId}:${exerciseIndex}`
 }
 
+// The plan's day as written, whatever Shorten did to the session, with the weights Train starts from.
+function PlanDay({ uid, plan, dayIndex, units }: { uid: string | undefined; plan: WorkoutTemplate; dayIndex: number; units: Units }) {
+  return <TodayList template={plan} dayIndex={dayIndex} today={null} best={useDayHistory(uid, plan, dayIndex)} units={units} />
+}
+
 function WorkoutLoadingSkeleton() {
   return (
     <PageSkeleton label="Preparing workout...">
@@ -304,7 +313,7 @@ export default function WorkoutPage() {
   const [selectedSet, setSelectedSet] = useState<{ exerciseId: string; setId: string } | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const keepTrainingRef = useRef<HTMLButtonElement>(null)
-  const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | null>(null)
+  const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
   const [cutFor, setCutFor] = useState(cutFromRoute)
   const [cutAsked, setCutAsked] = useState(cutFromRoute)
@@ -1090,6 +1099,8 @@ export default function WorkoutPage() {
       />
     )
   }
+  const sessionPlan = templateId && sessionTemplate?.id === templateId ? sessionTemplate.template : null
+  const planDayAt = sessionPlan ? planDayIndex(sessionPlan, active.planDayId) : -1
   const sessionHeader = (
     <div className="workout-session-header">
       <button
@@ -1110,6 +1121,11 @@ export default function WorkoutPage() {
           {totalSets > 0 && ` · ${completedSets} of ${totalSets} ${pluralize(totalSets, 'set', 'sets')}`}
         </small>
       </span>
+      {planDayAt >= 0 && (
+        <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
+          Plan
+        </button>
+      )}
       <button
         type="button"
         className="workout-mobile-options-trigger"
@@ -1375,7 +1391,17 @@ export default function WorkoutPage() {
       {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
-        {sessionSheet && (
+        {sessionSheet === 'plan' && sessionPlan && planDayAt >= 0 && (
+          <BottomSheet
+            key="plan-sheet"
+            title={planDayName(sessionPlan, planDayAt)}
+            description={sessionPlan.days.length > 1 ? `${sessionPlan.name} · Day ${planDayAt + 1} of ${sessionPlan.days.length}` : undefined}
+            onClose={() => setSessionSheet(null)}
+          >
+            <PlanDay uid={user?.uid} plan={sessionPlan} dayIndex={planDayAt} units={units} />
+          </BottomSheet>
+        )}
+        {sessionSheet && sessionSheet !== 'plan' && (
           <BottomSheet
             key="session-sheet"
             title={sessionSheet === 'type' ? 'Session type' : 'Workout options'}

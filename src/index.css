@@ -9511,10 +9511,14 @@ button.train-fill-row:focus-visible {
 }
 
 .bottom-sheet-grab h2 {
+  margin-right: 3rem;
+  overflow: hidden;
   color: var(--text-strong);
   font-size: 1.1875rem;
   font-weight: 600;
   letter-spacing: -0.016em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bottom-sheet-grab p {
@@ -10299,9 +10303,16 @@ button.train-fill-row:focus-visible {
 }
 
 .workout-session-title small {
+  overflow: hidden;
   color: var(--muted);
   font-size: 0.8125rem;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.workout-plan-trigger {
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
 }
 
 .workout-session-header .workout-desktop-finish {

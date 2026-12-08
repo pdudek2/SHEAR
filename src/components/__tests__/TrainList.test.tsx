@@ -28,7 +28,7 @@ describe('TodayList', () => {
   })
 
   it('bolds a changed set count and strikes cut exercises under the line, as rows that are not links', () => {
-    render(<TodayList template={legs} dayIndex={0} today={today(legs, { budgetMin: 30 })} best={null} units="kg" onOpen={vi.fn()} />)
+    const view = render(<TodayList template={legs} dayIndex={0} today={today(legs, { budgetMin: 30 })} best={null} units="kg" onOpen={vi.fn()} />)
     // 30 minutes keep six of the eight exercises: Hip Thrust and Bulgarian Split Squat go.
     expect(screen.getAllByRole('button').map((row) => row.textContent)).toEqual(['Squat2 × 6', 'Romanian Deadlift2 × 8', 'Leg Press2 × 10', 'Leg Curl1 × 12', 'Calf Raise1 × 12', 'Leg Extension1 × 12'])
     expect(Array.from(document.querySelectorAll('.train-fill-sets b')).map((count) => count.textContent)).toEqual(['2', '2', '2', '1', '1', '1'])
@@ -37,6 +37,11 @@ describe('TodayList', () => {
     expect(cut.map((row) => [row.tagName, row.textContent, row.querySelector('svg')])).toEqual([['DIV', 'Hip Thrust3 × 10', null], ['DIV', 'Bulgarian Split Squat3 × 10', null]])
     expect(seam.compareDocumentPosition(cut[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getByRole('button', { name: /Leg Extension/ }).compareDocumentPosition(seam) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // Without today's version, as the plan preview in a session: the day as written, every exercise in plan order.
+    view.rerender(<TodayList template={legs} dayIndex={0} today={null} best={best} units="kg" />)
+    expect(rowTexts()).toEqual(['Squat4 × 6110 kg', 'Romanian Deadlift3 × 8100 kg', 'Leg Press3 × 10180 kg', 'Leg Curl3 × 1245 kg', 'Calf Raise4 × 1260 kg', 'Hip Thrust3 × 10100 kg', 'Leg Extension3 × 1250 kg', 'Bulgarian Split Squat3 × 1020 kg'])
+    expect(document.querySelectorAll('[data-state], .train-fill b')).toHaveLength(0)
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('marks a superset the way the session does: a named group and a letter per member', () => {
