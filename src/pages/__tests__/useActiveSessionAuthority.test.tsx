@@ -220,6 +220,50 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-initial')
   })
 
+  it('leaves an edit to its pending save when the first server snapshot arrives late, instead of sending it twice', async () => {
+    vi.useFakeTimers()
+    // A just-started session: hydrated and backed up from the confirmed start, its server snapshot not yet in.
+    useWorkoutStore.getState().hydrateFromDoc(editableRemoteSession)
+    writeActiveSessionBackup('user-1', editableRemoteSession, { baseRevision: 'revision-initial', unsynced: false })
+    renderHook(() => useActiveSession('user-1'))
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '7'))
+
+    await act(async () => listener.current?.({
+      session: editableRemoteSession, sessionRevision: 'revision-initial', fromCache: false, hasPendingWrites: false,
+    }))
+    expect(saveActiveSession).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
+    expect(saveActiveSession.mock.calls[0]![1].exercises[0].sets[0].reps).toBe('7')
+    expect(saveActiveSession.mock.calls[0]![2]).toBe('revision-initial')
+
+    // The echo of that save arrives while the next edit waits for its own save.
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '8'))
+    const saved = { ...editableRemoteSession, exercises: [{ ...editableRemoteSession.exercises[0]!, sets: [{ weight: '80', reps: '7', done: false }] }] }
+    await act(async () => listener.current?.({ session: saved, sessionRevision: 'revision-saved', fromCache: false, hasPendingWrites: false }))
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(saveActiveSession).toHaveBeenCalledTimes(2)
+    expect(saveActiveSession.mock.calls[1]![2]).toBe('revision-saved')
+  })
+
+  it('sends an edit again on a late server snapshot once its debounced save has run and failed', async () => {
+    vi.useFakeTimers()
+    useWorkoutStore.getState().hydrateFromDoc(editableRemoteSession)
+    writeActiveSessionBackup('user-1', editableRemoteSession, { baseRevision: 'revision-initial', unsynced: false })
+    renderHook(() => useActiveSession('user-1'))
+    saveActiveSession.mockRejectedValueOnce(new Error('offline'))
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '7'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
+
+    await act(async () => listener.current?.({
+      session: editableRemoteSession, sessionRevision: 'revision-initial', fromCache: false, hasPendingWrites: false,
+    }))
+    expect(saveActiveSession).toHaveBeenCalledTimes(2)
+    expect(saveActiveSession.mock.calls[1]![1].exercises[0].sets[0].reps).toBe('7')
+  })
+
   it('does not persist the active session again when only the local rest timer changes', async () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useActiveSession('user-1'))
@@ -621,9 +665,8 @@ describe('useActiveSession snapshot authority', () => {
       fromCache: false,
       hasPendingWrites: false,
     }))
-    await act(async () => {
-      await Promise.resolve()
-    })
+    // The edit's own debounced save sends it, still against the revision it was made on.
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
 
     expect(saveActiveSession).toHaveBeenCalledWith(
       'user-1',
