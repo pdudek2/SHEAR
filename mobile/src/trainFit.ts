@@ -1,3 +1,4 @@
+import { sessionBlocks } from '../../src/shared/compression'
 // Web's `.train-fill`: 64 px rows up to five exercises, 48 px from eight. `space` is what the screen leaves for the
 // `kept` rows, so a short screen takes them toward 48 px before the list has to scroll.
 export function trainRowHeight(rows: number, kept: number, space: number | null): number {
@@ -47,7 +48,23 @@ export function trainTarget<S>(launch: { saved?: boolean; status?: string; selec
 // rebuilt from the time picked at the retry.
 export const trainChoiceLocked = (launch: { saved?: boolean } | undefined, starting: boolean) => starting || launch?.saved === true
 
-// After a restart Train no longer knows the time a saved start was cut to: a version for another time is not shown.
+// A saved start as Try again launches it, whatever time Train shows: each day exercise with its saved sets and group,
+// 0 sets when the save cut it. A repeated exercise matches its saved copies in order.
+export function savedStartBlocks(day: { exerciseId: string; exerciseSource: string }[], saved: { exerciseId: string; exerciseSource: string; group?: string; sets: unknown[] }[]) {
+  const counts = day.map(() => 0)
+  const groups: (string | undefined)[] = day.map(() => undefined)
+  const taken = new Set<number>()
+  for (const exercise of saved) {
+    const index = day.findIndex((row, at) => !taken.has(at) && row.exerciseId === exercise.exerciseId && row.exerciseSource === exercise.exerciseSource)
+    if (index < 0) continue
+    taken.add(index)
+    counts[index] = exercise.sets.length
+    groups[index] = exercise.group
+  }
+  return sessionBlocks(counts, groups)
+}
+
+// After a restart Train no longer knows the time a saved start was cut to: its time control shows no other version.
 export const savedCutShown = (launch: { saved?: boolean; budgetMin?: number | null } | undefined, budgetMin: number | null) => (
   !launch?.saved || launch.budgetMin === undefined || launch.budgetMin === budgetMin
 )
