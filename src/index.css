@@ -3388,109 +3388,89 @@ button.progress-exercise-row:hover .progress-exercise-name {
   margin-top: -0.4rem;
 }
 
-.progress-strength-panel {
-  scroll-margin-block: 5.5rem 10rem;
+.exercise-trend {
+  display: grid;
+  gap: 0.75rem;
 }
 
-.progress-panel-head {
+.exercise-trend-controls {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
+  gap: 0.75rem;
 }
 
-.progress-panel-head h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: 1rem;
+.exercise-trend-single {
+  color: var(--text-strong);
+  font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 1.3;
 }
 
-.progress-panel-head > span {
+.exercise-trend-tip {
+  border-radius: 10px;
+  background: var(--card);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+}
+
+.exercise-trend-tip p {
   color: var(--muted);
-  font-size: 0.8125rem;
-  white-space: nowrap;
 }
 
-.progress-strength-picker {
-  position: relative;
+.exercise-trend-tip strong {
+  color: var(--text-strong);
+}
+
+.exercise-detail-add {
   display: inline-flex;
   align-items: center;
-  max-width: 100%;
-  margin-left: -0.5rem;
+  align-self: flex-start;
+  gap: 0.4rem;
   border-radius: var(--radius-md);
-  color: var(--text-strong);
-  transition: background-color 160ms ease;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
-.progress-strength-picker:hover {
-  background: var(--surface-muted);
+.exercise-detail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
-.progress-strength-picker:focus-within {
-  box-shadow: 0 0 0 2px var(--focus-ring);
+.flat-tabs {
+  display: flex;
+  gap: 1.25rem;
 }
 
-.progress-strength-picker > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-.progress-strength-picker select {
-  field-sizing: content;
-  max-width: 100%;
+.flat-tabs button {
   min-height: 2.75rem;
   border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0 2.25rem 0 0.5rem;
-  font: inherit;
-  font-size: 1.0625rem;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
   font-weight: 600;
-  appearance: none;
-  outline: none;
-  cursor: pointer;
 }
 
-.progress-strength-picker select option {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.progress-strength-picker svg {
-  position: absolute;
-  right: 0.5rem;
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.progress-strength-insight {
-  display: grid;
-  gap: 0.125rem;
-  padding-bottom: 0.5rem;
-}
-
-.progress-strength-insight strong {
-  display: block;
+.flat-tabs button[aria-current='page'],
+.flat-tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--text-strong);
   color: var(--text-strong);
-  font-size: 2.25rem;
-  font-weight: 650;
-  letter-spacing: -0.026em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
 }
 
-.progress-strength-insight p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  text-align: left;
+.flat-tabs button:hover {
+  color: var(--text-strong);
+}
+
+.train-subnav {
+  margin-bottom: 0.25rem;
+}
+
+.dashboard-page > .train-subnav {
+  margin-top: -0.4rem;
 }
 
 .progress-chart-frame {
@@ -3507,24 +3487,6 @@ button.progress-exercise-row:hover .progress-exercise-name {
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.5;
-}
-
-.progress-session-markers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
-  margin-top: 1rem;
-}
-
-.progress-session-markers span {
-  height: 0.55rem;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.progress-session-markers span[data-active="true"] {
-  background: var(--accent);
-  box-shadow: 0 0 18px rgba(0, 0, 0, 0.32);
 }
 
 .progress-empty-state {
@@ -3560,7 +3522,7 @@ button.progress-exercise-row:hover .progress-exercise-name {
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
     grid-template-areas:
       "overview muscles"
-      "exercises strength";
+      "exercises exercises";
     gap: 2.5rem 3.5rem;
     align-items: start;
   }
@@ -3568,7 +3530,6 @@ button.progress-exercise-row:hover .progress-exercise-name {
   .progress-overview { grid-area: overview; }
   .progress-muscles { grid-area: muscles; }
   .progress-exercises { grid-area: exercises; }
-  .progress-strength-panel { grid-area: strength; }
 
 }
 

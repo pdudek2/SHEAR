@@ -8,8 +8,9 @@ import ProgressPage, { DarkTooltip } from '../ProgressPage'
 import { useProfileStore } from '../../store/profileStore'
 import type { WorkoutSummary } from '../../lib/workoutService'
 
-const { authUser } = vi.hoisted(() => ({
+const { authUser, navigate } = vi.hoisted(() => ({
   authUser: { uid: 'user-1' },
+  navigate: vi.fn(),
 }))
 
 vi.mock('../../store/authStore', () => ({
@@ -21,6 +22,7 @@ vi.mock('../../lib/progressLoadService', () => ({
 }))
 
 vi.mock('react-router-dom', () => ({
+  useNavigate: () => navigate,
   Link: ({ to, children, ...props }: { to: string; children?: ReactNode } & Record<string, unknown>) => (
     <a href={to} {...props}>{children}</a>
   ),
@@ -293,7 +295,7 @@ describe('ProgressPage', () => {
     expect(heroText()).toContain('no full training week—Workouts1')
   })
 
-  it('presents the weekly volume, best sets and strength in lbs while retaining kg chart data', async () => {
+  it('presents the weekly volume and best sets in lbs', async () => {
     useProfileStore.getState().setProfile('user-1', {
       displayName: 'Tester', weeklyGoal: 3, primaryGoal: 'strength', units: 'lbs', createdAt: 1,
     })
@@ -314,7 +316,6 @@ describe('ProgressPage', () => {
     const row = screen.getByRole('button', { name: /Wyciskanie sztangi/ })
     expect(row).toHaveTextContent('143.3 × 5')
     expect(screen.getByRole('img', { name: /Weekly volume/ })).toHaveAccessibleName(/This week so far 3,439 lbs/)
-    expect(screen.getByRole('img', { name: /Weight progression/ })).toHaveAccessibleName(/143.3 lbs/)
   })
 
   it('compares workout counts only when the first workout came before the period before', async () => {
@@ -621,129 +622,6 @@ describe('ProgressPage', () => {
     ]))
   })
 
-  it('renders one strength series and switches it with a source-aware selector', async () => {
-    mockLoadProgressData.mockResolvedValue(successfulLoad({
-      sessions: [
-        session('global-1', 4, { bestSetWeight: 70 }),
-        session('global-2', 3, { bestSetWeight: 75 }),
-        session('global-3', 2, { bestSetWeight: 80 }),
-        session('global-4', 2, { bestSetWeight: 78 }),
-        session('user-0', 5, {
-          exerciseSource: 'user',
-          exerciseId: 'row',
-          exerciseName: 'Wiosłowanie custom',
-          bestSetWeight: 50,
-        }),
-        session('user-1', 3, {
-          exerciseSource: 'user',
-          exerciseId: 'row',
-          exerciseName: 'Wiosłowanie custom',
-          bestSetWeight: 55,
-        }),
-        session('user-2', 1, {
-          exerciseSource: 'user',
-          exerciseId: 'row',
-          exerciseName: 'Wiosłowanie custom',
-          bestSetWeight: 60,
-        }),
-      ],
-    }))
-
-    render(<ProgressPage />)
-
-    const selector = await screen.findByRole('combobox', { name: 'Chart exercise' })
-    expect(selector).toHaveValue('global:bench')
-    expect(screen.getAllByTestId('strength-line')).toHaveLength(1)
-    expect(screen.getByTestId('strength-line')).toHaveAttribute('data-data-key', 'global:bench')
-    expect(screen.getByRole('img', { name: /Weight progression for 1 exercise\./ })).toBeInTheDocument()
-    expect(screen.getByText('Latest 80 kg')).toBeInTheDocument()
-    expect(screen.getByText(/^\+10 kg since /)).toBeInTheDocument()
-
-    fireEvent.change(selector, { target: { value: 'user:row' } })
-
-    expect(screen.getAllByTestId('strength-line')).toHaveLength(1)
-    expect(screen.getByTestId('strength-line')).toHaveAttribute('data-data-key', 'user:row')
-    expect(screen.getByText('Latest 60 kg')).toBeInTheDocument()
-  })
-
-  it('disambiguates colliding strength names in the selector without repeating the selection in the insight', async () => {
-    mockLoadProgressData.mockResolvedValue(successfulLoad({
-      sessions: [
-        session('global-1', 4, { bestSetWeight: 70 }),
-        session('global-2', 3, { bestSetWeight: 75 }),
-        session('global-3', 2, { bestSetWeight: 80 }),
-        session('global-4', 2, { bestSetWeight: 78 }),
-        session('user-1', 4, { exerciseSource: 'user', bestSetWeight: 50 }),
-        session('user-2', 3, { exerciseSource: 'user', bestSetWeight: 55 }),
-        session('user-3', 1, { exerciseSource: 'user', bestSetWeight: 60 }),
-        session('row-1', 1, {
-          exerciseId: 'row',
-          exerciseName: 'Wiosłowanie',
-          bestSetWeight: 50,
-        }),
-      ],
-    }))
-
-    render(<ProgressPage />)
-
-    const selector = await screen.findByRole('combobox', { name: 'Chart exercise' })
-    expect(within(selector).getByRole('option', { name: 'Wyciskanie sztangi · shared' })).toBeInTheDocument()
-    expect(within(selector).getByRole('option', { name: 'Wyciskanie sztangi · mine' })).toBeInTheDocument()
-    expect(within(selector).getByRole('option', { name: 'Wiosłowanie' })).toBeInTheDocument()
-    expect(within(selector).queryByRole('option', { name: /Wiosłowanie ·/ })).not.toBeInTheDocument()
-
-    fireEvent.change(selector, { target: { value: 'user:bench' } })
-
-    const insight = screen.getByLabelText('Selected exercise trend')
-    expect(within(insight).queryByText('Wyciskanie sztangi · mine')).not.toBeInTheDocument()
-    expect(within(insight).getByText('Latest 60 kg')).toBeInTheDocument()
-    expect(screen.getByTestId('strength-line')).toHaveAttribute('data-data-key', 'user:bench')
-  })
-
-  it('keeps the strength panel mounted when completed sessions have no positive weight', async () => {
-    mockLoadProgressData.mockResolvedValue(successfulLoad({
-      sessions: [
-        session('zero-1', 2, { bestSetWeight: 0 }),
-        session('zero-2', 1, { bestSetWeight: 0 }),
-      ],
-    }))
-
-    render(<ProgressPage />)
-
-    const heading = await screen.findByRole('heading', { name: 'Weight progression' })
-    const panel = heading.closest('section')
-    expect(panel).not.toBeNull()
-    expect(within(panel!).getByText(
-      'No recorded weights above 0 kg in this range. Add a set weight to see progression.',
-    )).toBeInTheDocument()
-    expect(within(panel!).queryByRole('combobox', { name: 'Chart exercise' })).not.toBeInTheDocument()
-    expect(screen.queryByTestId('strength-line')).not.toBeInTheDocument()
-  })
-
-  it('falls back to the most frequent valid series and evaluates readiness per exercise', async () => {
-    mockLoadProgressData.mockResolvedValue(successfulLoad({
-      sessions: [
-        session('bench-1', 3),
-        session('bench-2', 2),
-        session('bench-3', 1),
-        session('row-1', 45, {
-          exerciseId: 'row',
-          exerciseName: 'Wiosłowanie',
-          bestSetWeight: 50,
-        }),
-      ],
-    }))
-
-    render(<ProgressPage />)
-    const selector = await screen.findByRole('combobox', { name: 'Chart exercise' })
-    fireEvent.change(selector, { target: { value: 'global:row' } })
-
-    expect(screen.getByText('Chart needs 2 more days with recorded weight.')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '30 days' }))
-    expect(selector).toHaveValue('global:bench')
-  })
-
   it('counts sets per muscle as whole numbers for this week until a full week exists', async () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [
@@ -761,9 +639,7 @@ describe('ProgressPage', () => {
     expect(within(block).getByText('Assisting muscles count half.')).toBeInTheDocument()
   })
 
-  it('lists each exercise best set and charts a weighted one from its row', async () => {
-    const scrollIntoView = vi.fn()
-    Element.prototype.scrollIntoView = scrollIntoView
+  it('lists each exercise best set and opens its exercise page from the row', async () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [
         session('bench-old', 100, { bestSetWeight: 75, bestSetReps: 5 }),
@@ -779,14 +655,13 @@ describe('ProgressPage', () => {
     render(<ProgressPage />)
 
     expect(await screen.findByRole('button', { name: /Wyciskanie sztangi/ })).toHaveTextContent('80 × 5+5 kg')
-    const bodyweight = screen.getByText('Dipy').closest('.progress-exercise-row')!
-    expect(bodyweight.tagName).toBe('DIV')
-    expect(bodyweight).toHaveTextContent('10 repssame')
+    expect(screen.getByRole('button', { name: /Dipy/ })).toHaveTextContent('10 repssame')
     expect(screen.getByText('best set · vs previous 90 days')).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Chart exercise' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Wiosłowanie/ }))
-    expect(screen.getByRole('combobox', { name: 'Chart exercise' })).toHaveValue('global:row')
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    delete (Element.prototype as Partial<Element>).scrollIntoView
+    expect(navigate).toHaveBeenLastCalledWith('/exercises/global/row', { state: { from: 'progress' } })
+    fireEvent.click(screen.getByRole('button', { name: /Dipy/ }))
+    expect(navigate).toHaveBeenLastCalledWith('/exercises/user/dip', { state: { from: 'progress' } })
   })
 })
