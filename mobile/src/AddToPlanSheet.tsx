@@ -20,7 +20,7 @@ export function AddToPlanSheet({ uid, exercise, onClose }: { uid: string; exerci
 
   useEffect(() => {
     let live = true
-    readTemplates(uid).then((result) => { if (live) setPlans(result.data) }, () => { if (live) setFailed(true) })
+    readTemplates(uid).then((result) => { if (!live) return; if (result.fromCache && !result.data.length) setFailed(true); else setPlans(result.data) }, () => { if (live) setFailed(true) })
     return () => { live = false }
   }, [uid, attempt])
 
