@@ -54,6 +54,13 @@ export function focusExerciseIndex(exercises: FlowExercise[]): number {
     && exercises.some((other) => other.group === exercise.group && other.sets.some((set) => !set.done)))
   return (started >= 0 ? nextGroupMember(exercises, started) : null) ?? upcomingSets(exercises)[0] ?? exercises.length - 1
 }
+// Where "Back to" goes from a logged set: in a pair or circuit the member whose turn it is, else this exercise's first open set.
+export function backTarget(exercises: FlowExercise[], exerciseIndex: number): { exerciseIndex: number; setIndex: number } | null {
+  const target = nextGroupMember(exercises, exerciseIndex) ?? exerciseIndex
+  const setIndex = exercises[target]?.sets.findIndex((set) => !set.done) ?? -1
+  return setIndex >= 0 ? { exerciseIndex: target, setIndex } : null
+}
+export const backLabel = (setIndex: number, letter: string | null) => letter ? `Back to ${setIndex + 1}${letter}` : `Back to set ${setIndex + 1}`
 // The member of this exercise's pair or circuit that takes the next set (fewest logged, then plan order), or null outside a group.
 export function nextGroupMember(exercises: FlowExercise[], exerciseIndex: number): number | null {
   const group = exercises[exerciseIndex]?.group

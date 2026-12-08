@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { focusExerciseIndex, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
+import { backLabel, backTarget, focusExerciseIndex, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
 import type { Role } from '../compression'
 
 it('dates training from the first workout when imported history is older than the account', () => {
@@ -64,6 +64,16 @@ describe('session flow', () => {
     expect(nextGroupMember([exercise(2, 4), exercise(1, 2, 'g1'), exercise(1, 2, 'g1')], 2)).toBe(1)
     expect(nextGroupMember([exercise(0, 1), exercise(2, 2, 'g1'), exercise(2, 2, 'g1')], 1)).toBeNull()
     expect(nextGroupMember([exercise(0, 2), exercise(0, 2)], 0)).toBeNull()
+  })
+
+  it('goes back from an edited logged set to the set whose turn it is', () => {
+    // 1A logged and opened again: 1B is still open, so Back goes there, not to 2A.
+    expect(backTarget([exercise(1, 3, 'g1'), exercise(0, 3, 'g1')], 0)).toEqual({ exerciseIndex: 1, setIndex: 0 })
+    expect(backTarget([exercise(1, 3, 'g1'), exercise(1, 3, 'g1')], 1)).toEqual({ exerciseIndex: 0, setIndex: 1 })
+    expect(backTarget([exercise(1, 3), exercise(0, 3)], 0)).toEqual({ exerciseIndex: 0, setIndex: 1 })
+    expect(backTarget([exercise(3, 3, 'g1'), exercise(3, 3, 'g1')], 0)).toBeNull()
+    expect(backLabel(0, 'B')).toBe('Back to 1B')
+    expect(backLabel(1, null)).toBe('Back to set 2')
   })
 
   it('brings back the rest after the latest logged set when the app was killed', () => {

@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Check } from 'lucide-react'
 import WorkoutSetPanel from './workout/WorkoutSetPanel'
 import type { WorkoutSet } from '../store/workoutStore'
-import { formatPreviousSet, setPairLabel, setPanelRestLabel, setPanelStatus } from '../shared/workoutDisplay'
+import { backLabel, formatPreviousSet, setPairLabel, setPanelRestLabel, setPanelStatus } from '../shared/workoutDisplay'
 
 const REST_MS = 8000
 const LAST = [{ weight: 80, reps: 8 }, { weight: 80, reps: 8 }, { weight: 80, reps: 7 }]
@@ -138,7 +138,7 @@ export default function LandingDemo() {
       setIndex={current}
       units="kg"
       rest={rest}
-      openSetIndex={openSetIndex}
+      backTo={openSetIndex >= 0 ? backLabel(openSetIndex, null) : null}
       nextExercise={null}
       finishing={false}
       onAdjustSet={byHand((_, index, field, delta) => adjustSet(index, field, delta))}

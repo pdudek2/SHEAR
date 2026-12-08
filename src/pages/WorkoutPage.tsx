@@ -50,7 +50,7 @@ import {
 import { useMobileInteraction } from '../components/MobileInteractionProvider'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
+import { WORKOUT_LABELS, parseWeight, parseReps, backLabel, backTarget, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
@@ -1019,6 +1019,7 @@ export default function WorkoutPage() {
   const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
     currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
     !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
+  const back = panelExercise ? backTarget(active.exercises, panelIndex) : null
   const setPanel = panelExercise && (
     <WorkoutSetPanel
       exerciseIndex={panelIndex}
@@ -1027,7 +1028,7 @@ export default function WorkoutPage() {
       set={panelSet}
       setIndex={currentSetIndex}
       units={units}
-      openSetIndex={panelExercise.sets.findIndex((set) => !set.done)}
+      backTo={back && backLabel(back.setIndex, currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(back.exerciseIndex)] ?? '?' : null)}
       nextExercise={nextExerciseIndex >= 0
         ? { index: nextExerciseIndex, name: active.exercises[nextExerciseIndex]?.name ?? '' }
         : null}
@@ -1044,7 +1045,7 @@ export default function WorkoutPage() {
       onAdjustSet={handleAdjustSet}
       onUpdateSet={handleUpdateSet}
       onToggleSet={handleToggleSet}
-      onClearSelection={() => setSelectedSet(null)}
+      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelectedSet(null))}
       onGoToExercise={goToExercise}
       onFinish={handleFinish}
     />
