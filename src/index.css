@@ -8763,6 +8763,20 @@ button.train-fill-row:focus-visible {
   font-weight: 400;
 }
 
+.train-fill-note {
+  display: block;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+}
+
+.train-fill-letter ~ .train-fill-note {
+  padding-left: 1.25rem;
+}
+
 .train-fill-sets,
 .train-fill-kg {
   justify-self: end;

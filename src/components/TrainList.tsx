@@ -15,6 +15,8 @@ import type { ActiveWorkout } from '../store/workoutStore'
 interface Row {
   key: string
   name: string
+  // The current set, on a second line under the name, so the numbers column keeps its width.
+  note?: string
   sets: ReactNode
   kg: string | null
   state?: 'done' | 'cut'
@@ -32,7 +34,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
   const row = (item: Row, letter?: string) => {
     const cells = (
       <>
-        <span className="train-fill-name">{letter && <span className="train-fill-letter">{letter}</span>}{item.name}</span>
+        <span className="train-fill-name">{letter && <span className="train-fill-letter">{letter}</span>}{item.name}{item.note && <b className="train-fill-note">{item.note}</b>}</span>
         <span className="train-fill-sets">{item.sets}</span>
         <span className="train-fill-kg">{item.kg}</span>
         {item.state === 'done'
@@ -146,7 +148,8 @@ export function TrainLive({ session, units, onOpen }: { session: ActiveWorkout; 
     return {
       key: exercise.clientId ?? `${exercise.exerciseSource}:${exercise.exerciseId}:${index}`,
       name: exercise.name,
-      sets: index === current ? <b>Set {at + 1} of {count}</b> : next?.reps ? `${count} × ${next.reps}` : count ? `${count} ${pluralize(count, 'set', 'sets')}` : null,
+      note: index === current ? `Set ${at + 1} of ${count}` : undefined,
+      sets: next?.reps ? `${count} × ${next.reps}` : count ? `${count} ${pluralize(count, 'set', 'sets')}` : null,
       kg: next ? weightLabel(next.weight, units) : null,
       state: count > 0 && exercise.sets.every((set) => set.done) ? 'done' : undefined,
       onOpen,
