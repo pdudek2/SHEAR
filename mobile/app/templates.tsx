@@ -21,7 +21,6 @@ import { Icon as LineIcon } from '../src/icons'
 import { BottomSheet } from '../src/BottomSheet'
 import { PastePlanSheet } from '../src/PastePlanSheet'
 import { useStarterPlan } from '../src/useStarterPlan'
-import { TrainSubNav } from '../src/TrainSubNav'
 import { starterPlanInput } from '../../src/shared/planImport'
 import { planToText } from '../../src/shared/planText'
 
@@ -115,9 +114,8 @@ function Plans({ uid }: { uid: string }) {
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <StatusBar style="light" />
-    <HistoryHeader />
+    <HistoryHeader section="Plans" />
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]}>
-      <TrainSubNav current="Plans" />
       <View style={styles.heading}><View><Text accessibilityRole="header" style={styles.title}>Plans</Text>{plans.length > 0 && <Text style={styles.count}>{plans.length} {pluralize(plans.length, 'plan', 'plans')}</Text>}</View><View style={styles.headerActions}><Pressable accessibilityRole="button" onPress={() => setPasting(true)} style={empty ? styles.pastePrimary : styles.newPlan}><LineIcon name="paste" size={15} color={empty ? colors.onPrimary : colors.text} /><Text style={empty ? styles.pastePrimaryText : styles.newPlanText}>Paste a plan</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.navigate('/templates/new')} style={styles.newPlan}><LineIcon name="plus" size={15} color={colors.text} /><Text style={styles.newPlanText}>New plan</Text></Pressable></View></View>
       {saved === '1' && <Text accessibilityLiveRegion="polite" style={styles.savedNotice}>Plan saved</Text>}
       {feedback && !feedbackPlan && launchFeedback}
