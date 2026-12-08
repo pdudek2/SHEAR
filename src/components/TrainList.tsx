@@ -94,7 +94,8 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
 export function TodayList({ template, dayIndex, today, best, units, held = false, quiet, onOpen }: {
   template: WorkoutTemplate
   dayIndex: number
-  today: NextSessionRecommendation
+  // Null shows the day as written in the plan.
+  today: NextSessionRecommendation | null
   // The last best set per exercise; null while it loads, so no weight is shown yet.
   best: TemplateExerciseHistoryMap | null
   units: Units
@@ -105,7 +106,7 @@ export function TodayList({ template, dayIndex, today, best, units, held = false
   onOpen?: (exercise: TemplateExercise) => void
 }) {
   const exercises = template.days[dayIndex]?.exercises ?? []
-  const { blocks } = today.compression
+  const blocks = today?.compression.blocks ?? exercises.map((exercise, index) => ({ items: [{ index, sets: exercise.sets }] }))
   const signature = blocks.map((block) => block.items.map((item) => `${item.index}:${item.sets}`).join('+')).join('|')
   const [shown, setShown] = useState({ signature, blocks })
   if (!held && shown.signature !== signature) setShown({ signature, blocks })

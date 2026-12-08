@@ -10,7 +10,7 @@ import { colors } from './theme'
 type Close = (after?: () => void) => void
 
 // `onBack`, when set, takes Android Back instead of closing the sheet, as a view inside the sheet going back to its list.
-export function BottomSheet({ title, onClose, onBack, tall = false, children }: { title: string; onClose: () => void; onBack?: () => void; tall?: boolean; children: (close: Close) => ReactNode }) {
+export function BottomSheet({ title, subtitle, onClose, onBack, tall = false, children }: { title: string; subtitle?: string; onClose: () => void; onBack?: () => void; tall?: boolean; children: (close: Close) => ReactNode }) {
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
   const y = useRef(new Animated.Value(screen)).current
@@ -58,6 +58,7 @@ export function BottomSheet({ title, onClose, onBack, tall = false, children }: 
     <View {...drag.panHandlers} style={styles.grab}>
       <View style={styles.handle} />
       <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>
+      {subtitle && <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>}
     </View>
     <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
       <Icon name="close" size={18} />
@@ -83,6 +84,7 @@ const styles = StyleSheet.create({
   grab: { marginHorizontal: -20, paddingBottom: 12, paddingHorizontal: 20, paddingTop: 8 },
   handle: { alignSelf: 'center', backgroundColor: 'rgba(244, 238, 232, 0.28)', borderRadius: 2, height: 4, marginBottom: 12, width: 36 },
   title: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, letterSpacing: -0.3, paddingRight: 40 },
+  subtitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, marginTop: 2, paddingRight: 40 },
   close: { alignItems: 'center', height: 44, justifyContent: 'center', position: 'absolute', right: 8, top: 14, width: 44 },
   pressed: { opacity: 0.6 },
   body: { flexGrow: 0 },

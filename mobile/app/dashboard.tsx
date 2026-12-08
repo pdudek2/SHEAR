@@ -472,7 +472,8 @@ const styles = StyleSheet.create({
   done: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 4 }, doneText: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22.5 },
   planLine: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 4, maxWidth: '100%', minHeight: 44, marginTop: -4, marginBottom: -8 }, planLineText: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_500Medium', fontSize: 15 },
   planRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 44, marginTop: -4, marginBottom: -8 },
-  change: { flexShrink: 0, minHeight: 44, justifyContent: 'center', paddingLeft: 12 }, changeText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
+  // The text ends where the list's chevrons do, 6 px inside their 16 px box.
+  change: { flexShrink: 0, minHeight: 44, justifyContent: 'center', paddingLeft: 12, paddingRight: 6 }, changeText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
   plan: { gap: 4, marginTop: 18 },
   record: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 21, marginBottom: 8 },
   nextHead: { alignItems: 'baseline', flexDirection: 'row', gap: 10, marginTop: 12 }, nextLabel: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, lineHeight: 24 }, nextName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 24 },
