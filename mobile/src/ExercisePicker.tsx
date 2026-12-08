@@ -175,7 +175,7 @@ const styles = StyleSheet.create({
   pickerResultMain: { alignItems: 'baseline', flex: 1, flexDirection: 'row', gap: 8.8 },
   pickerResultName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
   pickerDetailedRow: { alignItems: 'center', flexDirection: 'row' },
-  pickerResultDetailed: { flex: 1, minHeight: 52 },
+  pickerResultDetailed: { flex: 1, minHeight: 56, paddingVertical: 6 },
   pickerText: { flex: 1, gap: 1 },
   pickerMuscles: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 },
   pickerOpen: { alignItems: 'center', height: 44, justifyContent: 'center', marginRight: -12, width: 44 },
