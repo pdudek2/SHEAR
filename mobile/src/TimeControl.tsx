@@ -16,11 +16,11 @@ export function setsLabel(today: NextSessionRecommendation, plannedSets: number)
 }
 
 // The one time control: the same row on Train and in the session.
-function TimeControl({ value, action, boxed, onOpen }: { value: ReactNode; action: string; boxed?: boolean; onOpen: () => void }) {
+function TimeControl({ value, action, boxed, disabled, onOpen }: { value: ReactNode; action: string; boxed?: boolean; disabled?: boolean; onOpen: () => void }) {
   return <View style={[styles.row, boxed && styles.boxed]}>
     <Icon name="clock" size={16} />
     <Text numberOfLines={1} style={styles.value}>{value}</Text>
-    <Pressable accessibilityRole="button" onPress={onOpen} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onOpen} style={({ pressed }) => [styles.action, (pressed || disabled) && styles.pressed]}>
       <Text style={styles.actionText}>{action}</Text>
     </Pressable>
   </View>
@@ -28,12 +28,12 @@ function TimeControl({ value, action, boxed, onOpen }: { value: ReactNode; actio
 
 // The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day; `passed`
 // marks a finish time already reached.
-export function TrainTimeControl({ today, plannedSets, budgetMin, passed, onOpen }: {
-  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; passed: boolean; onOpen: () => void
+export function TrainTimeControl({ today, plannedSets, budgetMin, passed, disabled, onOpen }: {
+  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; passed: boolean; disabled: boolean; onOpen: () => void
 }) {
   const { compression } = today
   // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
-  return <TimeControl action={today.record ? 'Change' : 'Shorten'} onOpen={onOpen} value={passed ? <Text style={styles.strong}>That time has passed</Text> : budgetMin !== null && !compression.fits
+  return <TimeControl action={today.record ? 'Change' : 'Shorten'} disabled={disabled} onOpen={onOpen} value={passed ? <Text style={styles.strong}>That time has passed</Text> : budgetMin !== null && !compression.fits
     ? <Text style={styles.strong}>Doesn’t fit in {budgetMin} min</Text>
     : <><Text style={styles.strong}>{approx(today)}{minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min</Text> · {setsLabel(today, plannedSets)}</>} />
 }

@@ -42,3 +42,12 @@ export function trainTarget<S>(launch: { saved?: boolean; status?: string; selec
   if (!launch.selection) return launch.status === 'starting' ? planned() : null
   return listed(launch.selection) ? launch.selection : null
 }
+
+// Try again starts a saved attempt as it was saved, so Train's day and time stay as chosen; an unsaved failure is
+// rebuilt from the time picked at the retry.
+export const trainChoiceLocked = (launch: { saved?: boolean } | undefined, starting: boolean) => starting || launch?.saved === true
+
+// After a restart Train no longer knows the time a saved start was cut to: a version for another time is not shown.
+export const savedCutShown = (launch: { saved?: boolean; budgetMin?: number | null } | undefined, budgetMin: number | null) => (
+  !launch?.saved || launch.budgetMin === undefined || launch.budgetMin === budgetMin
+)

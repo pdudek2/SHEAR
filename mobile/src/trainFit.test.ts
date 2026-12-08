@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { spendChoice, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { savedCutShown, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -73,4 +73,14 @@ test('a saved start is the day Train shows, never a fallback to another one', ()
   // A saved empty workout that failed shows no day: Try again starts it empty. While it starts, the day stays.
   assert.equal(trainTarget({ saved: true, status: 'retry' }, listed, planned), null)
   assert.equal(trainTarget({ saved: true, status: 'starting' }, listed, planned), 'push')
+  // Its time stays too: Try again ignores a time picked after the save. An unsaved failure takes the new time.
+  assert.equal(trainChoiceLocked({ saved: true }, false), true)
+  assert.equal(trainChoiceLocked({ saved: false }, false), false)
+  assert.equal(trainChoiceLocked(undefined, false), false)
+  assert.equal(trainChoiceLocked({ saved: false }, true), true)
+  // After a restart the time chosen is gone: a start saved at 20 min shows no version rather than the usual one.
+  assert.equal(savedCutShown({ saved: true, budgetMin: 20 }, null), false)
+  assert.equal(savedCutShown({ saved: true, budgetMin: 20 }, 20), true)
+  assert.equal(savedCutShown({ saved: true, budgetMin: null }, null), true)
+  assert.equal(savedCutShown({ saved: false }, 30), true)
 })
