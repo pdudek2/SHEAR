@@ -15,7 +15,7 @@ import { useLaunchRuntime } from '../src/launchRuntime'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from '../src/runtime'
 import { readStateForKey, startRead, type ReadState } from '../src/scopedRead'
 import type { WorkoutTemplate } from '../src/workoutLaunch'
-import { colors, pageBackground, pageTitle, primaryGradient } from '../src/theme'
+import { colors, pageTitle, primaryGradient } from '../src/theme'
 import { showDialog } from '../src/dialog'
 import { Icon as LineIcon } from '../src/icons'
 import { BottomSheet } from '../src/BottomSheet'
@@ -179,7 +179,7 @@ function Icon({ kind, color }: { kind: 'up' | 'down' | 'edit'; color: string }) 
 const styles = StyleSheet.create({
   savedNotice: { color: colors.recovery, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13, paddingTop: 12 },
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32, experimental_backgroundImage: pageBackground },
+  content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 },
     heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingBottom: 8 },
   
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 16 },

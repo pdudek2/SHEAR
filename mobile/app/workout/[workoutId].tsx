@@ -18,7 +18,7 @@ import ActiveWorkoutReturnBar from '../../src/ActiveWorkoutReturnBar'
 import HistoryHeader from '../../src/HistoryHeader'
 import { formatWorkoutDate, formatWorkoutDuration, hasRecordedDuration, workoutFocusLabel, workoutSetVolumeLabel } from '../../src/history'
 import { workoutTitle } from '../../../src/lib/workoutCopy'
-import { colors, pageBackground } from '../../src/theme'
+import { colors } from '../../src/theme'
 import { Icon } from '../../src/icons'
 import { WorkoutSteps } from '../../src/WorkoutSteps'
 import { BottomSheet } from '../../src/BottomSheet'
@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
   sheetRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 50 },
   sheetRowQuiet: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 },
   screen: { backgroundColor: colors.background, flex: 1 },
-  content: { flexGrow: 1, paddingBottom: 36, paddingHorizontal: 16, paddingTop: 16, experimental_backgroundImage: pageBackground },
+  content: { flexGrow: 1, paddingBottom: 36, paddingHorizontal: 16, paddingTop: 16 },
       navRow: { alignItems: 'center', flexDirection: 'row', minHeight: 44 },
   backButton: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 5, minHeight: 44, paddingHorizontal: 1 },
   backText: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 },

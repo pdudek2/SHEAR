@@ -24,7 +24,7 @@ import HistoryHeader from './HistoryHeader'
 import ActiveWorkoutReturnBar from './ActiveWorkoutReturnBar'
 import ExercisePicker from './ExercisePicker'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
-import { colors, pageBackground, pageTitle, fieldColors } from './theme'
+import { colors, pageTitle, fieldColors } from './theme'
 import { ConfirmDialog } from './dialog'
 import { Icon } from './icons'
 
@@ -158,7 +158,7 @@ function Action({ title, onPress, disabled, primary, outlined, grow, icon }: { t
   return grow ? <View style={{ flex: 1, minWidth: 0 }}>{button}</View> : button
 }
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background }, content: { padding: 16, paddingBottom: 32, experimental_backgroundImage: pageBackground },
+  screen: { flex: 1, backgroundColor: colors.background }, content: { padding: 16, paddingBottom: 32 },
     facts: { flexDirection: 'row', backgroundColor: colors.backgroundElevated, marginHorizontal: -16, paddingHorizontal: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line, marginBottom: 24 }, fact: { flex: 1, minWidth: 0, paddingVertical: 15 }, factValue: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, letterSpacing: -.4 },
   heading: { paddingTop: 18, paddingBottom: 22, marginBottom: 0 },
   title: pageTitle,

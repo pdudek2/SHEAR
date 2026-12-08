@@ -19,7 +19,7 @@ import { useSessionRead } from './useSessionRead'
 import { addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import { planEditorJournal } from './filePlanEditorJournal'
-import { colors, pageBackground, pageTitle, primaryGradient, fieldColors } from './theme'
+import { colors, pageTitle, primaryGradient, fieldColors } from './theme'
 import { showDialog } from './dialog'
 import { Icon } from './icons'
 import { pluralize } from '../../src/lib/pluralize'
@@ -305,7 +305,7 @@ function PlanIcon({ color }: { color: string }) {
 
 const styles = StyleSheet.create({
   headerLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  screen: { flex: 1, backgroundColor: colors.background, experimental_backgroundImage: pageBackground }, loading: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16, padding: 24 },
+  screen: { flex: 1, backgroundColor: colors.background }, loading: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16, padding: 24 },
   header: { marginBottom: 12, paddingTop: 4, paddingBottom: 4 }, headerLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }, title: pageTitle, heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', columnGap: 16, rowGap: 4 }, summary: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, fontVariant: ['tabular-nums'] },
   content: { paddingHorizontal: 16, paddingTop: 0, paddingBottom: 44 }, label: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 }, nameInput: { minHeight: 44, marginTop: 4, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)', paddingHorizontal: 14, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
   selector: { gap: 4, marginTop: 16, paddingBottom: 8 }, tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, tab: { width: '31.5%', minHeight: 56, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12 }, selectedTab: { backgroundColor: colors.choiceSelected }, tabText: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 }, tabTextSelected: { color: colors.text }, tabCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, marginTop: 2 }, addDay: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 4 }, addDayText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
