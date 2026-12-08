@@ -1168,10 +1168,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
         stickyHeaderIndices={[0]}
         scrollEventThrottle={16}
         onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; checkRow() }}
+        onContentSizeChange={checkRow}
         onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height }}
       >
       {state.status === 'ready' && !sessionClosed && !resumePrompt ? (
-        <View style={styles.lifecycleBar} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => { if (height > 0) headerBottom.current = y + height })}>
+        <View style={styles.lifecycleBar} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => { if (height > 0) { headerBottom.current = y + height; checkRow() } })}>
           <View style={styles.lifecycleBarInner}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to Train" accessibilityHint="Your workout keeps running" onPress={() => router.navigate('/dashboard')} style={styles.backButton}>
               <Svg accessibilityElementsHidden height={20} width={20} viewBox="0 0 24 24"><Path d="m15 18-6-6 6-6" fill="none" stroke={colors.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
