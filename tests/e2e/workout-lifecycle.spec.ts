@@ -151,7 +151,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await page.goto('/templates')
     await expect(page).toHaveURL('/templates')
     await expect(returnBar).toBeVisible()
-    await page.getByRole('link', { name: 'Exercises' }).click()
+    await page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Exercises' }).click()
     await expect(page).toHaveURL('/exercises')
     await expect(returnBar).toBeVisible()
 

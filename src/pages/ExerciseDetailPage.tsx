@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { estimatedOneRepMax } from '../shared/workoutDisplay'
 import { motion } from 'framer-motion'
-import { ChevronDown, ChevronLeft } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Pencil, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { ExerciseTrendChart } from '../components/ExerciseTrendChart'
+import { AddToPlanSheet } from '../components/AddToPlanSheet'
+import ConfirmDialog from '../components/ConfirmDialog'
+import CreateExerciseForm from '../components/CreateExerciseForm'
+import { deleteUserExercise, updateUserExercise, type UserExerciseInput } from '../lib/userExercisesService'
 import { exercises as globalExercises } from '../data/exercises'
 import {
   getExerciseSessions,
@@ -54,6 +60,12 @@ function ExerciseDetailLoadingSkeleton() {
 
 export default function ExerciseDetailPage() {
   const { source, id } = useParams<{ source: string; id: string }>()
+  return <ExerciseDetail source={source} id={id} />
+}
+
+// The plan editor's picker shows it inside its sheet, under the sheet's own Back.
+export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: string; onBack?: () => void }) {
+  const embedded = Boolean(onBack)
   const { user } = useAuthStore()
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const navigate = useNavigate()
@@ -74,6 +86,9 @@ export default function ExerciseDetailPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [editing, setEditing] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [addingToPlan, setAddingToPlan] = useState(false)
 
   useEffect(() => {
     if (!user || !id || !exerciseSource) return
@@ -88,7 +103,7 @@ export default function ExerciseDetailPage() {
     async function loadExerciseDetail() {
       try {
         const [sess, rec] = await Promise.all([
-          getExerciseSessions(currentUser.uid, exerciseId, currentSource),
+          getExerciseSessions(currentUser.uid, exerciseId, currentSource, 300),
           getExerciseRecord(currentUser.uid, exerciseId, currentSource),
         ])
 
@@ -118,14 +133,8 @@ export default function ExerciseDetailPage() {
     }
   }, [user, id, exerciseSource, globalExercise, loadAttempt])
 
-  const chronologicalSessions = useMemo(() => [...sessions].reverse(), [sessions])
-  const latestVolume = sessions[0]?.totalVolume ?? 0
-  const maxVolume = sessions.length ? Math.max(...sessions.map((session) => session.totalVolume)) : 0
-  const minVolume = sessions.length ? Math.min(...sessions.map((session) => session.totalVolume)) : 0
-  // The axis starts below the lightest session, so small changes stay visible; both ends are labelled.
-  const scaleFloor = Math.floor((minVolume * 0.8) / 100) * 100
-  const scaleCeiling = Math.max(maxVolume, scaleFloor + 1)
-  const latestIsMaximum = latestVolume === maxVolume
+  const recentSessions = sessions.slice(0, 10)
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/exercises'))
 
   const userExercise = exerciseSource === 'user' && userCatalog.state.status === 'success'
     ? userCatalog.exercises.find((exercise) => exercise.id === id) ?? null
@@ -179,7 +188,7 @@ export default function ExerciseDetailPage() {
           <p className="mx-auto mt-3 max-w-sm text-sm leading-6" style={{ color: 'var(--muted)' }}>
             This link is outdated or the exercise has been deleted.
           </p>
-          <Button type="button" className="mt-5 min-w-[12rem]" onClick={() => navigate('/exercises')}>
+          <Button type="button" className="mt-5 min-w-[12rem]" onClick={() => (onBack ? onBack() : navigate('/exercises'))}>
             Back to library
           </Button>
         </div>
@@ -204,9 +213,10 @@ export default function ExerciseDetailPage() {
   const allTimeSessions = Math.max(record?.totalSessions ?? 0, sessions.length)
   const historyLine = [
     `${allTimeSessions} ${pluralize(allTimeSessions, 'session', 'sessions')} total`,
-    sessions.length > 0 && allTimeSessions > sessions.length ? `${sessions.length} most recent below` : null,
-    record ? `best ${kgToDisplayWeight(record.maxWeight, units)} ${units} × ${record.maxReps}` : null,
-    record ? `est. max ${kgToDisplayWeight(estimatedOneRepMax(record.maxWeight, record.maxReps), units)} ${units}` : null,
+    recentSessions.length > 0 && allTimeSessions > recentSessions.length ? `${recentSessions.length} most recent below` : null,
+    record && record.maxWeight <= 0 ? `best ${record.maxReps} reps` : null,
+    record && record.maxWeight > 0 ? `best ${kgToDisplayWeight(record.maxWeight, units)} ${units} × ${record.maxReps}` : null,
+    record && record.maxWeight > 0 ? `est. max ${kgToDisplayWeight(estimatedOneRepMax(record.maxWeight, record.maxReps), units)} ${units}` : null,
   ].filter(Boolean).join(' · ')
 
   return (
@@ -226,12 +236,21 @@ export default function ExerciseDetailPage() {
             />
           )}
 
-          <button type="button" className="template-editor-back" onClick={() => navigate('/exercises')}>
-            <ChevronLeft size={16} aria-hidden="true" />
-            Exercises
-          </button>
+          {!embedded && (
+            <button type="button" className="template-editor-back" onClick={goBack}>
+              <ChevronLeft size={16} aria-hidden="true" />
+              Back
+            </button>
+          )}
 
-          <h1 className="hero-editorial-name">{exercise?.name ?? record?.exerciseName ?? id}</h1>
+          <div className="exercise-detail-title-row">
+            <h1 className="hero-editorial-name">{exercise?.name ?? record?.exerciseName ?? id}</h1>
+            {!embedded && userExercise && (
+              <button type="button" className="planner-icon-action" aria-label="Edit exercise" onClick={() => setEditing(true)}>
+                <Pencil size={15} />
+              </button>
+            )}
+          </div>
 
           {(taxonomy.length > 0 || muscleLabels.length > 0) && (
             <div className="exercise-detail-classification">
@@ -250,73 +269,29 @@ export default function ExerciseDetailPage() {
               ? historyLine
               : 'No history yet. Add this exercise to a session to start tracking progress.'}
           </p>
+
+          {!embedded && user && exercise && (
+            <button type="button" className="planner-secondary-action exercise-detail-add" onClick={() => setAddingToPlan(true)}>
+              <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+              Add to plan
+            </button>
+          )}
         </motion.div>
       </section>
 
       <div className="space-y-5">
 
-          {/* Volume trend; a bodyweight exercise logs no volume, so it gets no chart of zeros. */}
-          {maxVolume > 0 && (
-            <section className="exercise-detail-panel exercise-detail-trend">
-              <div className="exercise-detail-panel-head">
-                <h2 className="section-title">Volume per session</h2>
-                <p className="tabular-nums">
-                  Latest {formatCompactVolume(latestVolume, units)}
-                  {latestIsMaximum ? ', the most so far' : ` · max ${formatCompactVolume(maxVolume, units)}`}
-                </p>
-              </div>
-              <div className="exercise-detail-volume-plot">
-              <div className="exercise-detail-volume-axis" aria-hidden="true">
-                <span>{formatCompactVolume(scaleCeiling, units)}</span>
-                <span>{formatCompactVolume(scaleFloor, units)}</span>
-              </div>
-              <div
-                className="exercise-detail-volume-chart"
-                tabIndex={0}
-                role="list"
-                aria-label={latestIsMaximum
-                  ? `Volume over the last ${chronologicalSessions.length} ${pluralize(chronologicalSessions.length, 'session', 'sessions')}. Latest and maximum ${formatCompactVolume(latestVolume, units)}.`
-                  : `Volume over the last ${chronologicalSessions.length} ${pluralize(chronologicalSessions.length, 'session', 'sessions')}. Latest ${formatCompactVolume(latestVolume, units)}. Maximum ${formatCompactVolume(maxVolume, units)}.`}
-              >
-                {chronologicalSessions.map((session, index) => (
-                  <div
-                    key={session.id}
-                    className="exercise-detail-volume-column"
-                    role="listitem"
-                    aria-label={`${formatDate(session.startedAt)}: ${formatCompactVolume(session.totalVolume, units)}`}
-                  >
-                    <div className="exercise-detail-volume-track">
-                      <motion.div
-                        aria-hidden="true"
-                        className="exercise-detail-volume-bar"
-                        data-latest={index === chronologicalSessions.length - 1}
-                        style={{
-                          height: `${Math.max(((session.totalVolume - scaleFloor) / (scaleCeiling - scaleFloor)) * 100, 4)}%`,
-                        }}
-                        initial={{ scaleY: 0 }}
-                        animate={{ scaleY: 1 }}
-                        transition={{ duration: 0.5, ease: 'easeOut', delay: 0.1 }}
-                      />
-                    </div>
-                    <span>
-                      {new Date(session.startedAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              </div>
-            </section>
-          )}
+          {sessions.length > 0 && <ExerciseTrendChart sessions={sessions} units={units} />}
 
           {/* Recent sessions */}
-          {sessions.length > 0 && (
+          {recentSessions.length > 0 && (
             <section className="exercise-detail-panel exercise-detail-history">
               <div className="mb-4">
                 <h2 className="section-title">Recent workouts</h2>
               </div>
 
               <div className="exercise-detail-session-list">
-                {sessions.map((session) => (
+                {recentSessions.map((session) => (
                   <details
                     key={session.id}
                     className="exercise-detail-session-row"
@@ -330,7 +305,7 @@ export default function ExerciseDetailPage() {
                           )}
                         </div>
                         <div className="exercise-detail-session-volume">
-                          <p className="text-sm font-bold text-white tabular-nums">{formatCompactVolume(session.totalVolume, units)}</p>
+                          <p className="text-sm font-bold text-white tabular-nums">{session.totalVolume > 0 ? formatCompactVolume(session.totalVolume, units) : `${session.totalReps} reps`}</p>
                           <span className="exercise-detail-session-toggle" aria-hidden="true">
                             Details
                             <ChevronDown className="exercise-detail-session-chevron" size={16} />
@@ -340,11 +315,11 @@ export default function ExerciseDetailPage() {
                       <div className="exercise-detail-session-metrics">
                         <span><strong>{session.totalSets}</strong> {pluralize(session.totalSets, 'set', 'sets')}</span>
                         <span><strong>{session.totalReps}</strong> reps</span>
-                        <span>
-                          top <strong style={{ color: accent }}>
-                            {session.bestSetWeight ? `${kgToDisplayWeight(session.bestSetWeight, units)} ${units}` : '—'}
-                          </strong>
-                        </span>
+                        {session.bestSetWeight > 0 && (
+                          <span>
+                            top <strong style={{ color: accent }}>{kgToDisplayWeight(session.bestSetWeight, units)} {units}</strong>
+                          </span>
+                        )}
                       </div>
                     </summary>
 
@@ -357,7 +332,7 @@ export default function ExerciseDetailPage() {
                               key={i}
                               className="text-xs tabular-nums"
                             >
-                              {kgToDisplayWeight(set.weight, units)} {units} × {set.reps}
+                              {set.weight > 0 ? `${kgToDisplayWeight(set.weight, units)} ${units} × ${set.reps}` : `${set.reps} reps`}
                             </span>
                           ))}
                         </div>
@@ -370,6 +345,43 @@ export default function ExerciseDetailPage() {
           )}
 
       </div>
+
+      {addingToPlan && user && exercise && exerciseSource && (
+        <AddToPlanSheet uid={user.uid} exercise={{ exerciseId: exercise.id, name: exercise.name, source: exerciseSource }} onClose={() => setAddingToPlan(false)} />
+      )}
+
+      {editing && userExercise && (
+        <CreateExerciseForm
+          mode="edit"
+          initialValue={{ name: userExercise.name, category: userExercise.category, equipment: userExercise.equipment, muscles: userExercise.muscles }}
+          onSubmit={async (input: UserExerciseInput) => {
+            if (!user) return
+            await updateUserExercise(userExercise.id, input)
+            userCatalog.updateExercises(user.uid, (current) => current.map((item) => (item.id === userExercise.id ? { ...item, ...input } : item)))
+            setEditing(false)
+            toast.success('Exercise updated!')
+          }}
+          onDelete={() => { setEditing(false); setConfirmDelete(true) }}
+          onClose={() => setEditing(false)}
+        />
+      )}
+
+      {confirmDelete && userExercise && (
+        <ConfirmDialog
+          message={`Delete exercise "${userExercise.name}"? It will no longer be available in your exercise library.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => {
+            setConfirmDelete(false)
+            void deleteUserExercise(userExercise.id).then(() => {
+              if (user) userCatalog.updateExercises(user.uid, (current) => current.filter((item) => item.id !== userExercise.id))
+              toast.success('Exercise deleted!')
+              navigate('/exercises', { replace: true })
+            }, () => toast.error('Could not delete exercise.'))
+          }}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
     </div>
   )
 }

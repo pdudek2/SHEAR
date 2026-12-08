@@ -36,7 +36,7 @@ test.describe('Train tasks on a phone', () => {
     const toPlans = { count: 0 }
     await tap(page.locator('.train-plan-line'), toPlans)
     await expect(page).toHaveURL('/templates')
-    await expect(page.getByRole('link', { name: 'Exercises', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Exercises', exact: true })).toBeInViewport({ ratio: 1 })
 
     await atTop(page)
     const toStart = { count: 0 }
@@ -108,9 +108,10 @@ test.describe('Train tasks on a phone', () => {
     })
     await expect(page.locator('.train-fill-row')).toHaveCount(3)
     expect(await fit()).toEqual({ row: 64, scroll: 0, hidden: 0 })
-    await page.setViewportSize({ width: 393, height: 640 })
+    // Heights include the 42 px of the Today · Plans · Exercises row above the plan.
+    await page.setViewportSize({ width: 393, height: 682 })
     expect(await fit()).toEqual({ row: 57, scroll: 0, hidden: 0 })
-    await page.setViewportSize({ width: 393, height: 560 })
+    await page.setViewportSize({ width: 393, height: 602 })
     expect(await fit()).toEqual({ row: 48, scroll: 1, hidden: 0 })
     await page.setViewportSize({ width: 393, height: 852 })
 
@@ -176,8 +177,10 @@ test.describe('Train tasks on a phone', () => {
     expect(cut).toBeGreaterThan(0)
     await expect(page.locator('button.train-fill-row[data-state="cut"]')).toHaveCount(0)
     await expect(page.locator('button.train-fill-row')).toHaveCount(8 - cut)
-    // The shortened day fits this screen exactly, so the page does not scroll.
+    // The shortened day fits a screen 42 px taller than this one, the height of the Today · Plans · Exercises row, without scrolling.
+    await page.setViewportSize({ width: 393, height: 894 })
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
+    await page.setViewportSize({ width: 393, height: 852 })
 
     await page.getByRole('button', { name: 'Start Legs' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })
@@ -231,16 +234,18 @@ test.describe('Train tasks on a phone', () => {
   })
 })
 
-test('from 1024 px Plans is an item in the top bar, lit on Plans and Exercises', async ({ page, isMobile }) => {
+test('from 1024 px the top bar has no Plans item; Train\'s row reaches Plans and Exercises, and Train stays lit', async ({ page, isMobile }) => {
   test.skip(isMobile, 'The top bar starts at 1024 px')
   await page.setViewportSize({ width: 1024, height: 852 })
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
-  await nav.getByRole('button', { name: 'Plans', exact: true }).click()
+  const sections = page.getByRole('navigation', { name: 'Train sections' })
+  await expect(nav.getByRole('button', { name: 'Plans', exact: true })).toHaveCount(0)
+  await sections.getByRole('button', { name: 'Plans', exact: true }).click()
   await expectAppReady(page, '/templates')
-  await expect(nav.locator('[aria-current="page"]')).toHaveText('Plans')
-  await page.goto('/exercises')
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('Train')
+  await sections.getByRole('button', { name: 'Exercises', exact: true }).click()
   await expectAppReady(page, '/exercises')
-  await expect(nav.locator('[aria-current="page"]')).toHaveText('Plans')
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('Train')
 })

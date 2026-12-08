@@ -3269,109 +3269,143 @@ button.progress-exercise-row:hover .progress-exercise-name {
   color: var(--muted-soft);
 }
 
-.progress-strength-panel {
-  scroll-margin-block: 5.5rem 10rem;
-}
-
-.progress-panel-head {
+.flat-tabs {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
+  gap: 1.25rem;
 }
 
-.progress-panel-head h2 {
-  margin: 0;
-  color: var(--text);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.progress-panel-head > span {
+.flat-tabs button {
+  min-height: 2.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 0;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.flat-tabs button[aria-current='page'],
+.flat-tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--text-strong);
+  color: var(--text-strong);
+}
+
+.flat-tabs button:hover {
+  color: var(--text-strong);
+}
+
+.train-subnav {
+  margin-bottom: 0.25rem;
+}
+
+.dashboard-page > .train-subnav {
+  margin-top: -0.4rem;
+}
+
+.exercise-trend {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.exercise-trend-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.exercise-trend-single {
+  color: var(--text-strong);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.exercise-trend-tip {
+  border-radius: 10px;
+  background: var(--card);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+}
+
+.exercise-trend-tip p {
+  color: var(--muted);
+}
+
+.exercise-trend-tip strong {
+  color: var(--text-strong);
+}
+
+.exercise-detail-add {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.4rem;
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.exercise-picker-row {
+  display: flex;
+  align-items: center;
+}
+
+.exercise-picker-result--detailed {
+  flex: 1;
+  min-width: 0;
+  min-height: 3.25rem;
+}
+
+.exercise-picker-text {
+  display: grid;
+  min-width: 0;
+}
+
+.exercise-picker-text b {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.progress-strength-picker {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  margin-left: -0.5rem;
-  border-radius: var(--radius-md);
-  color: var(--text-strong);
-  transition: background-color 160ms ease;
+.exercise-picker-text b em {
+  margin-left: 0.4rem;
 }
 
-.progress-strength-picker:hover {
-  background: var(--surface-muted);
-}
-
-.progress-strength-picker:focus-within {
-  box-shadow: 0 0 0 2px var(--focus-ring);
-}
-
-.progress-strength-picker > span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+.exercise-picker-result .exercise-picker-text small {
+  margin-left: 0;
   overflow: hidden;
-  clip-path: inset(50%);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.progress-strength-picker select {
-  field-sizing: content;
-  max-width: 100%;
-  min-height: 2.75rem;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  padding: 0 2.25rem 0 0.5rem;
-  font: inherit;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  appearance: none;
-  outline: none;
-  cursor: pointer;
-}
-
-.progress-strength-picker select option {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.progress-strength-picker svg {
-  position: absolute;
-  right: 0.5rem;
-  color: var(--muted);
-  pointer-events: none;
-}
-
-.progress-strength-insight {
+.exercise-picker-open {
   display: grid;
-  gap: 0.125rem;
-  padding-bottom: 0.5rem;
-}
-
-.progress-strength-insight strong {
-  display: block;
-  color: var(--text-strong);
-  font-size: 2.25rem;
-  font-weight: 650;
-  letter-spacing: -0.026em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-strength-insight p {
-  margin: 0;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-right: -0.75rem;
   color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  text-align: left;
+}
+
+.exercise-picker-detail {
+  flex: 1;
+  min-height: 0;
+  margin-inline: -1.25rem;
+  padding: 0 1.25rem 1rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.exercise-detail-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 .progress-chart-frame {
@@ -3388,24 +3422,6 @@ button.progress-exercise-row:hover .progress-exercise-name {
   color: var(--muted);
   font-size: 0.88rem;
   line-height: 1.5;
-}
-
-.progress-session-markers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
-  margin-top: 1rem;
-}
-
-.progress-session-markers span {
-  height: 0.55rem;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.07);
-}
-
-.progress-session-markers span[data-active="true"] {
-  background: var(--accent);
-  box-shadow: 0 0 18px rgba(0, 0, 0, 0.32);
 }
 
 .progress-empty-state {
@@ -3441,7 +3457,7 @@ button.progress-exercise-row:hover .progress-exercise-name {
     grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
     grid-template-areas:
       "overview muscles"
-      "exercises strength";
+      "exercises exercises";
     gap: 2.5rem 3.5rem;
     align-items: start;
   }
@@ -3449,7 +3465,6 @@ button.progress-exercise-row:hover .progress-exercise-name {
   .progress-overview { grid-area: overview; }
   .progress-muscles { grid-area: muscles; }
   .progress-exercises { grid-area: exercises; }
-  .progress-strength-panel { grid-area: strength; }
 
 }
 
@@ -6944,69 +6959,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   font-size: 0.8125rem;
 }
 
-.exercise-detail-volume-plot {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.75rem;
-}
-
-.exercise-detail-volume-axis {
-  display: flex;
-  height: 6.75rem;
-  flex-direction: column;
-  justify-content: space-between;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  text-align: right;
-}
-
-.exercise-detail-volume-chart {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(2.25rem, 1fr);
-  overflow-x: auto;
-  padding-bottom: 0.25rem;
-  scrollbar-width: thin;
-  align-items: end;
-  gap: clamp(0.4rem, 2vw, 0.75rem);
-}
-
-.exercise-detail-volume-column {
-  display: grid;
-  min-width: 0;
-  gap: 0.5rem;
-  text-align: center;
-}
-
-.exercise-detail-volume-track {
-  display: flex;
-  height: 6.75rem;
-  align-items: end;
-  justify-content: center;
-  border-bottom: 1px solid var(--border);
-}
-
-.exercise-detail-volume-bar {
-  width: min(100%, 3rem);
-  min-height: 0.25rem;
-  border-radius: 0.25rem 0.25rem 0 0;
-  background: rgba(239, 232, 223, 0.22);
-  transform-origin: bottom;
-}
-
-.exercise-detail-volume-bar[data-latest="true"] {
-  background: var(--accent);
-}
-
-.exercise-detail-volume-column > span {
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1;
-  white-space: nowrap;
-}
-
 .exercise-detail-session-row {
   padding: 0;
 }
@@ -8695,7 +8647,12 @@ button.train-fill-row:focus-visible {
   --train-week: 0rem;
   --train-bar: 0rem;
   --train-record: 0rem;
-  --train-room: calc(100dvh - var(--top-nav-height) - clamp(1rem, 2vw, 1.75rem) - var(--train-head) - var(--train-state) - var(--train-week) - var(--train-bar) - var(--train-record) - var(--train-under) - 1px);
+  --train-nav: 0rem;
+  --train-room: calc(100dvh - var(--top-nav-height) - clamp(1rem, 2vw, 1.75rem) - var(--train-nav) - var(--train-head) - var(--train-state) - var(--train-week) - var(--train-bar) - var(--train-record) - var(--train-under) - 1px);
+}
+
+.dashboard-page > .train-subnav + .train-hero {
+  --train-nav: 2.6rem;
 }
 
 .train-hero:has(.train-state) {

@@ -224,13 +224,15 @@ describe('shared accessibility contracts', () => {
 
   it.each([
     ['/dashboard', 'Train', 'Train'],
-    ['/templates', 'Train', 'Plans'],
-    ['/templates/plan-1/edit', 'Train', 'Plans'],
-    ['/exercises', 'Train', 'Plans'],
+    ['/templates', 'Train', 'Train'],
+    ['/templates/plan-1/edit', 'Train', 'Train'],
+    ['/exercises', 'Train', 'Train'],
+    ['/exercises/global/bench-press', 'Train', 'Train'],
+    [{ pathname: '/exercises/global/bench-press', state: { from: 'progress' } }, 'Progress', 'Progress'],
     ['/history', 'History', 'History'],
     ['/progress', 'Progress', 'Progress'],
     ['/chat', 'Coach', 'Coach'],
-  ])('keeps four ordered mobile actions and one active parent on %s, and lights the desktop link of the section', (route, activeLabel, desktopLabel) => {
+  ])('keeps four ordered mobile actions and one active parent on %o, and lights the desktop link of the section', (route, activeLabel, desktopLabel) => {
     render(
       <MemoryRouter initialEntries={[route]}>
         <MobileInteractionProvider>
@@ -252,7 +254,7 @@ describe('shared accessibility contracts', () => {
       .toEqual([within(nav).getByRole('button', { name: activeLabel })])
 
     const links = Array.from(screen.getByRole('navigation', { name: 'Main navigation' }).querySelectorAll('button'))
-    expect(links.map((link) => link.textContent)).toEqual(['Train', 'Plans', 'History', 'Progress', 'Coach'])
+    expect(links.map((link) => link.textContent)).toEqual(['Train', 'History', 'Progress', 'Coach'])
     expect(links.filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent)).toEqual([desktopLabel])
   })
 

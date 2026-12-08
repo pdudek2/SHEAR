@@ -50,6 +50,7 @@ export default function BottomNav() {
   const workoutDetail = path.startsWith('/workout/') && !workoutActive
   // The page that follows Finish belongs to Train and keeps the tabs; other workout pages hide them.
   const savedWorkout = workoutDetail && readWorkoutResult(location.state, decodePathPart(path.slice('/workout/'.length))) !== null
+  const fromProgress = path.startsWith('/exercises/') && (location.state as { from?: unknown } | null)?.from === 'progress'
   const go = (to: string) => navigateWithAppTransition(navigate, to)
 
   // With no session /workout/new is a resting page, so the bar stays as the way out.
@@ -76,7 +77,7 @@ export default function BottomNav() {
         <NavBtn
           icon={<Dumbbell size={20} />}
           label="Train"
-          active={path === '/dashboard' || path.startsWith('/templates') || path.startsWith('/exercises') || savedWorkout}
+          active={path === '/dashboard' || path.startsWith('/templates') || (path.startsWith('/exercises') && !fromProgress) || savedWorkout}
           preloadTo="/dashboard"
           onClick={() => go('/dashboard')}
         />
@@ -92,7 +93,7 @@ export default function BottomNav() {
         <NavBtn
           icon={<TrendingUp size={20} />}
           label="Progress"
-          active={path.startsWith('/progress')}
+          active={path.startsWith('/progress') || fromProgress}
           preloadTo="/progress"
           onClick={() => go('/progress')}
         />

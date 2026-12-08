@@ -1,6 +1,7 @@
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { db } from './firebase'
 import { confirmedQuery } from './confirmedQuery'
+import { progressExtras } from '../shared/progress'
 
 export interface ExerciseSession {
   id: string
@@ -61,7 +62,7 @@ export async function getExerciseSessions(
       totalReps: toNum(d.totalReps),
       totalVolume: toNum(d.totalVolume),
       bestSetWeight: toNum(d.bestSetWeight),
-      bestSetReps: toNum(d.bestSetReps),
+      bestSetReps: progressExtras(d, exerciseId, source).bestSetReps ?? 0,
       sets: Array.isArray(d.sets)
         ? d.sets.map((s) => {
             const r = asRecord(s)

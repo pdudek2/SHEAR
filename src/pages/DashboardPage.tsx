@@ -50,6 +50,7 @@ import PastePlanSheet from '../components/PastePlanSheet'
 import { useStarterPlan } from '../hooks/useStarterPlan'
 import { readLandingPlan } from '../lib/landingPlanStorage'
 import { importPlanText } from '../shared/planImport'
+import { TrainSubNav } from '../components/TrainSubNav'
 
 interface TemplatesResource {
   uid: string | null
@@ -705,6 +706,7 @@ export default function DashboardPage() {
     <DayHistory uid={user?.uid} template={active ? null : quickTemplate} dayIndex={quickTemplateDayIndex}>
       {(best) => (
         <div className="dashboard-page">
+            {!active && <TrainSubNav current="/dashboard" />}
             <section className="train-hero">
               <header className="train-head">
                 <h1 className="train-title">

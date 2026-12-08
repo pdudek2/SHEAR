@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { AlertCircle, ChevronDown, ChevronRight } from 'lucide-react'
+import { AlertCircle, ChevronRight } from 'lucide-react'
 import {
   CartesianGrid, Cell,
-  Area, AreaChart,
   Bar, BarChart, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
@@ -15,22 +15,16 @@ import { loadProgressData } from '../lib/progressLoadService'
 import { calcVolume, type WorkoutSummary } from '../lib/workoutService'
 import { weekMeasure } from '../shared/week'
 import {
-  aggregateStrengthProgression,
-  defaultStrengthKey,
   formatBestSet,
   formatCountChange,
   formatPercentChange,
   formatSetChange,
   previousPeriodLabel,
-  strengthChartScale,
-  strengthDeltaLabel,
   summarizeAllExercises,
   formatAverageBasis,
   PROGRESS_MUSCLE_LABELS as MUSCLE_LABELS,
   type ProgressSessionLite,
   type RecordSummary,
-  type StrengthPoint,
-  type StrengthSeries,
   type SummaryWeek,
 } from '../lib/progressService'
 import { pluralize } from '../lib/pluralize'
@@ -52,25 +46,6 @@ function summarizeWeeklyVolume(weeks: SummaryWeek[], trainingWeeks: number, aver
   const full = weeks.filter((week) => !week.current)
   const averageText = average === null ? 'No average yet.' : `Average ${formatVolume(average, units)} per training week.`
   return `Weekly volume, ${full.length} full ${pluralize(full.length, 'week', 'weeks')}, ${trainingWeeks} with training. ${averageText} This week so far ${formatVolume(current?.volume ?? 0, units)}.`
-}
-
-function summarizeStrengthProgression(data: StrengthPoint[], series: StrengthSeries[], units: Units): string {
-  if (data.length === 0 || series.length === 0) return 'Weight progression: no chart data.'
-
-  const summaries = series.slice(0, 5).map(({ exerciseName, key }) => {
-    const values = data
-      .map((point) => Number(point[key] ?? 0))
-      .filter((value) => value > 0)
-    const latest = [...data]
-      .reverse()
-      .map((point) => Number(point[key] ?? 0))
-      .find((value) => value > 0) ?? 0
-    const top = values.length ? Math.max(...values) : 0
-    return `${exerciseName}: latest ${kgToDisplayWeight(latest, units)} ${units}, max ${kgToDisplayWeight(top, units)} ${units}`
-  })
-
-  const exerciseCount = series.length === 1 ? '1 exercise' : `${series.length} exercises`
-  return `Weight progression for ${exerciseCount}. ${summaries.join('; ')}.`
 }
 
 interface DarkTooltipProps {
@@ -169,8 +144,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const [recordsError, setRecordsError] = useState(false)
   const [freshnessUncertain, setFreshnessUncertain] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
-  const [selectedStrengthKey, setSelectedStrengthKey] = useState<string | null>(null)
-  const strengthPanelRef = useRef<HTMLElement>(null)
+  const navigate = useNavigate()
 
   function handleRangeChange(days: number) {
     if (days === rangeDays) return
@@ -269,43 +243,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt],
   )
   const compared = summary.exercisesCompared
-
-  const strengthData = useMemo(
-    () => aggregateStrengthProgression(currentSessions),
-    [currentSessions],
-  )
-  const strengthNameCounts = new Map<string, number>()
-  for (const { exerciseName } of strengthData.series) {
-    strengthNameCounts.set(exerciseName, (strengthNameCounts.get(exerciseName) ?? 0) + 1)
-  }
-  const chartableKeys = new Set(strengthData.series.map(({ key }) => key))
-  const effectiveStrengthKey = chartableKeys.has(selectedStrengthKey ?? '')
-    ? selectedStrengthKey
-    : defaultStrengthKey(strengthData.series)
-  const selectedStrengthSeries = strengthData.series.find(({ key }) => key === effectiveStrengthKey) ?? null
-  const selectedStrengthPoints = effectiveStrengthKey
-    ? strengthData.data.filter((point) => Number(point[effectiveStrengthKey] ?? 0) > 0)
-    : []
-  const selectedStrengthValues = effectiveStrengthKey
-    ? selectedStrengthPoints.map((point) => Number(point[effectiveStrengthKey] ?? 0))
-    : []
-  const strengthScale = strengthChartScale(selectedStrengthValues)
-  const firstStrength = selectedStrengthValues[0] ?? 0
-  const latestStrength = selectedStrengthValues.at(-1) ?? 0
-  const maxStrength = selectedStrengthValues.length ? Math.max(...selectedStrengthValues) : 0
-  const missingStrengthSessions = Math.max(0, 3 - selectedStrengthPoints.length)
-
-  const strengthProgressionLabel = summarizeStrengthProgression(
-    selectedStrengthPoints,
-    selectedStrengthSeries ? [selectedStrengthSeries] : [],
-    units,
-  )
-
-  function handleChartExercise(key: string) {
-    setSelectedStrengthKey(key)
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    strengthPanelRef.current?.scrollIntoView?.({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' })
-  }
 
   const hasUsableData = snapshot !== null
   const hasSessionSnapshot = hasRangeCoverage && fetchedAt > 0
@@ -457,119 +394,15 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
                     {compared && <span className="progress-exercise-change tabular-nums">{formatSetChange(row.change, units)}</span>}
                   </>
                 )
-                return chartableKeys.has(row.key) ? (
-                  <button key={row.key} type="button" className="progress-exercise-row" onClick={() => handleChartExercise(row.key)}>
+                return (
+                  <button key={row.key} type="button" className="progress-exercise-row" onClick={() => navigate(`/exercises/${row.exerciseSource}/${row.exerciseId}`, { state: { from: 'progress' } })}>
                     {cells}
                     <ChevronRight size={16} aria-hidden="true" />
                   </button>
-                ) : (
-                  <div key={row.key} className="progress-exercise-row">{cells}</div>
                 )
               })}
             </section>
 
-            <section
-              ref={strengthPanelRef}
-              className="progress-panel progress-strength-panel"
-            >
-              <div className="progress-panel-head progress-panel-head--strength">
-                <h2 className="progress-visually-hidden">Weight progression</h2>
-                {selectedStrengthSeries && (
-                  <label className="progress-strength-picker">
-                    <span>Exercise</span>
-                    <select
-                      aria-label="Chart exercise"
-                      value={effectiveStrengthKey ?? ''}
-                      onChange={(event) => setSelectedStrengthKey(event.target.value)}
-                    >
-                      {strengthData.series.map((series) => (
-                        <option key={series.key} value={series.key}>
-                          {series.exerciseName}
-                          {(strengthNameCounts.get(series.exerciseName) ?? 0) > 1
-                            ? ` · ${series.key.startsWith('user:') ? 'mine' : 'shared'}`
-                            : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown size={18} aria-hidden="true" />
-                  </label>
-                )}
-              </div>
-              {selectedStrengthSeries && selectedStrengthPoints.length >= 3 && (
-                <div className="progress-strength-insight" aria-label="Selected exercise trend">
-                  <div>
-                    <strong>Latest {kgToDisplayWeight(latestStrength, units)} {units}</strong>
-                  </div>
-                  <p>
-                    <span>
-                      {strengthDeltaLabel(firstStrength, latestStrength, selectedStrengthPoints[0]?.date ?? '', units)}
-                    </span>
-                    {' · '}max. {kgToDisplayWeight(maxStrength, units)} {units}
-                  </p>
-                </div>
-              )}
-              {!selectedStrengthSeries ? (
-                <p className="progress-muted-copy">
-                  No recorded weights above 0 {units} in this range. Add a set weight to see progression.
-                </p>
-              ) : selectedStrengthPoints.length < 3 ? (
-                <>
-                  <p className="progress-muted-copy">
-                    Chart needs {missingStrengthSessions} more {pluralize(missingStrengthSessions, 'day', 'days')} with recorded weight.
-                  </p>
-                  <div className="progress-session-markers" aria-label={`${selectedStrengthPoints.length} of 3 days for the chart`}>
-                    {Array.from({ length: 3 }).map((_, index) => (
-                      <span key={index} data-active={index < selectedStrengthPoints.length} />
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="progress-chart-frame progress-chart-frame--strength" role="img" aria-label={strengthProgressionLabel}>
-                  <ResponsiveContainer width="100%" aspect={1.75} maxHeight={320} minWidth={1} initialDimension={{ width: 1, height: 1 }}>
-                    <AreaChart data={selectedStrengthPoints} margin={{ top: 12, right: 10, left: 0, bottom: 8 }}>
-                      <defs>
-                        <linearGradient id="strength-fade" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0" stopColor="var(--accent)" stopOpacity={0.16} />
-                          <stop offset="1" stopColor="var(--accent)" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid stroke="rgba(244,241,242,0.05)" vertical={false} />
-                      <XAxis
-                        dataKey="date"
-                        tick={{ fill: 'var(--muted)', fontSize: 12 }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickMargin={10}
-                        interval="preserveStartEnd"
-                      />
-                      <YAxis
-                        tick={{ fill: 'var(--muted)', fontSize: 12 }}
-                        axisLine={false}
-                        tickLine={false}
-                        tickFormatter={(value) => String(kgToDisplayWeight(Number(value), units))}
-                        unit={` ${units}`}
-                        width={56}
-                        domain={[strengthScale.lo, strengthScale.hi]}
-                        ticks={strengthScale.ticks}
-                      />
-                      <Tooltip content={<DarkTooltip units={units} />} />
-                      {selectedStrengthSeries && (
-                        <Area
-                          type="monotone"
-                          dataKey={selectedStrengthSeries.key}
-                          name={selectedStrengthSeries.exerciseName}
-                          stroke="var(--accent)"
-                          strokeWidth={2}
-                          fill="url(#strength-fade)"
-                          dot={{ r: 2.5, fill: 'var(--accent)', strokeWidth: 0 }}
-                          activeDot={{ r: 4.5, fill: 'var(--accent)', strokeWidth: 0 }}
-                        />
-                      )}
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </section>
           </div>
         )}
 

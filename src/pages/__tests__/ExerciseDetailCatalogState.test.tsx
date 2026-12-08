@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { createElement, type ReactNode } from 'react'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ExerciseDetailPage from '../ExerciseDetailPage'
@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getExerciseSessions: vi.fn(),
   getExerciseRecord: vi.fn(),
   navigate: vi.fn(),
+  getTemplates: vi.fn(),
   params: { source: 'user', id: 'custom-row' } as { source: string; id: string },
 }))
 
@@ -24,6 +25,10 @@ vi.mock('../../lib/exerciseDetailService', () => ({
   getExerciseRecord: mocks.getExerciseRecord,
 }))
 
+vi.mock('../../lib/templateService', () => ({
+  getTemplates: mocks.getTemplates,
+}))
+
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
   return {
@@ -34,15 +39,19 @@ vi.mock('react-router-dom', async () => {
 })
 
 vi.mock('framer-motion', () => ({
+  useDragControls: () => ({ start: () => {} }),
+  useIsPresent: () => true,
   useReducedMotion: () => true,
-  motion: {
-    div: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-      delete props.initial
-      delete props.animate
-      delete props.transition
-      return <div {...props}>{children}</div>
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  motion: new Proxy({}, {
+    get: (target: Record<string, unknown>, tag: string | symbol) => {
+      if (typeof tag !== 'string') return undefined
+      return target[tag] ??= ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
+        for (const key of Object.keys(props)) if (/^(initial|animate|exit|transition|whileTap|drag|onDrag)/.test(key)) delete props[key]
+        return createElement(tag, props, children)
+      }
     },
-  },
+  }),
 }))
 
 beforeEach(() => {
@@ -157,97 +166,81 @@ it('uses the record total when recent session rows are unavailable', async () =>
   expect(screen.queryByText(/No history/)).not.toBeInTheDocument()
 })
 
-it('shows volume metrics and chronological bar labels without hover', async () => {
-  mocks.getUserExercises.mockResolvedValue([{
-    id: 'custom-row',
-    name: 'Wiosłowanie custom',
-    category: 'back',
-    equipment: 'cable',
-    muscles: ['back'],
-  }])
-  mocks.getExerciseSessions.mockResolvedValue([
-    {
-      id: 'session-latest',
-      workoutId: 'workout-latest',
-      startedAt: Date.UTC(2026, 7, 15),
-      label: null,
-      totalSets: 3,
-      totalReps: 12,
-      totalVolume: 900,
-      bestSetWeight: 75,
-      bestSetReps: 4,
-      sets: [{ weight: 75, reps: 4 }],
-    },
-    {
-      id: 'session-middle',
-      workoutId: 'workout-middle',
-      startedAt: Date.UTC(2026, 7, 10),
-      label: null,
-      totalSets: 3,
-      totalReps: 12,
-      totalVolume: 1_200,
-      bestSetWeight: 100,
-      bestSetReps: 4,
-      sets: [{ weight: 100, reps: 4 }],
-    },
-    {
-      id: 'session-oldest',
-      workoutId: 'workout-oldest',
-      startedAt: Date.UTC(2026, 7, 5),
-      label: null,
-      totalSets: 3,
-      totalReps: 12,
-      totalVolume: 1_000,
-      bestSetWeight: 85,
-      bestSetReps: 4,
-      sets: [{ weight: 85, reps: 4 }],
-    },
-  ])
-  mocks.getExerciseRecord.mockResolvedValue(null)
-
-  render(<ExerciseDetailPage />)
-
-  expect(await screen.findByRole('heading', { name: 'Volume per session' })).toBeInTheDocument()
-  expect(screen.getByText('Latest 900 kg · max 1,200 kg')).toBeInTheDocument()
-
-  const chart = screen.getByRole('list', {
-    name: 'Volume over the last 3 sessions. Latest 900 kg. Maximum 1,200 kg.',
-  })
-  const sessions = within(chart).getAllByRole('listitem')
-  expect(sessions).toHaveLength(3)
-  expect(sessions[0]).toHaveAccessibleName(/1,000 kg/)
-  expect(sessions[1]).toHaveAccessibleName(/1,200 kg/)
-  expect(sessions[2]).toHaveAccessibleName(/900 kg/)
+const DAY = 86_400_000
+const session = (id: string, daysAgo: number, weight: number, reps: number, sets = 3) => ({
+  id,
+  workoutId: `workout-${id}`,
+  startedAt: Date.now() - daysAgo * DAY,
+  label: null,
+  totalSets: sets,
+  totalReps: reps * sets,
+  totalVolume: weight * reps * sets,
+  bestSetWeight: weight,
+  bestSetReps: reps,
+  sets: Array.from({ length: sets }, () => ({ weight, reps })),
 })
 
-it('collapses the latest and maximum volume when they are the same fact', async () => {
-  mocks.getUserExercises.mockResolvedValue([{
-    id: 'custom-row',
-    name: 'Wiosłowanie custom',
-    category: 'back',
-    equipment: 'cable',
-    muscles: ['back'],
-  }])
-  mocks.getExerciseSessions.mockResolvedValue([{
-    id: 'session-latest',
-    workoutId: 'workout-latest',
-    startedAt: Date.UTC(2026, 7, 15),
-    label: null,
-    totalSets: 3,
-    totalReps: 12,
-    totalVolume: 1_200,
-    bestSetWeight: 100,
-    bestSetReps: 4,
-    sets: [{ weight: 100, reps: 4 }],
-  }])
+it('charts weight or volume for a weighted exercise, with edit only for your own', async () => {
+  mocks.getUserExercises.mockResolvedValue([{ id: 'custom-row', name: 'Wiosłowanie custom', category: 'back', equipment: 'cable', muscles: ['back'] }])
+  mocks.getExerciseSessions.mockResolvedValue([session('latest', 2, 75, 4), session('middle', 9, 100, 4), session('oldest', 16, 85, 4)])
   mocks.getExerciseRecord.mockResolvedValue(null)
 
   render(<ExerciseDetailPage />)
 
-  expect(await screen.findByText('Latest 1,200 kg, the most so far')).toBeInTheDocument()
-  expect(screen.getByRole('list', {
-    name: 'Volume over the last 1 session. Latest and maximum 1,200 kg.',
-  })).toBeInTheDocument()
+  const measure = await screen.findByRole('group', { name: 'Chart measure' })
+  expect(within(measure).getByRole('button', { name: 'Weight' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('heading', { name: 'Latest 75 kg' })).toBeInTheDocument()
+  fireEvent.click(within(measure).getByRole('button', { name: 'Volume' }))
+  expect(within(measure).getByRole('button', { name: 'Volume' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('heading', { name: 'Latest 900 kg' })).toBeInTheDocument()
+  expect(mocks.getExerciseSessions).toHaveBeenCalledWith('user-1', 'custom-row', 'user', 300)
+  expect(screen.getByRole('button', { name: 'Edit exercise' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(mocks.navigate).toHaveBeenCalledWith('/exercises')
+})
+
+it('charts reps for a bodyweight exercise and shows no weight for it', async () => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'pull-up'
+  mocks.getExerciseSessions.mockResolvedValue([session('latest', 2, 0, 10), session('oldest', 9, 0, 8)])
+  mocks.getExerciseRecord.mockResolvedValue({ exerciseId: 'pull-up', exerciseName: 'Pull-up', maxWeight: 0, maxReps: 12, totalSessions: 2, bestVolume: 0, lastPerformedAt: Date.now() - DAY })
+
+  render(<ExerciseDetailPage />)
+
+  expect(await screen.findByText('2 sessions total · best 12 reps')).toBeInTheDocument()
+  expect(screen.queryByRole('group', { name: 'Chart measure' })).not.toBeInTheDocument()
+  expect(screen.getByText('Reps', { selector: '.exercise-trend-single' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Latest 10 reps' })).toBeInTheDocument()
+  expect(screen.getByText('30 reps')).toBeInTheDocument()
+  expect(screen.queryByText(/top|0 kg|est\. max/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit exercise' })).not.toBeInTheDocument()
+})
+
+it('adds to a plan day by its id and disables a day that already holds the exercise', async () => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'bench-press'
+  mocks.getExerciseSessions.mockResolvedValue([])
+  mocks.getExerciseRecord.mockResolvedValue(null)
+  const row = (exerciseId: string, name: string) => ({ exerciseId, exerciseSource: 'global', name, sets: 3, targetReps: 8, targetWeight: 0 })
+  mocks.getTemplates.mockResolvedValue([{
+    id: 'ppl', userId: 'user-1', name: 'Push Pull Legs', createdAt: 1, updatedAt: 1,
+    days: [
+      { id: 'push', name: 'Push', exercises: [row('bench-press', 'Bench Press')] },
+      { id: 'pull', name: 'Pull', exercises: [row('pull-up', 'Pull-up')] },
+    ],
+  }])
+
+  render(<ExerciseDetailPage />)
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Add to plan' }))
+  const push = await screen.findByRole('button', { name: 'Add to Push from plan Push Pull Legs' })
+  expect(push).toBeDisabled()
+  expect(push).toHaveTextContent('Already in this day')
+  fireEvent.click(screen.getByRole('button', { name: 'Add to Pull from plan Push Pull Legs' }))
+  expect(mocks.navigate).toHaveBeenCalledWith('/templates/ppl/edit', {
+    state: { addExercise: { exerciseId: 'bench-press', name: 'Bench Press', source: 'global', dayId: 'pull' } },
+  })
 })
 
 it('shows a not-found state for an unknown global exercise without loading history', async () => {

@@ -29,12 +29,13 @@ import {
 } from '../lib/templateService'
 import { pluralize } from '../lib/pluralize'
 import { ApiRejectedError } from '../lib/authedApi'
-import { newPlanDayId } from '../shared/planDay'
+import { newPlanDayId, planDayIndex } from '../shared/planDay'
 import { picksForDay, skippedPicksMessage, type ExercisePick } from '../shared/exercisePicks'
 import { MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
 import { acceptSetInput } from '../shared/setInput'
 import { createUserExercise, type UserExerciseInput } from '../lib/userExercisesService'
 import { CHECK_HINT, unmatchedHint, type ImportedPlan, type ImportedRow } from '../shared/planImport'
+import type { PlanAddition } from '../components/AddToPlanSheet'
 
 type DraftExercise = TemplateExercise & { _id?: string; detail?: string | null; check?: string | null; unmatched?: ImportedRow['unmatched'] }
 type DraftDay = Omit<TemplateDay, 'exercises'> & { _id: string; exercises: DraftExercise[] }
@@ -158,6 +159,8 @@ export default function TemplateEditorPage() {
   const [pasted] = useState(() => (!id ? (location.state as { pasted?: ImportedPlan } | null)?.pasted ?? null : null))
   // A plan started from Train goes back to Train, where its first day is ready to start.
   const [returnTo] = useState(() => (!id && (location.state as { returnTo?: unknown } | null)?.returnTo === '/dashboard' ? '/dashboard' : null))
+  const [addition] = useState(() => (id ? (location.state as { addExercise?: PlanAddition } | null)?.addExercise ?? null : null))
+  const [addedRowId, setAddedRowId] = useState<string | null>(null)
   const [initialDraft] = useState(() => (
     !id && searchParams.get('draft') === 'ai' ? readTemplateDraft() : null
   ))
@@ -210,8 +213,28 @@ export default function TemplateEditorPage() {
           ? nextTemplate.days.map((day) => ({ ...day, _id: crypto.randomUUID() }))
           : [emptyDay()]
 
-        setDays(loadedDays)
-        setSelectedDayId(loadedDays[0]._id)
+        let shownDays = loadedDays
+        let selected = loadedDays[0]
+        if (addition) {
+          // Cleared without a navigation, which the leave guard would block; reload or Back→Forward then add nothing.
+          window.history.replaceState({ ...window.history.state, usr: null }, '')
+          const dayIndex = planDayIndex(nextTemplate, addition.dayId)
+          const day = loadedDays[dayIndex]
+          if (!day) {
+            toast.error('That day is no longer in this plan.')
+          } else {
+            const result = picksForDay(day.exercises, [{ exerciseId: addition.exerciseId, name: addition.name, source: addition.source }], MAX_SESSION_EXERCISES)
+            const skipped = skippedPicksMessage(result, MAX_SESSION_EXERCISES)
+            if (skipped) toast.message(skipped)
+            const added = result.added.map(({ exerciseId, name, source }) => ({ _id: crypto.randomUUID(), exerciseId, exerciseSource: source, name, sets: 4, targetReps: 8, targetWeight: 0 }))
+            shownDays = loadedDays.map((item) => (item === day ? { ...item, exercises: [...item.exercises, ...added] } : item))
+            selected = day
+            setAddedRowId(added[0]?._id ?? null)
+          }
+        }
+
+        setDays(shownDays)
+        setSelectedDayId(selected._id)
         setSavedSnapshot(serializeDraftState(nextTemplate.name, loadedDays))
       })
       .catch(() => {
@@ -227,7 +250,7 @@ export default function TemplateEditorPage() {
     return () => {
       cancelled = true
     }
-  }, [id, isEdit, navigate])
+  }, [id, isEdit, navigate, addition])
 
   useEffect(() => {
     if (isEdit || searchParams.get('draft') !== 'ai') return
@@ -272,6 +295,10 @@ export default function TemplateEditorPage() {
       inline: 'nearest',
     })
   }, [selectedDayId])
+
+  useEffect(() => {
+    if (!loading && addedRowId) document.getElementById(`template-row-${addedRowId}`)?.scrollIntoView?.({ block: 'center' })
+  }, [loading, addedRowId])
 
   function handleBackToTemplates() {
     navigate(returnTo ?? '/templates', { replace: Boolean(returnTo) })
@@ -627,6 +654,7 @@ export default function TemplateEditorPage() {
                   {selectedDay.exercises.map((exercise, exerciseIndex) => (
                     <div
                       key={exercise._id ?? `${selectedDay._id}-${exercise.exerciseSource}-${exercise.exerciseId}`}
+                      id={exercise._id && `template-row-${exercise._id}`}
                       className="template-exercise-row"
                       data-unmatched={exercise.unmatched ? '' : undefined}
                     >

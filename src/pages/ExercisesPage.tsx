@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { getRecords } from '../lib/progressService'
@@ -18,6 +18,7 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
 import { CATEGORIES, CATEGORY_LABELS, EQUIPMENT_LABELS, EQUIPMENT_OPTIONS, MUSCLE_LABELS } from '../lib/exerciseFormOptions'
+import { TrainSubNav } from '../components/TrainSubNav'
 
 // ─── Exercise Card ────────────────────────────────────────────────────────────
 
@@ -248,6 +249,7 @@ export default function ExercisesPage() {
   return (
     <>
       <div className="workbench-page">
+        <TrainSubNav current="/exercises" />
         <section className="exercise-library-header">
         <motion.div
           className="exercise-library-header-copy"
@@ -255,10 +257,6 @@ export default function ExercisesPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
         >
-          <button type="button" className="template-editor-back" onClick={() => navigate('/templates')}>
-            <ChevronLeft size={16} aria-hidden="true" />
-            Plans
-          </button>
           <h1>Exercises</h1>
         </motion.div>
 
