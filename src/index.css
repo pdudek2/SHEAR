@@ -4741,8 +4741,7 @@ button.progress-exercise-row:hover .progress-exercise-name {
 }
 
 .exercise-filter-clear {
-  grid-column: 2;
-  grid-row: 2;
+  min-width: 2.75rem;
   min-height: 2.75rem;
   color: var(--muted);
   font-size: 0.875rem;
@@ -4750,7 +4749,7 @@ button.progress-exercise-row:hover .progress-exercise-name {
 }
 
 .exercise-command-panel {
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .exercise-search-box,
@@ -4770,7 +4769,8 @@ button.progress-exercise-row:hover .progress-exercise-name {
 
 .exercise-library-create-action {
   display: flex;
-  grid-column: 3;
+  gap: 0.625rem;
+  grid-column: 2;
   grid-row: 2;
 }
 
@@ -4866,8 +4866,7 @@ button.progress-exercise-row:hover .progress-exercise-name {
     grid-column: 1;
   }
 
-  .exercise-library-create-action,
-  .exercise-filter-clear {
+  .exercise-library-create-action {
     grid-row: 1;
   }
 

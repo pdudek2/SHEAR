@@ -289,12 +289,6 @@ export default function ExercisesPage() {
             )}
             <ChevronRight size={16} aria-hidden="true" />
           </button>
-          {hasActiveFilters && (
-            <button type="button" className="exercise-filter-clear" onClick={clearFilters} aria-label="Clear filters">
-              Clear
-            </button>
-          )}
-
           <div
             id="exercise-filter-board"
             className="exercise-filter-board"
@@ -311,6 +305,11 @@ export default function ExercisesPage() {
           </div>
 
           <div className="exercise-library-create-action">
+            {hasActiveFilters && (
+              <button type="button" className="exercise-filter-clear" onClick={clearFilters} aria-label="Clear filters">
+                Clear
+              </button>
+            )}
             <motion.button
               type="button"
               onClick={openCreateForm}
