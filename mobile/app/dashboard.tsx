@@ -150,7 +150,7 @@ export default function DashboardScreen() {
     ? trainTarget(launch?.state, (selection) => selectedWorkout(templates, selection) !== null, () => activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target)
     : null
   const chosen = selectedWorkout(templates, target)
-  const savedMissing = saved && !chosen
+  const savedMissing = saved && !chosen && (!!launch?.state.selection || launch?.state.status !== 'starting')
   const chosenName = chosen && target ? planDayName(chosen.template, target.dayIndex) : null
   const save = useCallback((signedIn: string, plan: ActivePlan | null) => {
     void saveActivePlan(signedIn, plan).catch((error: unknown) => {
