@@ -34,3 +34,9 @@ export function trainDock(active: string, closure: string | undefined, launch: s
   if (active === 'empty') return 'start'
   return active === 'cache-miss' && (launch === 'retry' || launch === 'corrupt' || launch === 'starting') ? 'failed-start' : null
 }
+
+// A saved start is the day Try again starts: Train shows it, or no day when its plan is not in the list; never another one.
+export function trainTarget<S>(launch: { saved?: boolean; selection?: S } | undefined, listed: (selection: S) => boolean, planned: () => S | null): S | null {
+  if (!launch?.saved || !launch.selection) return planned()
+  return listed(launch.selection) ? launch.selection : null
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { spendChoice, trainCutRowHeight, trainDock, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { spendChoice, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -60,4 +60,16 @@ test('a start that failed offline keeps its notice in the dock, never Start', ()
   assert.equal(trainDock('cache-miss', 'ready', 'corrupt'), 'failed-start')
   assert.equal(trainDock('cache-miss', 'ready', 'starting'), 'failed-start')
   assert.equal(trainDock('cache-miss', 'submitting', 'retry'), null)
+})
+
+test('a saved start is the day Train shows, never a fallback to another one', () => {
+  const planned = () => 'push'
+  const listed = (day: string) => day !== 'gone'
+  assert.equal(trainTarget(undefined, listed, planned), 'push')
+  assert.equal(trainTarget({ saved: false, selection: 'pull' }, listed, planned), 'push')
+  assert.equal(trainTarget({ saved: true, selection: 'pull' }, listed, planned), 'pull')
+  // Started from Plans while Train's list is stale offline: no day rather than the planned one.
+  assert.equal(trainTarget({ saved: true, selection: 'gone' }, listed, planned), null)
+  // A saved empty workout names no day; Change workout waits for it instead.
+  assert.equal(trainTarget({ saved: true }, listed, planned), 'push')
 })

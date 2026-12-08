@@ -11,7 +11,7 @@ import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
-import { spendChoice, trainDock, weightsKey } from '../src/trainFit'
+import { spendChoice, trainDock, trainTarget, weightsKey } from '../src/trainFit'
 import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
@@ -145,10 +145,9 @@ export default function DashboardScreen() {
   const noPlans = templatesState.status === 'ready' && !templatesState.fromCache && templates.length === 0
   const activePlan = newerActivePlan(data?.profile.activePlan, localPlan)
   const unavailable = unavailableUid !== null && unavailableUid === uid
-  // A saved start is the day Try again starts, whatever plan day was chosen since.
-  const savedDay = launch?.state.saved ? launch.state.selection ?? null : null
+  const saved = launch?.state.saved === true
   const target: WorkoutSelection | null = templatesState.status === 'ready' && !unavailable
-    ? savedDay && selectedWorkout(templates, savedDay) ? savedDay : activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target
+    ? trainTarget(launch?.state, (selection) => selectedWorkout(templates, selection) !== null, () => activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target)
     : null
   const chosen = selectedWorkout(templates, target)
   const chosenName = chosen && target ? planDayName(chosen.template, target.dayIndex) : null
@@ -427,7 +426,7 @@ export default function DashboardScreen() {
           : <Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={() => startWith({ kind: 'empty' })} style={[styles.start, styles.dockStart, starting && styles.disabled]}><Text style={styles.startText}>{starting ? 'Starting…' : 'Start empty workout'}</Text></Pressable>}
       </View>
       {!plansPending && !failedStart && (canChange || chosen || noPlans) && <View style={styles.choices}>
-        {canChange && <Pressable accessibilityRole="button" disabled={starting || !!savedDay} onPress={() => setPickerOpen(true)} style={[styles.choice, (starting || !!savedDay) && styles.disabled]}><Text style={styles.choiceText}>Change workout</Text></Pressable>}
+        {canChange && <Pressable accessibilityRole="button" disabled={starting || saved} onPress={() => setPickerOpen(true)} style={[styles.choice, (starting || saved) && styles.disabled]}><Text style={styles.choiceText}>Change workout</Text></Pressable>}
         {(chosen || noPlans) && <Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={() => startWith({ kind: 'empty' })} style={[styles.choice, starting && styles.disabled]}><Text style={styles.choiceText}>{noPlans ? 'Start empty workout' : 'Empty workout'}</Text></Pressable>}
       </View>}
     </View>}
