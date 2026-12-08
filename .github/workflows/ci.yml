@@ -1,0 +1,172 @@
+name: CI
+
+# The test gate of scripts/release.ts (commonSteps), split into parallel jobs. Emulators only, project demo-ironlog;
+# no secrets: .env.example holds demo values only.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FIREBASE: npx -y -p firebase-tools@15.34.2 firebase
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: cp .env.example .env.local
+      - run: npm run test:unit
+      - run: npx eslint . --ignore-pattern '.claude/**'
+      - run: npm run build
+
+  emulator-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TZ: Europe/Warsaw
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      # The Firestore emulator of firebase-tools 15 needs Java 21 or newer.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-15.34.2
+      - run: npm ci
+      # The integration tests import mobile/src, whose tsconfig extends expo/tsconfig.base from mobile/node_modules.
+      - run: npm ci
+        working-directory: mobile
+      - run: cp .env.example .env.local
+      - name: Firestore rules tests
+        run: $FIREBASE emulators:exec --only firestore --project demo-ironlog "npx vitest run --config vitest.rules.config.ts"
+      - name: Workout integration tests
+        run: $FIREBASE emulators:exec --only firestore --project demo-ironlog "npx vitest run --config vitest.workout-integration.config.ts"
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8080
+
+  # The pixel baselines of templates.visual.spec.ts exist for darwin only, so Linux runs skip the comparison.
+  e2e:
+    # Playwright 1.59 has no Chromium build for ubuntu-latest (26.04).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: shard 1/4
+            run: npx playwright test --shard=1/4 --ignore-snapshots
+          - name: shard 2/4
+            run: npx playwright test --shard=2/4 --ignore-snapshots
+          - name: shard 3/4
+            run: npx playwright test --shard=3/4 --ignore-snapshots
+          - name: shard 4/4
+            run: npx playwright test --shard=4/4 --ignore-snapshots
+          - name: csp
+            run: npx playwright test tests/e2e/csp.spec.ts --project=desktop --retries=0
+            csp: 'true'
+    name: e2e (${{ matrix.name }})
+    env:
+      TZ: Europe/Warsaw
+      E2E_BACKEND: emulator
+      E2E_CSP: ${{ matrix.csp || 'false' }}
+      TEST_EMAIL: e2e@ironlog.local
+      TEST_PASSWORD: ironlog-e2e
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-15.34.2
+      - run: npm ci
+      - run: cp .env.example .env.local
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npx playwright install --with-deps chromium
+      - run: $FIREBASE emulators:exec --only auth,firestore --project demo-ironlog "${{ matrix.run }}"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ strategy.job-index }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: mobile
+      - run: npm test
+        working-directory: mobile
+      - run: npm run typecheck
+        working-directory: mobile
+      - run: npm run lint
+        working-directory: mobile
+      # Same call and check as androidFingerprint in scripts/release.ts. The hash is not the release one: that also
+      # covers the real google-services.json, which CI does not have.
+      - name: Android fingerprint loads the production app config
+        working-directory: mobile
+        env:
+          IRONLOG_MOBILE_BACKEND: production
+          IRONLOG_MOBILE_UPDATE_CHANNEL: production
+          IRONLOG_MOBILE_RUNTIME_VERSION: fingerprint
+        run: |
+          npx expo-updates fingerprint:generate --platform android > "$RUNNER_TEMP/fingerprint.json"
+          node -e "const f = require(process.argv[1]); if (!f.sources.some((s) => s.id === 'expoConfig')) throw new Error('The Android app config did not load.'); console.log(f.hash)" "$RUNNER_TEMP/fingerprint.json"
+
+  # The one check to require on main, so the shard count can change without touching branch protection.
+  ci:
+    if: always()
+    needs: [web, emulator-tests, e2e, mobile]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
