@@ -835,6 +835,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const viewportHeight = useRef(0)
   const currentRow = useRef<View>(null)
   const panelTop = useRef(0)
+  const headerBottom = useRef(0)
   const [hiddenRow, setHiddenRow] = useState<string | null>(null)
   const isFocused = useIsFocused()
   const router = useRouter()
@@ -1057,12 +1058,13 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const panelGroup = liveSession && panelExercise && typeof panelExercise.group === 'string' ? sessionBlocks(liveSession.exercises).find((block) => block.kind === 'group' && block.indices.includes(panelIndex)) : undefined
   const panelLetter = panelGroup?.kind === 'group' ? MEMBER_LETTERS[panelGroup.indices.indexOf(panelIndex)] ?? '' : null
   const rowKey = panelExercise?.sets[currentSetIndex] ? `${panelExercise.clientId}:${panelExercise.sets[currentSetIndex]!.clientId}` : null
-  // The panel says which set only while the current row is out of the band between the header and the panel.
+  // The panel says which set only while the current row is wholly under the sticky header or the panel (window coordinates).
   const checkRow = () => {
-    if (!currentRow.current || !rowKey) return
-    currentRow.current.measureInWindow((_x, y, _w, height) => {
-      const middle = y + height / 2
-      setHiddenRow(middle < 130 || middle > (panelTop.current || viewportHeight.current - 260) ? rowKey : null)
+    const row = currentRow.current
+    if (!row || !rowKey || !headerBottom.current || !panelTop.current) return
+    row.measureInWindow((_x, y, _w, height) => {
+      if (height <= 0 || currentRow.current !== row) return
+      setHiddenRow(y + height <= headerBottom.current || y >= panelTop.current ? rowKey : null)
     })
   }
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
@@ -1169,7 +1171,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height }}
       >
       {state.status === 'ready' && !sessionClosed && !resumePrompt ? (
-        <View style={styles.lifecycleBar}>
+        <View style={styles.lifecycleBar} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => { if (height > 0) headerBottom.current = y + height })}>
           <View style={styles.lifecycleBarInner}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to Train" accessibilityHint="Your workout keeps running" onPress={() => router.navigate('/dashboard')} style={styles.backButton}>
               <Svg accessibilityElementsHidden height={20} width={20} viewBox="0 0 24 24"><Path d="m15 18-6-6 6-6" fill="none" stroke={colors.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
@@ -1302,7 +1304,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
         onLog={() => { const set = panelExercise.sets[currentSetIndex]; Keyboard.dismiss(); if (set) toggleSet(panelExercise.clientId, set.clientId, true) }}
         onClearSelection={() => setSelectedSet(null)}
         onNext={() => { const next = liveSession?.exercises[nextExerciseIndex]; if (next) goToExercise(exerciseIdentity(next, nextExerciseIndex)) }}
-        onFinish={finish} onLayout={(event) => { panelTop.current = event.nativeEvent.layout.y }} />}
+        onFinish={finish} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => {
+          if (height > 0) { panelTop.current = y; checkRow() }
+        })} />}
       {sheet && liveSession && <BottomSheet title={sheet === 'type' ? 'Session type' : 'Workout options'} onClose={() => setSheet(null)}>
         {(close) => sheet === 'type' ? WORKOUT_LABELS.map((label) => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: liveSession.label === label }}
           onPress={() => { guardClosureInteraction(canEditCurrentSession, () => setLabel(liveSession.label === label ? '' : label))(); setSheet('options') }}
