@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Path } from 'react-native-svg'
 import ActiveWorkoutReturnBar, { useReturnBar } from './ActiveWorkoutReturnBar'
 import { useAuthRuntime } from './runtime'
-import { navigationSection, savedWorkoutTabNavigation, tabNavigation, type NavigationTab } from './navigation'
+import { navigationSection, savedWorkoutTabNavigation, tabSteps, type NavigationTab } from './navigation'
 import { colors } from './theme'
 
 export type NavigationExit = (proceed: () => void | Promise<boolean>) => void
@@ -30,13 +30,14 @@ export function usePlateHeight() {
 }
 
 // One flat plate at the bottom edge, part of the screen's column: the running workout above the tabs.
-export default function BottomNavigation({ onRequestExit, savedWorkout = false }: { onRequestExit?: NavigationExit; savedWorkout?: boolean }) {
+// `section` lights a tab the path does not name, as an exercise opened from Progress.
+export default function BottomNavigation({ onRequestExit, savedWorkout = false, section: lit }: { onRequestExit?: NavigationExit; savedWorkout?: boolean; section?: NavigationTab }) {
   const router = useRouter()
   const pathname = usePathname()
   const { user } = useAuthRuntime()
   const inset = useSafeAreaInsets().bottom
-  const section = savedWorkout ? 'Train' : navigationSection(pathname)
-  const steps = (name: NavigationTab) => savedWorkout ? savedWorkoutTabNavigation(name) : [tabNavigation(pathname, name)]
+  const section = savedWorkout ? 'Train' : lit ?? navigationSection(pathname)
+  const steps = (name: NavigationTab) => savedWorkout ? savedWorkoutTabNavigation(name) : tabSteps(pathname, name)
   const owner = useRef(user?.uid)
   owner.current = user?.uid
   // The guard can outlive its screen while a confirmation dialog is open.

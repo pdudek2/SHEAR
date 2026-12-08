@@ -4,12 +4,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Path } from 'react-native-svg'
 
 import { exercises as exerciseDb, rankByQuery, searchExercises, type Category } from '../../data/exercises'
-import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../../src/lib/exerciseLabels'
+import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
 import type { RecentExercisePick } from '../../src/shared/recentExercises'
 import type { ExerciseRef } from '../../src/shared/exerciseMatch'
 import { togglePick, type ExercisePick } from '../../src/shared/exercisePicks'
 import { BottomSheet } from './BottomSheet'
 import ExerciseForm from './ExerciseForm'
+import { ExerciseDetail } from './ExerciseLibraryScreen'
 import { Icon } from './icons'
 import { KeyboardLift } from './KeyboardLift'
 import type { ExerciseSource } from './session'
@@ -21,7 +22,7 @@ const PICKER_CATEGORIES: { value: Category | 'all'; label: string }[] = [
   ...(['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio'] as const).map((value) => ({ value, label: EXERCISE_CATEGORY_LABELS[value] ?? value })),
 ]
 
-type PickerResult = { id: string; name: string; category: string; equipment: string; source: ExerciseSource }
+type PickerResult = { id: string; name: string; category: string; equipment: string; muscles: readonly string[]; source: ExerciseSource }
 
 export default function ExercisePicker({ userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory, onRetryUserExercises, onSelect, onClose, createFor }: {
   userExercises: ReadState<ExerciseMetadata[]>
@@ -43,6 +44,9 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category | 'all'>(PICKER_CATEGORIES.find(({ value }) => value === initialCategory)?.value ?? 'all')
   const [creating, setCreating] = useState<string | null>(null)
+  // Choosing several (the plan editor) can open an exercise in the sheet; Back returns to the list as it was.
+  const [viewing, setViewing] = useState<PickerResult | null>(null)
+  const detailed = !!onSelectMany && !!createFor
   const typed = query.trim()
   const list = useRef<FlatList<PickerResult>>(null)
   const filtered = query.trim() !== '' || category !== 'all'
@@ -62,19 +66,35 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
       ? userExercises.data.find(({ id }) => id === ref.exerciseId) : ref.exerciseSource === 'global' ? exerciseDb.find(({ id }) => id === ref.exerciseId) : undefined
     return exercise ? [{ ...exercise, source: ref.exerciseSource }] : []
   })
-  return <BottomSheet tall title={title} onClose={onClose}>{(close) => {
+  return <BottomSheet tall title={title} onClose={onClose} onBack={viewing ? () => setViewing(null) : undefined}>{(close) => {
     const picked = (item: PickerResult) => picks.some((pick) => pick.exerciseId === item.id && pick.source === item.source)
-    const row = (item: PickerResult) => <Pressable key={`${item.source}-${item.id}`} accessibilityRole={onSelectMany ? 'checkbox' : 'button'} accessibilityState={onSelectMany ? { checked: picked(item) } : undefined}
+    const row = (item: PickerResult) => detailed ? <View key={`${item.source}-${item.id}`} style={styles.pickerDetailedRow}>{choice(item)}<Pressable accessibilityRole="button" accessibilityLabel={`Open exercise ${item.name}`} onPress={() => setViewing(item)} style={({ pressed }) => [styles.pickerOpen, pressed && styles.pickerPressed]}><Icon name="chevron-right" size={16} /></Pressable></View> : choice(item)
+    const choice = (item: PickerResult) => <Pressable key={`${item.source}-${item.id}`} accessibilityRole={onSelectMany ? 'checkbox' : 'button'} accessibilityState={onSelectMany ? { checked: picked(item) } : undefined}
       accessibilityLabel={`${item.name}${item.source === 'user' ? ', mine' : ''}`}
       onPress={() => onSelectMany ? setPicks((current) => togglePick(current, { exerciseId: item.id, name: item.name, source: item.source })) : close(() => onSelect(item.id, item.name, item.source))}
-      style={({ pressed }) => [styles.pickerResult, pressed && styles.pickerPressed]}>
+      style={({ pressed }) => [styles.pickerResult, detailed && styles.pickerResultDetailed, pressed && styles.pickerPressed]}>
       {onSelectMany && <View style={[styles.pickerCheck, picked(item) && styles.pickerCheckOn]}>{picked(item) && <Svg width={14} height={14} viewBox="0 0 24 24"><Path d="M20 6 9 17l-5-5" fill="none" stroke={colors.onPrimary} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /></Svg>}</View>}
-      <View style={styles.pickerResultMain}>
-        <Text numberOfLines={1} style={styles.pickerResultName}>{item.name}</Text>
-        {item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}
-      </View>
-      <Text numberOfLines={1} style={styles.pickerMeta}>{[EXERCISE_CATEGORY_LABELS[item.category], getEquipmentLabel(item.equipment)].filter(Boolean).join(' · ')}</Text>
+      {detailed ? <View style={styles.pickerText}>
+        <View style={styles.pickerResultMain}><Text numberOfLines={1} style={styles.pickerResultName}>{item.name}</Text>{item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}</View>
+        <Text numberOfLines={1} style={styles.pickerMuscles}>{[getEquipmentLabel(item.equipment), [...new Set(item.muscles.map(getMuscleLabel))].slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</Text>
+      </View> : <>
+        <View style={styles.pickerResultMain}>
+          <Text numberOfLines={1} style={styles.pickerResultName}>{item.name}</Text>
+          {item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}
+        </View>
+        <Text numberOfLines={1} style={styles.pickerMeta}>{[EXERCISE_CATEGORY_LABELS[item.category], getEquipmentLabel(item.equipment)].filter(Boolean).join(' · ')}</Text>
+      </>}
     </Pressable>
+    const addPicks = onSelectMany && picks.length > 0 && <KeyboardLift rest={Math.max(16, insets.bottom + 8)} gap={8}>
+      <Pressable accessibilityRole="button" onPress={() => close(() => onSelectMany(picks))} style={({ pressed }) => [styles.pickerAdd, pressed && styles.pickerPressed]}>
+        <Text style={styles.pickerAddText}>Add {picks.length} {picks.length === 1 ? 'exercise' : 'exercises'}</Text>
+      </Pressable>
+    </KeyboardLift>
+    if (viewing && createFor) return <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setViewing(null)} style={styles.pickerBack}><Icon name="chevron-left" size={16} /><Text style={styles.pickerBackText}>Back</Text></Pressable>
+      <View style={styles.flex}><ExerciseDetail embedded uid={createFor} source={viewing.source} id={viewing.id} onBack={() => setViewing(null)} /></View>
+      {addPicks}
+    </>
     return <>
       <View style={styles.pickerSearch}>
         <Svg width={16} height={16} viewBox="0 0 24 24"><Path d="m21 21-4.34-4.34M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z" fill="none" stroke={colors.muted} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
@@ -121,11 +141,7 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
         renderItem={({ item }) => row(item)}
         extraData={picks}
       />
-      {onSelectMany && picks.length > 0 && <KeyboardLift rest={Math.max(16, insets.bottom + 8)} gap={8}>
-        <Pressable accessibilityRole="button" onPress={() => close(() => onSelectMany(picks))} style={({ pressed }) => [styles.pickerAdd, pressed && styles.pickerPressed]}>
-          <Text style={styles.pickerAddText}>Add {picks.length} {picks.length === 1 ? 'exercise' : 'exercises'}</Text>
-        </Pressable>
-      </KeyboardLift>}
+      {addPicks}
       {/* The form opens over the search; a new exercise comes back chosen (ticked when choosing several). */}
       {createFor && creating !== null && <ExerciseForm uid={createFor} exercise={null} initialName={creating} initialCategory={category === 'all' ? undefined : category} onClose={() => setCreating(null)} onSaved={(created) => {
         setCreating(null)
@@ -158,6 +174,13 @@ const styles = StyleSheet.create({
   pickerResult: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 44 },
   pickerResultMain: { alignItems: 'baseline', flex: 1, flexDirection: 'row', gap: 8.8 },
   pickerResultName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
+  pickerDetailedRow: { alignItems: 'center', flexDirection: 'row' },
+  pickerResultDetailed: { flex: 1, minHeight: 56, paddingVertical: 6 },
+  pickerText: { flex: 1, gap: 1 },
+  pickerMuscles: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 },
+  pickerOpen: { alignItems: 'center', height: 44, justifyContent: 'center', marginRight: -12, width: 44 },
+  pickerBack: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 2, marginLeft: -4, minHeight: 44, paddingHorizontal: 4 },
+  pickerBackText: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 },
   pickerMine: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 11 },
   pickerCheck: { alignItems: 'center', borderColor: colors.mutedSoft, borderRadius: 6, borderWidth: 1.5, height: 20, justifyContent: 'center', width: 20 },
   pickerCheckOn: { backgroundColor: colors.accent, borderColor: colors.accent },

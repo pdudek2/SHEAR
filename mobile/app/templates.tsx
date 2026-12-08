@@ -21,6 +21,7 @@ import { Icon as LineIcon } from '../src/icons'
 import { BottomSheet } from '../src/BottomSheet'
 import { PastePlanSheet } from '../src/PastePlanSheet'
 import { useStarterPlan } from '../src/useStarterPlan'
+import { TrainSubNav } from '../src/TrainSubNav'
 import { starterPlanInput } from '../../src/shared/planImport'
 import { planToText } from '../../src/shared/planText'
 
@@ -116,8 +117,8 @@ function Plans({ uid }: { uid: string }) {
     <StatusBar style="light" />
     <HistoryHeader />
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]}>
+      <TrainSubNav current="Plans" />
       <View style={styles.heading}><View><Text accessibilityRole="header" style={styles.title}>Plans</Text>{plans.length > 0 && <Text style={styles.count}>{plans.length} {pluralize(plans.length, 'plan', 'plans')}</Text>}</View><View style={styles.headerActions}><Pressable accessibilityRole="button" onPress={() => setPasting(true)} style={empty ? styles.pastePrimary : styles.newPlan}><LineIcon name="paste" size={15} color={empty ? colors.onPrimary : colors.text} /><Text style={empty ? styles.pastePrimaryText : styles.newPlanText}>Paste a plan</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.navigate('/templates/new')} style={styles.newPlan}><LineIcon name="plus" size={15} color={colors.text} /><Text style={styles.newPlanText}>New plan</Text></Pressable></View></View>
-      <View style={styles.links}><Pressable accessibilityRole="button" onPress={() => router.navigate('/exercises')} style={styles.tool}><Text style={styles.toolText}>Exercises</Text><LineIcon name="chevron-right" /></Pressable></View>
       {saved === '1' && <Text accessibilityLiveRegion="polite" style={styles.savedNotice}>Plan saved</Text>}
       {feedback && !feedbackPlan && launchFeedback}
       {launch.state.status === 'loading' && <Text style={styles.noticeCopy}>Checking workout start…</Text>}
@@ -202,7 +203,7 @@ const styles = StyleSheet.create({
   start: { minHeight: 44, minWidth: 44, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: 12 }, startText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   sheetRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 50 }, sheetRowQuiet: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 }, disabled: { opacity: 0.62 },
   
-  links: { marginTop: 16 }, tools: { marginTop: 8 }, tool: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }, toolText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
+  tools: { marginTop: 8 }, tool: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }, toolText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
   copy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 22 },
   status: { alignItems: 'flex-start', paddingVertical: 24 }, loading: { alignItems: 'center', gap: 12 }, statusCopy: { lineHeight: 24, marginTop: 8 }, statusTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18, lineHeight: 28 },
   readRetry: { minHeight: 45, minWidth: 192, marginTop: 24, paddingHorizontal: 16, borderRadius: 8, boxShadow: '0 12px 28px rgba(244, 238, 232, 0.12)', alignItems: 'center', justifyContent: 'center', backgroundColor: '#d9cfc2', experimental_backgroundImage: primaryGradient }, readRetryText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_700Bold', fontSize: 14 },

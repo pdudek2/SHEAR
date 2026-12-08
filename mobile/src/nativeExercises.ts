@@ -86,7 +86,7 @@ export async function readExerciseDetail(uid: string, id: string, source: Exerci
   const { firestore } = await getServices()
   const filters = [where('userId', '==', uid), where('exerciseId', '==', id), where('exerciseSource', '==', source)]
   const [sessions, records, units] = await Promise.all([
-    getDocsFromServer(query(collection(firestore, 'exerciseSessions'), ...filters, orderBy('startedAt', 'desc'), limit(10))),
+    getDocsFromServer(query(collection(firestore, 'exerciseSessions'), ...filters, orderBy('startedAt', 'desc'), limit(300))),
     getDocsFromServer(query(collection(firestore, 'records'), ...filters, limit(1))), readUnits(uid),
   ])
   return { data: { sessions: sessions.docs.map(document => parseExerciseSession(document.id, uid, id, source, document.data())),

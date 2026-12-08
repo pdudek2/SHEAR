@@ -1,9 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { usePathname, useRouter } from 'expo-router'
+import { usePathname, useRouter, type Href } from 'expo-router'
 import Svg, { Path } from 'react-native-svg'
 
 import { useAuthRuntime } from './runtime'
 import { useStreak } from './streak'
+import { headerNavigation } from './navigation'
 import { colors } from './theme'
 import { BrandMark } from './icons'
 
@@ -13,17 +14,18 @@ export default function HistoryHeader({ onRequestAction }: { onRequestAction?: (
   const router = useRouter()
   const pathname = usePathname()
   const streak = useStreak(useAuthRuntime().user?.uid)
+  const open = (action: 'progress' | 'profile') => () => { for (const { kind, href } of headerNavigation(pathname, action)) router[kind](href as Href) }
 
   return <View style={styles.header}>
     <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => onRequestAction ? onRequestAction('home', () => router.replace('/dashboard')) : router.navigate('/dashboard')} style={styles.brand}>
       <BrandMark width={18} />
     </Pressable>
     <View style={styles.actions}>
-    {streak > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Workout streak ${streak} ${streak === 1 ? 'day' : 'days'}`} onPress={() => onRequestAction ? onRequestAction('progress', () => router.navigate('/progress')) : router.navigate('/progress')} style={styles.streakTarget}><View style={styles.streak}>
+    {streak > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Workout streak ${streak} ${streak === 1 ? 'day' : 'days'}`} onPress={() => onRequestAction ? onRequestAction('progress', open('progress')) : open('progress')()} style={styles.streakTarget}><View style={styles.streak}>
       <Svg accessibilityElementsHidden height={13} width={13} viewBox="0 0 24 24" fill="none" stroke={colors.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><Path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" /></Svg>
       <Text style={styles.streakText}>{streak}</Text>
     </View></Pressable>}
-    <Pressable accessibilityRole="button" accessibilityLabel="Profile" accessibilityState={{ selected: pathname === '/profile' }} onPress={() => onRequestAction ? onRequestAction('profile', () => router.navigate('/profile')) : router.navigate('/profile')} style={[styles.iconButton, pathname === '/profile' && styles.selected]}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Profile" accessibilityState={{ selected: pathname === '/profile' }} onPress={() => onRequestAction ? onRequestAction('profile', open('profile')) : open('profile')()} style={[styles.iconButton, pathname === '/profile' && styles.selected]}>
       <Svg accessibilityElementsHidden height={16} width={16} viewBox="0 0 24 24" fill="none" stroke={pathname === '/profile' ? colors.text : colors.muted} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0" /></Svg>
     </Pressable>
     </View>

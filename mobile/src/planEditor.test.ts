@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addPicksToDay, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
+import { addPicksToDay, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
 import { importPlanText } from '../../src/shared/planImport'
 import { PlanEditorJournal, type PlanDraftSlots } from './planEditorJournal'
-import { finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
+import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import type { WorkoutTemplate } from './workoutLaunch'
+import type { PlanDraft } from './planEditor'
 
 const exercise = (source: 'global' | 'user') => ({ exerciseId: 'same', exerciseSource: source, name: source, sets: 4, targetReps: 8, targetWeight: 0 })
 
@@ -304,4 +305,77 @@ test('picks add to a day in tap order, and a pick the day holds changes nothing 
   assert.deepEqual(added.day?.exercises.map((row) => [row.exerciseId, row.weight]), [['pull-up', ''], ['barbell-row', '']])
   assert.equal(added.message, 'Some exercises were already in this day.')
   assert.deepEqual(addPicksToDay(day, [{ exerciseId: 'pull-up', name: 'Pull-up', source: 'global' }], () => 'x'), { day: null, message: 'These exercises are already in this day.' })
+})
+
+const addPlan = (): WorkoutTemplate => ({ id: 'plan', userId: 'alice', name: 'Split', updatedAt: 1, days: [
+  { id: 'push-id', name: 'Push', exercises: [{ ...exercise('global'), exerciseId: 'bench-press', name: 'Bench Press' }] },
+  { name: 'Legs', exercises: [{ ...exercise('global'), exerciseId: 'squat', name: 'Squat' }] },
+] })
+const hipThrust = (dayId: string) => ({ exerciseId: 'hip-thrust', name: 'Hip Thrust', source: 'global' as const, dayId })
+
+test('Add to plan finds the day by id, trusts d<index> only on a clean draft, and refuses a duplicate, a full day or a missing day', () => {
+  let next = 0
+  const newId = () => `row-${next++}`
+  const clean = newPlanDraft('draft', 'kg', addPlan(), newId)
+  const legs = applyPlanAddition(clean, hipThrust('d1'), newId)
+  assert.equal(legs.draft?.selectedDayId, clean.days[1]!.rowId)
+  assert.deepEqual(legs.draft?.days[1]!.exercises.map((row) => [row.exerciseId, row.sets, row.targetReps, row.weight]), [['squat', '4', '8', ''], ['hip-thrust', '4', '8', '']])
+  assert.equal(legs.rowId, legs.draft?.days[1]!.exercises[1]!.rowId)
+  assert.equal(legs.message, null)
+  const dirty = { ...clean, dirty: true, days: [clean.days[1]!, clean.days[0]!] }
+  assert.deepEqual(applyPlanAddition(dirty, hipThrust('d1'), newId), { draft: null, rowId: null, message: 'That day is no longer in this plan.' }, 'a dirty draft may have moved an id-less day')
+  const push = applyPlanAddition(dirty, hipThrust('push-id'), newId)
+  assert.equal(push.draft?.selectedDayId, clean.days[0]!.rowId, 'a day with an id is found however the draft moved it')
+  assert.equal(push.draft?.days[1]!.exercises.at(-1)?.exerciseId, 'hip-thrust')
+  assert.deepEqual(applyPlanAddition(clean, hipThrust('gone'), newId), { draft: null, rowId: null, message: 'That day is no longer in this plan.' })
+  const duplicate = applyPlanAddition(clean, { ...hipThrust('push-id'), exerciseId: 'bench-press', name: 'Bench Press' }, newId)
+  assert.deepEqual([duplicate.rowId, duplicate.message, duplicate.draft?.selectedDayId], [null, 'These exercises are already in this day.', clean.days[0]!.rowId])
+  assert.deepEqual(duplicate.draft?.days, clean.days, 'a duplicate only selects the day')
+  const full = { ...clean, days: [{ ...clean.days[0]!, exercises: Array.from({ length: 20 }, (_, index) => ({ ...clean.days[0]!.exercises[0]!, rowId: `f${index}`, exerciseId: `e${index}` })) }, clean.days[1]!] }
+  const over = applyPlanAddition(full, hipThrust('push-id'), newId)
+  assert.equal(over.rowId, null)
+  assert.match(over.message ?? '', /20/)
+})
+
+test('Add to plan runs once on the draft as it is when it runs: a pending or busy save refuses it, and the params clear either way', () => {
+  const state = { draft: newPlanDraft('draft', 'kg', addPlan(), () => 'row') as PlanDraft | null, busy: false }
+  const calls: string[] = []
+  const options = { addition: hipThrust('d1'), draft: () => state.draft, busy: () => state.busy,
+    apply: () => calls.push('apply'), refuse: (message: string) => calls.push(message), clearParams: () => calls.push('clear') }
+  state.draft = { ...state.draft!, pending: { operationId: 'op', name: 'Split', days: [] } }
+  applyPlanAdditionOnce(options)
+  assert.deepEqual(calls, ['Hip Thrust was not added: the last save is still unresolved.', 'clear'])
+  calls.length = 0
+  state.draft = { ...state.draft, pending: null }
+  state.busy = true
+  applyPlanAdditionOnce(options)
+  assert.deepEqual(calls, ['Hip Thrust was not added: the last save is still unresolved.', 'clear'])
+  calls.length = 0
+  state.busy = false
+  applyPlanAdditionOnce(options)
+  assert.deepEqual(calls, ['apply', 'clear'])
+})
+
+test('an addition lands on the dirty draft the new editor opened, as its next revision, keeping the earlier edit', async () => {
+  const slots = new Map<string, string>()
+  const journal = new PlanEditorJournal({
+    read: async (key, slot) => slots.get(`${key}:${slot}`) ?? null,
+    write: async (key, slot, value) => { slots.set(`${key}:${slot}`, value) },
+  })
+  let next = 0
+  const newId = () => `row-${next++}`
+  await journal.open('alice', 'plan', 'first-editor')
+  const fresh = newPlanDraft('draft', 'kg', addPlan(), newId)
+  assert.equal(await journal.saveIfOwned('alice', fresh, 'first-editor', null), true)
+  const edited = { ...fresh, revision: 1, dirty: true, days: fresh.days.map((day, index) => index ? day : { ...day, exercises: day.exercises.map((row) => ({ ...row, targetReps: '10' })) }) }
+  assert.equal(await journal.saveIfOwned('alice', edited, 'first-editor', { draftId: 'draft', revision: 0 }), true)
+  const opened = await journal.open('alice', 'plan', 'second-editor')
+  assert.equal(opened?.revision, 1)
+  const result = applyPlanAddition(opened!, hipThrust('push-id'), newId)
+  const added = { ...result.draft!, revision: opened!.revision + 1, dirty: true }
+  assert.equal(await journal.saveIfOwned('alice', added, 'second-editor', { draftId: opened!.draftId, revision: opened!.revision }), true)
+  const stored = await journal.load('alice', 'plan')
+  assert.equal(stored?.revision, 2)
+  assert.deepEqual(stored?.days[0]!.exercises.map((row) => [row.exerciseId, row.targetReps]), [['bench-press', '10'], ['hip-thrust', '8']])
+  assert.equal(await journal.saveIfOwned('alice', { ...edited, revision: 3 }, 'first-editor', { draftId: 'draft', revision: 2 }), false, 'the left editor is fenced')
 })

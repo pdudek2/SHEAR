@@ -180,7 +180,20 @@ test.describe('Train tasks on a phone', () => {
     // The shortened day fits a screen 42 px taller than this one, the height of the Today · Plans · Exercises row, without scrolling.
     await page.setViewportSize({ width: 393, height: 894 })
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
+    // On this screen the row costs a short scroll: kept rows stay at least 48 px and the last row clears the dock.
     await page.setViewportSize({ width: 393, height: 852 })
+    const shortened = await page.evaluate(() => {
+      const scroll = document.documentElement.scrollHeight - window.innerHeight
+      window.scrollTo(0, scroll)
+      const rows = [...document.querySelectorAll('.train-fill-row')].map((row) => row.getBoundingClientRect())
+      const kept = [...document.querySelectorAll('button.train-fill-row')].map((row) => Math.round(row.getBoundingClientRect().height))
+      const hidden = Math.max(0, Math.round(rows.at(-1)!.bottom - document.querySelector('.train-dock')!.getBoundingClientRect().top))
+      window.scrollTo(0, 0)
+      return { scroll, shortest: Math.min(...kept), hidden }
+    })
+    expect(shortened.scroll).toBeLessThanOrEqual(32)
+    expect(shortened.shortest).toBeGreaterThanOrEqual(48)
+    expect(shortened.hidden).toBe(0)
 
     await page.getByRole('button', { name: 'Start Legs' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })

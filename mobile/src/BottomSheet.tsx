@@ -9,7 +9,8 @@ import { colors } from './theme'
 
 type Close = (after?: () => void) => void
 
-export function BottomSheet({ title, onClose, tall = false, children }: { title: string; onClose: () => void; tall?: boolean; children: (close: Close) => ReactNode }) {
+// `onBack`, when set, takes Android Back instead of closing the sheet, as a view inside the sheet going back to its list.
+export function BottomSheet({ title, onClose, onBack, tall = false, children }: { title: string; onClose: () => void; onBack?: () => void; tall?: boolean; children: (close: Close) => ReactNode }) {
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
   const y = useRef(new Animated.Value(screen)).current
@@ -65,7 +66,7 @@ export function BottomSheet({ title, onClose, tall = false, children }: { title:
       : <ScrollView keyboardShouldPersistTaps="handled" style={[styles.body, { maxHeight: screen * 0.7 }]}>{children((after) => dismiss(0, after))}</ScrollView>}
   </Animated.View>
 
-  return <Modal animationType="none" navigationBarTranslucent onRequestClose={() => dismiss()} statusBarTranslucent transparent visible>
+  return <Modal animationType="none" navigationBarTranslucent onRequestClose={() => onBack ? onBack() : dismiss()} statusBarTranslucent transparent visible>
     <View style={styles.layer}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: height ? y.interpolate({ inputRange: [0, height], outputRange: [1, 0], extrapolate: 'clamp' }) : 0 }]}>
         <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={StyleSheet.absoluteFill} />

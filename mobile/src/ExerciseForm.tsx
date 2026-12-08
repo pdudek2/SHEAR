@@ -17,7 +17,7 @@ const initial: ExerciseInput = { name: '', category: 'chest', equipment: 'barbel
 export default function ExerciseForm({ uid, exercise, initialName, initialCategory, onClose, onSaved }: {
   uid: string; exercise: Exercise | null; initialName?: string; initialCategory?: ExerciseInput['category']; onClose: () => void
   // A confirmed create passes the new exercise; a reload after a conflict passes nothing.
-  onSaved: (created?: { id: string; name: string }) => void
+  onSaved: (created?: { id: string; name: string }, deleted?: boolean) => void
 }) {
   const baseline = useRef<ExerciseInput>(exercise ?? { ...initial, name: initialName ?? '', category: initialCategory ?? initial.category })
   const [input, setInput] = useState<ExerciseInput>(baseline.current)
@@ -46,7 +46,7 @@ export default function ExerciseForm({ uid, exercise, initialName, initialCatego
       : { kind: exercise ? 'update' : 'create', id: id.current, source: 'user', input: validateExerciseInput(input) }) }
     catch (nextError) { setError(nextError instanceof Error ? nextError.message : 'Check the exercise fields.'); nameField.current?.focus(); return }
     // The library remembers its last list; a saved change must not show the old one first.
-    const done = () => { forgetReads(); onSaved(operation.kind === 'create' ? { id: operation.id, name: operation.input.name } : undefined) }
+    const done = () => { forgetReads(); onSaved(operation.kind === 'create' ? { id: operation.id, name: operation.input.name } : undefined, operation.kind === 'delete') }
     running.current = true; setBusy(true); setError(null)
     try {
       if (attempt.current) {
