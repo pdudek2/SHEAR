@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { exerciseBack, headerNavigation, navigationSection, planEditorOnStack, savedWorkoutTabNavigation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
+import { addToPlanSteps, exerciseBack, headerNavigation, navigationSection, planEditorOnStack, savedWorkoutTabNavigation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
 
 test('child routes retain their navigation section and unknown routes do not invent one', () => {
   for (const path of ['/dashboard', '/templates', '/templates/new', '/templates/abc/edit', '/exercises', '/exercises/global/squat', '/exercises/user/squat']) assert.equal(navigationSection(path), 'Train')
@@ -51,4 +51,8 @@ test('Add to plan sees an editor left under a linked exercise page', () => {
   assert.equal(planEditorOnStack(['dashboard', 'templates', 'templates/[id]/edit', 'exercises/[source]/[id]']), true)
   assert.equal(planEditorOnStack(['dashboard', 'templates/new', 'exercises/[source]/[id]']), true)
   assert.equal(planEditorOnStack(['dashboard', 'progress', 'exercises/[source]/[id]']), false)
+  // Back from the new editor returns to the exercise, not to Today.
+  assert.deepEqual(addToPlanSteps(['dashboard', 'templates', 'templates/[id]/edit', 'exercises/[source]/[id]'], '/exercises/global/squat'),
+    [{ kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/exercises/global/squat' }])
+  assert.deepEqual(addToPlanSteps(['dashboard', 'exercises', 'exercises/[source]/[id]'], '/exercises/global/squat'), [])
 })

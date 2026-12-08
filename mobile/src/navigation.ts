@@ -49,5 +49,9 @@ export function exerciseBack(canGoBack: boolean): { kind: 'back' } | NavigationS
   return canGoBack ? { kind: 'back' } : { kind: 'replace', href: '/exercises' }
 }
 
-// An external link can open an exercise over an editor; Add to plan then closes that editor through Train before opening one.
+// An external link can open an exercise over an editor; Add to plan then closes that editor through Train and opens the
+// exercise again before the new editor, so Back from the editor returns to the exercise as it does without a link.
 export const planEditorOnStack = (routeNames: string[]) => routeNames.some((name) => name === 'templates/new' || name === 'templates/[id]/edit')
+export function addToPlanSteps(routeNames: string[], exerciseHref: string): NavigationStep[] {
+  return planEditorOnStack(routeNames) ? [{ kind: 'dismissTo', href: TAB_ROUTES.Train }, { kind: 'navigate', href: exerciseHref }] : []
+}
