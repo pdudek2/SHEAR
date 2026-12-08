@@ -31,7 +31,7 @@ import { EXERCISE_CATEGORY_LABELS } from '../../src/lib/exerciseLabels'
 import {
   displayWeightDeltaToKg,
 } from '../../src/shared/weightUnits'
-import { login, logout, readExerciseHistory, register, sendPasswordReset, readExerciseMetadata, readReadiness, readRecentWorkouts, readTemplates, type AuthUser } from '../src/firebase'
+import { login, logout, readExerciseHistory, register, sendPasswordReset, readExerciseMetadata, readReadiness, readRecentWorkouts, readTemplateBestSet, readTemplates, type AuthUser } from '../src/firebase'
 import { recentExercisePicks } from '../../src/shared/recentExercises'
 import { getStaleSessionAgeLabel, isActiveSessionStale } from '../../src/shared/sessionDuration'
 import {
@@ -51,7 +51,7 @@ import {
   storedValueToSetInput,
 } from '../src/setInput'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
-import { bestSet, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
+import { bestSet, templateStartWeight, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
@@ -69,6 +69,9 @@ import { SessionCut, useUserExerciseMeta } from '../src/SessionCut'
 import { SessionTimeLine } from '../src/TimeControl'
 import { requestCut, useCutRequest } from '../src/cutRequest'
 import { BottomSheet } from '../src/BottomSheet'
+import { TodayList } from '../src/TrainList'
+import type { TemplateExercise, WorkoutTemplate } from '../src/workoutLaunch'
+import { planDayIndex, planDayName } from '../../src/shared/planDay'
 import { pluralize } from '../../src/lib/pluralize'
 import { BrandMark, Icon } from '../src/icons'
 import { revealApp } from '../src/splash'
@@ -579,12 +582,28 @@ function currentExerciseIndex(session: ActiveWorkout, manual: string | null) {
   return picked >= 0 ? picked : focusExerciseIndex(session.exercises)
 }
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, rowRef, onRowLayout, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId }: {
+// The plan's day as written, whatever Shorten did to the session, with the weights Train starts from.
+function PlanDay({ uid, exercises, units }: { uid: string; exercises: TemplateExercise[]; units: Units }) {
+  const load = useCallback(async () => ({
+    data: new Map(await Promise.all(exercises.map(async ({ exerciseId, exerciseSource }) => (
+      [`${exerciseSource}:${exerciseId}`, await readTemplateBestSet(uid, exerciseId, exerciseSource).catch(() => null)] as const
+    )))),
+    fromCache: false,
+  }), [uid, exercises])
+  const best = useSessionRead(JSON.stringify(['plan-best', uid, exercises.map(({ exerciseId, exerciseSource }) => `${exerciseSource}:${exerciseId}`)]), load)
+  const weightOf = (exercise: TemplateExercise) => best.state.status === 'ready'
+    ? templateStartWeight(exercise, best.state.data.get(`${exercise.exerciseSource}:${exercise.exerciseId}`))
+    : 0
+  return <TodayList exercises={exercises} today={null} weightOf={weightOf} units={units} />
+}
+
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, rowRef, onRowLayout, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, templates }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
   onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: (event: LayoutChangeEvent) => void; onCurrentRow: (event: LayoutChangeEvent) => void
   rowRef: React.Ref<View>; onRowLayout: () => void
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
   replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
+  templates: ReadState<WorkoutTemplate[]>
 }) {
   const loadMetadata = useCallback(() => readExerciseMetadata(uid), [uid])
   const hasCustom = session.exercises.some((exercise) => exercise.exerciseSource === 'user')
@@ -593,8 +612,6 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
   const loadRecent = useCallback(() => readRecentWorkouts(uid, 10), [uid])
   const recent = useSessionRead(`recent-exercises:${uid}`, loadRecent, session.exercises.length === 0 || picking)
   const quickPicks = recent.state.status === 'ready' ? recentExercisePicks(recent.state.data) : []
-  const loadTemplates = useCallback(() => readTemplates(uid), [uid])
-  const templates = useSessionRead(JSON.stringify(['templates', uid, sessionKey]), loadTemplates, Boolean(session.templateId))
   const loadReadiness = useCallback(() => readReadiness(uid, todayKey()), [uid])
   const readiness = useSessionRead(JSON.stringify(['readiness', uid, sessionKey]), loadReadiness)
   const lowReadiness = readiness.state.status === 'ready' && readiness.state.data !== null && computeReadinessScore(readiness.state.data).tone === 'low'
@@ -602,8 +619,8 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
     // A raise must not flash before today's readiness arrives.
     if (readiness.state.status === 'loading') return undefined
     if (!session.templateId) return null
-    if (templates.state.status === 'loading') return undefined
-    const template = templates.state.status === 'ready' ? templates.state.data.find(({ id }) => id === session.templateId) : null
+    if (templates.status === 'loading') return undefined
+    const template = templates.status === 'ready' ? templates.data.find(({ id }) => id === session.templateId) : null
     return planTarget(template, exercise.exerciseId, exercise.exerciseSource, session.planDayId)
   }
   const addAndPrefill = (id: string, name: string, source: ExerciseSource) => {
@@ -845,7 +862,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
     state, retry, retrySave, discardLocalChanges,
     updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
-  const [sheet, setSheet] = useState<'options' | 'type' | null>(null)
+  const [sheet, setSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
   const [cutFor, setCutFor] = useState<string | null>(null)
   const cutRequest = useCutRequest()
@@ -1049,6 +1066,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
     if (inner) (event.currentTarget as unknown as View).measureLayout(inner, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - 116), animated: true }))
   }
   const sessionKey = state.status === 'ready' ? `${state.session.sessionId}:${state.stale}` : ''
+  const templateId = state.status === 'ready' ? state.session.templateId : null
+  const loadTemplates = useCallback(() => readTemplates(user.uid), [user.uid])
+  const templates = useSessionRead(JSON.stringify(['templates', user.uid, sessionKey]), loadTemplates, Boolean(templateId))
+  const sessionPlan = templateId && templates.state.status === 'ready' ? templates.state.data.find(({ id }) => id === templateId) ?? null : null
+  const planDayAt = sessionPlan && state.status === 'ready' ? planDayIndex(sessionPlan, state.session.planDayId) : -1
   // Read here, not in the ledger, so Log set can compare with the last session.
   const historyId = panelExercise?.exerciseId ?? '', historySource = panelExercise?.exerciseSource ?? 'global'
   const loadHistory = useCallback(() => readExerciseHistory(user.uid, historyId, historySource), [user.uid, historyId, historySource])
@@ -1177,7 +1199,10 @@ function SessionScreen({ user }: { user: AuthUser }) {
             <Pressable accessibilityRole="button" accessibilityLabel="Back to Train" accessibilityHint="Your workout keeps running" onPress={() => router.navigate('/dashboard')} style={styles.backButton}>
               <Svg accessibilityElementsHidden height={20} width={20} viewBox="0 0 24 24"><Path d="m15 18-6-6 6-6" fill="none" stroke={colors.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
             </Pressable>
-            <View style={styles.flex}><Text numberOfLines={1} style={styles.minimizeText}>{state.session.label?.trim() || 'Session in progress'}</Text><Text style={styles.minimizeHint}><Elapsed session={state.session} />{sessionSetCount.total > 0 ? ` · ${sessionSetCount.done} of ${sessionSetCount.total} ${pluralize(sessionSetCount.total, 'set', 'sets')}` : ''}</Text></View>
+            <View style={styles.flex}><Text numberOfLines={1} style={styles.minimizeText}>{state.session.label?.trim() || 'Session in progress'}</Text><Text numberOfLines={1} style={styles.minimizeHint}><Elapsed session={state.session} />{sessionSetCount.total > 0 ? ` · ${sessionSetCount.done} of ${sessionSetCount.total} ${pluralize(sessionSetCount.total, 'set', 'sets')}` : ''}</Text></View>
+            {planDayAt >= 0 && <Pressable accessibilityRole="button" onPress={() => setSheet('plan')} style={({ pressed }) => [styles.planTrigger, pressed && styles.pickerPressed]}>
+              <Text style={styles.planTriggerText}>Plan</Text>
+            </Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel="More workout options" onPress={() => setSheet('options')}
               style={({ pressed }) => [styles.optionsTrigger, pressed && styles.pickerPressed]}>
               <Svg width={20} height={20} viewBox="0 0 24 24">
@@ -1288,7 +1313,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : state.syncStatus === 'local' && !state.stale ? 'Saved on device' : ''}</Text>
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
             onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={scrollToCurrent} onCurrentRow={(event) => { revealRow(event); checkRow() }} rowRef={currentRow} onRowLayout={checkRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
-            replacing={state.session.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
+            templates={templates.state} replacing={state.session.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
         </>)}
@@ -1308,7 +1333,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
         onFinish={finish} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => {
           if (height > 0) { panelTop.current = y; checkRow() }
         })} />}
-      {sheet && liveSession && <BottomSheet title={sheet === 'type' ? 'Session type' : 'Workout options'} onClose={() => setSheet(null)}>
+      {sheet === 'plan' && liveSession && sessionPlan && planDayAt >= 0 && <BottomSheet title={planDayName(sessionPlan, planDayAt)}
+        subtitle={sessionPlan.days.length > 1 ? `${sessionPlan.name} · Day ${planDayAt + 1} of ${sessionPlan.days.length}` : undefined} onClose={() => setSheet(null)}>
+        {() => <PlanDay uid={user.uid} exercises={sessionPlan.days[planDayAt]!.exercises} units={state.status === 'ready' ? state.units : 'kg'} />}
+      </BottomSheet>}
+      {sheet && sheet !== 'plan' && liveSession && <BottomSheet title={sheet === 'type' ? 'Session type' : 'Workout options'} onClose={() => setSheet(null)}>
         {(close) => sheet === 'type' ? WORKOUT_LABELS.map((label) => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: liveSession.label === label }}
           onPress={() => { guardClosureInteraction(canEditCurrentSession, () => setLabel(liveSession.label === label ? '' : label))(); setSheet('options') }}
           style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
@@ -1592,6 +1621,8 @@ const styles = StyleSheet.create({
   minimizeText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   minimizeHint: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, fontVariant: ['tabular-nums'] },
   finishButtonText: { color: colors.text, fontFamily: 'InstrumentSans_700Bold', fontSize: 14, lineHeight: 20 },
+  planTrigger: { justifyContent: 'center', minHeight: 44, paddingHorizontal: 8 },
+  planTriggerText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   optionsTrigger: { alignItems: 'center', borderRadius: 8, height: 44, justifyContent: 'center', width: 44 },
   closureNotice: { backgroundColor: colors.surface, borderColor: colors.warning, borderRadius: 16, borderWidth: 1, gap: 4, marginHorizontal: 16, marginTop: 14, padding: 16 },
   closureAction: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: 8, justifyContent: 'center', marginTop: 8, minHeight: 44, paddingHorizontal: 16 },
