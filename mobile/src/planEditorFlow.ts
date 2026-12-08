@@ -1,5 +1,5 @@
 import { templateFingerprint } from '../../src/shared/templateFingerprint'
-import type { PlanDraft } from './planEditor'
+import type { PlanAddition, PlanDraft } from './planEditor'
 import type { WorkoutTemplate } from './workoutLaunch'
 
 export async function requestPlanEditorExit(options: {
@@ -60,4 +60,21 @@ export async function releaseRejectedPlanSave(
   if (![400, 403, 404, 409].includes(status)) return 'unknown'
   if (draft.pending) await persist({ ...draft, pending: null })
   return status === 409 || status === 404 ? 'conflict' : 'correctable'
+}
+
+// Runs Add to plan once on the draft the editor opened. While a save is unresolved the draft is locked, so the
+// exercise is refused rather than queued; the route params are cleared either way so it never applies later.
+export function applyPlanAdditionOnce(options: {
+  addition: PlanAddition
+  draft: () => PlanDraft | null
+  busy: () => boolean
+  apply: () => void
+  refuse: (message: string) => void
+  clearParams: () => void
+}): void {
+  const draft = options.draft()
+  if (!draft) return
+  if (draft.pending || options.busy()) options.refuse(`${options.addition.name} was not added: the last save is still unresolved.`)
+  else options.apply()
+  options.clearParams()
 }

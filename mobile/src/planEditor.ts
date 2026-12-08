@@ -1,6 +1,6 @@
 import { displayWeightStringToKg, kgToDisplayWeight, type WeightUnits } from '../../src/shared/weightUnits'
 import { templateFingerprint } from '../../src/shared/templateFingerprint'
-import { newPlanDayId } from '../../src/shared/planDay'
+import { newPlanDayId, planDayId } from '../../src/shared/planDay'
 import type { WorkoutTemplate, TemplateExercise } from './workoutLaunch'
 import type { ImportedPlan, ImportedRow } from '../../src/shared/planImport'
 import { picksForDay, skippedPicksMessage, type ExercisePick } from '../../src/shared/exercisePicks'
@@ -134,4 +134,22 @@ export function addPicksToDay(day: EditorDay, picks: ExercisePick[], newId: () =
   if (!result.added.length) return { day: null, message }
   const added = result.added.map(({ exerciseId, name, source }) => ({ rowId: newId(), exerciseId, exerciseSource: source, name, sets: '4', targetReps: '8', weight: '' }))
   return { day: { ...day, exercises: [...day.exercises, ...added] }, message }
+}
+
+export interface PlanAddition { exerciseId: string; name: string; source: 'global' | 'user'; dayId: string }
+
+// Add to plan from an exercise page: the day is found by its plan id. A day saved without one reads as d<index>,
+// trusted only on a clean draft, since an edited one may have deleted or reordered such days. A pick the day already
+// holds, or one over its limit, only selects the day (`rowId` null), so a clean draft stays clean.
+export function applyPlanAddition(current: PlanDraft, addition: PlanAddition, newId: () => string): { draft: PlanDraft | null; rowId: string | null; message: string | null } {
+  const index = current.days.findIndex((day, position) => {
+    const id = planDayId({ id: day.dayId }, position)
+    return id === addition.dayId && (id === day.dayId || !current.dirty)
+  })
+  const day = current.days[index]
+  if (!day) return { draft: null, rowId: null, message: 'That day is no longer in this plan.' }
+  const result = addPicksToDay(day, [{ exerciseId: addition.exerciseId, name: addition.name, source: addition.source }], newId)
+  if (!result.day) return { draft: { ...current, selectedDayId: day.rowId }, rowId: null, message: result.message }
+  return { draft: { ...current, selectedDayId: day.rowId, days: current.days.map((item) => item.rowId === day.rowId ? result.day! : item) },
+    rowId: result.day.exercises.at(-1)!.rowId, message: result.message }
 }
