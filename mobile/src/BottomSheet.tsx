@@ -79,7 +79,7 @@ export function BottomSheet({ title, onClose, onBack, tall = false, children }: 
 const styles = StyleSheet.create({
   layer: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: 'rgba(13, 11, 10, 0.6)' },
-  sheet: { backgroundColor: colors.surfaceRaised, borderTopLeftRadius: 24, borderTopRightRadius: 24, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)', experimental_backgroundImage: `linear-gradient(180deg, ${colors.surfaceHigh}, ${colors.surfaceRaised})`, paddingHorizontal: 20 },
+  sheet: { backgroundColor: colors.surfaceRaised, borderTopLeftRadius: 24, borderTopRightRadius: 24, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)', paddingHorizontal: 20 },
   grab: { marginHorizontal: -20, paddingBottom: 12, paddingHorizontal: 20, paddingTop: 8 },
   handle: { alignSelf: 'center', backgroundColor: 'rgba(244, 238, 232, 0.28)', borderRadius: 2, height: 4, marginBottom: 12, width: 36 },
   title: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, letterSpacing: -0.3, paddingRight: 40 },
