@@ -48,10 +48,11 @@ export function trainTarget<S>(launch: { saved?: boolean; status?: string; selec
 // rebuilt from the time picked at the retry.
 export const trainChoiceLocked = (launch: { saved?: boolean } | undefined, starting: boolean) => starting || launch?.saved === true
 
-// A saved start as Try again launches it, whatever time Train shows: each day exercise with its saved sets and group,
-// 0 sets when the save cut it. A repeated exercise matches its saved copies in order.
-export function savedStartBlocks(day: { exerciseId: string; exerciseSource: string }[], saved: { exerciseId: string; exerciseSource: string; group?: string; sets: unknown[] }[]) {
+// A saved start as Try again launches it, whatever time Train shows: each day exercise with its saved sets, group and
+// first weight (kg), 0 sets and no weight when the save cut it. A repeated exercise matches its saved copies in order.
+export function savedStart(day: { exerciseId: string; exerciseSource: string }[], saved: { exerciseId: string; exerciseSource: string; group?: string; sets: { weight: string }[] }[]) {
   const counts = day.map(() => 0)
+  const weights: (number | undefined)[] = day.map(() => undefined)
   const groups: (string | undefined)[] = day.map(() => undefined)
   const taken = new Set<number>()
   for (const exercise of saved) {
@@ -59,9 +60,10 @@ export function savedStartBlocks(day: { exerciseId: string; exerciseSource: stri
     if (index < 0) continue
     taken.add(index)
     counts[index] = exercise.sets.length
+    if (exercise.sets[0]) weights[index] = Number(exercise.sets[0].weight) || 0
     groups[index] = exercise.group
   }
-  return sessionBlocks(counts, groups)
+  return { blocks: sessionBlocks(counts, groups), weights }
 }
 
 // After a restart Train no longer knows the time a saved start was cut to: its time control shows no other version.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { savedCutShown, savedStartBlocks, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -88,9 +88,11 @@ test('a saved start is the day Train shows, never a fallback to another one', ()
 test('after a restart Train lists a saved start as Try again launches it: kept sets, its pair, the rest cut', () => {
   const row = (exerciseId: string) => ({ exerciseId, exerciseSource: 'global' })
   const day = [row('squat'), row('rdl'), row('leg-curl'), row('calf-raise'), row('squat')]
-  const sets = (count: number) => Array.from({ length: count }, () => ({}))
-  const saved = [{ ...row('squat'), sets: sets(2) }, { ...row('leg-curl'), group: 'g1', sets: sets(1) }, { ...row('calf-raise'), group: 'g1', sets: sets(1) }, { ...row('squat'), sets: sets(1) }]
-  assert.deepEqual(savedStartBlocks(day, saved), [
+  const sets = (count: number, weight = '40') => Array.from({ length: count }, () => ({ weight }))
+  const saved = [{ ...row('squat'), sets: sets(2, '100') }, { ...row('leg-curl'), group: 'g1', sets: sets(1) }, { ...row('calf-raise'), group: 'g1', sets: sets(1) }, { ...row('squat'), sets: sets(1, '90') }]
+  // Its weights too, not the ones history would give now.
+  assert.deepEqual(savedStart(day, saved).weights, [100, undefined, 40, 40, 90])
+  assert.deepEqual(savedStart(day, saved).blocks, [
     { items: [{ index: 0, sets: 2 }], group: null },
     { items: [{ index: 1, sets: 0 }], group: null },
     { items: [{ index: 2, sets: 1 }, { index: 3, sets: 1 }], group: 'g1' },
