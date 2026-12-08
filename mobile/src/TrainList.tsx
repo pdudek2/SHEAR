@@ -19,6 +19,8 @@ interface Row {
   name: string
   // A set count that changed today, or the current set, stands in bold before the rest.
   strong?: string
+  // The current set, on a second line under the name, so the numbers column keeps its width.
+  note?: string
   sets: string
   kg: string | null
   state?: 'done' | 'cut'
@@ -51,9 +53,12 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
   const row = (item: Row, letter?: string) => {
     const tone = item.state === 'cut' ? styles.cut : item.state === 'done' ? styles.done : null
     const cells = <>
-      <View style={styles.nameCell}>
-        {letter && <Text style={styles.letter}>{letter}</Text>}
-        <Text numberOfLines={1} style={[styles.name, { fontSize: nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
+      <View style={styles.nameColumn}>
+        <View style={styles.nameCell}>
+          {letter && <Text style={styles.letter}>{letter}</Text>}
+          <Text numberOfLines={1} style={[styles.name, { fontSize: nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
+        </View>
+        {item.note && <Text numberOfLines={1} style={[styles.note, letter && styles.noteIndent]}>{item.note}</Text>}
       </View>
       <Text onLayout={grow('sets')} style={[styles.sets, quiet && styles.quiet, tone, { minWidth: widths.sets }]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
       <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
@@ -134,8 +139,8 @@ export function TrainLive({ session, units, space, onOpen }: { session: ActiveWo
     return {
       key: exercise.clientId,
       name: exercise.name,
-      strong: index === current ? `Set ${at + 1} of ${count}` : undefined,
-      sets: index === current ? '' : next?.reps ? `${count} × ${next.reps}` : count ? `${count} ${pluralize(count, 'set', 'sets')}` : '',
+      note: index === current ? `Set ${at + 1} of ${count}` : undefined,
+      sets: next?.reps ? `${count} × ${next.reps}` : count ? `${count} ${pluralize(count, 'set', 'sets')}` : '',
       kg: next ? weightLabel(next.weight, units) : null,
       state: count > 0 && exercise.sets.every((set) => set.done) ? 'done' : undefined,
       onOpen,
@@ -202,7 +207,9 @@ export function TrainWeek({ week, goal }: { week: ReturnType<typeof weekMeasure>
 const styles = StyleSheet.create({
   row: { alignItems: 'center', flexDirection: 'row', gap: 14 },
   pressed: { opacity: 0.6 },
-  nameCell: { alignItems: 'baseline', flex: 1, flexDirection: 'row', minWidth: 0 },
+  nameColumn: { flex: 1, minWidth: 0 },
+  nameCell: { alignItems: 'baseline', flexDirection: 'row', minWidth: 0 },
+  note: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 13, marginTop: 2 }, noteIndent: { marginLeft: 20 },
   name: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', letterSpacing: -0.17 },
   nameSmall: { fontFamily: 'InstrumentSans_400Regular' },
   letter: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, width: 20 },

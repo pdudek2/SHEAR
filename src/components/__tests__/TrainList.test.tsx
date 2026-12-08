@@ -76,7 +76,7 @@ describe('TrainLive', () => {
     expect(bar).toHaveAttribute('aria-valuetext', '5 of 10 sets')
     const rows = screen.getAllByRole('button')
     expect(rows.map((row) => [row.textContent, row.getAttribute('data-state')])).toEqual([
-      ['Bench Press4 × 8110.2 lbsDone', 'done'], ['Overhead PressSet 2 of 3110.2 lbs', null], ['Incline Bench Press3 × 8110.2 lbs', null],
+      ['Bench Press4 × 8110.2 lbsDone', 'done'], ['Overhead PressSet 2 of 33 × 8110.2 lbs', null], ['Incline Bench Press3 × 8110.2 lbs', null],
     ])
     fireEvent.click(rows[1]!)
     expect(onOpen).toHaveBeenCalledTimes(1)
@@ -85,7 +85,7 @@ describe('TrainLive', () => {
   it('points at the member the session takes next in a superset, also when a cut left an exercise between its members', () => {
     render(<TrainLive session={session([exercise('leg-curl', 'Leg Curl', 1, 2, 'g1'), exercise('squat', 'Squat', 0, 3), exercise('hip-abduction', 'Hip Abduction', 0, 2, 'g1')])} units="kg" onOpen={vi.fn()} />)
     const group = screen.getByRole('group', { name: 'Superset' })
-    expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['ALeg Curl2 × 850 kg', 'BHip AbductionSet 1 of 250 kg'])
+    expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['ALeg Curl2 × 850 kg', 'BHip AbductionSet 1 of 22 × 850 kg'])
     expect(screen.getAllByRole('button').map((row) => row.textContent).at(-1)).toBe('Squat3 × 850 kg')
   })
 
