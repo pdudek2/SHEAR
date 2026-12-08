@@ -5,6 +5,7 @@ import { planDayId, planDayName } from '../../src/shared/planDay'
 import { exerciseSummary } from '../../src/shared/workoutDisplay'
 import { BottomSheet } from './BottomSheet'
 import { planEditorOnStack } from './navigation'
+import { addToPlanChoices } from './planEditor'
 import { readTemplates } from './firebase'
 import type { WorkoutTemplate } from './workoutLaunch'
 import { colors } from './theme'
@@ -20,7 +21,7 @@ export function AddToPlanSheet({ uid, exercise, onClose }: { uid: string; exerci
 
   useEffect(() => {
     let live = true
-    readTemplates(uid).then((result) => { if (!live) return; if (result.fromCache && !result.data.length) setFailed(true); else setPlans(result.data) }, () => { if (live) setFailed(true) })
+    readTemplates(uid).then((result) => { if (!live) return; const confirmed = addToPlanChoices(result); if (confirmed) setPlans(confirmed); else setFailed(true) }, () => { if (live) setFailed(true) })
     return () => { live = false }
   }, [uid, attempt])
 

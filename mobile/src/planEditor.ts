@@ -138,6 +138,9 @@ export function addPicksToDay(day: EditorDay, picks: ExercisePick[], newId: () =
 
 export interface PlanAddition { exerciseId: string; name: string; source: 'global' | 'user'; dayId: string }
 
+// Add to plan lists only plans the server confirmed: the device's copy can miss a plan or a day.
+export const addToPlanChoices = <T>(read: { data: T[]; fromCache: boolean }): T[] | null => (read.fromCache ? null : read.data)
+
 // Add to plan from an exercise page: the day is found by its plan id. A day saved without one reads as d<index>,
 // trusted only on a clean draft, since an edited one may have deleted or reordered such days. A pick the day already
 // holds, or one over its limit, only selects the day (`rowId` null), so a clean draft stays clean.
