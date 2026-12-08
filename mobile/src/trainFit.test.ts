@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { spendChoice, trainCutRowHeight, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { spendChoice, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 64)
@@ -47,4 +47,30 @@ test('a started workout spends the time chosen, which Train drops only once it s
   assert.equal(spendChoice(spent, false, true), null)
   // Started on another device while Train is on screen.
   assert.equal(spendChoice(choice, true, true), null)
+})
+
+test('a start that failed offline keeps its notice in the dock, never Start', () => {
+  assert.equal(trainDock('empty', 'ready', 'ready'), 'start')
+  assert.equal(trainDock('empty', 'loading', 'ready'), null)
+  assert.equal(trainDock('ready', 'ready', 'retry'), null)
+  assert.equal(trainDock('loading', 'ready', 'retry'), null)
+  // Offline the session is unconfirmed: a plain visit offers nothing, a failed start its notice, also while Try again runs.
+  assert.equal(trainDock('cache-miss', 'ready', 'ready'), null)
+  assert.equal(trainDock('cache-miss', 'ready', 'retry'), 'failed-start')
+  assert.equal(trainDock('cache-miss', 'ready', 'corrupt'), 'failed-start')
+  assert.equal(trainDock('cache-miss', 'ready', 'starting'), 'failed-start')
+  assert.equal(trainDock('cache-miss', 'submitting', 'retry'), null)
+})
+
+test('a saved start is the day Train shows, never a fallback to another one', () => {
+  const planned = () => 'push'
+  const listed = (day: string) => day !== 'gone'
+  assert.equal(trainTarget(undefined, listed, planned), 'push')
+  assert.equal(trainTarget({ saved: false, selection: 'pull' }, listed, planned), 'push')
+  assert.equal(trainTarget({ saved: true, selection: 'pull' }, listed, planned), 'pull')
+  // Started from Plans while Train's list is stale offline: no day rather than the planned one.
+  assert.equal(trainTarget({ saved: true, selection: 'gone' }, listed, planned), null)
+  // A saved empty workout that failed shows no day: Try again starts it empty. While it starts, the day stays.
+  assert.equal(trainTarget({ saved: true, status: 'retry' }, listed, planned), null)
+  assert.equal(trainTarget({ saved: true, status: 'starting' }, listed, planned), 'push')
 })

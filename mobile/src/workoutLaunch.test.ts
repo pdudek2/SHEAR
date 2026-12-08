@@ -160,15 +160,19 @@ test('shared plan launch retains the exact selected day and candidate through re
   const plan = template()
   await first.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan }, () => true)
   assert.deepEqual(h.states.at(-1)?.selection, { templateId: plan.id, dayIndex: 1 })
+  // Train shows the saved day while Try again would start it.
+  assert.equal(h.states.at(-1)?.saved, true)
   const pending = await h.journal.load('owner')
   first.dispose()
   const restored = h.controller()
   await restored.load()
   assert.equal(h.states.at(-1)?.selection?.templateId, plan.id)
   assert.equal(h.states.at(-1)?.selection?.dayIndex, 1)
+  assert.equal(h.states.at(-1)?.saved, true)
   h.failClaim = 'none'
   await restored.retry(() => true)
   assert.equal(h.results.at(-1)?.session.sessionId, pending?.candidate.sessionId)
+  assert.equal(h.states.at(-1)?.saved, false)
   assert.equal(h.results.at(-1)?.session.label, 'Pull')
   assert.deepEqual(h.results.at(-1)?.session.exercises.map((exercise) => exercise.exerciseSource), ['global', 'user'])
 })
@@ -404,6 +408,7 @@ test('Try again after a start that saved nothing launches the version rebuilt at
     h.port.readTemplate = async () => { throw new Error('offline') }
     await controller.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan, launch: { items: [{ dayExerciseIndex: 0, sets: 1, weight: 57.5, reps: 7 }] } }, () => true)
     assert.equal(h.states.at(-1)?.status, 'retry')
+    assert.equal(h.states.at(-1)?.saved, false)
     return { h, controller, online: () => { h.port.readTemplate = read } }
   }
   const rebuilt = await failedStart()
