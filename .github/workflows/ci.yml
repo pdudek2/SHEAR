@@ -45,6 +45,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
       # The Firestore emulator of firebase-tools 15 needs Java 21 or newer.
       - uses: actions/setup-java@v4
         with:
@@ -55,6 +58,9 @@ jobs:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-15.34.2
       - run: npm ci
+      # The integration tests import mobile/src, whose tsconfig extends expo/tsconfig.base from mobile/node_modules.
+      - run: npm ci
+        working-directory: mobile
       - run: cp .env.example .env.local
       - name: Firestore rules tests
         run: $FIREBASE emulators:exec --only firestore --project demo-ironlog "npx vitest run --config vitest.rules.config.ts"
