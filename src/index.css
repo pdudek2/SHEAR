@@ -9867,7 +9867,7 @@ button.train-fill-row:focus-visible {
     grid-template-columns: 11rem minmax(0, 1fr);
   }
 
-  .workout-set-list .workout-set-panel-status[data-plain] {
+  .landing-demo .workout-set-list .workout-set-panel-status[data-plain] {
     display: none;
   }
 }

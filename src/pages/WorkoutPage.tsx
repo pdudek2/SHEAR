@@ -185,6 +185,7 @@ function WorkoutLoadingSkeleton() {
 
 // Reports the current set row while it is hidden under the sticky header (top: 0) or the set panel; both can change size.
 function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; blockKey: string | null; onHidden: (rowKey: string | null) => void }) {
+  const { viewportBottomInset } = useMobileInteraction()
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return
     const header = document.querySelector('.workout-session-top')
@@ -199,18 +200,20 @@ function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; block
       observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
       observer.observe(row)
     }
-    watch()
+    // The provider moves the panel by a CSS variable it sets after this effect runs.
+    const frame = requestAnimationFrame(watch)
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
     for (const node of [header, panel]) if (node) resized?.observe(node)
     window.addEventListener('resize', watch)
     window.visualViewport?.addEventListener('resize', watch)
     return () => {
+      cancelAnimationFrame(frame)
       observer?.disconnect()
       resized?.disconnect()
       window.removeEventListener('resize', watch)
       window.visualViewport?.removeEventListener('resize', watch)
     }
-  }, [rowKey, blockKey, onHidden])
+  }, [rowKey, blockKey, viewportBottomInset, onHidden])
   return null
 }
 
