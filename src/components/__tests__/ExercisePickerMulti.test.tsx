@@ -5,10 +5,9 @@ import ExercisePicker from '../ExercisePicker'
 import type { Exercise } from '../../data/exercises'
 import type { UserExerciseInput } from '../../lib/userExercisesService'
 
+// Stands for a page that failed to load: the way back must not depend on it.
 vi.mock('../../pages/ExerciseDetailPage', () => ({
-  ExerciseDetail: ({ id, onBack }: { id: string; onBack: () => void }) => (
-    <section aria-label="Exercise page"><h2>{id}</h2><button type="button" onClick={onBack}>Back</button></section>
-  ),
+  ExerciseDetail: ({ id }: { id: string }) => <section aria-label="Exercise page"><h2>{id}</h2><p>Could not load exercise</p></section>,
 }))
 
 describe('ExercisePicker with several picks', () => {
@@ -43,7 +42,7 @@ describe('ExercisePicker with several picks', () => {
     const page = await screen.findByRole('region', { name: 'Exercise page' })
     expect(within(page).getByRole('heading', { name: 'barbell-row' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add 2 exercises' })).toBeInTheDocument()
-    fireEvent.click(within(page).getByRole('button', { name: 'Back' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(screen.getByRole('textbox', { name: 'Search exercises' })).toHaveValue('row')
     expect(screen.getByRole('button', { name: 'Back', pressed: true })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Barbell Row/ })).toHaveAttribute('aria-pressed', 'true')

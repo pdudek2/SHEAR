@@ -63,7 +63,7 @@ export default function ExerciseDetailPage() {
   return <ExerciseDetail source={source} id={id} />
 }
 
-// The plan editor's picker shows it inside its sheet, where Back returns to the list.
+// The plan editor's picker shows it inside its sheet, under the sheet's own Back.
 export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: string; onBack?: () => void }) {
   const embedded = Boolean(onBack)
   const { user } = useAuthStore()
@@ -134,11 +134,7 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
   }, [user, id, exerciseSource, globalExercise, loadAttempt])
 
   const recentSessions = sessions.slice(0, 10)
-  const goBack = () => {
-    if (onBack) onBack()
-    else if (window.history.state?.idx > 0) navigate(-1)
-    else navigate('/exercises')
-  }
+  const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/exercises'))
 
   const userExercise = exerciseSource === 'user' && userCatalog.state.status === 'success'
     ? userCatalog.exercises.find((exercise) => exercise.id === id) ?? null
@@ -240,10 +236,12 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
             />
           )}
 
-          <button type="button" className="template-editor-back" onClick={goBack}>
-            <ChevronLeft size={16} aria-hidden="true" />
-            Back
-          </button>
+          {!embedded && (
+            <button type="button" className="template-editor-back" onClick={goBack}>
+              <ChevronLeft size={16} aria-hidden="true" />
+              Back
+            </button>
+          )}
 
           <div className="exercise-detail-title-row">
             <h1 className="hero-editorial-name">{exercise?.name ?? record?.exerciseName ?? id}</h1>

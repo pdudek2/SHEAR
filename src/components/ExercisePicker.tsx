@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence } from 'framer-motion'
-import { Check, ChevronRight, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react'
 import { exercises as exerciseDb, rankByQuery, searchExercises, type Category, type Exercise } from '../data/exercises'
 import type { ExerciseSource } from '../store/workoutStore'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
@@ -160,6 +160,10 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
     return (
       <BottomSheet title={title} tall onClose={onClose}>
         <div className="exercise-picker-detail">
+          <button type="button" className="template-editor-back" onClick={() => setViewing(null)}>
+            <ChevronLeft size={16} aria-hidden="true" />
+            Back
+          </button>
           <Suspense fallback={null}>
             <ExerciseDetail source={viewing.source} id={viewing.id} onBack={() => setViewing(null)} />
           </Suspense>
