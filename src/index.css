@@ -8600,7 +8600,7 @@ button.train-fill-row:focus-visible {
   color: var(--muted);
 }
 
-/* At rest the plan line is context, with Change at its end. */
+/* At rest the plan line is context, with Change at its end; its text ends where the list's chevrons do (6 px inside their 16 px box). */
 .train-plan-row {
   display: flex;
   align-items: center;
@@ -8621,7 +8621,8 @@ button.train-fill-row:focus-visible {
 }
 
 .train-plan-row > .time-control-action {
-  font-size: 0.875rem;
+  padding-right: 0.375rem;
+  font-size: 1rem;
   white-space: nowrap;
 }
 

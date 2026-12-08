@@ -69,6 +69,15 @@ test('Home changes the selected day without launching and then starts that exact
   await expect(page.getByText('Upper first', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
 
   const changeWorkout = page.getByRole('button', { name: 'Change workout' })
+  // Change's text ends where the list's chevrons do, while its 44 px tap area still reaches the edge.
+  const change = (await changeWorkout.boundingBox())!
+  const row = (await page.locator('.train-fill-row').first().boundingBox())!
+  const chevron = (await page.locator('.train-fill-row svg path').first().boundingBox())!
+  const [fontSize, paddingRight] = await changeWorkout.evaluate((button) => [getComputedStyle(button).fontSize, parseFloat(getComputedStyle(button).paddingRight)] as const)
+  expect(fontSize).toBe('16px')
+  expect(change.height).toBeGreaterThanOrEqual(44)
+  expect(Math.abs(change.x + change.width - (row.x + row.width))).toBeLessThan(1)
+  expect(Math.abs(change.x + change.width - paddingRight - (chevron.x + chevron.width))).toBeLessThan(1)
   await changeWorkout.click()
   const picker = page.getByRole('dialog', { name: 'Choose a workout' })
   await picker.getByRole('button', { name: 'Close workout picker' }).click()
