@@ -51,7 +51,7 @@ import {
   storedValueToSetInput,
 } from '../src/setInput'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
-import { bestSet, templateStartWeight, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
+import { backLabel, backTarget, bestSet, templateStartWeight, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, formatPreviousSet, lastColumnLabel, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
@@ -759,16 +759,15 @@ function SetStepper({ label, step, onStep }: { label: string; step: number; onSt
     style={({ pressed }) => [styles.panelStep, pressed && styles.setStepperPressed]}><Text style={styles.panelStepText}>{step > 0 ? `+${step}` : `−${-step}`}</Text></Pressable>
 }
 
-function SetPanel({ exercise, setIndex, letter, rowHidden, units, rejectedEdit, editing, rest, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish, onLayout }: {
-  exercise: WorkoutExercise; setIndex: number; letter: string | null; rowHidden: boolean; units: Units; rejectedEdit: object | null; editing: EditingActions; rest: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
+function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, rejectedEdit, editing, rest, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish, onLayout }: {
+  exercise: WorkoutExercise; setIndex: number; letter: string | null; backTo: string | null; rowHidden: boolean; units: Units; rejectedEdit: object | null; editing: EditingActions; rest: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
   nextName: string | null; finishing: boolean; onLog: () => void; onClearSelection: () => void; onNext: () => void; onFinish: () => void
   onLayout: (event: LayoutChangeEvent) => void
 }) {
   const set = setIndex >= 0 ? exercise.sets[setIndex] : undefined
   const number = setIndex + 1
   const adjust = (field: 'weight' | 'reps', delta: number) => set && editing.adjustSet(exercise.clientId, set.clientId, field, delta)
-  const openSet = exercise.sets.findIndex(({ done }) => !done)
-  const action = set?.done ? openSet >= 0 ? `Back to set ${openSet + 1}` : 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
+  const action = set?.done ? backTo ?? 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
   const line = setPanelLine(set, setIndex, exercise.name, letter, rowHidden)
   return <KeyboardLift accessibilityLabel="Current set" rest={inset + 14} gap={8} style={styles.panel} onLayout={onLayout}>
     {rest ?? (line && <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{line}</Text></View>)}
@@ -1079,6 +1078,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const nextExerciseIndex = liveSession ? upNextQueue(liveSession.exercises, panelIndex)[0] ?? -1 : -1
   const panelGroup = liveSession && panelExercise && typeof panelExercise.group === 'string' ? sessionBlocks(liveSession.exercises).find((block) => block.kind === 'group' && block.indices.includes(panelIndex)) : undefined
   const panelLetter = panelGroup?.kind === 'group' ? MEMBER_LETTERS[panelGroup.indices.indexOf(panelIndex)] ?? '' : null
+  const back = liveSession && panelExercise ? backTarget(liveSession.exercises, panelIndex) : null
+  const backTo = back && backLabel(back.setIndex, panelGroup?.kind === 'group' ? MEMBER_LETTERS[panelGroup.indices.indexOf(back.exerciseIndex)] ?? '' : null)
   const rowKey = panelExercise?.sets[currentSetIndex] ? `${panelExercise.clientId}:${panelExercise.sets[currentSetIndex]!.clientId}` : null
   // The panel says which set only while the current row is wholly under the sticky header or the panel (window coordinates).
   const checkRow = () => {
@@ -1318,7 +1319,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         </View>
         </>)}
       </ScrollView>
-      {panelVisible && <SetPanel exercise={panelExercise} setIndex={currentSetIndex} letter={panelLetter} rowHidden={hiddenRow !== null && hiddenRow === rowKey} units={state.status === 'ready' ? state.units : 'kg'}
+      {panelVisible && <SetPanel exercise={panelExercise} setIndex={currentSetIndex} letter={panelLetter} backTo={backTo} rowHidden={hiddenRow !== null && hiddenRow === rowKey} units={state.status === 'ready' ? state.units : 'kg'}
         rejectedEdit={rejectedEditState} inset={insets.bottom} weightRef={weightInput} finishing={closure?.status === 'submitting'}
         nextName={nextExerciseIndex >= 0 ? liveSession?.exercises[nextExerciseIndex]?.name ?? null : null}
         editing={panelEditing}
@@ -1328,7 +1329,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
             changeRest(null)
           }} />}
         onLog={() => { const set = panelExercise.sets[currentSetIndex]; Keyboard.dismiss(); if (set) toggleSet(panelExercise.clientId, set.clientId, true) }}
-        onClearSelection={() => setSelectedSet(null)}
+        onClearSelection={() => { if (back && back.exerciseIndex !== panelIndex && liveSession) goToExercise(exerciseIdentity(liveSession.exercises[back.exerciseIndex]!, back.exerciseIndex)); else setSelectedSet(null) }}
         onNext={() => { const next = liveSession?.exercises[nextExerciseIndex]; if (next) goToExercise(exerciseIdentity(next, nextExerciseIndex)) }}
         onFinish={finish} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => {
           if (height > 0) { panelTop.current = y; checkRow() }
