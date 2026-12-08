@@ -160,8 +160,9 @@ test('shared plan launch retains the exact selected day and candidate through re
   const plan = template()
   await first.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan }, () => true)
   assert.deepEqual(h.states.at(-1)?.selection, { templateId: plan.id, dayIndex: 1 })
-  // Train shows the saved day while Try again would start it.
+  // Train shows the saved day while Try again would start it, as written.
   assert.equal(h.states.at(-1)?.saved, true)
+  assert.equal(h.states.at(-1)?.budgetMin, null)
   const pending = await h.journal.load('owner')
   first.dispose()
   const restored = h.controller()
@@ -363,13 +364,16 @@ test('the recommended launch list validates indices and legal values, keeps orde
 })
 test('recommended candidate survives retry/restart unchanged without querying newer history', async () => {
   const h = harness(), plan = template(), before = structuredClone(plan)
-  const overrides = { items: [{ dayExerciseIndex: 0, sets: 2, weight: 57.5, reps: 7 }, { dayExerciseIndex: 1, sets: 1, weight: 27.5, reps: 11 }] }
+  const compression = { v: 1 as const, budgetMin: 20, mode: 'compressed' as const, shortRest: true, estimateMin: 10, fullEstimateMin: 15, factor: 1.2, samples: 0, calibration: 'none' as const, readiness: null, exercises: [] }
+  const overrides = { items: [{ dayExerciseIndex: 0, sets: 2, weight: 57.5, reps: 7 }, { dayExerciseIndex: 1, sets: 1, weight: 27.5, reps: 11 }], compression }
   h.port.readBest = async () => { throw Error('Recommended start must use the preview') }
   const first = h.controller(); await first.load(); h.failClaim = 'before'
   await first.launch({ kind: 'template', selection: { templateId: plan.id, dayIndex: 1 }, snapshot: plan, launch: overrides }, () => true)
   const pending = await h.journal.load('owner'); assert.ok(pending)
   overrides.items[0] = { dayExerciseIndex: 0, sets: 4, weight: 100, reps: 12 }; first.dispose()
   const restored = h.controller(); await restored.load(); h.failClaim = 'none'
+  // Train compares the time it shows with the one the saved start was cut to.
+  assert.equal(h.states.at(-1)?.budgetMin, 20)
   await restored.retry(() => true)
   assert.deepEqual(h.results.at(-1)?.session,pending.candidate)
   assert.equal(h.results.at(-1)?.session.exercises[0]?.sets[0]?.weight,'57.5')

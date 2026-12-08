@@ -11,7 +11,7 @@ import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
-import { spendChoice, trainChoiceLocked, trainDock, trainTarget, weightsKey } from '../src/trainFit'
+import { savedCutShown, spendChoice, trainChoiceLocked, trainDock, trainTarget, weightsKey } from '../src/trainFit'
 import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
@@ -290,6 +290,7 @@ export default function DashboardScreen() {
   const budgetMin = pickBudget(choice.pick, pickAt)
   const passed = choice.pick?.kind === 'clock' && choice.pick.at <= pickAt
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
+  const cutShown = savedCutShown(launch?.state, budgetMin)
   const canMerge = kept && askedMerge
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   const chooseTime = (asked: CutPick, grouping: boolean, fullSets = choice.fullSets) => {
@@ -400,7 +401,7 @@ export default function DashboardScreen() {
               <View style={styles.exerciseChevron}><Icon name="chevron-right" size={16} /></View>
             </Pressable>)
             // Without today's version (plans or workouts from the device's copy) the day stands as written.
-            : chosen ? <View onLayout={measure('list')}><TodayList key={choiceKey} exercises={chosen.day.exercises} today={today} weightOf={startWeightOf} units={units} quiet={doneToday !== null} space={space} onOpen={openExercise} /></View>
+            : chosen ? cutShown && <View onLayout={measure('list')}><TodayList key={choiceKey} exercises={chosen.day.exercises} today={today} weightOf={startWeightOf} units={units} quiet={doneToday !== null} space={space} onOpen={openExercise} /></View>
             : canOfferStart && !savedMissing && <View style={styles.planEmpty}><Text style={styles.planEmptyTitle}>{templatesState.status === 'loading' ? 'Loading plans…' : templatesState.status === 'error' ? 'Plans unavailable' : unavailable ? 'Workout no longer available' : templatesState.fromCache && templates.length === 0 ? 'Could not confirm saved plans' : templates.length === 0 ? 'No plans yet' : 'No workouts in your plans'}</Text><Text style={styles.planEmptyCopy}>{unavailable ? 'Choose another workout before starting.' : noPlans ? 'Paste the plan from your notes, start from ours, or build your own.' : 'You can still start an empty workout.'}</Text></View>}
           {canOfferStart && templatesState.status === 'error' && <Pressable accessibilityRole="button" onPress={() => setTemplatesAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.actionText}>Retry plans</Text></Pressable>}
           {canOfferStart && templatesState.status === 'ready' && templatesState.fromCache && <Text style={styles.planEmptyCopy}>Showing plans saved on this device. Starting requires a connection.</Text>}
@@ -415,7 +416,7 @@ export default function DashboardScreen() {
       <Pressable accessibilityRole="button" onPress={openWorkout} style={({ pressed }) => [styles.start, pressed && styles.pressed]}><Text style={styles.startText}>Return to workout</Text></Pressable>
     </View>}
     {data && (canOfferStart || plansPending || failedStart) && <View accessibilityLabel="Start" style={[plateRow, styles.dock]}>
-      {today && chosen && !plansPending && <TrainTimeControl today={today} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} disabled={locked} onOpen={() => setTimeOpen(true)} />}
+      {today && chosen && cutShown && !plansPending && <TrainTimeControl today={today} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} disabled={locked} onOpen={() => setTimeOpen(true)} />}
       {(canOfferStart || failedStart) && (launchState === 'retry' || launchState === 'corrupt') && <View accessibilityRole="alert" style={styles.launchFeedback}><Text style={styles.planEmptyCopy}>{launch?.state.message ?? 'Could not start workout.'}</Text>{launchState === 'retry' && <Pressable accessibilityRole="button" onPress={retryStart} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}</View>}
       <View style={styles.dockActions}>
         {plansPending ? <View style={styles.startPending} /> : failedStart ? starting && <View style={[styles.start, styles.dockStart, styles.disabled]}><Text numberOfLines={1} style={styles.startText}>Starting…</Text></View> : chosen ? <>
