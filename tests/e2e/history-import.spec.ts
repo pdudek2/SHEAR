@@ -1,14 +1,21 @@
 import { test, expect, type Page } from './fixtures'
 
 // Three workouts the way a sheet from Notion has them: Polish headers, a muscle name to map, one set marked to check.
+// Dated 20, 18 and 16 days ago, so they stay inside the exercise page's Year range.
+const day = (offset: number) => {
+  const date = new Date()
+  date.setDate(date.getDate() - 20 + offset)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+const [FIRST, SECOND, THIRD] = [day(0), day(2), day(4)]
 const HISTORY = `Data;Numer_treningu;Typ;Ćwiczenie;Seria;Powtórzenia;Ciężar_kg;Status
-2026-03-02;1;UPPER;Wyciskanie na ławce;1;8;60;Wykonano
-2026-03-02;1;UPPER;Wyciskanie na ławce;2;8;60;Wykonano
-2026-03-02;1;UPPER;Biceps;1;12;12,5;Wykonano
-2026-03-04;2;LOWER;Przysiad;1;5;100;Wykonano
-2026-03-04;2;LOWER;Przysiad;2;5;100;Do weryfikacji
-2026-03-06;3;UPPER;Wyciskanie na ławce;1;8;62,5;Wykonano
-2026-03-06;3;UPPER;Wyciskanie na ławce;2;8;62,5;Nie wykonano
+${FIRST};1;UPPER;Wyciskanie na ławce;1;8;60;Wykonano
+${FIRST};1;UPPER;Wyciskanie na ławce;2;8;60;Wykonano
+${FIRST};1;UPPER;Biceps;1;12;12,5;Wykonano
+${SECOND};2;LOWER;Przysiad;1;5;100;Wykonano
+${SECOND};2;LOWER;Przysiad;2;5;100;Do weryfikacji
+${THIRD};3;UPPER;Wyciskanie na ławce;1;8;62,5;Wykonano
+${THIRD};3;UPPER;Wyciskanie na ławce;2;8;62,5;Nie wykonano
 `
 
 async function signUpFresh(page: Page, request: import('@playwright/test').APIRequestContext) {
@@ -73,7 +80,7 @@ test.describe('History import', () => {
 
     // The export carries the imported sets, and the same file now meets the days already in SHEAR.
     await page.goto('/profile')
-    await expect(page.locator('.profile-since').first()).toHaveText('Training since March 2026', { timeout: 15_000 })
+    await expect(page.locator('.profile-since').first()).toHaveText(`Training since ${new Date(`${FIRST}T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`, { timeout: 15_000 })
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export history' }).click()
     const file = await download
@@ -81,7 +88,7 @@ test.describe('History import', () => {
     const exported = await (await file.createReadStream()).toArray()
     const text = Buffer.concat(exported).toString('utf8')
     expect(text.trim().split('\r\n')).toHaveLength(6)
-    expect(text).toContain('2026-03-04,12:00,2,Lower,Squat,1,5,100')
+    expect(text).toContain(`${SECOND},12:00,2,Lower,Squat,1,5,100`)
 
     await page.goto('/history/import')
     await expect(page.getByText('Choose a CSV file')).toBeVisible({ timeout: 15_000 })
