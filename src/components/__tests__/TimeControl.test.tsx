@@ -18,17 +18,17 @@ const today = (options: TodayOptions = {}, state: { breakDays?: number; low?: bo
 
 describe('TrainTimeControl', () => {
   it.each([
-    ['the plan as written', today(), null, '~54 min · 16 sets', 'Shorten'],
-    ['a shorter day', today({ budgetMin: 30 }), 30, '~30 min · 9 of 16 sets', 'Change'],
-    ['a time the day does not fit', today({ budgetMin: 10 }), 10, 'Doesn’t fit in 10 min', 'Change'],
-    ['the first workout after a break', today({}, { breakDays: 40 }), null, '~33 min · 10 of 16 sets', 'Change'],
-    ['a low check-in from an older app', today({}, { low: true }), null, '~38 min · 11 of 16 sets', 'Change'],
-    ['Full sets after a break', today({ fullSets: true }, { breakDays: 40 }), null, '~54 min · 16 sets', 'Change'],
-  ])('reads %s', (_, plan, budgetMin, value, action) => {
+    ['the plan as written', today(), null, '~54 min, Shorten'],
+    ['a shorter day', today({ budgetMin: 30 }), 30, '~30 min, Change'],
+    ['a time the day does not fit', today({ budgetMin: 10 }), 10, '10 min, Change'],
+    ['the first workout after a break', today({}, { breakDays: 40 }), null, '~33 min, Change'],
+    ['a low check-in from an older app', today({}, { low: true }), null, '~38 min, Change'],
+    ['Full sets after a break', today({ fullSets: true }, { breakDays: 40 }), null, '~54 min, Change'],
+  ])('reads %s', (_, plan, budgetMin, name) => {
     const onOpen = vi.fn()
-    render(<TrainTimeControl today={plan} plannedSets={16} budgetMin={budgetMin} passed={false} onOpen={onOpen} />)
-    expect(document.querySelector('.time-control-value')).toHaveTextContent(value)
-    const button = screen.getByRole('button', { name: action })
+    render(<TrainTimeControl today={plan} budgetMin={budgetMin} passed={false} onOpen={onOpen} />)
+    const button = screen.getByRole('button', { name })
+    expect(button).toHaveTextContent(name.split(',')[0]!)
     expect(button).toHaveAttribute('aria-haspopup', 'dialog')
     fireEvent.click(button)
     expect(onOpen).toHaveBeenCalledTimes(1)

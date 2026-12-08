@@ -5,7 +5,7 @@ import {
   type ObservedContextFactory,
   type Page,
 } from './fixtures'
-import { emptyWorkoutEntry, expectAppReady, type AppReadyRoute } from './support/appReady'
+import { emptyWorkoutEntry, expectAppReady, startEmptyWorkout, type AppReadyRoute } from './support/appReady'
 import { openWorkoutDiscardDialog } from './support/accountCleanup'
 import { selectSet } from './support/workoutActions'
 import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
@@ -80,7 +80,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
 
     await page.goto('/dashboard')
     await expectAppReady(page, '/dashboard')
-    await emptyWorkoutEntry(page).click()
+    await startEmptyWorkout(page)
     await expectAppReady(page, '/workout/new')
     const started = await waitForSettledLifecycleActiveSession((session) => (
       session !== null && session.exercises.length === 0 && !session.label

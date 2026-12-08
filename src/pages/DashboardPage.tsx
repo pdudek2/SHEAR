@@ -602,18 +602,21 @@ export default function DashboardPage() {
     ? 'Plans'
     : active || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
   const timeSheetOpen = timeOpen && !!quickTemplate && !!todayControls
+  const openEmpty = () => {
+    setWorkoutPickerOpen(false)
+    void handleOpenWorkout().catch(() => undefined)
+  }
   const dock = active ? (
     <section className="train-dock" aria-label="Active workout">
-      <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => navigate('/workout/new', { state: { cut: active.sessionId } })} />
-      <button type="button" onClick={() => navigate('/workout/new')} className="workout-set-panel-action">
-        Return to workout
-      </button>
+      <div className="train-dock-actions">
+        <SessionTimeLine session={active} userExercises={userExerciseMeta} chip onOpen={() => navigate('/workout/new', { state: { cut: active.sessionId } })} />
+        <button type="button" onClick={() => navigate('/workout/new')} className="workout-set-panel-action">
+          Return to workout
+        </button>
+      </div>
     </section>
   ) : (
     <section className="train-dock" aria-label="Start">
-      {todayControls && !plansLoading && (
-        <TrainTimeControl today={todayPlan} plannedSets={plannedSets} budgetMin={budgetMin} passed={passed} onOpen={() => setTimeOpen(true)} />
-      )}
       {quickTemplateLaunchOperation?.status === 'error' && quickTemplateLaunchErrorId && (
         <ActionFeedback
           id={quickTemplateLaunchErrorId}
@@ -628,6 +631,7 @@ export default function DashboardPage() {
       <div className="train-dock-actions" style={timeSheetOpen ? { visibility: 'hidden' } : undefined}>
         {plansLoading ? <Bone height="3.25rem" style={{ borderRadius: '0.9375rem' }} /> : quickTemplateDay && quickTemplateHasExercises && quickTemplateRequestKey ? (
           <>
+            {todayControls && <TrainTimeControl today={todayPlan} budgetMin={budgetMin} passed={passed} onOpen={() => setTimeOpen(true)} />}
             {todayControls && budgetMin !== null && !todayPlan.compression.fits && (
               <button type="button" className="workout-set-panel-action" data-quiet onClick={() => { void skipToday() }} disabled={skipping}>
                 {skipping ? 'Skipping…' : 'Skip today'}
@@ -675,28 +679,16 @@ export default function DashboardPage() {
           </button>
         )}
       </div>
-      {!plansLoading && (canChange || quickTemplateDay || noPlans) && (
+      {!plansLoading && noPlans && (
         <div className="train-choice">
-          {canChange && (
-            <button
-              type="button"
-              className="train-choice-button"
-              onClick={() => setWorkoutPickerOpen(true)}
-              disabled={launchingTemplateId !== null}
-            >
-              Change workout
-            </button>
-          )}
-          {(quickTemplateDay || noPlans) && (
-            <button
-              type="button"
-              className="train-choice-button"
-              onClick={() => { void handleOpenWorkout().catch(() => undefined) }}
-              disabled={openingWorkout}
-            >
-              {openingWorkout ? 'Opening workout…' : noPlans ? 'Start empty workout' : 'Empty workout'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="train-choice-button"
+            onClick={() => { void handleOpenWorkout().catch(() => undefined) }}
+            disabled={openingWorkout}
+          >
+            {openingWorkout ? 'Opening workout…' : 'Start empty workout'}
+          </button>
         </div>
       )}
     </section>
@@ -732,12 +724,28 @@ export default function DashboardPage() {
                       : todayControls && todayPlan.breakDays !== null
                         ? <p className="train-meta train-state">{todayPlan.breakDays} days since your last workout{choice.fullSets ? '' : ' · fewer sets today'}</p>
                         : !quickTemplate && supportLine && <p className="train-meta">{supportLine}</p>}
-                {!emptyAccount && !plansLoading && (
+                {!emptyAccount && !plansLoading && (active ? (
                   <button type="button" className="train-plan-line" onClick={() => navigate('/templates')}>
                     <span>{planLineName}</span>
                     <ChevronRight size={15} aria-hidden="true" />
                   </button>
-                )}
+                ) : (canChange || planLineName !== 'Plans') && (
+                  <div className="train-plan-row">
+                    <span>{planLineName === 'Plans' ? '' : planLineName}</span>
+                    {canChange && (
+                      <button
+                        type="button"
+                        className="time-control-action"
+                        aria-label="Change workout"
+                        aria-haspopup="dialog"
+                        onClick={() => setWorkoutPickerOpen(true)}
+                        disabled={launchingTemplateId !== null}
+                      >
+                        Change
+                      </button>
+                    )}
+                  </div>
+                ))}
               </header>
 
               <div className="train-plan">
@@ -839,6 +847,7 @@ export default function DashboardPage() {
               onChoose={chooseWorkout}
               onCancel={() => setWorkoutPickerOpen(false)}
               onEdit={editPickerPlan}
+              onEmpty={openEmpty}
             />
           )}
 

@@ -16,6 +16,7 @@ interface WorkoutPickerDialogProps {
   onChoose: (selection: WorkoutSelectionKey) => void
   onCancel: () => void
   onEdit: (templateId: string) => void
+  onEmpty: () => void
 }
 
 export default function WorkoutPickerDialog({
@@ -24,6 +25,7 @@ export default function WorkoutPickerDialog({
   onChoose,
   onCancel,
   onEdit,
+  onEmpty,
 }: WorkoutPickerDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const initialFocusRef = useRef<HTMLButtonElement>(null)
@@ -46,6 +48,11 @@ export default function WorkoutPickerDialog({
         </header>
 
         <div className="workout-picker-plans">
+          <div className="workout-picker-plan">
+            <button type="button" className="workout-picker-day" onClick={onEmpty}>
+              <span><strong>Empty workout</strong></span>
+            </button>
+          </div>
           {templates.map((template) => (
             <section key={template.id} className="workout-picker-plan" aria-label={template.name}>
               {template.days.length > 1 && <h3>{template.name}</h3>}
