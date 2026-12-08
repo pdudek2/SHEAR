@@ -3347,89 +3347,58 @@ button.progress-exercise-row:hover .progress-exercise-name {
   font-weight: 600;
 }
 
-.exercise-detail-title-row {
+.exercise-picker-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
 }
 
-.flat-tabs {
-  display: flex;
-  gap: 1.25rem;
+.exercise-picker-result--detailed {
+  flex: 1;
+  min-width: 0;
+  min-height: 3.25rem;
 }
 
-.flat-tabs button {
-  min-height: 2.75rem;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  padding: 0;
-  color: var(--muted);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.flat-tabs button[aria-current='page'],
-.flat-tabs button[aria-pressed='true'] {
-  border-bottom-color: var(--text-strong);
-  color: var(--text-strong);
-}
-
-.flat-tabs button:hover {
-  color: var(--text-strong);
-}
-
-.train-subnav {
-  margin-bottom: 0.25rem;
-}
-
-.dashboard-page > .train-subnav {
-  margin-top: -0.4rem;
-}
-
-.exercise-trend {
+.exercise-picker-text {
   display: grid;
-  gap: 0.75rem;
+  min-width: 0;
 }
 
-.exercise-trend-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+.exercise-picker-text b {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.exercise-trend-single {
-  color: var(--text-strong);
-  font-size: 0.9375rem;
-  font-weight: 600;
+.exercise-picker-text b em {
+  margin-left: 0.4rem;
 }
 
-.exercise-trend-tip {
-  border-radius: 10px;
-  background: var(--card);
-  padding: 0.5rem 0.75rem;
-  font-size: 0.75rem;
+.exercise-picker-result .exercise-picker-text small {
+  margin-left: 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.exercise-trend-tip p {
+.exercise-picker-open {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-right: -0.75rem;
   color: var(--muted);
 }
 
-.exercise-trend-tip strong {
-  color: var(--text-strong);
-}
-
-.exercise-detail-add {
-  display: inline-flex;
-  align-items: center;
-  align-self: flex-start;
-  gap: 0.4rem;
-  border-radius: var(--radius-md);
-  font-size: 0.875rem;
-  font-weight: 600;
+.exercise-picker-detail {
+  flex: 1;
+  min-height: 0;
+  margin-inline: -1.25rem;
+  padding: 0 1.25rem 1rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .exercise-detail-title-row {
@@ -3437,40 +3406,6 @@ button.progress-exercise-row:hover .progress-exercise-name {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-}
-
-.flat-tabs {
-  display: flex;
-  gap: 1.25rem;
-}
-
-.flat-tabs button {
-  min-height: 2.75rem;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  padding: 0;
-  color: var(--muted);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.flat-tabs button[aria-current='page'],
-.flat-tabs button[aria-pressed='true'] {
-  border-bottom-color: var(--text-strong);
-  color: var(--text-strong);
-}
-
-.flat-tabs button:hover {
-  color: var(--text-strong);
-}
-
-.train-subnav {
-  margin-bottom: 0.25rem;
-}
-
-.dashboard-page > .train-subnav {
-  margin-top: -0.4rem;
 }
 
 .progress-chart-frame {

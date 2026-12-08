@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence } from 'framer-motion'
-import { Check, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronRight, Plus, Search, X } from 'lucide-react'
 import { exercises as exerciseDb, rankByQuery, searchExercises, type Category, type Exercise } from '../data/exercises'
 import type { ExerciseSource } from '../store/workoutStore'
-import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../lib/exerciseLabels'
+import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
 import type { RecentExercisePick } from '../shared/recentExercises'
 import type { ExerciseRef } from '../shared/exerciseMatch'
 import { togglePick, type ExercisePick } from '../shared/exercisePicks'
@@ -27,6 +27,8 @@ const CATEGORIES: { value: Category | 'all'; label: string }[] = [
 
 type SearchResult = Exercise & { source: ExerciseSource }
 
+const ExerciseDetail = lazy(() => import('../pages/ExerciseDetailPage').then((module) => ({ default: module.ExerciseDetail })))
+
 interface Props {
   open: boolean
   onSelect: (exerciseId: string, name: string, source: ExerciseSource) => void
@@ -44,7 +46,30 @@ interface Props {
   onCreate?: (input: UserExerciseInput) => Promise<Exercise>
 }
 
-function ResultRow({ exercise, onSelect, picked }: { exercise: SearchResult; onSelect: Props['onSelect']; picked?: boolean }) {
+function ResultRow({ exercise, onSelect, picked, onOpen }: { exercise: SearchResult; onSelect: Props['onSelect']; picked?: boolean; onOpen?: (exercise: SearchResult) => void }) {
+  if (onOpen) {
+    const muscles = Array.from(new Set(exercise.muscles.map(getMuscleLabel)))
+    return (
+      <div className="exercise-picker-row">
+        <button
+          type="button"
+          onClick={() => onSelect(exercise.id, exercise.name, exercise.source)}
+          className="exercise-picker-result exercise-picker-result--detailed"
+          data-source={exercise.source}
+          aria-pressed={picked}
+        >
+          {picked !== undefined && <i className="exercise-picker-check" aria-hidden="true">{picked && <Check size={14} strokeWidth={3} />}</i>}
+          <span className="exercise-picker-text">
+            <b>{exercise.name}{exercise.source === 'user' && <em>mine</em>}</b>
+            <small>{[getEquipmentLabel(exercise.equipment), muscles.slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</small>
+          </span>
+        </button>
+        <button type="button" className="exercise-picker-open" aria-label={`Open exercise ${exercise.name}`} onClick={() => onOpen(exercise)}>
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      </div>
+    )
+  }
   return (
     <button
       type="button"
@@ -75,6 +100,8 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category | 'all'>(initialCategory)
   const [creating, setCreating] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<SearchResult | null>(null)
+  const onOpen = onSelectMany ? setViewing : undefined
   const searchInputRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   // On a phone the keyboard would cover the list before anything is chosen.
@@ -117,6 +144,28 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
         onClose={() => setCreating(null)}
       />,
       document.body,
+    )
+  }
+
+  const addPicks = onSelectMany && picks.length > 0 && (
+    <button type="button" className="planner-primary-action exercise-picker-add" onClick={() => {
+      setPicks([])
+      onSelectMany(picks)
+    }}>
+      Add {picks.length} {picks.length === 1 ? 'exercise' : 'exercises'}
+    </button>
+  )
+
+  if (viewing) {
+    return (
+      <BottomSheet title={title} tall onClose={onClose}>
+        <div className="exercise-picker-detail">
+          <Suspense fallback={null}>
+            <ExerciseDetail source={viewing.source} id={viewing.id} onBack={() => setViewing(null)} />
+          </Suspense>
+        </div>
+        {addPicks}
+      </BottomSheet>
     )
   }
 
@@ -179,7 +228,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           <>
             <p className="exercise-picker-group">Closest matches</p>
             {suggestedResults.map((exercise) => (
-              <ResultRow key={`suggested-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} />
+              <ResultRow key={`suggested-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
             ))}
           </>
         )}
@@ -187,7 +236,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           <>
             <p className="exercise-picker-group">Recently used</p>
             {recentResults.map((exercise) => (
-              <ResultRow key={`recent-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} />
+              <ResultRow key={`recent-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
             ))}
           </>
         )}
@@ -195,7 +244,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           <>
             <p className="exercise-picker-group">{filtered ? `${results.length} found` : 'All exercises'}</p>
             {results.map((exercise) => (
-              <ResultRow key={`${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} />
+              <ResultRow key={`${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
             ))}
           </>
         ) : userExercisesState.status === 'success' ? (
@@ -212,14 +261,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           )
         ) : null}
       </div>
-      {onSelectMany && picks.length > 0 && (
-        <button type="button" className="planner-primary-action exercise-picker-add" onClick={() => {
-          setPicks([])
-          onSelectMany(picks)
-        }}>
-          Add {picks.length} {picks.length === 1 ? 'exercise' : 'exercises'}
-        </button>
-      )}
+      {addPicks}
     </BottomSheet>
   )
 }

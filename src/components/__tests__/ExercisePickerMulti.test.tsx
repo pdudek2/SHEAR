@@ -1,12 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import ExercisePicker from '../ExercisePicker'
 import type { Exercise } from '../../data/exercises'
 import type { UserExerciseInput } from '../../lib/userExercisesService'
 
+vi.mock('../../pages/ExerciseDetailPage', () => ({
+  ExerciseDetail: ({ id, onBack }: { id: string; onBack: () => void }) => (
+    <section aria-label="Exercise page"><h2>{id}</h2><button type="button" onClick={onBack}>Back</button></section>
+  ),
+}))
+
 describe('ExercisePicker with several picks', () => {
-  it('ticks exercises across categories and adds them in tap order', () => {
+  it('ticks exercises across categories, opens one and comes back with them kept, and adds them in tap order', async () => {
     const onSelectMany = vi.fn()
     render(
       <ExercisePicker
@@ -29,6 +35,18 @@ describe('ExercisePicker with several picks', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Barbell Row/ }))
     expect(screen.getByRole('button', { name: /^Pull-up/ })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: /^Pull-up/ }))
+    expect(screen.getByRole('button', { name: /^Barbell Row/ })).toHaveTextContent('Barbell · Back, Biceps')
+
+    // The exercise opens inside the sheet and its Back returns to the same search, filter and ticks.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search exercises' }), { target: { value: 'row' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open exercise Barbell Row' }))
+    const page = await screen.findByRole('region', { name: 'Exercise page' })
+    expect(within(page).getByRole('heading', { name: 'barbell-row' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add 2 exercises' })).toBeInTheDocument()
+    fireEvent.click(within(page).getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('textbox', { name: 'Search exercises' })).toHaveValue('row')
+    expect(screen.getByRole('button', { name: 'Back', pressed: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Barbell Row/ })).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: 'Add 2 exercises' }))
     expect(onSelectMany).toHaveBeenCalledWith([
