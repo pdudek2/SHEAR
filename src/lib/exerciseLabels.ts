@@ -62,3 +62,9 @@ export function formatExerciseMeta(equipment: string, muscles: string[]): string
   const labels = muscles.map(getMuscleLabel)
   return [labels.join(', '), getEquipmentLabel(equipment)].filter(Boolean).join(' · ')
 }
+
+export function ownExercisesNoMatchCopy(category: string, equipment: string): string {
+  return category === 'all' && equipment === 'all'
+    ? 'None of your exercises match your search.'
+    : 'None of your exercises match these filters.'
+}

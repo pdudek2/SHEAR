@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
-import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { getRecords } from '../lib/progressService'
@@ -18,6 +18,7 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
 import { CATEGORIES, CATEGORY_LABELS, EQUIPMENT_LABELS, EQUIPMENT_OPTIONS, MUSCLE_LABELS } from '../lib/exerciseFormOptions'
+import { ownExercisesNoMatchCopy } from '../lib/exerciseLabels'
 import { TrainSubNav } from '../components/TrainSubNav'
 
 // ─── Exercise Card ────────────────────────────────────────────────────────────
@@ -270,12 +271,6 @@ export default function ExercisesPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            {hasActiveFilters && (
-              <button type="button" onClick={clearFilters} aria-label="Clear filters">
-                <X size={15} />
-                Clear
-              </button>
-            )}
           </div>
 
           <button
@@ -294,7 +289,6 @@ export default function ExercisesPage() {
             )}
             <ChevronRight size={16} aria-hidden="true" />
           </button>
-
           <div
             id="exercise-filter-board"
             className="exercise-filter-board"
@@ -311,6 +305,11 @@ export default function ExercisesPage() {
           </div>
 
           <div className="exercise-library-create-action">
+            {hasActiveFilters && (
+              <button type="button" className="exercise-filter-clear" onClick={clearFilters} aria-label="Clear filters">
+                Clear
+              </button>
+            )}
             <motion.button
               type="button"
               onClick={openCreateForm}
@@ -357,7 +356,7 @@ export default function ExercisesPage() {
             </div>
           ) : filteredUser.length === 0 && userExercises.length > 0 ? (
             <div className="exercise-empty-state">
-              <p>None of your exercises match these filters.</p>
+              <p>{ownExercisesNoMatchCopy(category, equipment)}</p>
             </div>
           ) : filteredUser.length > 0 ? (
             <AnimatePresence initial={false}>

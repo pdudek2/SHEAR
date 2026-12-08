@@ -163,7 +163,7 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
     {canMerge && <Switch label="Supersets" checked={!straight} onChange={(grouped) => setStraight(!grouped)} />}
 
     {shorter.length > 0 && <View accessibilityRole="radiogroup" accessibilityLabel="Time left" style={styles.time}>
-      {shorter.map((left, index) => <Choice key={left} first={index === 0} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
+      {shorter.map((left) => <Choice key={left} first={false} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
     </View>}
     <FinishBy pick={pick} clockAt={clockAt} onPick={setPick} />
 

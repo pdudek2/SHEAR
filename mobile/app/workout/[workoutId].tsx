@@ -189,7 +189,7 @@ export default function SavedWorkoutScreen() {
 
 function SummaryFact({ label, value }: { label: string; value: string }) {
   return <View style={styles.fact}>
-    <Text numberOfLines={1} style={styles.factValue}>{value}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit style={styles.factValue}>{value}</Text>
     <Text style={styles.factLabel}>{label.toLowerCase()}</Text>
   </View>
 }

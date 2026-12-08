@@ -352,13 +352,11 @@ export default function TemplateEditorPage() {
     const { added } = result
     const skipped = skippedPicksMessage(result, MAX_SESSION_EXERCISES)
     if (skipped) toast.message(skipped)
-    if (added.length) setDays((prev) => prev.map((day, index) => index !== dayIndex ? day : {
-      ...day,
-      exercises: [
-        ...day.exercises,
-        ...added.map(({ exerciseId, name, source }) => ({ exerciseId, exerciseSource: source, name, sets: 4, targetReps: 8, targetWeight: 0 })),
-      ],
-    }))
+    const rows = added.map(({ exerciseId, name, source }) => ({ _id: crypto.randomUUID(), exerciseId, exerciseSource: source, name, sets: 4, targetReps: 8, targetWeight: 0 }))
+    if (rows.length) {
+      setDays((prev) => prev.map((day, index) => index !== dayIndex ? day : { ...day, exercises: [...day.exercises, ...rows] }))
+      setAddedRowId(rows[0]!._id)
+    }
     setPickerDayIndex(null)
   }
 

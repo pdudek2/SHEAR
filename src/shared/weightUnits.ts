@@ -40,9 +40,10 @@ export function displayWeightDeltaToKg(delta: number, units: WeightUnits): numbe
   return units === 'lbs' ? delta / POUNDS_PER_KILOGRAM : delta
 }
 
+// In full below 100k, so a list of sessions never mixes formats; only totals shorten.
 export function formatCompactVolume(volumeKg: number, units: WeightUnits): string {
   const volume = Math.round(kgToDisplayWeight(volumeKg, units))
-  if (volume >= 10_000) return `${Math.round(volume / 1_000).toLocaleString('en-US')}k ${units}`
+  if (volume >= 100_000) return `${Math.round(volume / 1_000).toLocaleString('en-US')}k ${units}`
   return `${volume.toLocaleString('en-US')} ${units}`
 }
 
