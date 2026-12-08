@@ -467,7 +467,7 @@ function ExerciseLedger({ history, exercise, units, metadata, target, lowReadine
           </Pressable>
           {current ? <RemoveSetButton label={`Remove set ${index + 1}`} set={set} onRemove={() => editing.removeSet(exercise.clientId, set.clientId)} />
             : <View style={styles.setTrailingColumn} />}
-          {current && <View ref={rowRef} onLayout={onRowLayout} style={styles.rowMarker} />}
+          {current && <View ref={rowRef} collapsable={false} onLayout={onRowLayout} style={styles.rowMarker} />}
         </View>
       })}
       {history.state.status === 'error' && <Pressable accessibilityRole="button" onPress={history.retry} style={styles.lookupAction}><Text style={styles.lookupText}>History unavailable · Retry</Text></Pressable>}
@@ -561,7 +561,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
           {current ? <RemoveSetButton label={`Remove set ${label} for ${exercise.name}`} set={set} onRemove={() => editing.removeSet(exercise.clientId, set.clientId)} />
             : <View style={styles.setTrailingColumn} />}
           {/* Mounts again whenever another row becomes current, so the list can bring it into view. */}
-          {current && <View key={set.clientId} ref={rowRef} onLayout={onCurrentRow} style={styles.rowMarker} />}
+          {current && <View key={set.clientId} ref={rowRef} collapsable={false} onLayout={onCurrentRow} style={styles.rowMarker} />}
         </View>
         {roundEnd && rest > 0 && <View style={styles.roundRest}><Text style={styles.roundRestText}>rest {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')}</Text><View style={styles.roundRestRule} /></View>}
       </View>
@@ -742,9 +742,10 @@ function SetStepper({ label, step, onStep }: { label: string; step: number; onSt
     style={({ pressed }) => [styles.panelStep, pressed && styles.setStepperPressed]}><Text style={styles.panelStepText}>{step > 0 ? `+${step}` : `−${-step}`}</Text></Pressable>
 }
 
-function SetPanel({ exercise, setIndex, letter, rowHidden, units, rejectedEdit, editing, rest, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish }: {
+function SetPanel({ exercise, setIndex, letter, rowHidden, units, rejectedEdit, editing, rest, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish, onLayout }: {
   exercise: WorkoutExercise; setIndex: number; letter: string | null; rowHidden: boolean; units: Units; rejectedEdit: object | null; editing: EditingActions; rest: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
   nextName: string | null; finishing: boolean; onLog: () => void; onClearSelection: () => void; onNext: () => void; onFinish: () => void
+  onLayout: (event: LayoutChangeEvent) => void
 }) {
   const set = setIndex >= 0 ? exercise.sets[setIndex] : undefined
   const number = setIndex + 1
@@ -752,7 +753,7 @@ function SetPanel({ exercise, setIndex, letter, rowHidden, units, rejectedEdit, 
   const openSet = exercise.sets.findIndex(({ done }) => !done)
   const action = set?.done ? openSet >= 0 ? `Back to set ${openSet + 1}` : 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
   const line = setPanelLine(set, setIndex, exercise.name, letter, rowHidden)
-  return <KeyboardLift accessibilityLabel="Current set" rest={inset + 14} gap={8} style={styles.panel}>
+  return <KeyboardLift accessibilityLabel="Current set" rest={inset + 14} gap={8} style={styles.panel} onLayout={onLayout}>
     {rest ?? (line && <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{line}</Text></View>)}
     {set && <View style={styles.panelNums}>
       <View style={styles.panelNum}>
@@ -833,6 +834,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const scrollY = useRef(0)
   const viewportHeight = useRef(0)
   const currentRow = useRef<View>(null)
+  const panelTop = useRef(0)
   const [hiddenRow, setHiddenRow] = useState<string | null>(null)
   const isFocused = useIsFocused()
   const router = useRouter()
@@ -1057,11 +1059,10 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const rowKey = panelExercise?.sets[currentSetIndex] ? `${panelExercise.clientId}:${panelExercise.sets[currentSetIndex]!.clientId}` : null
   // The panel says which set only while the current row is out of the band between the header and the panel.
   const checkRow = () => {
-    const inner = scroll.current?.getInnerViewNode()
-    if (!inner || !currentRow.current || !rowKey) return
-    currentRow.current.measureLayout(inner, (_x, y, _w, height) => {
+    if (!currentRow.current || !rowKey) return
+    currentRow.current.measureInWindow((_x, y, _w, height) => {
       const middle = y + height / 2
-      setHiddenRow(middle < scrollY.current + 130 || middle > scrollY.current + viewportHeight.current - 260 ? rowKey : null)
+      setHiddenRow(middle < 130 || middle > (panelTop.current || viewportHeight.current - 260) ? rowKey : null)
     })
   }
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
@@ -1301,7 +1302,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         onLog={() => { const set = panelExercise.sets[currentSetIndex]; Keyboard.dismiss(); if (set) toggleSet(panelExercise.clientId, set.clientId, true) }}
         onClearSelection={() => setSelectedSet(null)}
         onNext={() => { const next = liveSession?.exercises[nextExerciseIndex]; if (next) goToExercise(exerciseIdentity(next, nextExerciseIndex)) }}
-        onFinish={finish} />}
+        onFinish={finish} onLayout={(event) => { panelTop.current = event.nativeEvent.layout.y }} />}
       {sheet && liveSession && <BottomSheet title={sheet === 'type' ? 'Session type' : 'Workout options'} onClose={() => setSheet(null)}>
         {(close) => sheet === 'type' ? WORKOUT_LABELS.map((label) => <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: liveSession.label === label }}
           onPress={() => { guardClosureInteraction(canEditCurrentSession, () => setLabel(liveSession.label === label ? '' : label))(); setSheet('options') }}
