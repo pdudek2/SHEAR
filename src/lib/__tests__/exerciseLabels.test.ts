@@ -6,6 +6,7 @@ import {
   formatExerciseMeta,
   getEquipmentLabel,
   getMuscleLabel,
+  ownExercisesNoMatchCopy,
 } from '../exerciseLabels'
 
 describe('exerciseLabels', () => {
@@ -18,6 +19,12 @@ describe('exerciseLabels', () => {
     expect(formatExerciseMeta('barbell', ['chest', 'triceps', 'shoulders'])).toBe(
       'Chest, Triceps, Shoulders · Barbell',
     )
+  })
+
+  it('says search when only the search leaves your exercises empty', () => {
+    expect(ownExercisesNoMatchCopy('all', 'all')).toBe('None of your exercises match your search.')
+    expect(ownExercisesNoMatchCopy('legs', 'all')).toBe('None of your exercises match these filters.')
+    expect(ownExercisesNoMatchCopy('all', 'machine')).toBe('None of your exercises match these filters.')
   })
 
   it('keeps category identity colors distinct from semantic state colors', () => {
