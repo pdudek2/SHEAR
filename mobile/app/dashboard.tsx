@@ -41,6 +41,7 @@ import { readGeneration, readStateForKey, startRead, type ReadState } from '../s
 import { useActiveRuntime, useAuthRuntime, useOptionalClosureRuntime } from '../src/runtime'
 import { useElapsed } from '../src/ActiveWorkoutReturnBar'
 import HistoryHeader from '../src/HistoryHeader'
+import { TrainSubNav } from '../src/TrainSubNav'
 import { useOptionalLaunchRuntime } from '../src/launchRuntime'
 import { selectedWorkout, validateTemplateLaunch, type BestSet, type TemplateExercise, type WorkoutSelection, type WorkoutTemplate } from '../src/workoutLaunch'
 import { colors } from '../src/theme'
@@ -367,6 +368,7 @@ export default function DashboardScreen() {
     <StatusBar style="light" />
     <HistoryHeader />
     <ScrollView onLayout={measure('viewport')} contentContainerStyle={styles.content}>
+      {active.state.status !== 'ready' && <TrainSubNav current="Today" />}
       {state.status === 'loading' && <View style={styles.notice}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading dashboard…</Text></View>}
       {state.status === 'error' && <View accessibilityRole="alert" style={styles.notice}>
         <Text style={styles.noticeTitle}>Could not load the dashboard</Text>
