@@ -658,7 +658,8 @@ export function useActiveSession(uid: string | null) {
           setStaleSession(null)
           if (!matchingIntent && current && hasUnsyncedLocalChangesRef.current && currentSerialized !== nextSerialized) {
             writeSessionBackup(currentUid, current)
-            persistSession(current)
+            // A pending debounced save already carries the latest edit; sending it now too would queue a duplicate.
+            if (!timerRef.current) persistSession(current)
             setReady(true)
             return
           }
@@ -749,7 +750,7 @@ export function useActiveSession(uid: string | null) {
       if (!shouldPersistActiveSession(snapshot, closureIntentRef.current)) return
       hasUnsyncedLocalChangesRef.current = true
       writeSessionBackup(currentUid, snapshot)
-      timerRef.current = setTimeout(() => persistSession(snapshot), 400)
+      timerRef.current = setTimeout(() => { timerRef.current = null; persistSession(snapshot) }, 400)
     })
 
     function flushPendingSession(finalWrite = false) {
