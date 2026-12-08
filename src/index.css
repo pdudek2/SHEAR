@@ -8269,6 +8269,10 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   flex-grow: 1.6;
 }
 
+.session-cut .train-dock-time button:first-child {
+  flex-grow: 1;
+}
+
 .train-dock-time button span {
   color: var(--muted);
   font-weight: 400;
