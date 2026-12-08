@@ -183,19 +183,34 @@ function WorkoutLoadingSkeleton() {
   )
 }
 
-// Reports the current set row while it is hidden between the sticky header and the set panel.
-function CurrentRowWatch({ rowKey, resting, onHidden }: { rowKey: string; resting: boolean; onHidden: (rowKey: string | null) => void }) {
+// Reports the current set row while it is hidden under the sticky header (top: 0) or the set panel; both can change size.
+function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; blockKey: string | null; onHidden: (rowKey: string | null) => void }) {
   useEffect(() => {
-    const row = document.querySelector('.workout-set-row[data-current]')
-    if (!row || typeof IntersectionObserver === 'undefined') return
-    const top = document.querySelector('.workout-session-top')?.getBoundingClientRect().bottom ?? 0
-    const panelTop = document.querySelector('.workout-set-panel')?.getBoundingClientRect().top ?? window.innerHeight
-    const observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), {
-      rootMargin: `-${Math.round(top)}px 0px -${Math.round(Math.max(0, window.innerHeight - panelTop))}px 0px`,
-    })
-    observer.observe(row)
-    return () => observer.disconnect()
-  }, [rowKey, resting, onHidden])
+    if (typeof IntersectionObserver === 'undefined') return
+    const header = document.querySelector('.workout-session-top')
+    const panel = document.querySelector('.workout-set-panel')
+    let observer: IntersectionObserver | null = null
+    const watch = () => {
+      observer?.disconnect()
+      const row = document.querySelector('.workout-set-row[data-current]')
+      if (!row) return
+      const top = header?.getBoundingClientRect().height ?? 0
+      const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
+      observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
+      observer.observe(row)
+    }
+    watch()
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
+    for (const node of [header, panel]) if (node) resized?.observe(node)
+    window.addEventListener('resize', watch)
+    window.visualViewport?.addEventListener('resize', watch)
+    return () => {
+      observer?.disconnect()
+      resized?.disconnect()
+      window.removeEventListener('resize', watch)
+      window.visualViewport?.removeEventListener('resize', watch)
+    }
+  }, [rowKey, blockKey, onHidden])
   return null
 }
 
@@ -1354,7 +1369,7 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
-      {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} resting={rest !== null} onHidden={setHiddenRow} />}
+      {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
         {sessionSheet && (
