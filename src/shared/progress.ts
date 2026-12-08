@@ -268,14 +268,15 @@ export function formatAverageBasis({ trainingWeeks, headlineVolume }: Pick<AllEx
 // ── Strength Progression ────────────────────────────────────────────────────
 
 // Lifts move a few percent at a time, so the axis follows the data instead of starting at 0.
-export function strengthChartScale(values: number[], tickCount = 3): { ticks: number[]; lo: number; hi: number } {
+export function strengthChartScale(values: number[], tickCount = 3, whole = false): { ticks: number[]; lo: number; hi: number } {
   if (!values.length) return { ticks: [0, 1], lo: 0, hi: 1 }
   const least = Math.min(...values)
   const most = Math.max(...values)
-  const [min, max] = least === most ? [Math.max(0, least - 2.5), most + 2.5] : [least, most]
-  const rough = (max - min) / (tickCount - 1)
+  const pad = whole ? 2 : 2.5
+  const [min, max] = least === most ? [Math.max(0, least - pad), most + pad] : [least, most]
+  const rough = whole ? Math.max(1, (max - min) / (tickCount - 1)) : (max - min) / (tickCount - 1)
   const magnitude = 10 ** Math.floor(Math.log10(rough))
-  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= rough)! * magnitude
+  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= rough && (!whole || Number.isInteger(candidate * magnitude)))! * magnitude
   const lo = Math.floor(min / step) * step
   const hi = Math.ceil(max / step) * step
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, index) => Math.round((lo + index * step) * 10_000) / 10_000)

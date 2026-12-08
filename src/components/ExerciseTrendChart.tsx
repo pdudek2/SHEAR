@@ -25,7 +25,7 @@ export function ExerciseTrendChart({ sessions, units }: { sessions: ExerciseSess
     .reverse()
     .map((session) => ({ date: new Date(session.startedAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }), value: value(session) }))
   const values = points.map((point) => point.value)
-  const scale = strengthChartScale(values)
+  const scale = strengthChartScale(values, 3, metric === 'reps')
   const first = values[0] ?? 0
   const latest = values.at(-1) ?? 0
   const delta = latest - first
