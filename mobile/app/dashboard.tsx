@@ -384,9 +384,9 @@ export default function DashboardScreen() {
             : !chosen && history[0] && <Text style={styles.meta}>Last: {workoutTitle(history[0])} · {new Date(history[0].startedAt).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</Text>}
           {!emptyAccount && !plansPending && (session ? <Pressable accessibilityRole="button" onPress={() => router.navigate('/templates')} style={({ pressed }) => [styles.planLine, pressed && styles.pressed]}>
             <Text numberOfLines={1} style={styles.planLineText}>{planLineName}</Text><Icon name="chevron-right" size={15} />
-          </Pressable> : (canChange || planLineName !== 'Plans') && <View style={styles.planRow}>
+          </Pressable> : ((canChange && canOfferStart) || planLineName !== 'Plans') && <View style={styles.planRow}>
             <Text numberOfLines={1} style={styles.planLineText}>{planLineName === 'Plans' ? '' : planLineName}</Text>
-            {canChange && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => setPickerOpen(true)} style={({ pressed }) => [styles.change, (pressed || locked) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
+            {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => setPickerOpen(true)} style={({ pressed }) => [styles.change, (pressed || locked) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
           </View>)}
         </View>
         {state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cacheRow}>
