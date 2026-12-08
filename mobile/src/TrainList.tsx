@@ -25,7 +25,7 @@ interface Row {
   // Without it the row is not a button: a cut exercise, or a preview.
   onOpen?: () => void
 }
-interface Group { key: string; members: Row[]; rounds: number }
+interface Group { key: string; members: Row[] }
 
 const CUT_ROW = 44
 const GROUP_TITLE = 36
@@ -68,11 +68,10 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
   return <View>
     {kept.map((item) => {
       if (!('members' in item)) return row(item)
-      // The session's marking of a pair or circuit: its kind, its rounds and a letter per member.
+      // The session's marking of a pair or circuit: its kind and a letter per member.
       const kind = item.members.length === 2 ? 'Superset' : 'Circuit'
-      const rounds = `${item.rounds} ${pluralize(item.rounds, 'round', 'rounds')}`
-      return <View key={item.key} accessibilityLabel={`${kind}, ${rounds}`}>
-        <Text style={styles.groupTitle}><Text style={styles.groupKind}>{kind}</Text> · {rounds}</Text>
+      return <View key={item.key} accessibilityLabel={kind}>
+        <Text style={[styles.groupTitle, styles.groupKind]}>{kind}</Text>
         {item.members.map((member, position) => row(member, String.fromCharCode(65 + position)))}
       </View>
     })}
@@ -112,7 +111,7 @@ export function TodayList({ exercises, today, weightOf, units, quiet, space, onO
   const kept = blocks.flatMap((block): (Row | Group)[] => {
     const live = block.items.filter((item) => item.sets > 0)
     const members = live.flatMap((item) => toRow(item.index, item.sets) ?? [])
-    return members.length > 1 ? [{ key: `group:${members[0]!.key}`, members, rounds: Math.max(...live.map((item) => item.sets)) }] : members
+    return members.length > 1 ? [{ key: `group:${members[0]!.key}`, members }] : members
   })
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
@@ -145,7 +144,6 @@ export function TrainLive({ session, units, space, onOpen }: { session: ActiveWo
   const kept = sessionBlocks(session.exercises).map((block): Row | Group => (block.kind === 'single' ? toRow(block.index) : {
     key: `group:${block.group}`,
     members: block.indices.map(toRow),
-    rounds: Math.max(...block.indices.map((index) => session.exercises[index]!.sets.length)),
   }))
   return <>
     {sets.length > 0 && <View accessible accessibilityRole="progressbar" accessibilityLabel="Sets done"
@@ -181,7 +179,7 @@ export function CutList({ session, plan }: { session: ActiveWorkout; plan: CutPl
     if (seen.has(group)) return []
     seen.add(group)
     const members = session.exercises.flatMap((__, at) => (plan.groups[at] === group && open(at) > 0 ? [at] : []))
-    return members.length < 2 ? [toRow(index)] : [{ key: `group:${group}`, members: members.map(toRow), rounds: Math.max(...members.map(open)) }]
+    return members.length < 2 ? [toRow(index)] : [{ key: `group:${group}`, members: members.map(toRow) }]
   })
   const cut = session.exercises.flatMap((_, index) => (open(index) <= 0 && plan.before[index]! > plan.done[index]! ? [toRow(index)] : []))
   return <Rows kept={kept} cut={cut} preview />

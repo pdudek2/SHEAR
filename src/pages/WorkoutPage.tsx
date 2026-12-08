@@ -46,7 +46,7 @@ import {
 import { useMobileInteraction } from '../components/MobileInteractionProvider'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, EQUIPMENT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
+import { WORKOUT_LABELS, parseWeight, parseReps, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
@@ -183,6 +183,40 @@ function WorkoutLoadingSkeleton() {
   )
 }
 
+// Reports the current set row while it is hidden under the sticky header (top: 0) or the set panel; both can change size.
+function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; blockKey: string | null; onHidden: (rowKey: string | null) => void }) {
+  const { viewportBottomInset } = useMobileInteraction()
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return
+    const header = document.querySelector('.workout-session-top')
+    const panel = document.querySelector('.workout-set-panel')
+    let observer: IntersectionObserver | null = null
+    const watch = () => {
+      observer?.disconnect()
+      const row = document.querySelector('.workout-set-row[data-current]')
+      if (!row) return
+      const top = header?.getBoundingClientRect().height ?? 0
+      const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
+      observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
+      observer.observe(row)
+    }
+    // The provider moves the panel by a CSS variable it sets after this effect runs.
+    const frame = requestAnimationFrame(watch)
+    const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
+    for (const node of [header, panel]) if (node) resized?.observe(node)
+    window.addEventListener('resize', watch)
+    window.visualViewport?.addEventListener('resize', watch)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+      resized?.disconnect()
+      window.removeEventListener('resize', watch)
+      window.visualViewport?.removeEventListener('resize', watch)
+    }
+  }, [rowKey, blockKey, viewportBottomInset, onHidden])
+  return null
+}
+
 export default function WorkoutPage() {
   const { user } = useAuthStore()
   const { profile } = useProfileStore()
@@ -265,6 +299,7 @@ export default function WorkoutPage() {
   const [handlingStaleSession, setHandlingStaleSession] = useState(false)
   const scrolledBlockRef = useRef<string | null>(null)
   const [lastLogged, setLastLogged] = useState<{ exerciseId: string; setIndex: number; draw: boolean } | null>(null)
+  const [hiddenRow, setHiddenRow] = useState<string | null>(null)
   const [manualExerciseClientId, setManualExerciseClientId] = useState<string | null>(null)
   const [selectedSet, setSelectedSet] = useState<{ exerciseId: string; setId: string } | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -970,22 +1005,11 @@ export default function WorkoutPage() {
     setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
   }
   const userExerciseMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
-  const metaLine = (exercise: WorkoutExercise) => {
-    const meta = exerciseCatalog.get(exercise.exerciseId)
-    const category = meta?.category ? (EXERCISE_CATEGORY_LABELS[meta.category] ?? meta.category) : undefined
-    const equipment = meta?.equipment ? (EQUIPMENT_LABELS[meta.equipment] ?? meta.equipment) : undefined
-    return [category, equipment].filter(Boolean).join(' · ') || null
-  }
   const panelSet = (currentSetIndex >= 0 ? panelExercise?.sets[currentSetIndex] : null) ?? null
-  // The panel names the exercise and set its numbers go to; in a pair or circuit, the member and its round.
-  const panelTitle = (() => {
-    if (!panelExercise || !panelSet) return 'All sets done'
-    if (currentBlock?.kind === 'group') {
-      const rounds = Math.max(...currentBlock.indices.map((index) => active.exercises[index]?.sets.length ?? 0))
-      return `${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?'} · ${panelExercise.name} · ${panelSet.done ? 'editing ' : ''}round ${currentSetIndex + 1} of ${rounds}`
-    }
-    return `${panelExercise.name} · ${panelSet.done ? 'editing ' : ''}set ${currentSetIndex + 1} of ${panelExercise.sets.length}`
-  })()
+  const currentRowKey = panelSet ? `${currentExerciseClientId}:${panelSet.clientId ?? currentSetIndex}` : null
+  const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
+    currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
+    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
   const setPanel = panelExercise && (
     <WorkoutSetPanel
       exerciseIndex={panelIndex}
@@ -1038,7 +1062,6 @@ export default function WorkoutPage() {
   }
   const ledgerItem = (exercise: WorkoutExercise, index: number) => {
     const clientId = getExerciseClientId(exercise, index)
-    const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
     const { hint, hintKey } = progressionHint(exercise)
     return (
       <WorkoutExerciseLedgerItem
@@ -1046,8 +1069,6 @@ export default function WorkoutPage() {
         exerciseClientId={clientId}
         exerciseIndex={index}
         fallbackExercise={exerciseSnapshotByClientId.get(clientId) ?? exercise}
-        categoryLabel={exerciseMeta?.category ? (EXERCISE_CATEGORY_LABELS[exerciseMeta.category] ?? exerciseMeta.category) : undefined}
-        equipmentLabel={exerciseMeta?.equipment ? (EQUIPMENT_LABELS[exerciseMeta.equipment] ?? exerciseMeta.equipment) : undefined}
         panelSetIndex={currentSetIndex}
         inlinePanel={isDesktop ? setPanel : undefined}
         hintDismissed={dismissedHints.has(hintKey)}
@@ -1314,7 +1335,6 @@ export default function WorkoutPage() {
                         units={units}
                         userId={user?.uid}
                         userExercises={userExerciseMeta}
-                        metaOf={metaLine}
                         inlinePanel={isDesktop ? setPanel : undefined}
                         hint={hint && !dismissedHints.has(hintKey) ? {
                           suggestion: hint,
@@ -1352,6 +1372,7 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
+      {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
         {sessionSheet && (

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import WorkoutSetPanel from '../workout/WorkoutSetPanel'
-import { setPanelRestLabel } from '../../shared/workoutDisplay'
+import { setPanelLine, setPanelRestLabel } from '../../shared/workoutDisplay'
 
 const handlers = () => ({
   onAdjustSet: vi.fn(),
@@ -71,6 +71,11 @@ describe('WorkoutSetPanel', () => {
     expect(setPanelRestLabel({ done: true }, 0)).toBe('Editing set 1')
     expect(setPanelRestLabel({ done: false }, 1)).toBe('Rest')
     expect(setPanelRestLabel(null, -1)).toBe('Rest')
+    expect([false, true].map((done) => setPanelLine({ done }, 1, 'Bench Press', null, false))).toEqual([null, 'Editing set 2'])
+    expect([false, true].map((done) => setPanelLine({ done }, 1, 'Bench Press', null, true))).toEqual(['Bench Press · set 2', 'Bench Press · editing set 2'])
+    expect([false, true].map((done) => setPanelLine({ done }, 1, 'Leg Curl', 'B', false))).toEqual(['B · Leg Curl', 'B · Leg Curl · editing'])
+    expect(setPanelLine({ done: false }, 1, 'Leg Curl', 'B', true)).toBe('B · Leg Curl · round 2')
+    expect(setPanelLine(null, -1, 'Leg Curl', 'B', true)).toBe('All sets done')
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Weight, Bench Press, set 1, kg' }), { target: { value: '82.5' } })
     expect(on.onUpdateSet).toHaveBeenCalledWith(1, 0, 'weight', '82.5')
     expect(screen.queryByRole('button', { name: /Log set/ })).not.toBeInTheDocument()

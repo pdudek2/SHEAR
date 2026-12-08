@@ -39,10 +39,10 @@ describe('TodayList', () => {
     expect(screen.getByRole('button', { name: /Leg Extension/ }).compareDocumentPosition(seam) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('marks a superset the way the session does: a named group with its rounds and a letter per member', () => {
+  it('marks a superset the way the session does: a named group and a letter per member', () => {
     render(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 30, straight: false })} best={null} units="kg" onOpen={vi.fn()} />)
-    const group = screen.getByRole('group', { name: 'Superset, 2 rounds' })
-    expect(group).toHaveTextContent('Superset · 2 rounds')
+    const group = screen.getByRole('group', { name: 'Superset' })
+    expect(group.querySelector('.workout-group-title')).toHaveTextContent(/^Superset$/)
     expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['AIncline Bench Press2 × 10', 'BTricep Pushdown2 × 12'])
     // Fewer sets everywhere, no exercise cut: no line.
     expect(screen.getAllByRole('button')).toHaveLength(5)
@@ -84,7 +84,7 @@ describe('TrainLive', () => {
 
   it('points at the member the session takes next in a superset, also when a cut left an exercise between its members', () => {
     render(<TrainLive session={session([exercise('leg-curl', 'Leg Curl', 1, 2, 'g1'), exercise('squat', 'Squat', 0, 3), exercise('hip-abduction', 'Hip Abduction', 0, 2, 'g1')])} units="kg" onOpen={vi.fn()} />)
-    const group = screen.getByRole('group', { name: 'Superset, 2 rounds' })
+    const group = screen.getByRole('group', { name: 'Superset' })
     expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['ALeg Curl2 × 850 kg', 'BHip AbductionSet 1 of 250 kg'])
     expect(screen.getAllByRole('button').map((row) => row.textContent).at(-1)).toBe('Squat3 × 850 kg')
   })
@@ -121,7 +121,7 @@ describe('CutList', () => {
 
   it('puts the exercises a cut groups into one marked circuit', () => {
     list(15, false)
-    expect(within(screen.getByRole('group', { name: 'Circuit, 3 rounds' })).getAllByText(/3 sets$/).map((row) => row.parentElement!.textContent)).toEqual(['ALateral Raise3 sets', 'BDumbbell Curl3 sets', 'CTricep Pushdown3 sets'])
+    expect(within(screen.getByRole('group', { name: 'Circuit' })).getAllByText(/3 sets$/).map((row) => row.parentElement!.textContent)).toEqual(['ALateral Raise3 sets', 'BDumbbell Curl3 sets', 'CTricep Pushdown3 sets'])
     expect(document.querySelector('[data-state="cut"]')).toHaveTextContent('Seated Cable Row3 sets')
   })
 })

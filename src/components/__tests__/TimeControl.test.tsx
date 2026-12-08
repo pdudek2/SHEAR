@@ -130,7 +130,7 @@ describe('SessionCutSheet', () => {
     expect(sheet).not.toHaveTextContent('Skipped today')
 
     fireEvent.click(within(sheet).getByRole('switch', { name: 'Supersets' }))
-    expect(within(sheet).getByRole('group', { name: 'Circuit, 3 rounds' })).toBeInTheDocument()
+    expect(within(sheet).getByRole('group', { name: 'Circuit' })).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Shorten the rest' }))
     expect(onCut).toHaveBeenCalledWith({ leftMin: 15, clock: false, straight: false }, NOW)
   })

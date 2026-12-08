@@ -13,7 +13,7 @@ const member = (exerciseId: string, name: string, done: number, total: number): 
 })
 
 describe('session list', () => {
-  it('shows a pair in rounds with the rest between them, the cut rounds, set removal and one Add round', () => {
+  it('shows a pair in rounds with the rest between them, no cut rounds, set removal and one Add round', () => {
     const session: ActiveWorkout = {
       sessionId: 's', startedAt: 1,
       exercises: [member('leg-curl', 'Leg Curl', 1, 2), member('hip-abduction', 'Hip Abduction', 0, 2)],
@@ -26,15 +26,16 @@ describe('session list', () => {
       },
     }
     const on = { onSelect: vi.fn(), onToggle: vi.fn(), onRemove: vi.fn(), onRemoveSet: vi.fn(), onAddRound: vi.fn() }
-    render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userExercises={new Map()} metaOf={() => 'Legs · Machine'} drawnSetId={null} {...on} />)
+    render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userExercises={new Map()} drawnSetId={null} {...on} />)
 
-    expect(screen.getByRole('region', { name: 'Superset, 2 rounds' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Superset' })).toBeInTheDocument()
     const rows = screen.getAllByRole('button', { name: /^\d[AB],/ })
     expect(rows.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['1A', '1B', '2A', '2B'])
     expect(rows[0]).toHaveAccessibleName(/logged$/)
     expect(rows[1]).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByText(/^rest \d:\d\d$/)).toHaveLength(1)
-    expect(screen.getByText('3A 3B · cut today · was 3 rounds')).toBeInTheDocument()
+    expect(screen.getByText('Superset').parentElement).toHaveTextContent(/^Superset$/)
+    expect(screen.queryByText(/cut today|3A/)).toBeNull()
 
     fireEvent.click(rows[2]!)
     expect(on.onSelect).toHaveBeenCalledWith(0, 1)
@@ -57,7 +58,7 @@ describe('session list', () => {
     Element.prototype.scrollIntoView = scroll
     const pair = (done: number[]) => ({ sessionId: 's', startedAt: 1, exercises: [member('leg-curl', 'Leg Curl', done[0]!, 2), member('hip-abduction', 'Hip Abduction', done[1]!, 2)] })
     const props = (session: ActiveWorkout, currentIndex: number, panelSet: number) => ({
-      session, indices: [0, 1], currentIndex, panelSet, units: 'kg' as const, userExercises: new Map(), metaOf: () => null, drawnSetId: null,
+      session, indices: [0, 1], currentIndex, panelSet, units: 'kg' as const, userExercises: new Map(), drawnSetId: null,
       inlinePanel: <button type="button">Log set</button>, onSelect: vi.fn(), onToggle: vi.fn(), onRemove: vi.fn(), onRemoveSet: vi.fn(), onAddRound: vi.fn(),
     })
     const { rerender } = render(<GroupBlock {...props(pair([0, 0]), 0, 0)} />)
@@ -83,7 +84,7 @@ describe('session list', () => {
   it('offers the current member its progression hint, which applies to that member', () => {
     const onApply = vi.fn()
     const session: ActiveWorkout = { sessionId: 's', startedAt: 1, exercises: [member('leg-curl', 'Leg Curl', 1, 2), member('hip-abduction', 'Hip Abduction', 0, 2)] }
-    render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userExercises={new Map()} metaOf={() => null} drawnSetId={null}
+    render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userExercises={new Map()} drawnSetId={null}
       hint={{ suggestion: { label: '45 kg, aim for 10 reps', weight: 45, reps: 10 }, onApply, onDismiss: vi.fn() }}
       onSelect={vi.fn()} onToggle={vi.fn()} onRemove={vi.fn()} onRemoveSet={vi.fn()} onAddRound={vi.fn()} />)
 

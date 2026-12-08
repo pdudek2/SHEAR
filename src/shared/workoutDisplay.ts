@@ -230,6 +230,15 @@ export function setPanelStatus(set: { done: boolean } | null | undefined, setInd
   return set.done ? `Editing set ${setIndex + 1}` : `Set ${setIndex + 1} of ${setCount}`
 }
 
+// Above the set panel: the member in a pair or circuit, which set only while its row is scrolled away, and a logged set being edited.
+export function setPanelLine(set: { done: boolean } | null | undefined, setIndex: number, name: string, letter: string | null, rowHidden: boolean): string | null {
+  if (!set) return 'All sets done'
+  const who = letter ? `${letter} · ${name}` : name
+  if (rowHidden) return `${who} · ${set.done ? 'editing ' : ''}${letter ? 'round' : 'set'} ${setIndex + 1}`
+  if (letter) return set.done ? `${who} · editing` : who
+  return set.done ? `Editing set ${setIndex + 1}` : null
+}
+
 // The rest bar names only the rest; while a logged set is open for editing it says so instead.
 export function setPanelRestLabel(set: { done: boolean } | null | undefined, setIndex: number): string {
   return set?.done ? `Editing set ${setIndex + 1}` : 'Rest'

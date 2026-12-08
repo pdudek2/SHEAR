@@ -13,8 +13,6 @@ interface WorkoutExerciseLedgerItemProps {
   exerciseClientId: string
   exerciseIndex: number
   fallbackExercise: WorkoutExercise | null
-  categoryLabel?: string
-  equipmentLabel?: string
   panelSetIndex: number
   inlinePanel?: React.ReactNode
   hintDismissed: boolean
@@ -70,8 +68,6 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   exerciseClientId,
   exerciseIndex,
   fallbackExercise,
-  categoryLabel,
-  equipmentLabel,
   panelSetIndex,
   inlinePanel,
   hintDismissed,
@@ -117,7 +113,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
           ? `Unmark set ${setIndex + 1} for ${exercise.name}`
           : `Mark set ${setIndex + 1} for ${exercise.name}`}
       >
-        {set.done ? <SetTick draw={drawnSetIndex === setIndex} /> : setIndex + 1}
+        {set.done && setIndex !== panelSetIndex ? <SetTick draw={drawnSetIndex === setIndex} /> : setIndex + 1}
       </motion.button>
       <button
         type="button"
@@ -159,13 +155,6 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
       <div className="workout-exercise-head">
         <div className="min-w-0">
           <h2 className="workout-exercise-name">{exercise.name}</h2>
-          {(categoryLabel || equipmentLabel) && (
-            <p className="workout-exercise-meta">
-              {categoryLabel}
-              {categoryLabel && equipmentLabel && ' · '}
-              {equipmentLabel}
-            </p>
-          )}
         </div>
         <button
           type="button"
