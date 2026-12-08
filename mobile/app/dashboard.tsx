@@ -264,7 +264,9 @@ export default function DashboardScreen() {
   }
   const minutesFor = (pick: CutPick, straight: boolean, fullSets: boolean) => offeredMinutes((left) => planToday(left, straight, fullSets)?.compression, pick)
   // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
-  const clockPicked = dayChoice.pick?.kind === 'clock' && !session && isFocused
+  const clockPicked = dayChoice.pick?.kind === 'clock' && !session && isFocused && !locked
+  // A locked day keeps the finish time measured at its Start.
+  const pickAt = locked ? clock : Math.max(clock, now.getTime())
   useEffect(() => {
     if (!clockPicked) return
     const tick = () => setClock(Date.now())
@@ -279,14 +281,14 @@ export default function DashboardScreen() {
   // Minutes the day stops offering (Full sets off after a break, a load landing late) fall back to Usual. The Supersets
   // switch counts only while it shows; with a session running Train builds no day.
   const running = view.active.status !== 'empty'
-  const askedMerge = !running && merges(dayChoice.pick, dayChoice.fullSets, Math.max(clock, now.getTime()))
+  const askedMerge = !running && merges(dayChoice.pick, dayChoice.fullSets, pickAt)
   const askedStraight = askedMerge ? dayChoice.straight : true
   // Needed to check a minutes pick, or for the open sheet.
   const minutesOffered = running || (dayChoice.pick?.kind !== 'left' && !timeOpen) ? [] : minutesFor(dayChoice.pick, askedStraight, dayChoice.fullSets)
   const kept = dayChoice.pick?.kind !== 'left' || running || minutesOffered.includes(dayChoice.pick.min)
   const choice: TodayChoice = kept ? dayChoice : { ...dayChoice, pick: null, straight: true }
-  const budgetMin = pickBudget(choice.pick, Math.max(clock, now.getTime()))
-  const passed = choice.pick?.kind === 'clock' && choice.pick.at <= Math.max(clock, now.getTime())
+  const budgetMin = pickBudget(choice.pick, pickAt)
+  const passed = choice.pick?.kind === 'clock' && choice.pick.at <= pickAt
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
   const canMerge = kept && askedMerge
   const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
@@ -313,7 +315,9 @@ export default function DashboardScreen() {
   }
   // A finish time is measured again at the tap, also on a retry; a version it changed since the choice joins the proposals.
   const launchNow = () => {
-    const budget = pickBudget(choice.pick, Date.now())
+    const at = Date.now()
+    setClock(at)
+    const budget = pickBudget(choice.pick, at)
     const plan = budget === budgetMin ? todayPlan : planToday(budget, choice.straight, choice.fullSets)
     const mode = proposalMode(plan, budget)
     const last = choice.proposals[choice.proposals.length - 1]
@@ -321,6 +325,7 @@ export default function DashboardScreen() {
     return { plan, launch: todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals }) }
   }
   const startToday = () => {
+    if (skipping) return
     readiness?.controller.refreshDay()
     // A check-in from before midnight does not describe today.
     if (!chosen || !target || (readinessEntry && readinessEntry.date !== readiness?.controller.state.date)) return
@@ -330,7 +335,7 @@ export default function DashboardScreen() {
   // Try again rebuilds the failed day's launch from the time picked now; without today's version (the device's copy) it keeps the failed one.
   const retryStart = () => {
     const failed = launch?.state.selection
-    const rebuilt = failed && target && failed.templateId === target.templateId && failed.dayIndex === target.dayIndex ? launchNow() : null
+    const rebuilt = !saved && failed && target && failed.templateId === target.templateId && failed.dayIndex === target.dayIndex ? launchNow() : null
     void launch?.retry(rebuilt?.plan ? rebuilt.launch ?? null : undefined)
   }
 
