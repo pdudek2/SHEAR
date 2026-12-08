@@ -34,7 +34,7 @@ test.describe('Train tasks on a phone', () => {
     expect(await weekCounts(page, '0 of 3')).toHaveLength(1)
 
     const toPlans = { count: 0 }
-    await tap(page.locator('.train-plan-line'), toPlans)
+    await tap(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Plans', exact: true }), toPlans)
     await expect(page).toHaveURL('/templates')
     await expect(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Exercises', exact: true })).toBeInViewport({ ratio: 1 })
 
@@ -76,7 +76,7 @@ test.describe('Train tasks on a phone', () => {
     await expect(page).toHaveURL('/workout/new')
 
     await atTop(page)
-    await tap(page.getByRole('button', { name: 'Shorten', exact: true }), taps)
+    await tap(page.getByRole('region', { name: 'Active workout' }).getByRole('button', { name: /^~\d+ min left, Shorten$/ }), taps)
     await expect(page).toHaveURL('/workout/new')
     await expect(page.getByRole('dialog', { name: 'Shorten' })).toBeVisible()
     expect(taps.count).toBe(3)
@@ -108,10 +108,9 @@ test.describe('Train tasks on a phone', () => {
     })
     await expect(page.locator('.train-fill-row')).toHaveCount(3)
     expect(await fit()).toEqual({ row: 64, scroll: 0, hidden: 0 })
-    // Heights include the 42 px of the Today · Plans · Exercises row above the plan.
-    await page.setViewportSize({ width: 393, height: 682 })
+    await page.setViewportSize({ width: 393, height: 540 })
     expect(await fit()).toEqual({ row: 57, scroll: 0, hidden: 0 })
-    await page.setViewportSize({ width: 393, height: 602 })
+    await page.setViewportSize({ width: 393, height: 500 })
     expect(await fit()).toEqual({ row: 48, scroll: 1, hidden: 0 })
     await page.setViewportSize({ width: 393, height: 852 })
 
@@ -121,12 +120,15 @@ test.describe('Train tasks on a phone', () => {
     expect(await session(db, uid)).toMatchObject({ templateId: plans.silowy, label: 'Plan siłowy' })
   })
 
-  test('an own exercise joins a workout in four taps and its name', async ({ page, request, cleanup }) => {
+  test('an own exercise joins an empty workout in five taps and its name', async ({ page, request, cleanup }) => {
     const { uid, db } = await account(page, request, cleanup)
     const name = `Sled Push ${Date.now()}`
     await atTop(page)
     const taps = { count: 0 }
-    await tap(page.getByRole('button', { name: 'Empty workout', exact: true }), taps)
+    await tap(page.getByRole('button', { name: 'Change workout' }), taps)
+    const picker = page.getByRole('dialog', { name: 'Choose a workout' })
+    await expect(picker.locator('.workout-picker-day').first()).toHaveText('Empty workout')
+    await tap(picker.getByRole('button', { name: 'Empty workout', exact: true }), taps)
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     await tap(page.getByRole('button', { name: 'Add exercise', exact: true }).first(), taps)
     await page.getByRole('textbox', { name: 'Search exercises' }).fill(name)
@@ -136,7 +138,7 @@ test.describe('Train tasks on a phone', () => {
     await tap(form.getByRole('button', { name: 'Add exercise', exact: true }), taps)
 
     await expect.poll(async () => (await session(db, uid))?.exercises.map((exercise: { name: string; exerciseSource: string }) => [exercise.name, exercise.exerciseSource])).toEqual([[name, 'user']])
-    expect(taps.count).toBeLessThanOrEqual(4)
+    expect(taps.count).toBeLessThanOrEqual(5)
     expect(await ownExercises(db, uid)).toEqual([name])
   })
 
@@ -145,7 +147,7 @@ test.describe('Train tasks on a phone', () => {
     const name = `Zercher Hold ${Date.now()}`
     await atTop(page)
     const taps = { count: 0 }
-    await tap(page.locator('.train-plan-line'), taps)
+    await tap(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Plans', exact: true }), taps)
     await tap(page.getByRole('button', { name: 'Edit plan Plan siłowy' }), taps)
     await tap(page.getByRole('button', { name: 'Add exercise', exact: true }), taps)
     await page.getByRole('textbox', { name: 'Search exercises' }).fill(name)
@@ -164,7 +166,7 @@ test.describe('Train tasks on a phone', () => {
     await expect(page.locator('.train-fill-row')).toHaveCount(8)
     await expect(page.locator('.train-fill-seam')).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Shorten', exact: true }).click()
+    await page.getByRole('region', { name: 'Start' }).getByRole('button', { name: /^~?\d+ min, Shorten$/ }).click()
     const sheet = page.getByRole('dialog', { name: 'Shorten' })
     await sheet.getByRole('radio', { name: '30 min' }).click()
     await expect(sheet.getByRole('status')).toContainText(/\d+ of 26 sets · Same weights/)
@@ -177,11 +179,10 @@ test.describe('Train tasks on a phone', () => {
     expect(cut).toBeGreaterThan(0)
     await expect(page.locator('button.train-fill-row[data-state="cut"]')).toHaveCount(0)
     await expect(page.locator('button.train-fill-row')).toHaveCount(8 - cut)
-    // The shortened day fits a screen 42 px taller than this one, the height of the Today · Plans · Exercises row, without scrolling.
-    await page.setViewportSize({ width: 393, height: 894 })
+    // The shortened day fits this screen without scrolling; a shorter one costs a short scroll, with kept rows at least 48 px
+    // and the last row clear of the dock.
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
-    // On this screen the row costs a short scroll: kept rows stay at least 48 px and the last row clears the dock.
-    await page.setViewportSize({ width: 393, height: 852 })
+    await page.setViewportSize({ width: 393, height: 760 })
     const shortened = await page.evaluate(() => {
       const scroll = document.documentElement.scrollHeight - window.innerHeight
       window.scrollTo(0, scroll)
@@ -194,6 +195,7 @@ test.describe('Train tasks on a phone', () => {
     expect(shortened.scroll).toBeLessThanOrEqual(32)
     expect(shortened.shortest).toBeGreaterThanOrEqual(48)
     expect(shortened.hidden).toBe(0)
+    await page.setViewportSize({ width: 393, height: 852 })
 
     await page.getByRole('button', { name: 'Start Legs' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })
@@ -214,7 +216,7 @@ test.describe('Train tasks on a phone', () => {
 
     await atTop(page)
     await expect(page.locator('.train-title')).toHaveText('Legs')
-    await expect(page.locator('.train-plan-line')).toContainText('Strength block')
+    await expect(page.locator('.train-plan-row')).toContainText('Strength block')
     expect((await db.doc(`users/${uid}`).get()).get('activePlan.templateId')).toBe(plans.strength)
   })
 
@@ -234,7 +236,7 @@ test.describe('Train tasks on a phone', () => {
     await expect(page.getByRole('group', { name: 'This week' })).toContainText('1 of 3')
     expect(await weekCounts(page, '1 of 3')).toHaveLength(1)
     const taps = { count: 0 }
-    await tap(page.locator('.train-plan-line'), taps)
+    await tap(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Plans', exact: true }), taps)
     await expect(page).toHaveURL('/templates')
     expect(taps.count).toBe(1)
 

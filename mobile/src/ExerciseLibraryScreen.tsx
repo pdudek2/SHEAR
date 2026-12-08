@@ -19,7 +19,6 @@ import BottomNavigation from './BottomNavigation'
 import { AddToPlanSheet } from './AddToPlanSheet'
 import { exerciseBack, type NavigationTab } from './navigation'
 import { ExerciseTrendChart } from './ProgressCharts'
-import { TrainSubNav } from './TrainSubNav'
 import HistoryHeader from './HistoryHeader'
 import ExerciseForm from './ExerciseForm'
 import { colors, pageTitle, fieldColors } from './theme'
@@ -35,9 +34,9 @@ function useFocusedRead<T>(key: string, load: () => Promise<ReadResult<T>>, enab
   return { state: readStateForKey(key, stored, remember), retry: () => setAttempt(value => value + 1) }
 }
 
-function Frame({ children, section }: { children: ReactNode; section?: NavigationTab }) {
+function Frame({ children, section, library }: { children: ReactNode; section?: NavigationTab; library?: boolean }) {
   return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" /><HistoryHeader />
+    <StatusBar style="light" /><HistoryHeader section={library ? 'Exercises' : undefined} />
     <View style={styles.body}>{children}</View>
     <BottomNavigation section={section} />
   </SafeAreaView>
@@ -81,9 +80,9 @@ function Library({ uid }: { uid: string }) {
     { kind: 'section', key: 'shared-head', title: 'Shared library', count: global.length },
     ...global.map(exercise => ({ kind: 'exercise' as const, key: `global:${exercise.id}`, exercise, source: 'global' as const })),
   ]
-  return <Frame>
+  return <Frame library>
     <FlatList data={items} keyExtractor={item => item.key} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: 96 }]}
-      ListHeaderComponent={<View style={styles.libraryHeader}><View><TrainSubNav current="Exercises" /><Text accessibilityRole="header" style={styles.title}>Exercises</Text></View><View style={styles.commands}>
+      ListHeaderComponent={<View style={styles.libraryHeader}><View><Text accessibilityRole="header" style={styles.title}>Exercises</Text></View><View style={styles.commands}>
         <View style={styles.search}><View style={styles.searchRow}><Icon kind="search" /><TextInput accessibilityLabel="Search exercises" {...fieldColors} placeholder="Search exercises..." placeholderTextColor={colors.mutedSoft} value={search} onChangeText={setSearch} style={styles.searchInput} /></View></View>
         <View style={styles.commandRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.filterToggle}><Icon kind="filters" /><Text style={styles.commandText}>Filters</Text>{filterCount > 0 && <Text style={styles.filterCount}>{filterCount}</Text>}<View style={styles.chevron}><LineIcon name={expanded ? 'chevron-up' : 'chevron-down'} /></View></Pressable>{activeFilters && <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={clear} style={styles.clear}><Text style={styles.commandText}>Clear</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityState={{ disabled: catalog.state.status !== 'ready' || catalog.state.fromCache }} disabled={catalog.state.status !== 'ready' || catalog.state.fromCache} onPress={() => setForm({ exercise: null })} style={[styles.add, catalog.state.status !== 'ready' && { opacity: 0.5 }]}><LineIcon name="plus" size={14} color={colors.textStrong} /><Text style={styles.commandText}>Add custom</Text></Pressable></View>
         {expanded && <View style={styles.filterBoard}><Filter label="Exercise category" options={['all', ...categories]} value={category} getLabel={value => value === 'all' ? 'All' : EXERCISE_CATEGORY_LABELS[value]!} onChange={setCategory} /><Filter label="Equipment" options={['all', ...equipmentOptions]} value={equipment} getLabel={value => value === 'all' ? 'All' : getEquipmentLabel(value)} onChange={setEquipment} /></View>}

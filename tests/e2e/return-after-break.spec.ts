@@ -45,17 +45,17 @@ test.describe('Return after a break', () => {
     await expect(main.getByText(/^\d+ days since your last workout · fewer sets today$/)).toBeVisible({ timeout: 15_000 })
     await expect(main.getByText(/First set is a test/)).toHaveCount(0)
     const dock = page.getByRole('region', { name: 'Start' })
-    const line = dock.locator('.time-control-value')
+
+    // Full sets sits in the time button's sheet; the reason stays under the title.
+    await dock.getByRole('button', { name: /^~?\d+ min, Change$/ }).click()
+    const sheet = page.getByRole('dialog', { name: 'Shorten' })
+    const line = sheet.getByRole('status')
     const [kept, planned] = (await line.textContent())!.match(/(\d+) of (\d+) sets/)!.slice(1).map(Number)
     expect(kept).toBeLessThan(planned!)
-
-    // Full sets sits in the time row's sheet; the reason stays under the title.
-    await dock.getByRole('button', { name: 'Change', exact: true }).click()
-    const sheet = page.getByRole('dialog', { name: 'Shorten' })
     const fullSets = sheet.getByRole('switch', { name: 'Full sets' })
     await fullSets.check()
     await expect(main.getByText(/^\d+ days since your last workout$/)).toBeVisible()
-    await expect(line).toHaveText(new RegExp(`min · ${planned} sets$`))
+    await expect(sheet.getByText(`${kept} of ${planned} sets`, { exact: false })).toHaveCount(0)
     await fullSets.uncheck()
     await expect(line).toContainText(`${kept} of ${planned} sets`)
 

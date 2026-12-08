@@ -26,20 +26,29 @@ function TimeControl({ value, action, boxed, disabled, onOpen }: { value: ReactN
   </View>
 }
 
-// The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day; `passed`
-// marks a finish time already reached.
-export function TrainTimeControl({ today, plannedSets, budgetMin, passed, disabled, onOpen }: {
-  today: NextSessionRecommendation; plannedSets: number; budgetMin: number | null; passed: boolean; disabled: boolean; onOpen: () => void
-}) {
-  const { compression } = today
-  // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
-  return <TimeControl action={today.record ? 'Change' : 'Shorten'} disabled={disabled} onOpen={onOpen} value={passed ? <Text style={styles.strong}>That time has passed</Text> : budgetMin !== null && !compression.fits
-    ? <Text style={styles.strong}>Doesn’t fit in {budgetMin} min</Text>
-    : <><Text style={styles.strong}>{approx(today)}{minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min</Text> · {setsLabel(today, plannedSets)}</>} />
+// Train's dock: the time alone as the control, left of Start; its action stays in the spoken name.
+function TimeChip({ label, action, disabled, onOpen }: { label: string; action: string; disabled?: boolean; onOpen: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}, ${action}`} accessibilityState={{ disabled }} disabled={disabled} onPress={onOpen} style={({ pressed }) => [styles.chip, (pressed || disabled) && styles.pressed]}>
+    <Icon name="clock" size={16} />
+    <Text numberOfLines={1} style={styles.chipText}>{label}</Text>
+  </Pressable>
 }
 
-// The row of a running workout: what is left, and the only way into Shorten.
-export function SessionTimeLine({ session, userExercises, boxed, onOpen }: { session: ActiveWorkout; userExercises?: ReadonlyMap<string, ExerciseMeta>; boxed?: boolean; onOpen: () => void }) {
+// What Start launches today. `budgetMin` is the time picked, null for the usual day; `passed` marks a finish time
+// already reached.
+export function TrainTimeControl({ today, budgetMin, passed, disabled, onOpen }: {
+  today: NextSessionRecommendation; budgetMin: number | null; passed: boolean; disabled: boolean; onOpen: () => void
+}) {
+  const { compression } = today
+  const label = passed ? 'Time passed' : budgetMin !== null && !compression.fits
+    ? `${budgetMin} min`
+    : `${approx(today)}${minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min`
+  // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
+  return <TimeChip label={label} action={today.record ? 'Change' : 'Shorten'} disabled={disabled} onOpen={onOpen} />
+}
+
+// The row of a running workout: what is left, and the only way into Shorten. On Train's dock only the minutes, as a chip.
+export function SessionTimeLine({ session, userExercises, boxed, chip, onOpen }: { session: ActiveWorkout; userExercises?: ReadonlyMap<string, ExerciseMeta>; boxed?: boolean; chip?: boolean; onOpen: () => void }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 15_000)
@@ -50,6 +59,7 @@ export function SessionTimeLine({ session, userExercises, boxed, onOpen }: { ses
   if (base.openBefore === 0) return null
   const cut = session.compression?.cut
   const finishBy = new Date(now + base.result.fullEstimateSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (chip) return <TimeChip label={`~${minutes(base.result.fullEstimateSec)} min left`} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen} />
   return <TimeControl boxed={boxed} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen}
     value={<><Text style={styles.strong}>~{minutes(base.result.fullEstimateSec)} min</Text> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</>} />
 }
@@ -62,4 +72,6 @@ const styles = StyleSheet.create({
   action: { minHeight: 44, justifyContent: 'center', paddingLeft: 12 },
   actionText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   pressed: { opacity: 0.6 },
+  chip: { alignItems: 'center', flexDirection: 'row', flexShrink: 0, gap: 6, height: 52, paddingHorizontal: 14, borderRadius: 10, backgroundColor: 'rgba(255, 255, 255, 0.07)', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.05)' },
+  chipText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15, fontVariant: ['tabular-nums'] },
 })

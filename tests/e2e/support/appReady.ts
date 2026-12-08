@@ -21,9 +21,17 @@ function workoutTerminalState(page: Page): Locator {
     .first()
 }
 
-// Train's ad-hoc start: the main button without a plan, "Empty workout" in the dock with one.
+// Train's ad-hoc start: the main button without a plan; with one, Change on the plan line opens the picker, whose
+// first row is Empty workout.
 export function emptyWorkoutEntry(page: Page): Locator {
-  return page.getByRole('button', { name: /^(?:Start empty workout|Empty workout)$/ }).first()
+  return page.getByRole('button', { name: /^(?:Start empty workout|Change workout)$/ }).first()
+}
+
+export async function startEmptyWorkout(page: Page): Promise<void> {
+  const entry = emptyWorkoutEntry(page)
+  const viaPicker = await entry.getAttribute('aria-label') === 'Change workout'
+  await entry.click()
+  if (viaPicker) await page.getByRole('dialog', { name: 'Choose a workout' }).getByRole('button', { name: 'Empty workout', exact: true }).click()
 }
 
 export async function expectAppReady(

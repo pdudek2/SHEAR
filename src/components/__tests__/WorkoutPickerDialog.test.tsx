@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import WorkoutPickerDialog from '../WorkoutPickerDialog'
 import type { WorkoutTemplate } from '../../lib/templateService'
@@ -9,8 +9,8 @@ const plan = (id: string, name: string, days: [string, string[]][]): WorkoutTemp
   days: days.map(([day, exercises], index) => ({ id: `day-${index + 1}`, name: day, exercises: exercises.map(row) })),
 })
 
-it('a row tap chooses the day at once, with the current one marked, an empty day off and Close choosing nothing', () => {
-  const on = { onChoose: vi.fn(), onCancel: vi.fn(), onEdit: vi.fn() }
+it('a row tap chooses the day at once, with Empty workout first, the current one marked, an empty day off and Close choosing nothing', () => {
+  const on = { onChoose: vi.fn(), onCancel: vi.fn(), onEdit: vi.fn(), onEmpty: vi.fn() }
   render(
     <WorkoutPickerDialog
       templates={[plan('split', 'Upper / Lower', [['Upper A', ['Bench Press']], ['Lower A', ['Squat']], ['Rest', []]]), plan('solo', 'Plan siłowy', [['Dzień 1', ['Squat']]])]}
@@ -19,6 +19,10 @@ it('a row tap chooses the day at once, with the current one marked, an empty day
     />,
   )
   const picker = screen.getByRole('dialog', { name: 'Choose a workout' })
+  const rows = within(picker).getAllByRole('button').filter((button) => button.classList.contains('workout-picker-day'))
+  expect(rows[0]).toHaveAccessibleName('Empty workout')
+  fireEvent.click(rows[0]!)
+  expect(on.onEmpty).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('button', { name: 'Select Upper A from plan Upper / Lower' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('button', { name: 'Select Lower A from plan Upper / Lower' })).toHaveAttribute('aria-pressed', 'false')
   expect(screen.getByRole('button', { name: 'Rest from plan Upper / Lower, no exercises' })).toBeDisabled()

@@ -407,10 +407,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   min-width: 0;
 }
 
-.workout-picker-day[aria-pressed="true"] {
-  background: rgba(255, 255, 255, 0.08);
-}
-
 .workout-picker-day:disabled {
   opacity: 0.55;
 }
@@ -449,7 +445,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .workout-picker-day:not(:disabled):not([aria-pressed="true"]):hover {
+  .workout-picker-day:not(:disabled):hover {
     background: rgba(255, 255, 255, 0.04);
   }
 }
@@ -3297,8 +3293,36 @@ button.progress-exercise-row:hover .progress-exercise-name {
   margin-bottom: 0.25rem;
 }
 
-.dashboard-page > .train-subnav {
-  margin-top: -0.4rem;
+/* Below lg Train's sections sit in the top bar, after the mark (and the wordmark from 640 px). */
+@media (max-width: 1023px) {
+  .train-subnav {
+    position: fixed;
+    z-index: 41;
+    top: env(safe-area-inset-top, 0px);
+    left: calc(max(clamp(1rem, 2vw, 2rem), env(safe-area-inset-left, 0px)) + 3.75rem);
+    align-items: center;
+    height: 64px;
+    margin: 0;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .train-subnav {
+    left: calc(max(clamp(1rem, 2vw, 2rem), env(safe-area-inset-left, 0px)) + 7.5rem);
+  }
+}
+
+/* A phone's bar has no room for the streak beside the sections; Progress still shows it. */
+@media (max-width: 429px) {
+  body:has(.train-subnav) .top-nav .streak-pill {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .dashboard-page > .train-subnav {
+    margin-top: -0.4rem;
+  }
 }
 
 .exercise-trend {
@@ -8309,6 +8333,10 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   margin-top: 0.25rem;
 }
 
+.train-dock > .train-dock-actions {
+  margin-top: 0;
+}
+
 .train-dock-actions > * {
   flex: 1 1 0;
 }
@@ -8537,6 +8565,7 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
 }
 
 .time-control-action:focus-visible,
+.time-chip:focus-visible,
 .train-plan-line:focus-visible,
 .train-choice-button:focus-visible,
 button.train-fill-row:focus-visible {
@@ -8569,6 +8598,79 @@ button.train-fill-row:focus-visible {
 .train-plan-line svg {
   flex: none;
   color: var(--muted);
+}
+
+/* At rest the plan line is context, with Change at its end. */
+.train-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  margin: -0.25rem 0 -0.5rem;
+  color: var(--text);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.train-plan-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.train-plan-row > .time-control-action {
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.train-plan-row > .time-control-action:disabled {
+  opacity: 0.65;
+}
+
+.time-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 3.25rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.time-chip svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.train-dock-actions > .time-chip {
+  flex: none;
+}
+
+/* Beside the time and Skip today, Start keeps the room for its label. */
+.train-dock-actions > .time-chip ~ [data-quiet] {
+  flex: 0 1 auto;
+  width: auto;
+  padding-inline: 0.875rem;
+  white-space: nowrap;
+}
+
+.train-dock-actions > .time-chip ~ .workout-set-panel-action:not([data-quiet]) {
+  min-width: 0;
+  padding-inline: 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .train-state {
@@ -8653,8 +8755,10 @@ button.train-fill-row:focus-visible {
   --train-room: calc(100dvh - var(--top-nav-height) - clamp(1rem, 2vw, 1.75rem) - var(--train-nav) - var(--train-head) - var(--train-state) - var(--train-week) - var(--train-bar) - var(--train-record) - var(--train-under) - 1px);
 }
 
-.dashboard-page > .train-subnav + .train-hero {
-  --train-nav: 2.6rem;
+@media (min-width: 1024px) {
+  .dashboard-page > .train-subnav + .train-hero {
+    --train-nav: 2.6rem;
+  }
 }
 
 .train-hero:has(.train-state) {
@@ -10093,19 +10197,15 @@ button.train-fill-row:focus-visible {
     pointer-events: none;
   }
 
-  /* Room for exactly the dock, so a day that fits the screen does not scroll: the time row and the button, the choices, the three ways in. */
+  /* Room for exactly the dock, so a day that fits the screen does not scroll: one row of buttons, or the three ways in. */
   .page-shell:has(.train-dock) {
-    --train-dock: 7.9375rem;
+    --train-dock: 4.8125rem;
     --train-under: calc(var(--plate) + var(--train-dock));
     padding-bottom: var(--train-under);
   }
 
-  .page-shell:has(.train-choice) {
-    --train-dock: 11.0625rem;
-  }
-
   .page-shell:has(.train-dock-start) {
-    --train-dock: 11.6875rem;
+    --train-dock: 11.4375rem;
   }
 
   /* A failed start's one-line notice and its buttons, above Start. */

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { MEMBER_LETTERS, usePreviousSessions } from './sessionHelpers'
 import OverloadHint from '../OverloadHint'
-import { TimeControl } from '../TimeControl'
+import { TimeChip, TimeControl } from '../TimeControl'
 import type { SessionHint } from '../../shared/progression'
 import { Check, ChevronDown, Ellipsis, Plus, X } from 'lucide-react'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
@@ -15,10 +15,11 @@ import { exerciseTargetLabel, formatPreviousSet, lastColumnLabel, roundRows, set
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 
-// Under the header: what is left, and the only way into Shorten.
-export function SessionTimeLine({ session, userExercises, onOpen }: {
+// Under the header: what is left, and the only way into Shorten. On Train's dock only the minutes, as a chip.
+export function SessionTimeLine({ session, userExercises, chip = false, onOpen }: {
   session: ActiveWorkout
   userExercises: ReadonlyMap<string, ExerciseMeta>
+  chip?: boolean
   onOpen: () => void
 }) {
   const [now, setNow] = useState(() => Date.now())
@@ -31,6 +32,7 @@ export function SessionTimeLine({ session, userExercises, onOpen }: {
   const left = Math.round(base.result.fullEstimateSec / 60)
   const cut = session.compression?.cut
   const finishBy = new Date(now + base.result.fullEstimateSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (chip) return <TimeChip label={`~${left} min left`} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen} />
   return (
     <TimeControl
       value={<><strong>~{left} min</strong> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</>}

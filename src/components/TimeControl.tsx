@@ -25,24 +25,30 @@ export function TimeControl({ value, action, onOpen }: { value: ReactNode; actio
   )
 }
 
-// The row before a start: what Start launches today. `budgetMin` is the time picked, null for the usual day; `passed`
-// marks a finish time already reached.
-export function TrainTimeControl({ today, plannedSets, budgetMin, passed, onOpen }: {
+// Train's dock: the time alone as the control, left of Start; its action stays in the spoken name.
+export function TimeChip({ label, action, onOpen }: { label: string; action: string; onOpen: () => void }) {
+  return (
+    <button type="button" className="time-chip" onClick={onOpen} aria-haspopup="dialog" aria-label={`${label}, ${action}`}>
+      <Clock size={16} aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  )
+}
+
+// What Start launches today. `budgetMin` is the time picked, null for the usual day; `passed` marks a finish time
+// already reached.
+export function TrainTimeControl({ today, budgetMin, passed, onOpen }: {
   today: NextSessionRecommendation
-  plannedSets: number
   budgetMin: number | null
   passed: boolean
   onOpen: () => void
 }) {
   const { compression } = today
-  const value = passed ? <strong>That time has passed</strong> : budgetMin !== null && !compression.fits ? <strong>Doesn’t fit in {budgetMin} min</strong> : (
-    <>
-      <strong>{approx(today)}{minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min</strong>
-      {' · '}{setsLabel(today, plannedSets)}
-    </>
-  )
+  const label = passed ? 'Time passed' : budgetMin !== null && !compression.fits
+    ? `${budgetMin} min`
+    : `${approx(today)}${minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min`
   // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
-  return <TimeControl value={value} action={today.record ? 'Change' : 'Shorten'} onOpen={onOpen} />
+  return <TimeChip label={label} action={today.record ? 'Change' : 'Shorten'} onOpen={onOpen} />
 }
 
 // The control's choices before a start: the session's times, and Full sets when a break or a low check-in took sets off.
