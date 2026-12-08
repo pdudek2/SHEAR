@@ -36,7 +36,7 @@ test.describe('Train tasks on a phone', () => {
     const toPlans = { count: 0 }
     await tap(page.locator('.train-plan-line'), toPlans)
     await expect(page).toHaveURL('/templates')
-    await expect(page.getByRole('link', { name: 'Exercises', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Exercises', exact: true })).toBeInViewport({ ratio: 1 })
 
     await atTop(page)
     const toStart = { count: 0 }
@@ -231,16 +231,18 @@ test.describe('Train tasks on a phone', () => {
   })
 })
 
-test('from 1024 px Plans is an item in the top bar, lit on Plans and Exercises', async ({ page, isMobile }) => {
+test('from 1024 px the top bar has no Plans item; Train\'s row reaches Plans and Exercises, and Train stays lit', async ({ page, isMobile }) => {
   test.skip(isMobile, 'The top bar starts at 1024 px')
   await page.setViewportSize({ width: 1024, height: 852 })
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
   const nav = page.getByRole('navigation', { name: 'Main navigation' })
-  await nav.getByRole('button', { name: 'Plans', exact: true }).click()
+  const sections = page.getByRole('navigation', { name: 'Train sections' })
+  await expect(nav.getByRole('button', { name: 'Plans', exact: true })).toHaveCount(0)
+  await sections.getByRole('button', { name: 'Plans', exact: true }).click()
   await expectAppReady(page, '/templates')
-  await expect(nav.locator('[aria-current="page"]')).toHaveText('Plans')
-  await page.goto('/exercises')
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('Train')
+  await sections.getByRole('button', { name: 'Exercises', exact: true }).click()
   await expectAppReady(page, '/exercises')
-  await expect(nav.locator('[aria-current="page"]')).toHaveText('Plans')
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('Train')
 })

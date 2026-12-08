@@ -21,7 +21,7 @@ test.describe('Exercise detail analytics', () => {
     if (emulatorMode) await closeProgressEmulator()
   })
 
-  test('keeps explicit volume values and the semantic chart readable on desktop and mobile', async ({ page }, testInfo) => {
+  test('charts weight and volume readably on desktop and mobile', async ({ page }, testInfo) => {
     test.skip(!emulatorMode, 'emulator-only deterministic fixture')
 
     const widths = testInfo.project.name === 'mobile' ? [320, 393] : [1440]
@@ -30,19 +30,23 @@ test.describe('Exercise detail analytics', () => {
       await page.goto(`/exercises/user/${PROGRESS_DETAIL_EXERCISE_ID}`)
       await expect(page.getByRole('heading', { name: 'Phase 7 Volume Detail' })).toBeVisible({ timeout: 15_000 })
 
-      const trend = page.locator('.exercise-detail-trend')
-      await expect(trend.locator('.exercise-detail-panel-head p')).toHaveText('Latest 1,200 kg · max 1,400 kg')
+      const trend = page.locator('.exercise-trend')
+      const measure = trend.getByRole('group', { name: 'Chart measure' })
+      await expect(measure.getByRole('button', { name: 'Weight' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(trend.getByRole('heading', { name: 'Latest 120 kg' })).toBeVisible()
+      await expect(trend.locator('.exercise-detail-panel-head p')).toHaveText(/^\+30 kg since .+ · max 140 kg$/)
+      await measure.getByRole('button', { name: 'Volume' }).click()
+      await expect(trend.getByRole('heading', { name: 'Latest 1,200 kg' })).toBeVisible()
+      await expect(trend.locator('.exercise-detail-panel-head p')).toHaveText(/^\+300 kg since .+ · max 1,400 kg$/)
 
-      const chart = page.locator('.exercise-detail-volume-chart')
-      await expect(chart).toBeVisible()
-      await expect(chart).toHaveAttribute('role', 'list')
-      await expect(chart).toHaveAttribute('aria-label', /Latest 1,200 kg\. Maximum 1,400 kg\.$/)
+      const chart = trend.locator('.progress-chart-frame')
+      await expect(chart).toHaveAttribute('role', 'img')
+      await expect(chart).toHaveAttribute('aria-label', 'volume over 3 sessions, latest 1,200 kg')
       const chartBox = await chart.boundingBox()
       expect(chartBox, `expected chart geometry at ${width}px`).not.toBeNull()
       expect(chartBox!.height).toBeGreaterThanOrEqual(128)
       expect(chartBox!.x).toBeGreaterThanOrEqual(0)
       expect(chartBox!.x + chartBox!.width).toBeLessThanOrEqual(width + 1)
-      expect(await chart.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
     }
   })

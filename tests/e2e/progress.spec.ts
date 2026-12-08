@@ -1,8 +1,10 @@
 import { test, expect, type Locator, type Page } from './fixtures'
 import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
 import {
+  cleanupExerciseDetailEmulatorState,
   cleanupProgressEmulatorState,
   closeProgressEmulator,
+  seedExerciseDetailEmulatorState,
   seedProgressEmulatorState,
 } from './support/progressEmulator'
 
@@ -67,7 +69,7 @@ test.describe('Progress analytics', () => {
     await expect(page.getByRole('region', { name: 'All exercises' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Exercises', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'All-time records' })).toHaveCount(0)
-    await expect(page.locator('.progress-panel-head > div > p')).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Chart exercise' })).toHaveCount(0)
     await page.screenshot({ path: 'test-results/progress-loaded.png', fullPage: true })
   })
 
@@ -115,8 +117,9 @@ test.describe('Progress analytics', () => {
     )
   })
 
-  test('keeps exercise rows readable without hover and charts a row on tap', async ({ page }) => {
-    await useHistoricalSessionClock(page)
+  test('keeps exercise rows readable without hover and opens the exercise page from a row', async ({ page, cleanup }) => {
+    cleanup.add('remove Phase 7 exercise detail state', cleanupExerciseDetailEmulatorState)
+    await seedExerciseDetailEmulatorState()
     await gotoProgressReady(page)
 
     const exercises = page.locator('.progress-exercises')
@@ -131,42 +134,16 @@ test.describe('Progress analytics', () => {
       await expectNoHorizontalOverflow(rows.nth(index), viewport!.width)
     }
 
-    await exercises.getByRole('button', { name: /Phase 7 Squat/ }).click()
-    await expect(page.getByRole('combobox', { name: 'Chart exercise' })).toHaveValue(/squat/)
-    await expect(page.locator('.progress-chart-frame--strength')).toBeInViewport()
+    await exercises.getByRole('button', { name: /Phase 7 Volume Detail/ }).click()
+    await expect(page).toHaveURL(/\/exercises\/user\/phase-7-progress-detail$/)
+    await expect(page.getByRole('heading', { name: 'Phase 7 Volume Detail' })).toBeVisible()
+    await expect(page.locator('.exercise-trend .progress-chart-frame')).toBeVisible()
+    const nav = page.getByRole('navigation', { name: viewport!.width >= 1024 ? 'Main navigation' : 'Bottom navigation' })
+    await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
+    await expect(nav.getByRole('button', { name: 'Progress', exact: true })).toHaveAttribute('aria-current', 'page')
 
-    await page.screenshot({ path: 'test-results/progress-exercises.png', fullPage: true })
-  })
-
-  test('shows one selected strength exercise and switches it without comparing scales', async ({ page }) => {
-    await useHistoricalSessionClock(page)
-    await gotoProgressReady(page)
-
-    const picker = page.getByRole('combobox', { name: 'Chart exercise' })
-    await expect(picker).toHaveValue(/bench/)
-    await expect(page.locator('.recharts-area')).toHaveCount(1)
-    await expect(picker.locator('option:checked')).toHaveText('Phase 7 Bench Press')
-    await expect(page.getByLabel('Selected exercise trend')).toContainText('Latest 80 kg')
-
-    await picker.selectOption({ label: 'Phase 7 Squat' })
-    await expect(page.locator('.recharts-area')).toHaveCount(1)
-    await expect(page.getByLabel('Selected exercise trend')).toContainText('Latest 110 kg')
-  })
-
-  test('shows a deliberate short-series state without an empty axis or false trend', async ({ page }) => {
-    await useHistoricalSessionClock(page)
-    await gotoProgressReady(page)
-
-    await page.getByRole('combobox', { name: 'Chart exercise' })
-      .selectOption({ label: 'Phase 7 Short Series' })
-
-    const strengthPanel = page.locator('.progress-panel').filter({
-      has: page.getByRole('heading', { name: 'Weight progression' }),
-    })
-    await expect(strengthPanel.getByText('Chart needs 2 more days with recorded weight.')).toBeVisible()
-    await expect(strengthPanel.getByLabel('1 of 3 days for the chart')).toBeVisible()
-    await expect(strengthPanel.locator('.recharts-area')).toHaveCount(0)
-    await expect(page.getByLabel('Selected exercise trend')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page).toHaveURL('/progress')
   })
 
   test('shows a deliberate empty-range state without analytics or a false trend', async ({ page }) => {
@@ -175,10 +152,9 @@ test.describe('Progress analytics', () => {
 
     await expect(page.getByRole('status').filter({ hasText: 'No workouts in this date range' })).toBeVisible()
     await expect(page.locator('.progress-analysis-grid')).toHaveCount(0)
-    await expect(page.getByLabel('Selected exercise trend')).toHaveCount(0)
   })
 
-  test('mobile content exposes the strength selector without overflow', async ({ page }) => {
+  test('mobile content fits without overflow and clears the bottom navigation', async ({ page }) => {
     test.skip((page.viewportSize()?.width ?? 0) >= 1024, 'Mobile geometry is covered by the mobile project.')
 
     await useHistoricalSessionClock(page)
@@ -192,28 +168,12 @@ test.describe('Progress analytics', () => {
       const bottomNavigationBox = await bottomNavigation.boundingBox()
       expect(bottomNavigationBox).not.toBeNull()
 
-      const clearNavigation = async (section: Locator) => {
-        await section.evaluate((element) => element.scrollIntoView({ block: 'center' }))
-        const sectionBox = await section.boundingBox()
-        expect(sectionBox, 'expected a visible section for mobile clearance verification').not.toBeNull()
-        expect(sectionBox!.y + sectionBox!.height).toBeLessThanOrEqual(bottomNavigationBox!.y + 1)
-      }
-
-      const insight = page.getByLabel('Selected exercise trend')
-      const strengthChart = page.locator('.progress-chart-frame--strength')
-      await expect(insight).toBeVisible()
-      await expect(strengthChart).toBeVisible()
-      expect((await insight.boundingBox())!.y).toBeLessThan((await strengthChart.boundingBox())!.y)
-      await expectNoHorizontalOverflow(insight, width)
-      await clearNavigation(strengthChart)
-
-      const strengthPicker = page.getByRole('combobox', { name: 'Chart exercise' })
-      await expect(strengthPicker).toBeVisible()
-      expect((await strengthPicker.boundingBox())!.height).toBeGreaterThanOrEqual(44)
-      await expectNoHorizontalOverflow(strengthPicker, width)
-
-
-      await clearNavigation(page.locator('.progress-exercises'))
+      const exercises = page.locator('.progress-exercises')
+      await exercises.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+      const exercisesBox = await exercises.boundingBox()
+      expect(exercisesBox, 'expected a visible section for mobile clearance verification').not.toBeNull()
+      expect(exercisesBox!.y + exercisesBox!.height).toBeLessThanOrEqual(bottomNavigationBox!.y + 1)
+      await expectNoHorizontalOverflow(exercises, width)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
     }
 

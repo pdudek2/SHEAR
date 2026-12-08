@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }, info) => {
 })
 test.afterAll(closeProgressEmulator)
 
-test('ten exercise volumes retain readable chronology', async ({ page, cleanup }, info) => {
+test('ten exercise sessions chart and list readably', async ({ page, cleanup }, info) => {
   cleanup.add('remove detail fixture', cleanupExerciseDetailEmulatorState)
   await cleanupExerciseDetailEmulatorState()
   await seedExerciseDetailEmulatorState(10)
@@ -24,13 +24,14 @@ test('ten exercise volumes retain readable chronology', async ({ page, cleanup }
   for (const width of [320, 393, 768]) {
     await page.setViewportSize({ width, height: 852 })
     await page.evaluate(() => document.fonts.ready)
-    const chart = page.locator('.exercise-detail-volume-chart')
+    const chart = page.locator('.exercise-trend .progress-chart-frame')
     await chart.scrollIntoViewIfNeeded()
-    await expect(chart.getByRole('listitem')).toHaveCount(10)
-    expect(await chart.locator('.exercise-detail-volume-track').evaluateAll((bars) => new Set(bars.map((bar) => Math.round(bar.getBoundingClientRect().bottom))).size)).toBe(1)
-    await chart.getByRole('listitem').last().scrollIntoViewIfNeeded()
-    await expect(chart.getByRole('listitem').last()).toBeInViewport()
-    await chart.evaluate((element) => { element.scrollLeft = 0 })
+    await expect(chart).toHaveAttribute('aria-label', /over 10 sessions/)
+    const box = await chart.boundingBox()
+    expect(box!.x).toBeGreaterThanOrEqual(0)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
+    await expect(page.locator('.exercise-detail-session-row')).toHaveCount(10)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
     await page.screenshot({ path: info.outputPath(`volume-${width}.png`), fullPage: true })
   }
 })

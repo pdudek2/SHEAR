@@ -109,15 +109,17 @@ export async function cleanupProgressEmulatorState(): Promise<void> {
   await Promise.all(references.map((reference) => reference.delete()))
 }
 
+// Weekly sessions up to yesterday, so the exercise page's 90-day chart and Progress both show them.
 export async function seedExerciseDetailEmulatorState(sessionCount = 3): Promise<void> {
   const uid = await progressUid()
   const database = getFirestore(progressApp())
   const batch = database.batch()
+  const latest = Date.now() - 86400000
 
   batch.set(database.doc(`records/${uid}_user_${PROGRESS_DETAIL_EXERCISE_ID}`), {
     userId: uid, exerciseId: PROGRESS_DETAIL_EXERCISE_ID, exerciseSource: 'user',
     exerciseName: 'Phase 7 Volume Detail', maxWeight: 140, maxReps: 5,
-    bestVolume: 700, totalSessions: sessionCount, lastPerformedAt: SESSION_DATES[0],
+    bestVolume: 700, totalSessions: sessionCount, lastPerformedAt: latest,
   })
 
   batch.set(database.doc(`userExercises/${PROGRESS_DETAIL_EXERCISE_ID}`), {
@@ -128,7 +130,7 @@ export async function seedExerciseDetailEmulatorState(sessionCount = 3): Promise
     muscles: ['quadriceps'],
   })
 
-  Array.from({ length: sessionCount }, (_, index) => SESSION_DATES[0] - index * 7 * 86400000).forEach((startedAt, index) => {
+  Array.from({ length: sessionCount }, (_, index) => latest - index * 7 * 86400000).forEach((startedAt, index) => {
     const totalVolume = DETAIL_VOLUMES[index % DETAIL_VOLUMES.length]
     batch.set(database.doc(`exerciseSessions/${PREFIX}detail-session-${index + 1}`), {
       userId: uid,
@@ -137,6 +139,8 @@ export async function seedExerciseDetailEmulatorState(sessionCount = 3): Promise
       exerciseSource: 'user',
       exerciseName: 'Phase 7 Volume Detail',
       startedAt,
+      finishedAt: startedAt,
+      muscleGroups: ['quadriceps'],
       label: `Phase 7 detail ${index + 1}`,
       totalSets: 2,
       totalReps: 10,

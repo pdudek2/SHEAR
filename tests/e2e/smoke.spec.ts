@@ -85,16 +85,16 @@ test('bottom nav active state updates on navigation', async ({ page, isMobile })
   await nav.getByRole('button', { name: 'Progress', exact: true }).click()
   await page.waitForURL('/progress')
 
-  // Plans belongs to Train; an account without plans has no Plans link there, so it opens directly
+  // Plans and Exercises belong to Train, reached by the row at its top
+  const sections = page.getByRole('navigation', { name: 'Train sections' })
   await nav.getByRole('button', { name: 'Train', exact: true }).click()
   await page.waitForURL('/dashboard')
-  await page.goto('/templates')
+  await sections.getByRole('button', { name: 'Plans', exact: true }).click()
   await page.waitForURL('/templates')
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
   await expect(nav.getByRole('button', { name: 'Train', exact: true })).toHaveAttribute('aria-current', 'page')
 
-  // Navigate to Exercises
-  await page.getByRole('link', { name: 'Exercises', exact: true }).click()
+  await sections.getByRole('button', { name: 'Exercises', exact: true }).click()
   await page.waitForURL('/exercises')
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
   await expect(nav.getByRole('button', { name: 'Train', exact: true })).toHaveAttribute('aria-current', 'page')
