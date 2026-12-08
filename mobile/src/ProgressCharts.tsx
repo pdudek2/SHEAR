@@ -12,7 +12,7 @@ import { colors } from './theme'
 const muted = colors.muted
 const accent = colors.accent
 
-function Chart({ values, labels, units, width, kind, summary, onInspect, average = null, format }: { values: number[]; labels: string[]; units: WeightUnits; width: number; kind: 'volume' | 'weight'; summary: string; onInspect?: (index: number) => void; average?: number | null; format?: (value: number) => string }) {
+function Chart({ values, labels, units, width, kind, summary, onInspect, average = null, format, tickFormat }: { values: number[]; labels: string[]; units: WeightUnits; width: number; kind: 'volume' | 'weight'; summary: string; onInspect?: (index: number) => void; average?: number | null; format?: (value: number) => string; tickFormat?: (value: number) => string }) {
   const [selected, setSelected] = useState<number | null>(null)
   const show = format ?? ((value: number) => progressChartValue(value, units, kind))
   const bars = kind === 'volume'
@@ -50,7 +50,7 @@ function Chart({ values, labels, units, width, kind, summary, onInspect, average
     <View style={{ height: frameHeight }}>
       <View style={[styles.chartRow, { height: svgHeight }]}>
       <View style={[styles.yLabels, { width: axisWidth, height: svgHeight }]}>
-        {ticks.map((tick) => hiddenTick(tick) ? null : <Text key={tick} numberOfLines={1} adjustsFontSizeToFit style={[styles.axis, styles.yTick, { top: top - 8 + yAt(tick) }]}>{bars ? formatShortVolume(tick, units) : show(tick)}</Text>)}
+        {ticks.map((tick) => hiddenTick(tick) ? null : <Text key={tick} numberOfLines={1} adjustsFontSizeToFit style={[styles.axis, styles.yTick, { top: top - 8 + yAt(tick) }]}>{bars ? formatShortVolume(tick, units) : (tickFormat ?? show)(tick)}</Text>)}
         {average !== null && <Text numberOfLines={1} style={[styles.axis, styles.yTick, styles.now, { top: top - 8 + yAt(average) }]}>{formatShortVolume(average, units)}</Text>}
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={`${summary}${selected !== null && selectedValue != null ? ` Selected ${labels[selected]}: ${show(selectedValue)}.` : ''}`} accessibilityHint="Tap to inspect a chart point" style={{ width: plotWidth, height: svgHeight }} onPress={(event) => pick(event.nativeEvent.locationX)} onTouchMove={bars ? undefined : (event) => pick(event.nativeEvent.locationX)}>
@@ -93,8 +93,8 @@ export function WeeklyVolumeChart({ weeks, trainingWeeks, average, units, width 
   return <Chart values={weeks.map((week) => week.volume)} labels={weeks.map((week) => week.weekLabel)} average={average} units={units} width={width} kind="volume" summary={`Weekly volume, ${full.length} full ${full.length === 1 ? 'week' : 'weeks'}, ${trainingWeeks} with training. ${averageText} This week so far ${formatCompactVolume(weeks.at(-1)?.volume ?? 0, units)}.`} />
 }
 
-function StrengthChart({ values, labels, units, width, format, summary, onInspect }: { values: number[]; labels: string[]; units: WeightUnits; width: number; format: (value: number) => string; summary: string; onInspect: (index: number) => void }) {
-  return <Chart values={values} labels={labels} units={units} width={width} kind="weight" format={format} onInspect={onInspect} summary={summary} />
+function StrengthChart({ values, labels, units, width, format, tickFormat, summary, onInspect }: { values: number[]; labels: string[]; units: WeightUnits; width: number; format: (value: number) => string; tickFormat?: (value: number) => string; summary: string; onInspect: (index: number) => void }) {
+  return <Chart values={values} labels={labels} units={units} width={width} kind="weight" format={format} tickFormat={tickFormat} onInspect={onInspect} summary={summary} />
 }
 
 type Metric = 'weight' | 'volume' | 'reps'
@@ -130,7 +130,7 @@ export function ExerciseTrendChart({ sessions, units, width }: { sessions: Exerc
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.trendLatest}>{shown === null ? 'Latest' : `${points[shown]!.date} ·`} {format(values[shown ?? values.length - 1]!)}</Text>
         <Text style={styles.trendDelta}>{points.length > 1 && (delta ? `${delta > 0 ? '+' : '−'}${format(Math.abs(delta))} since ${points[0]!.date} · ` : `No change since ${points[0]!.date} · `)}max {format(Math.max(...values))}</Text>
       </View>
-      <StrengthChart key={key} values={values} labels={points.map((point) => point.date)} units={units} width={width} format={format}
+      <StrengthChart key={key} values={values} labels={points.map((point) => point.date)} units={units} width={width} format={format} tickFormat={metric === 'reps' ? String : undefined}
         summary={`${metric === 'weight' ? 'Weight' : metric === 'volume' ? 'Volume' : 'Reps'} over ${points.length} ${points.length === 1 ? 'session' : 'sessions'}, latest ${format(latest)}.`}
         onInspect={(index) => setInspected({ key, index })} />
     </>}
