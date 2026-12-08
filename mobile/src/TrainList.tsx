@@ -86,10 +86,12 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
 }
 
 // The day Start launches: a changed set count in bold, cut exercises struck under the red line.
-export function TodayList({ exercises, today, weightOf, units, quiet, space, onOpen }: {
+export function TodayList({ exercises, today, saved, weightOf, units, quiet, space, onOpen }: {
   exercises: TemplateExercise[]
   // Null when today's version cannot be worked out (plans or workouts from the device's copy): the day as written.
   today: NextSessionRecommendation | null
+  // A saved start's own version, shown instead of today's.
+  saved?: NextSessionRecommendation['compression']['blocks']
   // The weight a start would load, 0 while it is unknown.
   weightOf: (exercise: TemplateExercise) => number
   units: Units
@@ -98,7 +100,7 @@ export function TodayList({ exercises, today, weightOf, units, quiet, space, onO
   // Without it the list is a preview: no buttons.
   onOpen?: (exercise: TemplateExercise) => void
 }) {
-  const blocks = today?.compression.blocks ?? exercises.map((exercise, index) => ({ items: [{ index, sets: exercise.sets }] }))
+  const blocks = saved ?? today?.compression.blocks ?? exercises.map((exercise, index) => ({ items: [{ index, sets: exercise.sets }] }))
   const toRow = (index: number, sets: number): Row | null => {
     const exercise = exercises[index]
     if (!exercise) return null

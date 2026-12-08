@@ -19,7 +19,7 @@ const base = {
   setIndex: 2,
   units: 'kg' as const,
   rest: null,
-  openSetIndex: 2,
+  backTo: 'Back to set 3',
   nextExercise: null,
   finishing: false,
 }
@@ -83,7 +83,7 @@ describe('WorkoutSetPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to set 3' }))
     expect(on.onClearSelection).toHaveBeenCalled()
 
-    rerender(<WorkoutSetPanel {...base} {...on} openSetIndex={-1} setIndex={0} set={{ weight: '80', reps: '6', done: true }} />)
+    rerender(<WorkoutSetPanel {...base} {...on} backTo={null} setIndex={0} set={{ weight: '80', reps: '6', done: true }} />)
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument()
   })
 

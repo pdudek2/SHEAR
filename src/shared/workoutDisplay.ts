@@ -25,7 +25,7 @@ export function summarizeExercise(exercise: { sets: DisplaySet[] }, units: Weigh
   return { completed, total: exercise.sets.length, volume: formatCompactVolume(volumeKg, units),
     max: maxKg ? `${kgToDisplayWeight(maxKg, units)} ${units}` : '—' }
 }
-type FlowExercise = { group?: string; sets: Pick<DisplaySet, 'done'>[] }
+type FlowExercise = { group?: string; sets: { done: boolean; completedAt?: unknown }[] }
 
 // Every open set in the order the session takes them. A pair or circuit goes in rounds (A1 B1 A2 B2):
 // the member with the fewest logged sets goes next, so a member without a set in this round is skipped.
@@ -49,8 +49,21 @@ function upcomingSets(exercises: FlowExercise[]): number[] {
 }
 
 export function focusExerciseIndex(exercises: FlowExercise[]): number {
-  return upcomingSets(exercises)[0] ?? exercises.length - 1
+  // A pair or circuit with a logged set keeps the turn until its sets are done, as the session moves on after each set;
+  // of two such groups, the one logged last.
+  const started = (exercise: FlowExercise | undefined) => !!exercise?.group && exercise.sets.some((set) => set.done)
+    && exercises.some((other) => other.group === exercise.group && other.sets.some((set) => !set.done))
+  const latest = latestLogged(exercises)?.exerciseIndex ?? -1
+  const group = started(exercises[latest]) ? latest : exercises.findIndex(started)
+  return (group >= 0 ? nextGroupMember(exercises, group) : null) ?? upcomingSets(exercises)[0] ?? exercises.length - 1
 }
+// Where "Back to" goes from a logged set: in a pair or circuit the member whose turn it is, else this exercise's first open set.
+export function backTarget(exercises: FlowExercise[], exerciseIndex: number): { exerciseIndex: number; setIndex: number } | null {
+  const target = nextGroupMember(exercises, exerciseIndex) ?? exerciseIndex
+  const setIndex = exercises[target]?.sets.findIndex((set) => !set.done) ?? -1
+  return setIndex >= 0 ? { exerciseIndex: target, setIndex } : null
+}
+export const backLabel = (setIndex: number, letter: string | null) => letter ? `Back to ${setIndex + 1}${letter}` : `Back to set ${setIndex + 1}`
 // The member of this exercise's pair or circuit that takes the next set (fewest logged, then plan order), or null outside a group.
 export function nextGroupMember(exercises: FlowExercise[], exerciseIndex: number): number | null {
   const group = exercises[exerciseIndex]?.group

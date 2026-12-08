@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addPicksToDay, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
+import { addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
 import { importPlanText } from '../../src/shared/planImport'
 import { PlanEditorJournal, type PlanDraftSlots } from './planEditorJournal'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
@@ -335,6 +335,12 @@ test('Add to plan finds the day by id, trusts d<index> only on a clean draft, an
   const over = applyPlanAddition(full, hipThrust('push-id'), newId)
   assert.equal(over.rowId, null)
   assert.match(over.message ?? '', /20/)
+})
+
+test('Add to plan offers only plans the server confirmed, never a partial copy from the device', () => {
+  assert.equal(addToPlanChoices({ data: [addPlan()], fromCache: true }), null)
+  assert.equal(addToPlanChoices({ data: [], fromCache: true }), null)
+  assert.deepEqual(addToPlanChoices({ data: [], fromCache: false }), [])
 })
 
 test('Add to plan runs once on the draft as it is when it runs: a pending or busy save refuses it, and the params clear either way', () => {

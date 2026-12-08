@@ -8479,6 +8479,20 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   overflow-y: auto;
 }
 
+/* A preview longer than its room fades at an edge with more of it beyond, instead of cutting a name in half. */
+@supports (animation-timeline: scroll()) {
+  .session-cut > .train-fill {
+    animation: session-cut-more linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+@keyframes session-cut-more {
+  0% { mask-image: linear-gradient(#000 calc(100% - 2.5rem), transparent); }
+  1%, 99% { mask-image: linear-gradient(transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+  100% { mask-image: linear-gradient(transparent, #000 2.5rem); }
+}
+
 .session-cut-clock {
   display: flex;
   align-items: center;

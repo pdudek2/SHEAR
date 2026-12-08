@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 
 import {
   ActiveSessionController,
@@ -35,7 +35,17 @@ class MemorySlots implements JournalSlotStorage {
 }
 
 class ConflictError extends Error {}
-const wait = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms))
+// The controller's save timers run on a mocked clock, so a loaded machine cannot reorder them against these steps: each
+// millisecond first lets every pending promise settle, then fires what is due.
+mock.timers.enable({ apis: ['setTimeout'] })
+const settle = () => new Promise((resolve) => setImmediate(resolve))
+async function wait(ms = 10) {
+  for (let elapsed = 0; elapsed < ms; elapsed += 1) {
+    await settle()
+    mock.timers.tick(1)
+  }
+  await settle()
+}
 
 function session(uid: string, revision: string | null = `revision-${uid}`, label = 'Push') {
   return {

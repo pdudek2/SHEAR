@@ -20,7 +20,8 @@ interface WorkoutSetPanelProps {
   setIndex: number
   units: Units
   rest: ReactNode
-  openSetIndex: number
+  // "Back to …" from a logged set, or null when nothing is open.
+  backTo: string | null
   nextExercise: { index: number; name: string } | null
   finishing: boolean
   onAdjustSet: (exerciseIndex: number, setIndex: number, field: 'weight' | 'reps', delta: number) => void
@@ -47,7 +48,7 @@ export default function WorkoutSetPanel({
   setIndex,
   units,
   rest,
-  openSetIndex,
+  backTo,
   nextExercise,
   finishing,
   onAdjustSet,
@@ -110,7 +111,7 @@ export default function WorkoutSetPanel({
           </div>
           {set.done ? (
             <button type="button" className="workout-set-panel-action" data-quiet onClick={onClearSelection}>
-              {openSetIndex >= 0 ? `Back to set ${openSetIndex + 1}` : 'Done'}
+              {backTo ?? 'Done'}
             </button>
           ) : (
             <button

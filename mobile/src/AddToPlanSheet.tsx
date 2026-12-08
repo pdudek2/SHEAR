@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
-import { useNavigation, useRouter } from 'expo-router'
+import { useNavigation, useRouter, type Href } from 'expo-router'
 import { planDayId, planDayName } from '../../src/shared/planDay'
 import { exerciseSummary } from '../../src/shared/workoutDisplay'
 import { BottomSheet } from './BottomSheet'
-import { planEditorOnStack } from './navigation'
+import { addToPlanSteps } from './navigation'
+import { addToPlanChoices } from './planEditor'
 import { readTemplates } from './firebase'
 import type { WorkoutTemplate } from './workoutLaunch'
 import { colors } from './theme'
@@ -20,7 +21,7 @@ export function AddToPlanSheet({ uid, exercise, onClose }: { uid: string; exerci
 
   useEffect(() => {
     let live = true
-    readTemplates(uid).then((result) => { if (!live) return; if (result.fromCache && !result.data.length) setFailed(true); else setPlans(result.data) }, () => { if (live) setFailed(true) })
+    readTemplates(uid).then((result) => { if (!live) return; const confirmed = addToPlanChoices(result); if (confirmed) setPlans(confirmed); else setFailed(true) }, () => { if (live) setFailed(true) })
     return () => { live = false }
   }, [uid, attempt])
 
@@ -28,7 +29,10 @@ export function AddToPlanSheet({ uid, exercise, onClose }: { uid: string; exerci
     const open = (go: () => void) => {
       if (chosen.current) return
       chosen.current = true
-      close(() => { if (planEditorOnStack(navigation.getState()?.routes.map((route) => route.name) ?? [])) router.dismissTo('/dashboard'); go() })
+      close(() => {
+        for (const { kind, href } of addToPlanSteps(navigation.getState()?.routes.map((route) => route.name) ?? [], `/exercises/${exercise.source}/${encodeURIComponent(exercise.exerciseId)}`)) router[kind](href as Href)
+        go()
+      })
     }
     return <>
       {failed && <View accessibilityRole="alert" style={styles.feedback}><Text style={styles.copy}>Could not load your plans.</Text><Pressable accessibilityRole="button" onPress={() => { setFailed(false); setAttempt((value) => value + 1) }} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>}

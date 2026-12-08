@@ -1,3 +1,4 @@
+import { sessionBlocks } from '../../src/shared/compression'
 // Web's `.train-fill`: 64 px rows up to five exercises, 48 px from eight. `space` is what the screen leaves for the
 // `kept` rows, so a short screen takes them toward 48 px before the list has to scroll.
 export function trainRowHeight(rows: number, kept: number, space: number | null): number {
@@ -47,7 +48,25 @@ export function trainTarget<S>(launch: { saved?: boolean; status?: string; selec
 // rebuilt from the time picked at the retry.
 export const trainChoiceLocked = (launch: { saved?: boolean } | undefined, starting: boolean) => starting || launch?.saved === true
 
-// After a restart Train no longer knows the time a saved start was cut to: a version for another time is not shown.
+// A saved start as Try again launches it, whatever time Train shows: each day exercise with its saved sets, group and
+// first weight (kg), 0 sets and no weight when the save cut it. A repeated exercise matches its saved copies in order.
+export function savedStart(day: { exerciseId: string; exerciseSource: string }[], saved: { exerciseId: string; exerciseSource: string; group?: string; sets: { weight: string }[] }[]) {
+  const counts = day.map(() => 0)
+  const weights: (number | undefined)[] = day.map(() => undefined)
+  const groups: (string | undefined)[] = day.map(() => undefined)
+  const taken = new Set<number>()
+  for (const exercise of saved) {
+    const index = day.findIndex((row, at) => !taken.has(at) && row.exerciseId === exercise.exerciseId && row.exerciseSource === exercise.exerciseSource)
+    if (index < 0) continue
+    taken.add(index)
+    counts[index] = exercise.sets.length
+    if (exercise.sets[0]) weights[index] = Number(exercise.sets[0].weight) || 0
+    groups[index] = exercise.group
+  }
+  return { blocks: sessionBlocks(counts, groups), weights }
+}
+
+// After a restart Train no longer knows the time a saved start was cut to: its time control shows no other version.
 export const savedCutShown = (launch: { saved?: boolean; budgetMin?: number | null } | undefined, budgetMin: number | null) => (
   !launch?.saved || launch.budgetMin === undefined || launch.budgetMin === budgetMin
 )
