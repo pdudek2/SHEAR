@@ -292,7 +292,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
     {picking && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => setPicking(false)} createFor={uid} onSelect={() => undefined} onSelectMany={(picks) => {
       const result = addPicksToDay(day, picks, newId)
       // A change clears the message, so it is set after the change.
-      if (result.day) changeDay(() => result.day!)
+      if (result.day) { changeDay(() => result.day!); setAddedRowId(result.day.exercises[day.exercises.length]!.rowId) }
       setMessage(result.message)
       setPicking(false)
     }} />}
