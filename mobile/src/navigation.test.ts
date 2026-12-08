@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { navigationSection, savedWorkoutTabNavigation, tabNavigation } from './navigation'
+import { exerciseBack, headerNavigation, navigationSection, savedWorkoutTabNavigation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
 
 test('child routes retain their navigation section and unknown routes do not invent one', () => {
   for (const path of ['/dashboard', '/templates', '/templates/new', '/templates/abc/edit', '/exercises', '/exercises/global/squat', '/exercises/user/squat']) assert.equal(navigationSection(path), 'Train')
@@ -17,8 +17,33 @@ test('tabs swap each other and Train pops back, so Back never replays the tab hi
   assert.deepEqual(tabNavigation('/', 'Train'), { kind: 'replace', href: '/dashboard' })
   // A child screen keeps its place under the next tab, as before.
   assert.deepEqual(tabNavigation('/templates', 'Coach'), { kind: 'navigate', href: '/coach' })
+  assert.deepEqual(tabSteps('/templates', 'Coach'), [{ kind: 'navigate', href: '/coach' }])
 })
 test('from the screen after Finish a tab goes through Train, so Back never returns to the result', () => {
   assert.deepEqual(savedWorkoutTabNavigation('Train'), [{ kind: 'dismissTo', href: '/dashboard' }])
   assert.deepEqual(savedWorkoutTabNavigation('History'), [{ kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/history' }])
+})
+test('a tab, the header streak or Profile leave a plan editor through Train, so no editor stays under them', () => {
+  const train = { kind: 'dismissTo', href: '/dashboard' }
+  for (const path of ['/templates/abc/edit', '/templates/new']) {
+    assert.deepEqual(tabSteps(path, 'Progress'), [train, { kind: 'navigate', href: '/progress' }])
+    assert.deepEqual(tabSteps(path, 'Coach'), [train, { kind: 'navigate', href: '/coach' }])
+    assert.deepEqual(tabSteps(path, 'Train'), [train])
+    assert.deepEqual(headerNavigation(path, 'progress'), [train, { kind: 'navigate', href: '/progress' }])
+    assert.deepEqual(headerNavigation(path, 'profile'), [train, { kind: 'navigate', href: '/profile' }])
+  }
+  assert.deepEqual(headerNavigation('/templates', 'progress'), [{ kind: 'navigate', href: '/progress' }])
+  assert.deepEqual(headerNavigation('/exercises/global/squat', 'profile'), [{ kind: 'navigate', href: '/profile' }])
+})
+test('Plans and Exercises open over Today, so Back from them returns to Today', () => {
+  assert.deepEqual(trainSectionNavigation('/dashboard', 'Plans'), [{ kind: 'navigate', href: '/templates' }])
+  assert.deepEqual(trainSectionNavigation('/dashboard', 'Exercises'), [{ kind: 'navigate', href: '/exercises' }])
+  assert.deepEqual(trainSectionNavigation('/templates', 'Exercises'), [{ kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/exercises' }])
+  assert.deepEqual(trainSectionNavigation('/exercises', 'Plans'), [{ kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/templates' }])
+  assert.deepEqual(trainSectionNavigation('/exercises', 'Today'), [{ kind: 'dismissTo', href: '/dashboard' }])
+  assert.deepEqual(trainSectionNavigation('/', 'Today'), [{ kind: 'replace', href: '/dashboard' }])
+})
+test('the exercise page goes back where it came from, or to the library from a cold link', () => {
+  assert.deepEqual(exerciseBack(true), { kind: 'back' })
+  assert.deepEqual(exerciseBack(false), { kind: 'replace', href: '/exercises' })
 })

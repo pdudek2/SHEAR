@@ -7,9 +7,10 @@ export function navigationSection(path: string): 'Train' | 'History' | 'Progress
 
 const TAB_ROUTES = { Train: '/dashboard', History: '/history', Progress: '/progress', Coach: '/coach' } as const
 export type NavigationTab = keyof typeof TAB_ROUTES
+export type NavigationStep = { kind: 'dismissTo' | 'replace' | 'navigate'; href: string }
 
 // Tabs switch instead of stacking, so Android Back from any tab returns to Train and then leaves the app.
-export function tabNavigation(path: string, tab: NavigationTab): { kind: 'dismissTo' | 'replace' | 'navigate'; href: string } {
+export function tabNavigation(path: string, tab: NavigationTab): NavigationStep {
   const href = TAB_ROUTES[tab]
   // `/` can be the stack root after a cold start, where dismissTo has nothing to return to.
   if (tab === 'Train') return { kind: path === '/' ? 'replace' : 'dismissTo', href }
@@ -18,7 +19,32 @@ export function tabNavigation(path: string, tab: NavigationTab): { kind: 'dismis
 }
 
 // The screen after Finish belongs to Train: a tab first goes back to Train, so Back from it never returns to the result.
-export function savedWorkoutTabNavigation(tab: NavigationTab): { kind: 'dismissTo' | 'replace' | 'navigate'; href: string }[] {
+export function savedWorkoutTabNavigation(tab: NavigationTab): NavigationStep[] {
   const train = { kind: 'dismissTo' as const, href: TAB_ROUTES.Train }
   return tab === 'Train' ? [train] : [train, tabNavigation(TAB_ROUTES.Train, tab)]
+}
+
+const planEditor = (path: string) => path === '/templates/new' || /^\/templates\/[^/]+\/edit$/.test(path)
+
+// A plan editor is only ever the top of the stack: leaving it for another tab, Progress or Profile goes through Train,
+// so no screen that can open a plan (Add to plan, Coach's plans) ever sits above an editor.
+export function tabSteps(path: string, tab: NavigationTab): NavigationStep[] {
+  return planEditor(path) ? savedWorkoutTabNavigation(tab) : [tabNavigation(path, tab)]
+}
+export function headerNavigation(path: string, action: 'progress' | 'profile'): NavigationStep[] {
+  const step = { kind: 'navigate' as const, href: action === 'progress' ? '/progress' : '/profile' }
+  return planEditor(path) ? [{ kind: 'dismissTo', href: TAB_ROUTES.Train }, step] : [step]
+}
+
+// Plans and Exercises open over Today, so Back from either returns to Today, even from under an exercise page.
+export function trainSectionNavigation(path: string, section: 'Today' | 'Plans' | 'Exercises'): NavigationStep[] {
+  const train = tabNavigation(path, 'Train')
+  if (section === 'Today') return [train]
+  const step = { kind: 'navigate' as const, href: section === 'Plans' ? '/templates' : '/exercises' }
+  return path === TAB_ROUTES.Train ? [step] : [train, step]
+}
+
+// A cold link to an exercise has nothing under it; Back then goes to the library, not out of the app.
+export function exerciseBack(canGoBack: boolean): { kind: 'back' } | NavigationStep {
+  return canGoBack ? { kind: 'back' } : { kind: 'replace', href: '/exercises' }
 }
