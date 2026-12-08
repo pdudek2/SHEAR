@@ -130,7 +130,7 @@ export function ExerciseTrendChart({ sessions, units, width }: { sessions: Exerc
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.trendLatest}>{shown === null ? 'Latest' : `${points[shown]!.date} ·`} {format(values[shown ?? values.length - 1]!)}</Text>
         <Text style={styles.trendDelta}>{points.length > 1 && (delta ? `${delta > 0 ? '+' : '−'}${format(Math.abs(delta))} since ${points[0]!.date} · ` : `No change since ${points[0]!.date} · `)}max {format(Math.max(...values))}</Text>
       </View>
-      <StrengthChart key={key} values={values} labels={points.map((point) => point.date)} units={units} width={width} format={format} tickFormat={metric === 'reps' ? String : undefined}
+      <StrengthChart key={key} values={values} labels={points.map((point) => point.date)} units={units} width={width} format={format} tickFormat={(tick) => metric === 'weight' ? String(kgToDisplayWeight(tick, units)) : metric === 'volume' ? formatCompactVolume(tick, units).replace(` ${units}`, '') : String(tick)}
         summary={`${metric === 'weight' ? 'Weight' : metric === 'volume' ? 'Volume' : 'Reps'} over ${points.length} ${points.length === 1 ? 'session' : 'sessions'}, latest ${format(latest)}.`}
         onInspect={(index) => setInspected({ key, index })} />
     </>}
@@ -152,7 +152,7 @@ export function MuscleBars({ points }: { points: { muscle: string; sets: number 
 const styles = StyleSheet.create({
   chartRow: { flexDirection: 'row', alignItems: 'stretch' }, yLabels: { position: 'relative' }, axis: { color: muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 11 }, yTick: { position: 'absolute', right: 7, width: 45, textAlign: 'right' },
   xLabels: { position: 'absolute', height: 18 }, xTick: { position: 'absolute', width: 40, textAlign: 'center' }, inspection: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 12, marginTop: 10 },
-  trend: { gap: 12, paddingVertical: 16 }, trendControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }, trendSingle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15 },
+  trend: { gap: 12, paddingVertical: 16, borderTopWidth: 1, borderTopColor: colors.lineStrong }, trendControls: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 16, rowGap: 8 }, trendSingle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15 },
   ranges: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)' }, range: { minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 9 }, rangeActive: { backgroundColor: colors.choiceSelected }, rangeText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 }, rangeTextActive: { color: colors.text },
   trendEmpty: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20 }, trendHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 },
   trendLatest: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 17, fontVariant: ['tabular-nums'] }, trendDelta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, fontVariant: ['tabular-nums'] },
