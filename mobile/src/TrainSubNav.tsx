@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { usePathname, useRouter, type Href } from 'expo-router'
 import { trainSectionNavigation } from './navigation'
 import { colors } from './theme'
@@ -14,10 +14,10 @@ export function FlatTabs<T extends string>({ items, current, onPress, label }: {
 
 const SECTIONS = [['Today', 'Today'], ['Plans', 'Plans'], ['Exercises', 'Exercises']] as const
 
-export function TrainSubNav({ current }: { current: 'Today' | 'Plans' | 'Exercises' }) {
+export function TrainSubNav({ current, style }: { current: 'Today' | 'Plans' | 'Exercises'; style?: StyleProp<ViewStyle> }) {
   const router = useRouter()
   const pathname = usePathname()
-  return <View style={styles.subnav}><FlatTabs label="Train sections" items={SECTIONS} current={current} onPress={(section) => {
+  return <View style={[styles.subnav, style]}><FlatTabs label="Train sections" items={SECTIONS} current={current} onPress={(section) => {
     if (section !== current) for (const { kind, href } of trainSectionNavigation(pathname, section)) router[kind](href as Href)
   }} /></View>
 }

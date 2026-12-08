@@ -368,7 +368,7 @@ export default function DashboardScreen() {
     <StatusBar style="light" />
     <HistoryHeader />
     <ScrollView onLayout={measure('viewport')} contentContainerStyle={styles.content}>
-      {active.state.status !== 'ready' && <TrainSubNav current="Today" />}
+      {active.state.status !== 'ready' && <TrainSubNav current="Today" style={styles.subnav} />}
       {state.status === 'loading' && <View style={styles.notice}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading dashboard…</Text></View>}
       {state.status === 'error' && <View accessibilityRole="alert" style={styles.notice}>
         <Text style={styles.noticeTitle}>Could not load the dashboard</Text>
@@ -458,7 +458,7 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background }, content: { flexGrow: 1, paddingTop: 26.4, paddingHorizontal: 16, paddingBottom: CONTENT_BOTTOM },
+  subnav: { marginTop: -10.4 }, screen: { flex: 1, backgroundColor: colors.background }, content: { flexGrow: 1, paddingTop: 26.4, paddingHorizontal: 16, paddingBottom: CONTENT_BOTTOM },
   notice: { alignItems: 'flex-start', gap: 12, paddingVertical: 32 }, noticeTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 17 },
   muted: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 19 },
   retry: { minHeight: 44, justifyContent: 'center' }, actionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 },
