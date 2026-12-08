@@ -54,7 +54,7 @@ export function ConfirmDialog({ title, message, buttons, onRequestClose }: { tit
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16, backgroundColor: 'rgba(13, 11, 10, 0.6)' },
-  panel: { width: '100%', maxWidth: 384, padding: 20, overflow: 'hidden', borderRadius: 20, backgroundColor: colors.surfaceRaised, experimental_backgroundImage: `linear-gradient(180deg, ${colors.surfaceHigh}, ${colors.surfaceRaised})`, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)' },
+  panel: { width: '100%', maxWidth: 384, padding: 20, overflow: 'hidden', borderRadius: 20, backgroundColor: colors.surfaceRaised, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.08)' },
   seam: { position: 'absolute', top: 0, left: 20, right: 20, height: 2, backgroundColor: colors.seam },
   title: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, lineHeight: 25, letterSpacing: -0.2, marginBottom: 8 },
   copy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22 },

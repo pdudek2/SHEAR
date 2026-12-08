@@ -1419,7 +1419,7 @@ const styles = StyleSheet.create({
   loginLead: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, marginTop: 6 },
   loginSeam: { backgroundColor: colors.seam, height: 2.5, marginTop: 20 },
   // Same surface as the set panel under the thumb.
-  loginPanel: { borderTopLeftRadius: 22, borderTopRightRadius: 22, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)', experimental_backgroundImage: `linear-gradient(180deg, ${colors.surfaceHigh}, ${colors.surfaceRaised})`, flexGrow: 1, marginBottom: -24, marginHorizontal: -16, marginTop: 24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 20 },
+  loginPanel: { borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: colors.surfaceRaised, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)', flexGrow: 1, marginBottom: -24, marginHorizontal: -16, marginTop: 24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 20 },
   brandMark: {
     alignItems: 'center',
     backgroundColor: 'rgba(20, 17, 16, 0.68)',

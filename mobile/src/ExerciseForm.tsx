@@ -138,7 +138,7 @@ function Select<T extends string>({ label, value, options, getLabel, disabled, o
 const field = { borderRadius: 12, backgroundColor: 'rgba(0, 0, 0, 0.2)', boxShadow: 'inset 0 1px 0 rgba(0, 0, 0, 0.2)', minHeight: 48, paddingHorizontal: 14 } as const
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-start', backgroundColor: 'rgba(13, 11, 10, 0.6)' },
-  sheet: { maxHeight: '90%', borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: 'hidden', backgroundColor: colors.surfaceRaised, experimental_backgroundImage: `linear-gradient(180deg, ${colors.surfaceHigh}, ${colors.surfaceRaised})` },
+  sheet: { maxHeight: '90%', borderBottomLeftRadius: 24, borderBottomRightRadius: 24, overflow: 'hidden', backgroundColor: colors.surfaceRaised },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, paddingHorizontal: 20, paddingTop: 20 },
   close: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center', marginTop: -10, marginRight: -10 },
   title: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, lineHeight: 25, letterSpacing: -0.2 },
