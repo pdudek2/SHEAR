@@ -66,7 +66,10 @@ test.describe('History import', () => {
     await expect(page.getByRole('heading', { name: 'Upper' }).first()).toBeVisible()
 
     await page.goto('/exercises/global/squat')
-    await expect(page.locator('.exercise-detail-trend .exercise-detail-panel-head p')).toContainText('Latest 500 kg', { timeout: 15_000 })
+    const trend = page.locator('.exercise-trend')
+    await trend.getByRole('button', { name: 'Year' }).click({ timeout: 15_000 })
+    await trend.getByRole('group', { name: 'Chart measure' }).getByRole('button', { name: 'Volume' }).click()
+    await expect(trend.getByRole('heading', { name: 'Latest 500 kg' })).toBeVisible()
 
     // The export carries the imported sets, and the same file now meets the days already in SHEAR.
     await page.goto('/profile')
