@@ -2,6 +2,7 @@ import { rankByQuery, type Exercise } from '../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../../src/lib/exerciseLabels'
 import { parsePreviousSets } from './scopedRead'
 import { parseProgressRecord } from './progressData'
+import { progressExtras } from '../../src/shared/progress'
 import type { ExerciseSource } from './session'
 
 export { categories, equipmentOptions, muscleOptions, validateExerciseInput, sameExerciseInput } from '../../src/shared/exerciseInput'
@@ -72,7 +73,7 @@ export function parseExerciseSession(id: string, uid: string, exerciseId: string
   return { id, workoutId: data.workoutId, exerciseName: typeof data.exerciseName === 'string' ? data.exerciseName : '',
     startedAt: number('startedAt'), label: typeof data.label === 'string' && data.label.trim() ? data.label : null,
     totalSets: number('totalSets'), totalReps: number('totalReps'), totalVolume: number('totalVolume'),
-    bestSetWeight: number('bestSetWeight'), bestSetReps: number('bestSetReps'), sets }
+    bestSetWeight: number('bestSetWeight'), bestSetReps: progressExtras(data, exerciseId, source).bestSetReps ?? 0, sets }
 }
 export type ExerciseSession = ReturnType<typeof parseExerciseSession>
 export function parseExerciseRecord(id: string, uid: string, exerciseId: string, source: ExerciseSource, data: Data) {
