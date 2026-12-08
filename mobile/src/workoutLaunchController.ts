@@ -8,7 +8,7 @@ import {
 
 export class ReplacementRejectedError extends Error {}
 
-export type LaunchState = { replacing?: boolean; status: 'loading' | 'ready' | 'starting' | 'retry' | 'unavailable' | 'corrupt'; message?: string; selection?: WorkoutSelection }
+export type LaunchState = { replacing?: boolean; saved?: boolean; status: 'loading' | 'ready' | 'starting' | 'retry' | 'unavailable' | 'corrupt'; message?: string; selection?: WorkoutSelection }
 export type LaunchTarget = ({ kind: 'empty' } | { kind: 'template'; selection: WorkoutSelection; snapshot: WorkoutTemplate; launch?: TemplateLaunch }) & { replaces?: ReplacementIdentity }
 export interface LaunchPort {
   replace?(uid: string, attempt: LaunchAttempt): Promise<void>
@@ -39,7 +39,7 @@ export class WorkoutLaunchController {
   ) {}
 
   dispose() { this.disposed = true }
-  private emit(state: LaunchState) { if (!this.disposed) this.publish({ replacing: !!this.attempt?.replaces, ...state, ...(state.status !== 'ready' && this.selection ? { selection: this.selection } : {}) }) }
+  private emit(state: LaunchState) { if (!this.disposed) this.publish({ replacing: !!this.attempt?.replaces, saved: !!this.attempt, ...state, ...(state.status !== 'ready' && this.selection ? { selection: this.selection } : {}) }) }
 
   async load(): Promise<void> {
     if (this.busy || this.loaded) return
