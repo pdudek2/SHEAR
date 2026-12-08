@@ -108,9 +108,10 @@ test.describe('Train tasks on a phone', () => {
     })
     await expect(page.locator('.train-fill-row')).toHaveCount(3)
     expect(await fit()).toEqual({ row: 64, scroll: 0, hidden: 0 })
-    await page.setViewportSize({ width: 393, height: 640 })
+    // Heights include the 42 px of the Today · Plans · Exercises row above the plan.
+    await page.setViewportSize({ width: 393, height: 682 })
     expect(await fit()).toEqual({ row: 57, scroll: 0, hidden: 0 })
-    await page.setViewportSize({ width: 393, height: 560 })
+    await page.setViewportSize({ width: 393, height: 602 })
     expect(await fit()).toEqual({ row: 48, scroll: 1, hidden: 0 })
     await page.setViewportSize({ width: 393, height: 852 })
 
@@ -176,8 +177,10 @@ test.describe('Train tasks on a phone', () => {
     expect(cut).toBeGreaterThan(0)
     await expect(page.locator('button.train-fill-row[data-state="cut"]')).toHaveCount(0)
     await expect(page.locator('button.train-fill-row')).toHaveCount(8 - cut)
-    // The shortened day fits this screen exactly, so the page does not scroll.
+    // The shortened day fits a screen 42 px taller than this one, the height of the Today · Plans · Exercises row, without scrolling.
+    await page.setViewportSize({ width: 393, height: 894 })
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
+    await page.setViewportSize({ width: 393, height: 852 })
 
     await page.getByRole('button', { name: 'Start Legs' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })

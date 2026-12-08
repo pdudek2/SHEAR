@@ -8647,7 +8647,12 @@ button.train-fill-row:focus-visible {
   --train-week: 0rem;
   --train-bar: 0rem;
   --train-record: 0rem;
-  --train-room: calc(100dvh - var(--top-nav-height) - clamp(1rem, 2vw, 1.75rem) - var(--train-head) - var(--train-state) - var(--train-week) - var(--train-bar) - var(--train-record) - var(--train-under) - 1px);
+  --train-nav: 0rem;
+  --train-room: calc(100dvh - var(--top-nav-height) - clamp(1rem, 2vw, 1.75rem) - var(--train-nav) - var(--train-head) - var(--train-state) - var(--train-week) - var(--train-bar) - var(--train-record) - var(--train-under) - 1px);
+}
+
+.dashboard-page > .train-subnav + .train-hero {
+  --train-nav: 2.6rem;
 }
 
 .train-hero:has(.train-state) {
