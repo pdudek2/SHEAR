@@ -333,11 +333,14 @@ describe('Dashboard workout projection status', () => {
     expect(await screen.findByText('No plans yet')).toBeInTheDocument()
     expect(screen.getByText('Paste the plan from your notes, start from ours, or build your own.')).toBeInTheDocument()
     expect(screen.queryByText('0 of 3')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Plans' })).not.toBeInTheDocument()
+    const sections = screen.getByRole('navigation', { name: 'Train sections' })
+    expect(within(sections).getByRole('button', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getAllByRole('button', { name: 'Plans' })).toEqual([within(sections).getByRole('button', { name: 'Plans' })])
 
-    // An empty workout on the new account still leaves the way to Plans.
+    // A running workout hides the sections; an empty one on the new account still leaves the way to Plans.
     act(() => useWorkoutStore.setState({ active: { sessionId: 'first', startedAt: 1, exercises: [] } }))
-    expect(screen.getByRole('button', { name: 'Plans' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Train sections' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Plans' })).toHaveClass('train-plan-line')
   })
 
   it('uses the same compact goal summary when a returning user has an empty week', async () => {

@@ -93,7 +93,8 @@ describe('TemplatesPage data states', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByText('You have no plans yet')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Exercises' })).toHaveAttribute('href', '/exercises')
+    expect(screen.getByRole('navigation', { name: 'Train sections' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Exercises' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Paste a plan' })).toHaveClass('planner-primary-action')
     expect(screen.getByRole('button', { name: 'Use the starter plan' })).toBeInTheDocument()
     expect(screen.getByText('Full body A/B · 2 days')).toBeInTheDocument()
@@ -113,7 +114,8 @@ describe('TemplatesPage data states', () => {
     render(<TemplatesPage />)
 
     expect(await screen.findByLabelText('Plan summary')).toHaveTextContent('1 plan')
-    expect(screen.getByRole('link', { name: 'Exercises' })).toHaveAttribute('href', '/exercises')
+    expect(screen.getByRole('navigation', { name: 'Train sections' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Exercises' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Plan summary')).not.toHaveTextContent('1 day')
   })
 

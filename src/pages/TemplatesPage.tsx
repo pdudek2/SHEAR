@@ -22,6 +22,7 @@ import { starterPlanInput } from '../shared/planImport'
 import { planToText } from '../shared/planText'
 import type { WeightUnits } from '../shared/weightUnits'
 import { useProfileStore } from '../store/profileStore'
+import { TrainSubNav } from '../components/TrainSubNav'
 
 const STARTER = starterPlanInput()
 
@@ -171,6 +172,7 @@ export default function TemplatesPage() {
   return (
     <>
       <div className="workbench-page plans-page">
+        <TrainSubNav current="/templates" />
         <section className="planner-header plans-header">
         <div className="plans-header-title">
           <h1>Plans</h1>
@@ -204,10 +206,6 @@ export default function TemplatesPage() {
           </motion.button>
         </div>
         </section>
-
-        <div className="plans-links">
-          <Link to="/exercises">Exercises<ChevronRight size={16} aria-hidden="true" /></Link>
-        </div>
 
         <AnimatePresence mode="popLayout">
         {error ? (

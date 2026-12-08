@@ -3269,6 +3269,40 @@ button.progress-exercise-row:hover .progress-exercise-name {
   color: var(--muted-soft);
 }
 
+.flat-tabs {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.flat-tabs button {
+  min-height: 2.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.flat-tabs button[aria-current='page'],
+.flat-tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--text-strong);
+  color: var(--text-strong);
+}
+
+.flat-tabs button:hover {
+  color: var(--text-strong);
+}
+
+.train-subnav {
+  margin-bottom: 0.25rem;
+}
+
+.dashboard-page > .train-subnav {
+  margin-top: -0.4rem;
+}
+
 .progress-strength-panel {
   scroll-margin-block: 5.5rem 10rem;
 }
