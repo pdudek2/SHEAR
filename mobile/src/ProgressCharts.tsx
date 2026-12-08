@@ -12,7 +12,7 @@ import { colors } from './theme'
 const muted = colors.muted
 const accent = colors.accent
 
-function Chart({ values, labels, units, width, kind, summary, onInspect, average = null, format, tickFormat }: { values: number[]; labels: string[]; units: WeightUnits; width: number; kind: 'volume' | 'weight'; summary: string; onInspect?: (index: number) => void; average?: number | null; format?: (value: number) => string; tickFormat?: (value: number) => string }) {
+function Chart({ values, labels, units, width, kind, summary, onInspect, average = null, format, tickFormat, whole = false }: { values: number[]; labels: string[]; units: WeightUnits; width: number; kind: 'volume' | 'weight'; summary: string; onInspect?: (index: number) => void; average?: number | null; format?: (value: number) => string; tickFormat?: (value: number) => string; whole?: boolean }) {
   const [selected, setSelected] = useState<number | null>(null)
   const show = format ?? ((value: number) => progressChartValue(value, units, kind))
   const bars = kind === 'volume'
@@ -22,7 +22,7 @@ function Chart({ values, labels, units, width, kind, summary, onInspect, average
   const svgHeight = width / (bars ? 2.6 : 1.75)
   const frameHeight = Math.max(bars ? 0 : 160, svgHeight)
   const plotHeight = svgHeight - top - 38 // Recharts: bottom 8, X axis 30.
-  const ticks = kind === 'weight' ? [...strengthChartScale(values).ticks].reverse() : progressChartTicks(values, 3)
+  const ticks = kind === 'weight' ? [...strengthChartScale(values, 3, whole).ticks].reverse() : progressChartTicks(values, 3)
   const upper = ticks[0]!
   const lower = ticks.at(-1)!
   const yAt = (value: number) => plotHeight * (1 - (value - lower) / (upper - lower))
@@ -93,8 +93,8 @@ export function WeeklyVolumeChart({ weeks, trainingWeeks, average, units, width 
   return <Chart values={weeks.map((week) => week.volume)} labels={weeks.map((week) => week.weekLabel)} average={average} units={units} width={width} kind="volume" summary={`Weekly volume, ${full.length} full ${full.length === 1 ? 'week' : 'weeks'}, ${trainingWeeks} with training. ${averageText} This week so far ${formatCompactVolume(weeks.at(-1)?.volume ?? 0, units)}.`} />
 }
 
-function StrengthChart({ values, labels, units, width, format, tickFormat, summary, onInspect }: { values: number[]; labels: string[]; units: WeightUnits; width: number; format: (value: number) => string; tickFormat?: (value: number) => string; summary: string; onInspect: (index: number) => void }) {
-  return <Chart values={values} labels={labels} units={units} width={width} kind="weight" format={format} tickFormat={tickFormat} onInspect={onInspect} summary={summary} />
+function StrengthChart({ values, labels, units, width, format, tickFormat, whole, summary, onInspect }: { values: number[]; labels: string[]; units: WeightUnits; width: number; format: (value: number) => string; tickFormat?: (value: number) => string; whole?: boolean; summary: string; onInspect: (index: number) => void }) {
+  return <Chart values={values} labels={labels} units={units} width={width} kind="weight" format={format} tickFormat={tickFormat} whole={whole} onInspect={onInspect} summary={summary} />
 }
 
 type Metric = 'weight' | 'volume' | 'reps'
@@ -130,7 +130,7 @@ export function ExerciseTrendChart({ sessions, units, width }: { sessions: Exerc
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.trendLatest}>{shown === null ? 'Latest' : `${points[shown]!.date} ·`} {format(values[shown ?? values.length - 1]!)}</Text>
         <Text style={styles.trendDelta}>{points.length > 1 && (delta ? `${delta > 0 ? '+' : '−'}${format(Math.abs(delta))} since ${points[0]!.date} · ` : `No change since ${points[0]!.date} · `)}max {format(Math.max(...values))}</Text>
       </View>
-      <StrengthChart key={key} values={values} labels={points.map((point) => point.date)} units={units} width={width} format={format} tickFormat={(tick) => metric === 'weight' ? String(kgToDisplayWeight(tick, units)) : metric === 'volume' ? formatCompactVolume(tick, units).replace(` ${units}`, '') : String(tick)}
+      <StrengthChart key={key} values={values} labels={points.map((point) => point.date)} units={units} width={width} format={format} tickFormat={(tick) => metric === 'weight' ? String(kgToDisplayWeight(tick, units)) : metric === 'volume' ? formatCompactVolume(tick, units).replace(` ${units}`, '') : String(tick)} whole={metric === 'reps'}
         summary={`${metric === 'weight' ? 'Weight' : metric === 'volume' ? 'Volume' : 'Reps'} over ${points.length} ${points.length === 1 ? 'session' : 'sessions'}, latest ${format(latest)}.`}
         onInspect={(index) => setInspected({ key, index })} />
     </>}
