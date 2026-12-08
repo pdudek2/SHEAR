@@ -70,6 +70,7 @@ test('a saved start is the day Train shows, never a fallback to another one', ()
   assert.equal(trainTarget({ saved: true, selection: 'pull' }, listed, planned), 'pull')
   // Started from Plans while Train's list is stale offline: no day rather than the planned one.
   assert.equal(trainTarget({ saved: true, selection: 'gone' }, listed, planned), null)
-  // A saved empty workout names no day; Change workout waits for it instead.
-  assert.equal(trainTarget({ saved: true }, listed, planned), 'push')
+  // A saved empty workout that failed shows no day: Try again starts it empty. While it starts, the day stays.
+  assert.equal(trainTarget({ saved: true, status: 'retry' }, listed, planned), null)
+  assert.equal(trainTarget({ saved: true, status: 'starting' }, listed, planned), 'push')
 })

@@ -35,8 +35,10 @@ export function trainDock(active: string, closure: string | undefined, launch: s
   return active === 'cache-miss' && (launch === 'retry' || launch === 'corrupt' || launch === 'starting') ? 'failed-start' : null
 }
 
-// A saved start is the day Try again starts: Train shows it, or no day when its plan is not in the list; never another one.
-export function trainTarget<S>(launch: { saved?: boolean; selection?: S } | undefined, listed: (selection: S) => boolean, planned: () => S | null): S | null {
-  if (!launch?.saved || !launch.selection) return planned()
+// A saved start is the day Try again starts: Train shows it, or no day when its plan is not in the list or it is an
+// empty workout; never another one. An empty start in flight keeps the day on screen through the hand-over.
+export function trainTarget<S>(launch: { saved?: boolean; status?: string; selection?: S } | undefined, listed: (selection: S) => boolean, planned: () => S | null): S | null {
+  if (!launch?.saved) return planned()
+  if (!launch.selection) return launch.status === 'starting' ? planned() : null
   return listed(launch.selection) ? launch.selection : null
 }
