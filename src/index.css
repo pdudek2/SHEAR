@@ -77,8 +77,6 @@ html {
 
 body {
   margin: 0;
-  background:
-    linear-gradient(180deg, var(--puls-black-deep) 0%, var(--bg) 42%, var(--puls-black-bottom) 100%);
   color: var(--text);
   font-family: var(--font-body);
   letter-spacing: 0;
