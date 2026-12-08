@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useNavigation, useRouter } from 'expo-router'
 import { planDayId, planDayName } from '../../src/shared/planDay'
 import { exerciseSummary } from '../../src/shared/workoutDisplay'
 import { BottomSheet } from './BottomSheet'
+import { planEditorOnStack } from './navigation'
 import { readTemplates } from './firebase'
 import type { WorkoutTemplate } from './workoutLaunch'
 import { colors } from './theme'
 
 export function AddToPlanSheet({ uid, exercise, onClose }: { uid: string; exercise: { exerciseId: string; name: string; source: 'global' | 'user' }; onClose: () => void }) {
   const router = useRouter()
+  const navigation = useNavigation()
   const [plans, setPlans] = useState<WorkoutTemplate[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -23,7 +25,11 @@ export function AddToPlanSheet({ uid, exercise, onClose }: { uid: string; exerci
   }, [uid, attempt])
 
   return <BottomSheet title="Add to plan" onClose={onClose}>{(close) => {
-    const open = (go: () => void) => { if (chosen.current) return; chosen.current = true; close(go) }
+    const open = (go: () => void) => {
+      if (chosen.current) return
+      chosen.current = true
+      close(() => { if (planEditorOnStack(navigation.getState()?.routes.map((route) => route.name) ?? [])) router.dismissTo('/dashboard'); go() })
+    }
     return <>
       {failed && <View accessibilityRole="alert" style={styles.feedback}><Text style={styles.copy}>Could not load your plans.</Text><Pressable accessibilityRole="button" onPress={() => { setFailed(false); setAttempt((value) => value + 1) }} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View>}
       {!plans && !failed && <ActivityIndicator color={colors.accent} style={styles.loading} />}
