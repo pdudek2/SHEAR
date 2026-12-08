@@ -49,7 +49,10 @@ function upcomingSets(exercises: FlowExercise[]): number[] {
 }
 
 export function focusExerciseIndex(exercises: FlowExercise[]): number {
-  return upcomingSets(exercises)[0] ?? exercises.length - 1
+  // A pair or circuit with a logged set keeps the turn until its sets are done, as the session moves on after each set.
+  const started = exercises.findIndex((exercise) => exercise.group && exercise.sets.some((set) => set.done)
+    && exercises.some((other) => other.group === exercise.group && other.sets.some((set) => !set.done)))
+  return (started >= 0 ? nextGroupMember(exercises, started) : null) ?? upcomingSets(exercises)[0] ?? exercises.length - 1
 }
 // The member of this exercise's pair or circuit that takes the next set (fewest logged, then plan order), or null outside a group.
 export function nextGroupMember(exercises: FlowExercise[], exerciseIndex: number): number | null {

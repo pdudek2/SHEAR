@@ -56,7 +56,10 @@ describe('session flow', () => {
   it('keeps a pair together when an earlier exercise still has open sets', () => {
     // After a cut the pair was reached out of order: Squat still has two open sets.
     const afterA1 = [exercise(2, 4), exercise(1, 2, 'g1'), exercise(0, 2, 'g1')]
-    expect(focusExerciseIndex(afterA1)).toBe(0)
+    // Train and a reopened session point where the session went: B, then the pair's next round, then back to Squat.
+    expect(focusExerciseIndex(afterA1)).toBe(2)
+    expect(focusExerciseIndex([exercise(2, 4), exercise(1, 2, 'g1'), exercise(1, 2, 'g1')])).toBe(1)
+    expect(focusExerciseIndex([exercise(2, 4), exercise(2, 2, 'g1'), exercise(2, 2, 'g1')])).toBe(0)
     expect(nextGroupMember(afterA1, 1)).toBe(2)
     expect(nextGroupMember([exercise(2, 4), exercise(1, 2, 'g1'), exercise(1, 2, 'g1')], 2)).toBe(1)
     expect(nextGroupMember([exercise(0, 1), exercise(2, 2, 'g1'), exercise(2, 2, 'g1')], 1)).toBeNull()
