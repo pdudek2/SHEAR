@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Check, ChevronRight } from 'lucide-react'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
@@ -31,6 +31,8 @@ const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean }) {
+  // A row that becomes a link or stops being one is a new element; the layout id lets it still slide from where it was.
+  const list = useId()
   const row = (item: Row, letter?: string) => {
     const cells = (
       <>
@@ -43,11 +45,11 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
       </>
     )
     return item.onOpen ? (
-      <motion.button layout="position" transition={reflow} key={item.key} type="button" className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
+      <motion.button layout="position" layoutId={list + item.key} transition={reflow} key={item.key} type="button" className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
         {cells}
       </motion.button>
     ) : (
-      <motion.div layout="position" transition={reflow} key={item.key} className="train-fill-row" data-state={item.state}>
+      <motion.div layout="position" layoutId={list + item.key} transition={reflow} key={item.key} className="train-fill-row" data-state={item.state}>
         {cells}
       </motion.div>
     )
@@ -72,7 +74,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
         }),
         <AnimatePresence key="seam" initial={!!preview} mode="popLayout">
           {cut.length > 0 && (
-            // A different cut is a new line: the old one fades where it was, the new one draws once the rows have moved.
+            // A different cut is a new line, drawn once the rows have moved.
             <motion.i
               layout="position"
               key={cut.map((item) => item.key).join('|')}
