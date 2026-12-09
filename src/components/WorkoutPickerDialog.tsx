@@ -1,6 +1,9 @@
 import { useRef } from 'react'
+import { motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import { Check, X } from 'lucide-react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
+import { useMediaQuery } from '../hooks/useMediaQuery'
+import { EASE, FADE, RISE, SPRING } from '../shared/motion'
 import type { WorkoutTemplate } from '../lib/templateService'
 import { exerciseSummary } from '../shared/workoutDisplay'
 import { planDayName } from '../shared/planDay'
@@ -29,16 +32,36 @@ export default function WorkoutPickerDialog({
 }: WorkoutPickerDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const initialFocusRef = useRef<HTMLButtonElement>(null)
-  useDialogA11y({ containerRef: dialogRef, onClose: onCancel, initialFocusRef })
+  const present = useIsPresent()
+  useDialogA11y({ containerRef: dialogRef, onClose: onCancel, initialFocusRef, active: present })
+  // As a bottom sheet on a phone, centred from 640 px like its CSS.
+  const centred = useMediaQuery('(min-width: 640px)')
+  const reduced = useReducedMotion()
+  const hidden = centred ? { opacity: 0, y: RISE } : { y: '100%' }
+  const transition = reduced
+    ? { duration: 0 }
+    : centred ? { duration: FADE.in, ease: EASE.out } : { type: 'spring' as const, ...SPRING.sheet }
 
   return (
-    <div className="workout-picker-overlay" role="presentation">
-      <div
+    <motion.div
+      className="workout-picker-overlay"
+      role="presentation"
+      inert={!present || undefined}
+      initial={{ backgroundColor: 'rgba(13, 11, 10, 0)' }}
+      animate={{ backgroundColor: 'rgba(13, 11, 10, 0.6)' }}
+      exit={{ backgroundColor: 'rgba(13, 11, 10, 0)' }}
+      transition={{ duration: FADE.in, ease: EASE.out }}
+    >
+      <motion.div
         ref={dialogRef}
         className="workout-picker-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="workout-picker-title"
+        initial={hidden}
+        animate={{ opacity: 1, y: 0 }}
+        exit={hidden}
+        transition={transition}
       >
         <header className="workout-picker-head">
           <h2 id="workout-picker-title">Choose a workout</h2>
@@ -95,7 +118,7 @@ export default function WorkoutPickerDialog({
             </section>
           ))}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   )
 }

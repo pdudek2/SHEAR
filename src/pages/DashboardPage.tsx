@@ -817,8 +817,10 @@ export default function DashboardPage() {
               {isDesktop && <div className="train-side">{dock}</div>}
             </section>
 
+          <AnimatePresence>
           {timeSheetOpen && (
             <TrainTimeSheet
+              key="time-sheet"
               today={todayPlan}
               plannedSets={plannedSets}
               pick={choice.pick}
@@ -839,9 +841,12 @@ export default function DashboardPage() {
               onClose={() => setTimeOpen(false)}
             />
           )}
+          </AnimatePresence>
 
+          <AnimatePresence>
           {workoutPickerOpen && templatesState.status === 'success' && (
             <WorkoutPickerDialog
+              key="workout-picker"
               templates={templates}
               selected={selectionTarget}
               onChoose={chooseWorkout}
@@ -850,6 +855,7 @@ export default function DashboardPage() {
               onEmpty={openEmpty}
             />
           )}
+          </AnimatePresence>
 
           <AnimatePresence>
             {pasting && <PastePlanSheet key="paste-plan" returnTo="/dashboard" onClose={() => setPasting(false)} />}

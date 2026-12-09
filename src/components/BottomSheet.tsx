@@ -4,7 +4,7 @@ import { motion, useDragControls, useIsPresent, useReducedMotion } from 'framer-
 import { X } from 'lucide-react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import { useMediaQuery } from '../hooks/useMediaQuery'
-import { SHEET_DRAG_ELASTIC, SHEET_SPRING, shouldDismissSheet } from '../shared/sheetMotion'
+import { EASE, FADE, RISE, SHEET_DRAG_ELASTIC, SPRING, shouldDismissSheet } from '../shared/motion'
 
 interface BottomSheetProps {
   title: string
@@ -20,11 +20,11 @@ export default function BottomSheet({ title, description, onClose, tall = false,
   const titleId = useId()
   const drag = useDragControls()
   const centred = useMediaQuery('(min-width: 1024px)')
-  const hidden = centred ? { opacity: 0, y: 12 } : { y: '100%' }
+  const hidden = centred ? { opacity: 0, y: RISE } : { y: '100%' }
   const reduced = useReducedMotion()
   const transition = reduced
     ? { duration: 0 }
-    : centred ? { duration: 0.18, ease: 'easeOut' as const } : { type: 'spring' as const, ...SHEET_SPRING }
+    : centred ? { duration: FADE.in, ease: EASE.out } : { type: 'spring' as const, ...SPRING.sheet }
 
   const present = useIsPresent()
 
@@ -37,7 +37,7 @@ export default function BottomSheet({ title, description, onClose, tall = false,
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.2 }}
+        transition={{ duration: FADE.in, ease: EASE.out }}
         onClick={onClose}
       />
       <motion.div
