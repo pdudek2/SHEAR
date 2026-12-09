@@ -242,17 +242,25 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   padding: clamp(1rem, 2vw, 1.75rem) var(--page-gutter) calc(var(--plate) + 2rem);
 }
 
-/* A new route's content rises in under still bars. `top`, not a transform, so docks and Train's sections that are fixed inside a page stay put. */
+/* A new route's content rises in under still bars. `top`, not a transform, so docks and Train's sections that are fixed inside a page stay put; from 1024 px those sections sit in the page, so it only fades. */
 .route-content {
   position: relative;
 }
 
-.route-content[data-entering] {
-  animation: route-rise var(--dur-base) var(--ease-out) both;
+@media (min-width: 1024px) {
+  .route-content {
+    --rise: 0px;
+  }
 }
 
-.route-content[data-entering] > * > :not(.train-subnav) {
-  animation: route-fade var(--dur-base) var(--ease-out) both;
+@media (prefers-reduced-motion: no-preference) {
+  .route-content[data-entering] {
+    animation: route-rise var(--dur-base) var(--ease-out) both;
+  }
+
+  .route-content[data-entering] > :not(.train-subnav) > :not(.train-subnav) {
+    animation: route-fade var(--dur-base) var(--ease-out) both;
+  }
 }
 
 @keyframes route-rise {
@@ -261,13 +269,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 
 @keyframes route-fade {
   from { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .route-content[data-entering],
-  .route-content[data-entering] > * > * {
-    animation: none;
-  }
 }
 
 .page-shell:focus {
