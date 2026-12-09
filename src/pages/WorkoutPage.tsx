@@ -30,6 +30,8 @@ import { useDayHistory } from '../hooks/useDayHistory'
 import { planDayIndex, planDayName } from '../shared/planDay'
 import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
+import RollingNumber from '../components/RollingNumber'
+import { SPRING } from '../shared/motion'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
 import { readProgressionSessions } from '../lib/overloadService'
@@ -1119,7 +1121,7 @@ export default function WorkoutPage() {
         <strong>{activeLabel}</strong>
         <small className="tabular-nums">
           <ElapsedSessionTimer startedAt={active.startedAt} minutes />
-          {totalSets > 0 && ` · ${completedSets} of ${totalSets} ${pluralize(totalSets, 'set', 'sets')}`}
+          {totalSets > 0 && <> · <RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}
         </small>
       </span>
       {planDayAt >= 0 && (
@@ -1280,7 +1282,9 @@ export default function WorkoutPage() {
         {sessionHeader}
         {active.exercises.length > 0 && (
           <>
-            <div className="workout-progress" aria-hidden="true"><i style={{ width: `${totalSets ? completedSets / totalSets * 100 : 0}%` }} /></div>
+            <div className="workout-progress" aria-hidden="true">
+              <motion.i style={{ originX: 0 }} initial={false} animate={{ scaleX: totalSets ? completedSets / totalSets : 0 }} transition={{ type: 'spring', ...SPRING.layout }} />
+            </div>
             <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />
           </>
         )}

@@ -252,14 +252,9 @@ export default function ExercisesPage() {
       <div className="workbench-page">
         <TrainSubNav current="/exercises" />
         <section className="exercise-library-header">
-        <motion.div
-          className="exercise-library-header-copy"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-        >
+        <div className="exercise-library-header-copy">
           <h1>Exercises</h1>
-        </motion.div>
+        </div>
 
         <div className="exercise-command-panel">
           <div className="exercise-search-box">

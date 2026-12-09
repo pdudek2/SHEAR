@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import { AlertCircle, ChevronRight } from 'lucide-react'
 import {
   CartesianGrid, Cell,
@@ -280,12 +279,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         <>
         {hasUsableData && (
         <section className="progress-board">
-          <motion.div
-            className="progress-board-head"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-          >
+          <div className="progress-board-head">
             <div>
               <h1>Progress</h1>
               {!hasSessionSnapshot && (
@@ -306,7 +300,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
                 </button>
               ))}
             </div>
-          </motion.div>
+          </div>
 
         </section>
         )}

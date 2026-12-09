@@ -53,6 +53,11 @@
   --radius-lg: 0.5rem;
   --radius-xl: 0.875rem;
   --radius-pill: 999px;
+  /* Mirrors src/shared/motion.ts. */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --rise: 8px;
   --font-display: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-body: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: var(--font-body);
@@ -235,6 +240,36 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   overflow-x: hidden;
   scroll-padding-bottom: calc(var(--plate) + 6rem);
   padding: clamp(1rem, 2vw, 1.75rem) var(--page-gutter) calc(var(--plate) + 2rem);
+}
+
+/* A new route's content rises in under still bars. `top`, not a transform, so docks and Train's sections that are fixed inside a page stay put; from 1024 px those sections sit in the page, so it only fades. */
+.route-content {
+  position: relative;
+}
+
+@media (min-width: 1024px) {
+  .route-content {
+    --rise: 0px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .route-content[data-entering] {
+    animation: route-rise var(--dur-base) var(--ease-out) both;
+  }
+
+  .route-content[data-entering] > :not(.train-subnav) > :not(.train-subnav) {
+    animation: route-fade var(--dur-base) var(--ease-out) both;
+  }
+}
+
+@keyframes route-rise {
+  from { top: var(--rise); }
+  to { top: 0; }
+}
+
+@keyframes route-fade {
+  from { opacity: 0; }
 }
 
 .page-shell:focus {
@@ -10342,7 +10377,17 @@ button.train-fill-row:focus-visible {
   display: block;
   height: 100%;
   background: var(--seam);
-  transition: width 300ms ease;
+}
+
+.rolling-number {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.rolling-number > span {
+  display: inline-block;
 }
 
 .workout-back:focus-visible,

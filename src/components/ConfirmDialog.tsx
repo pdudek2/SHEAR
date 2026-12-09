@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useDialogA11y } from '../hooks/useDialogA11y'
+import { EASE, FADE, RISE, SPRING } from '../shared/motion'
 
 interface ConfirmDialogProps {
   title?: string
@@ -42,6 +43,7 @@ export default function ConfirmDialog({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
+        transition={{ duration: FADE.in, ease: EASE.out }}
         onClick={onCancel}
       >
         <div className="absolute inset-0" style={{ background: 'rgba(13, 11, 10, 0.6)' }} />
@@ -50,10 +52,10 @@ export default function ConfirmDialog({
           ref={dialogRef}
           className="confirm-dialog"
           data-danger={danger || undefined}
-          initial={{ y: 40, opacity: 0, scale: 0.96 }}
+          initial={{ y: RISE, opacity: 0, scale: 0.96 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 20, opacity: 0, scale: 0.96 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+          exit={{ y: RISE, opacity: 0, scale: 0.96 }}
+          transition={{ type: 'spring', ...SPRING.sheet, opacity: { duration: FADE.in, ease: EASE.out } }}
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"

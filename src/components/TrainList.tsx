@@ -1,7 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Check, ChevronRight } from 'lucide-react'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
+import { BEAT, EASE, FADE, SPRING } from '../shared/motion'
 import type { CutPlan } from '../shared/sessionCut'
 import type { weekMeasure } from '../shared/week'
 import { focusExerciseIndex, focusSetIndex, sessionBlocks, templateStartWeight } from '../shared/workoutDisplay'
@@ -25,12 +26,13 @@ interface Row {
 }
 interface Group { key: string; members: Row[] }
 
-const ease = [0.22, 1, 0.36, 1] as const
-const reflow = { layout: { type: 'spring', visualDuration: 0.4, bounce: 0, delay: 0.12 } } as const
+const reflow = { layout: { type: 'spring', ...SPRING.layout, delay: BEAT.reflow } } as const
 const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${kgStringToDisplayWeight(String(kg), units)} ${units}` : null)
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean }) {
+  // A row that becomes a link or stops being one is a new element; the layout id lets it still slide from where it was.
+  const list = useId()
   const row = (item: Row, letter?: string) => {
     const cells = (
       <>
@@ -43,11 +45,11 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
       </>
     )
     return item.onOpen ? (
-      <motion.button layout="position" transition={reflow} key={item.key} type="button" className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
+      <motion.button layout="position" layoutId={list + item.key} transition={reflow} key={item.key} type="button" className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
         {cells}
       </motion.button>
     ) : (
-      <motion.div layout="position" transition={reflow} key={item.key} className="train-fill-row" data-state={item.state}>
+      <motion.div layout="position" layoutId={list + item.key} transition={reflow} key={item.key} className="train-fill-row" data-state={item.state}>
         {cells}
       </motion.div>
     )
@@ -58,7 +60,8 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
   return (
     <MotionConfig reducedMotion="user">
       <div className="train-fill" data-quiet={quiet || undefined} data-preview={preview || undefined} style={counts}>
-        {kept.map((item) => {
+        {/* One keyed list, so a row crossing the red line is the same element and slides instead of remounting. */}
+        {[...kept.map((item) => {
           if (!('members' in item)) return row(item)
           // The session's marking of a pair or circuit: its kind and a letter per member.
           const kind = item.members.length === 2 ? 'Superset' : 'Circuit'
@@ -68,23 +71,24 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
               {item.members.map((member, position) => row(member, String.fromCharCode(65 + position)))}
             </div>
           )
-        })}
-        <AnimatePresence initial={false}>
+        }),
+        <AnimatePresence key="seam" initial={!!preview} mode="popLayout">
           {cut.length > 0 && (
+            // A different cut is a new line, drawn once the rows have moved.
             <motion.i
               layout="position"
-              key="seam"
+              key={cut.map((item) => item.key).join('|')}
               className="train-fill-seam"
               aria-hidden="true"
               style={{ originX: 0 }}
               initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1, transition: { delay: 0.38, duration: 0.28, ease } }}
-              exit={{ opacity: 0, transition: { duration: 0.16, ease } }}
+              animate={{ scaleX: 1, transition: { type: 'spring', ...SPRING.layout, delay: BEAT.line } }}
+              exit={{ opacity: 0, transition: { duration: FADE.out, ease: EASE.out } }}
               transition={reflow}
             />
           )}
-        </AnimatePresence>
-        {cut.map((item) => row(item))}
+        </AnimatePresence>,
+        ...cut.map((item) => row(item))]}
       </div>
     </MotionConfig>
   )

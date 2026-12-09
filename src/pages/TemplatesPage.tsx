@@ -55,6 +55,8 @@ interface TemplateDeleteOperation {
 
 function TemplatesLoadingSkeleton() {
   return (
+    <>
+    <TrainSubNav current="/templates" />
     <PageSkeleton label="Loading plans..." className="workbench-page plans-page">
       <section className="planner-header plans-header">
         <div className="plans-header-title">
@@ -73,6 +75,7 @@ function TemplatesLoadingSkeleton() {
         </div>
       ))}
     </PageSkeleton>
+    </>
   )
 }
 
@@ -258,7 +261,7 @@ export default function TemplatesPage() {
           </motion.section>
         ) : (
           <div className="template-board planner-template-board">
-            {templates.map((template, index) => {
+            {templates.map((template) => {
               const expanded = expandedTemplateId === template.id
               const singleDay = template.days.length === 1
               // A one-day plan is its own card: its count stands under the name and Start beside the icons.
@@ -314,9 +317,6 @@ export default function TemplatesPage() {
                   className="template-card planner-template-row"
                   aria-busy={isTemplateLaunching || isTemplateDeleting ? 'true' : undefined}
                   aria-describedby={feedbackDescription}
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.04, duration: 0.2 }}
                 >
                   <div className="planner-template-main">
                     <div className="planner-template-title">

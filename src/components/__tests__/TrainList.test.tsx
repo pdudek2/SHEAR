@@ -59,9 +59,12 @@ describe('TodayList', () => {
     expect(screen.queryByRole('button')).toBeNull()
     view.rerender(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 10 })} best={null} units="kg" held />)
     expect(document.querySelectorAll('[data-state="cut"]')).toHaveLength(0)
+    const press = screen.getByText('Overhead Press').closest('.train-fill-row')
     view.rerender(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 10 })} best={null} units="kg" />)
     expect(rowTexts()).toEqual(['Bench Press2 × 6', 'Overhead Press3 × 8', 'Incline Bench Press3 × 10', 'Lateral Raise3 × 12', 'Tricep Pushdown3 × 12'])
     expect(document.querySelectorAll('[data-state="cut"]')).toHaveLength(4)
+    // A row crossing the line is the same element, so it can slide there.
+    expect(screen.getByText('Overhead Press').closest('.train-fill-row')).toBe(press)
   })
 })
 

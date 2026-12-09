@@ -5,6 +5,7 @@ import OverloadHint from '../OverloadHint'
 import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
 import type { SessionHint } from '../../shared/progression'
 import { usePreviousSessions } from './sessionHelpers'
+import { SPRING } from '../../shared/motion'
 import type { Units } from '../../lib/userProfile'
 
 import { exerciseMetrics, formatPreviousSet, lastColumnLabel, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
@@ -51,8 +52,8 @@ function SetTick({ draw }: { draw: boolean }) {
       strokeLinejoin="round"
       aria-hidden="true"
       initial={{ scale: 0.6, opacity: 0 }}
-      animate={{ scale: [0.6, 1.18, 1], opacity: 1 }}
-      transition={{ scale: { duration: 0.36, ease: [0.16, 1, 0.3, 1] }, opacity: { duration: 0.12 } }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={{ scale: { type: 'spring', ...SPRING.reward }, opacity: { duration: 0.12 } }}
     >
       <motion.path
         d="M20 6 9 17l-5-5"
@@ -107,8 +108,6 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
         onClick={() => onToggleSet(exerciseIndex, setIndex)}
         className="workout-set-toggle"
         whileTap={{ scale: 0.9 }}
-        animate={set.done ? { scale: [1, 1.08, 1] } : { scale: 1 }}
-        transition={{ duration: 0.25 }}
         aria-label={set.done
           ? `Unmark set ${setIndex + 1} for ${exercise.name}`
           : `Mark set ${setIndex + 1} for ${exercise.name}`}
