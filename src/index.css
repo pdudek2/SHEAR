@@ -10347,7 +10347,17 @@ button.train-fill-row:focus-visible {
   display: block;
   height: 100%;
   background: var(--seam);
-  transition: width 300ms ease;
+}
+
+.rolling-number {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.rolling-number > span {
+  display: inline-block;
 }
 
 .workout-back:focus-visible,
