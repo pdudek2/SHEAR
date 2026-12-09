@@ -265,6 +265,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 
 @keyframes route-rise {
   from { top: var(--rise); }
+  to { top: 0; }
 }
 
 @keyframes route-fade {
