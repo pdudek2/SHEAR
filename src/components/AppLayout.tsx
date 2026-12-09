@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import BottomNav from './BottomNav'
 import MobileInteractionProvider from './MobileInteractionProvider'
@@ -46,6 +46,8 @@ export default function AppLayout() {
   const section = sectionFromPath(location.pathname)
   const workoutFocusShell = isWorkoutFocusShell(location.pathname)
   const uid = useAuthStore((state) => state.user?.uid)
+  // The route whose content has finished coming in; the first one is already there.
+  const [settled, setSettled] = useState(location.pathname)
   usePassiveActiveSessionSync(uid, !workoutFocusShell && section !== 'dashboard')
 
   useEffect(() => {
@@ -69,7 +71,13 @@ export default function AppLayout() {
         <div className={section === 'dashboard' || section === 'progress' || workoutFocusShell ? 'page-container' : 'page-container page-container--column'}>
           <div className="min-w-0">
             <Suspense fallback={<PageFallback />}>
-              <Outlet />
+              <div
+                className="route-content"
+                data-entering={settled !== location.pathname || undefined}
+                onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSettled(location.pathname) }}
+              >
+                <Outlet />
+              </div>
             </Suspense>
           </div>
         </div>

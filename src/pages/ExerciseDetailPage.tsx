@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { estimatedOneRepMax } from '../shared/workoutDisplay'
-import { motion } from 'framer-motion'
 import { ChevronDown, ChevronLeft, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ExerciseTrendChart } from '../components/ExerciseTrendChart'
@@ -222,12 +221,7 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
   return (
     <div className="exercise-detail-page">
       <section className="hero-editorial">
-        <motion.div
-          className="flex flex-col gap-5"
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-        >
+        <div className="flex flex-col gap-5">
           {exerciseSource === 'user' && userCatalog.state.status === 'error' && (
             <ActionFeedback
               status="error"
@@ -276,7 +270,7 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
               Add to plan
             </button>
           )}
-        </motion.div>
+        </div>
       </section>
 
       <div className="space-y-5">
