@@ -4,8 +4,7 @@ import { ActivityIndicator, BackHandler, Keyboard, Linking, Platform, Pressable,
 import Constants from 'expo-constants'
 import * as Updates from 'expo-updates'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { SafeAreaView } from 'react-native-safe-area-context'
-import { StatusBar } from 'expo-status-bar'
+import { HeaderScreen } from '../src/HeaderScreen'
 import HistoryHeader from '../src/HistoryHeader'
 import BottomNavigation, { type NavigationExit } from '../src/BottomNavigation'
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
@@ -117,8 +116,7 @@ function Profile({ uid }: { uid: string }) {
   const input = current.input
   const locked = current.status !== 'ready' || current.busy || current.pending
   const submit = async () => { await controller.save(); if (controller.state.nameError && focused.current) { scroll.current?.scrollTo({ y: 0, animated: true }); name.current?.focus() } }
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" />
+  return <HeaderScreen>
     <HistoryHeader onRequestAction={(action, proceed) => { if (action !== 'profile') leave(proceed) }} />
     <KeyboardAwareScrollView ref={scroll} bottomOffset={16} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, { paddingBottom: 32 }]}>
         <View style={styles.head}>
@@ -151,7 +149,7 @@ function Profile({ uid }: { uid: string }) {
     {deleting && <BottomSheet title="Delete account" onClose={() => setDeleting(false)}>
       {(close) => <DeleteAccount uid={uid} working={active.state.status === 'ready'} close={close} onDeleted={() => router.replace('/')} />}
     </BottomSheet>}
-  </SafeAreaView>
+  </HeaderScreen>
 }
 
 // Password again, then the server deletes everything; the device forgets the account's journals and Coach key.
@@ -195,7 +193,7 @@ function DeleteAccount({ uid, working, close, onDeleted }: { uid: string; workin
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background }, page: { paddingHorizontal: 16, paddingTop: 16 },
+  page: { paddingHorizontal: 16, paddingTop: 16 },
   head: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingBottom: 4 }, headCopy: { flex: 1, minWidth: 0 }, title: pageTitle,
   avatar: { alignItems: 'center', backgroundColor: colors.choiceSelected, borderRadius: 24, height: 48, justifyContent: 'center', width: 48 },
   avatarText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18 },

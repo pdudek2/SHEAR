@@ -4,6 +4,7 @@ import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { ActivityIndicator, BackHandler, Image, Pressable, useWindowDimensions, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useRouter } from 'expo-router'
 import Svg, { Circle, Path } from 'react-native-svg'
@@ -98,8 +99,7 @@ export default function HistoryScreen() {
   )
 
   return (
-    <SafeAreaView edges={['top']} style={styles.screen}>
-      <StatusBar style="light" />
+    <HeaderScreen>
       <HistoryHeader expanded={expanded}>
         {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
           <View style={styles.searchWrap}>
@@ -205,7 +205,7 @@ export default function HistoryScreen() {
     {calendarOpen && <CalendarSheet workouts={workouts} onClose={() => setCalendarOpen(false)}
       onOpenWorkout={(workoutId) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId } })} />}
     <BottomNavigation />
-  </SafeAreaView>
+  </HeaderScreen>
   )
 }
 

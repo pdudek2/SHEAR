@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BackHandler, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { StatusBar } from 'expo-status-bar'
+import { HeaderScreen } from './HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { exercises, type Exercise } from '../../data/exercises'
 import { EXERCISE_CATEGORY_COLORS, EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel, ownExercisesNoMatchCopy } from '../../src/lib/exerciseLabels'
@@ -35,11 +35,11 @@ function useFocusedRead<T>(key: string, load: () => Promise<ReadResult<T>>, enab
 }
 
 function Frame({ children, section, library }: { children: ReactNode; section?: NavigationTab; library?: boolean }) {
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" /><HistoryHeader section={library ? 'Exercises' : undefined} />
+  return <HeaderScreen>
+    <HistoryHeader section={library ? 'Exercises' : undefined} />
     <View style={styles.body}>{children}</View>
     <BottomNavigation section={section} />
-  </SafeAreaView>
+  </HeaderScreen>
 }
 function Icon({ kind }: { kind: 'search' | 'edit' | 'right' | 'filters' }) {
   return <Svg accessibilityElementsHidden width={16} height={16} viewBox="0 0 24 24"><Path d={kind === 'search' ? 'm21 21-4.34-4.34M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z' : kind === 'edit' ? 'M4 20h4l11-11-4-4L4 16v4Zm9-13 4 4' : kind === 'filters' ? 'M4 6h16M4 12h16M4 18h16M8 3v6M16 9v6M10 15v6' : 'm9 18 6-6-6-6'} stroke={colors.muted} fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>

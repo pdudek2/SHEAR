@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 
 import { pluralize } from '../../src/lib/pluralize'
@@ -121,8 +122,7 @@ function ProgressContent({ uid }: { uid: string }) {
     scroll.current?.scrollTo({ y: position.current.target, animated: false })
     position.current.target = null
   }
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" />
+  return <HeaderScreen>
     <HistoryHeader hideBrand={detail}>
       {detail ? <Pressable accessibilityRole="button" onPress={back} style={styles.back}><Icon name="arrow-left" size={20} color={colors.text} /><Text style={styles.backText}>{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</Text></Pressable>
         : <View style={{ flex: 1, alignItems: 'center' }}>
@@ -160,7 +160,7 @@ function ProgressContent({ uid }: { uid: string }) {
       {empty && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts yet</Text><Pressable accessibilityRole="button" onPress={() => router.navigate('/dashboard')} style={styles.emptyAction}><Text style={styles.link}>Go to Today</Text></Pressable></View>}
     </ScrollView>
   <BottomNavigation />
-  </SafeAreaView>
+  </HeaderScreen>
 }
 
 // This week in Train's measure; a tile without a value is left out.

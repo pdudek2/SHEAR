@@ -6,8 +6,7 @@ import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { HeaderScreen } from '../src/HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
 import { readRecentWorkouts } from '../src/firebase'
@@ -120,7 +119,7 @@ function Coach({ uid }: { uid: string }) {
     </View>
     {state.keyLoading ? <Text style={s.description}>Loading key settings…</Text> : state.storageError ? <View><Text accessibilityRole="alert" style={s.error}>{state.storageError}</Text><Button onPress={() => void controller.load()}>Retry key loading</Button></View> : !configured && keyPanel}
   </>
-  return <SafeAreaView style={s.screen} edges={['top']}><StatusBar style="light" />
+  return <HeaderScreen>
     <HistoryHeader>
       <View style={s.headerActions}>
         <FlatTabs label="Coach mode" items={[['chat', 'Chat'], ['plan', 'Plan']]} current={tab}
@@ -177,13 +176,13 @@ function Coach({ uid }: { uid: string }) {
       {!configured && !settings && <Pressable accessibilityRole="button" onPress={() => close(openSettings)} style={({ pressed }) => [s.sheetRow, pressed && s.pressed]}><Text style={s.sheetRowText}>Use your own OpenRouter key</Text></Pressable>}
       <Pressable accessibilityRole="link" onPress={() => close(openPrivacy)} style={({ pressed }) => [s.sheetRow, pressed && s.pressed]}><Text style={s.sheetRowText}>Privacy policy</Text><Icon name="chevron-right" /></Pressable>
     </>}</BottomSheet>}
-  </SafeAreaView>
+  </HeaderScreen>
 }
 const s = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
   headerActions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: 10 },
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }, pressed: { opacity: 0.6 },
-  screen: { flex: 1, backgroundColor: colors.background }, grow: { flex: 1 },
+  grow: { flex: 1 },
   content: { padding: 16, paddingBottom: 24 },
   title: pageTitle,
   nextTitle: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, marginBottom: 4 },

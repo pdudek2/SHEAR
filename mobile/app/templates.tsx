@@ -2,6 +2,7 @@ import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Svg, { Path } from 'react-native-svg'
@@ -112,8 +113,7 @@ function Plans({ uid }: { uid: string }) {
     {launch.state.status !== 'corrupt' && <Pressable accessibilityRole="button" onPress={retryLaunch} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}
   </View>
 
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" />
+  return <HeaderScreen>
     <HistoryHeader section="Plans" />
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]}>
       <View style={styles.heading}><View><Text accessibilityRole="header" style={styles.title}>Plans</Text>{plans.length > 0 && <Text style={styles.count}>{plans.length} {pluralize(plans.length, 'plan', 'plans')}</Text>}</View><View style={styles.headerActions}><Pressable accessibilityRole="button" onPress={() => setPasting(true)} style={empty ? styles.pastePrimary : styles.newPlan}><LineIcon name="paste" size={15} color={empty ? colors.onPrimary : colors.text} /><Text style={empty ? styles.pastePrimaryText : styles.newPlanText}>Paste a plan</Text></Pressable><Pressable accessibilityRole="button" onPress={() => router.navigate('/templates/new')} style={styles.newPlan}><LineIcon name="plus" size={15} color={colors.text} /><Text style={styles.newPlanText}>New plan</Text></Pressable></View></View>
@@ -166,7 +166,7 @@ function Plans({ uid }: { uid: string }) {
   </BottomSheet>}
   {pasting && <PastePlanSheet uid={uid} onClose={() => setPasting(false)} />}
   <BottomNavigation />
-  </SafeAreaView>
+  </HeaderScreen>
 }
 
 function Icon({ kind, color }: { kind: 'up' | 'down' | 'edit'; color: string }) {

@@ -6,8 +6,8 @@ import { EXERCISE_CATEGORY_LABELS, EXERCISE_CATEGORY_COLORS, getEquipmentLabel }
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ActivityIndicator, BackHandler, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { StatusBar } from 'expo-status-bar'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { HeaderScreen } from './HeaderScreen'
 import { createSessionRevision, readExerciseMetadata } from './firebase'
 import { useActiveRuntime, useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
@@ -96,8 +96,8 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
     change(d => ({ ...d, exercises: d.exercises.map(ex => ex.rowId === rowId ? edit(ex) : ex) }))
   }
   const locked = state.busy || !!draft?.pending
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" /><HistoryHeader onRequestAction={(_, go) => leave(go)} /><ActiveWorkoutReturnBar top onRequestExit={leave} />
+  return <HeaderScreen>
+    <HistoryHeader onRequestAction={(_, go) => leave(go)} /><ActiveWorkoutReturnBar top onRequestExit={leave} />
     <View style={styles.screen}>
       <KeyboardAwareScrollView bottomOffset={16} stickyHeaderIndices={[1]} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: 32 + insets.bottom }]}>
         <View>
@@ -151,7 +151,7 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
       ...(dialog.keep ? [{ text: 'Leave with draft', onPress: () => { const go = dialog.keep!; setDialog(null); go() } }] : []),
       { text: dialog.confirm, style: 'destructive', onPress: () => { const go = dialog.run; setDialog(null); go() } },
     ]} />}
-  </SafeAreaView>
+  </HeaderScreen>
 }
 function Action({ title, onPress, disabled, primary, outlined, grow, icon }: { title: string; onPress: () => void; disabled?: boolean; primary?: boolean; outlined?: boolean; grow?: boolean; icon?: 'chevron-left' }) {
   const button = <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress} style={[styles.action, outlined && styles.outline, primary && styles.primary, disabled && { opacity: .4 }]}>{icon && <Icon name={icon} />}<Text style={[styles.actionText, title === 'Delete' && { color: colors.warning }, primary && { color: colors.onPrimary }]}>{title}</Text></Pressable>

@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { HeaderScreen } from './HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import Svg, { Path } from 'react-native-svg'
 
@@ -273,8 +274,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
     && !(draft.resolvedId && !draft.pending) && !busy && !storageError
   const reviewing = !!draft.pastedText && !editingImport && !storageError && !reloadReady
   const showDock = !targetId || draft.dirty || !!draft.pending || !!error || reloadReady || busy
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" />
+  return <HeaderScreen>
     {reviewing ? <PlanReview draft={draft} day={day} onDay={item => change(current => ({ ...current, selectedDayId: item.rowId }), false)}
       onMatch={item => setResolving({ rowId: item.rowId, mode: 'choose' })} onEdit={() => setEditingImport(true)} onText={() => setShowText(true)}
       disabled={!canSubmit} busy={busy} error={error} onSave={() => void save()} /> : <>
@@ -313,7 +313,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       setMessage(result.message)
       setPicking(false)
     }} />}
-  </SafeAreaView>
+  </HeaderScreen>
 }
 
 function PlanIcon({ color }: { color: string }) {

@@ -4,6 +4,7 @@ import WorkoutDraftRecovery from '../../src/WorkoutDraftRecovery'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { HeaderScreen } from '../../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 
@@ -87,8 +88,7 @@ export default function SavedWorkoutScreen() {
   )
 
   return (
-    <SafeAreaView edges={['top']} style={styles.screen}>
-      <StatusBar style="light" />
+    <HeaderScreen>
       {!resultIsValid && <ActiveWorkoutReturnBar top />}
       <ScrollView contentContainerStyle={styles.content}>
         {!resultIsValid && <View style={styles.navRow}>
@@ -193,7 +193,7 @@ export default function SavedWorkoutScreen() {
           <Text style={styles.sheetRowQuiet}>Delete workout</Text><Icon name="trash" size={16} />
         </Pressable>}
       </BottomSheet>}
-    </SafeAreaView>
+    </HeaderScreen>
   )
 }
 

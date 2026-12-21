@@ -7,6 +7,7 @@ import { MAX_BUDGET, prepareTodayStart, proposalMode } from '../../src/shared/to
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { ProfileMissingError } from '../src/profile'
@@ -375,8 +376,7 @@ export default function DashboardScreen() {
 
   if (!user) return <SafeAreaView edges={['top']} style={styles.screen}><StatusBar style="light" /><Text style={styles.muted}>Restoring sign-in…</Text></SafeAreaView>
 
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" />
+  return <HeaderScreen>
     <HistoryHeader section="Today" />
     <ScrollView onLayout={measure('viewport')} contentContainerStyle={styles.content}>
       {state.status === 'loading' && <View style={styles.notice}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading dashboard…</Text></View>}
@@ -472,7 +472,7 @@ export default function DashboardScreen() {
       </View></View>
     </Modal>
   <BottomNavigation />
-  </SafeAreaView>
+  </HeaderScreen>
 }
 
 const styles = StyleSheet.create({
