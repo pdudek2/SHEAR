@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import Svg, { Polygon } from 'react-native-svg'
 import { getMuscleLabel } from '../../src/lib/exerciseLabels'
 import { counted, muscleReport, type MuscleProps } from '../../src/shared/muscles'
 import { shortDate } from '../../src/shared/results'
@@ -8,7 +9,18 @@ import { Icon } from './icons'
 import { colors } from './theme'
 
 function Mark({ assist = false }: { assist?: boolean }) {
-  return <View style={[s.mark, assist && s.assist]} />
+  return <Svg width={16} height={9}><Polygon points="3,0 16,0 13,9 0,9" fill={assist ? colors.mutedSoft : colors.accent} /></Svg>
+}
+
+function SetBar({ primary, sets, max }: { primary: number; sets: number; max: number }) {
+  const cut = primary / max * 156
+  const end = sets / max * 156
+  return <View style={s.fill}>
+    <Svg width="100%" height={11} viewBox="0 0 160 11" preserveAspectRatio="none">
+      {primary > 0 && <Polygon points={`4,0 ${cut + 4},0 ${cut},11 0,11`} fill={colors.accent} />}
+      {sets > primary && <Polygon points={`${cut + 4},0 ${end + 4},0 ${end},11 ${cut},11`} fill={colors.mutedSoft} />}
+    </Svg>
+  </View>
 }
 
 export function MuscleResults({ summary, view, update, open, select, range, workout }: MuscleProps & { range: ReactNode }) {
@@ -73,10 +85,7 @@ export function MuscleResults({ summary, view, update, open, select, range, work
       <View style={[s.row, s.heading]}><Text style={[s.dim, s.fill]}>{average ? basis : week === current ? 'Week so far' : label}</Text><Text style={s.dim}>{unit}</Text></View>
       {rows.map(row => <Pressable accessibilityRole="button" key={row.muscle} style={[s.row, s.group]} onPress={() => select(row.muscle)}>
         <Text style={s.groupName}>{row.label}</Text>
-        <View style={[s.fill, s.track]}>
-          <View style={{ backgroundColor: colors.accent, width: `${row.primary / rows[0]!.sets * 100}%` }} />
-          <View style={[s.assist, { width: `${row.assisting / rows[0]!.sets * 100}%` }]} />
-        </View>
+        <SetBar primary={row.primary} sets={row.sets} max={rows[0]!.sets} />
         <Text style={[s.strong, s.number]}>{counted(row.sets)}</Text><Icon name="chevron-right" size={16} />
       </Pressable>)}
       {!rows.length && <Text style={s.dim}>No data</Text>}
@@ -109,7 +118,6 @@ const s = StyleSheet.create({
   title: { fontSize: 34, color: colors.text, fontFamily: 'InstrumentSans_700Bold', letterSpacing: -1.7 },
   unit: { fontFamily: 'InstrumentSans_500Medium', fontSize: 19, letterSpacing: -0.5, color: colors.secondary },
   clear: { minHeight: 44, gap: 3 },
-  mark: { width: 14, height: 9, backgroundColor: colors.accent, transform: [{ skewX: '-18deg' }] },
   assist: { backgroundColor: colors.mutedSoft },
   dim: { fontFamily: regular, fontSize: 15, color: colors.secondary, flexShrink: 1 },
   caption: { fontFamily: regular, color: colors.muted, fontSize: 14, flexShrink: 1 },
@@ -120,7 +128,7 @@ const s = StyleSheet.create({
   heading: { marginTop: 10, borderTopColor: colors.lineStrong, borderTopWidth: 1, paddingTop: 16, paddingRight: 20, paddingBottom: 6 },
   strong: { fontSize: 19, color: colors.text, fontFamily: semi, letterSpacing: -0.6 },
   group: { minHeight: 48, gap: 4 }, groupName: { width: '28%', color: colors.text, fontSize: 17, fontFamily: 'InstrumentSans_500Medium', letterSpacing: -0.4 },
-  track: { height: 11, flexDirection: 'row', transform: [{ skewX: '-18deg' }] }, number: { minWidth: 43, textAlign: 'right' },
+  number: { minWidth: 43, textAlign: 'right' },
   name: { fontFamily: semi, color: colors.text, fontSize: 17, letterSpacing: -0.5 },
   role: { marginTop: 4 }, source: { minHeight: 62, paddingVertical: 7 }, line: { borderTopWidth: 1, borderTopColor: colors.line },
   graph: { flexDirection: 'row', paddingTop: 19, paddingBottom: 10 },

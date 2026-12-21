@@ -5,7 +5,7 @@ import { pluralize } from '../../src/lib/pluralize'
 import { formatAverageBasis, formatCountChange, formatPercentChange, previousPeriodLabel, type AllExercisesSummary, type ExerciseSummaryRow } from '../../src/shared/progress'
 import { addLocalDays, formatWeekRange } from '../../src/shared/week'
 import { formatCompactVolume, formatShortVolume, kgToDisplayWeight, type WeightUnits } from '../../src/shared/weightUnits'
-import { barCeiling, changeCounts, type Change } from '../../src/shared/results'
+import { barCeiling, changeCounts, changeSegments, type Change } from '../../src/shared/results'
 import { BottomSheet } from './BottomSheet'
 import { colors } from './theme'
 import { Icon } from './icons'
@@ -62,7 +62,7 @@ export function ResultsOverview({ summary, units, days, week, exercises, open }:
     </Pressable>
     {summary.exercisesCompared ? <>
       <Text style={s.small}>First vs latest session · {days === 365 ? 'Year' : days + ' days'}</Text>
-      <View style={s.strip}>{groups.map(({ count, label }, i) => count > 0 && <View key={label} style={{ flex: count, backgroundColor: [colors.accent, colors.mutedSoft, colors.track][i], borderRadius: 2 }} />)}</View>
+      <View style={s.strip}>{changeSegments(groups).map(({ label, key, size }) => <View key={key} style={{ flex: size, backgroundColor: { Improved: colors.accent, Unchanged: colors.mutedSoft, Declined: colors.track }[label], borderRadius: 2 }} />)}</View>
       <View style={s.groups}>{groups.map(({ label, count }) => <Pressable accessibilityRole="button" key={label} disabled={!count} onPress={() => exercises(label)}>
         <Text style={s.count}>{count}</Text>
         <View style={s.group}><Text style={s.dim}>{label}</Text><Icon name="chevron-right" size={13} /></View>

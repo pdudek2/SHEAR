@@ -8,7 +8,7 @@ import { pluralize } from '../lib/pluralize'
 import { formatAverageBasis, formatCountChange, formatPercentChange, previousPeriodLabel, type AllExercisesSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { addLocalDays, formatWeekRange, type weekMeasure } from '../shared/week'
 import { formatCompactVolume, formatShortVolume, kgToDisplayWeight, type WeightUnits } from '../shared/weightUnits'
-import { barCeiling, changeCounts, type Change } from '../shared/results'
+import { barCeiling, changeCounts, changeSegments, type Change } from '../shared/results'
 
 export function ResultsOverview({ summary, units, days, week, goal, exercises, open }: {
   summary: AllExercisesSummary; units: WeightUnits; days: number; week: ReturnType<typeof weekMeasure> | null; goal: number
@@ -53,7 +53,7 @@ export function ResultsOverview({ summary, units, days, week, goal, exercises, o
     <button className="result-link best-link" onClick={() => exercises(null)}><b>Best sets</b>All {rows.length}<ChevronRight size={16} /></button>
     {count ? <>
       <small>First vs latest session · {days === 365 ? 'Year' : days + ' days'}</small>
-      <div className="change-strip" aria-hidden>{groups.map(({ count, label }) => count > 0 && <span key={label} data-change={label} style={{ flex: count }} />)}</div>
+      <div className="change-strip" aria-hidden>{changeSegments(groups).map(({ label, key, size }) => <span key={key} data-change={label} style={{ flex: size }} />)}</div>
       <div className="change-counts">{groups.map(({ label, count }) => <button key={label} disabled={!count} onClick={() => exercises(label)}>
         <b>{count}</b>{label} <ChevronRight size={14} />
       </button>)}</div>

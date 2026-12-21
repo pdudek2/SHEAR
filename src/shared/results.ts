@@ -52,6 +52,13 @@ export function changeCounts(rows: ExerciseSummaryRow[]) {
   return changes.map(label => ({ label, count: rows.filter(row => classify(row) === label).length }))
 }
 
+export function changeSegments(groups: ReturnType<typeof changeCounts>) {
+  // Beyond 30 exercises the gaps would crowd out the segments on narrow phones.
+  const individual = groups.reduce((sum, group) => sum + group.count, 0) <= 30
+  return groups.flatMap(({ label, count }) => Array.from({ length: individual ? count : Number(count > 0) },
+    (_, index) => ({ label, key: label + index, size: individual ? 1 : count })))
+}
+
 export function visibleLifts(rows: ExerciseSummaryRow[], view: ResultsView) {
   const filtered = rows.filter(row => (!view.filter || classify(row) === view.filter) && (!view.search.trim()
     || matchesLift({ ...row, name: row.exerciseName }, view.search)))
