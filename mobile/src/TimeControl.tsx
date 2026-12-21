@@ -1,30 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ExerciseMeta, NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
-import { planCut } from '../../src/shared/sessionCut'
-import { pluralize } from '../../src/lib/pluralize'
+import { todayScale, MAX_BUDGET } from '../../src/shared/todayScale'
+import { planCut, type CutPick } from '../../src/shared/sessionCut'
 import type { ActiveWorkout } from './session'
 import { Icon } from './icons'
 import { colors } from './theme'
 
 export const minutes = (sec: number) => Math.round(sec / 60)
-export const approx = (today: NextSessionRecommendation) => (today.calibration.source === 'none' ? '~' : '')
-// "9 of 16 sets" once today's version drops sets, the plan's count otherwise.
-export function setsLabel(today: NextSessionRecommendation, plannedSets: number) {
-  const kept = today.compression.sets.reduce((sum, sets) => sum + sets, 0)
-  return `${kept < plannedSets ? `${kept} of ${plannedSets}` : plannedSets} ${pluralize(plannedSets, 'set', 'sets')}`
-}
-
-// The one time control: the same row on Train and in the session.
-function TimeControl({ value, action, boxed, disabled, onOpen }: { value: ReactNode; action: string; boxed?: boolean; disabled?: boolean; onOpen: () => void }) {
-  return <View style={[styles.row, boxed && styles.boxed]}>
-    <Icon name="clock" size={16} />
-    <Text numberOfLines={1} style={styles.value}>{value}</Text>
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onOpen} style={({ pressed }) => [styles.action, (pressed || disabled) && styles.pressed]}>
-      <Text style={styles.actionText}>{action}</Text>
-    </Pressable>
-  </View>
-}
+const deadline = (now: number, min: number) => Math.ceil(now / 60000) * 60000 + min * 60000
+export const clockText = (at: number) => new Date(at).toTimeString().slice(0, 5)
 
 // Train's dock: the time alone as the control, left of Start; its action stays in the spoken name.
 function TimeChip({ label, action, disabled, onOpen }: { label: string; action: string; disabled?: boolean; onOpen: () => void }) {
@@ -34,21 +19,55 @@ function TimeChip({ label, action, disabled, onOpen }: { label: string; action: 
   </Pressable>
 }
 
-// What Start launches today. `budgetMin` is the time picked, null for the usual day; `passed` marks a finish time
-// already reached.
-export function TrainTimeControl({ today, budgetMin, passed, disabled, onOpen }: {
-  today: NextSessionRecommendation; budgetMin: number | null; passed: boolean; disabled: boolean; onOpen: () => void
+export function TrainTimeControl({ today, minimum, budgetMin, pick, now, passed, disabled, onOpen, onPick }: {
+  today: NextSessionRecommendation; minimum: number; budgetMin: number | null; pick: CutPick; now: number
+  passed: boolean; disabled: boolean; onOpen: () => void; onPick: (next: CutPick) => void
 }) {
-  const { compression } = today
-  const label = passed ? 'Time passed' : budgetMin !== null && !compression.fits
-    ? `${budgetMin} min`
-    : `${approx(today)}${minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min`
-  // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
-  return <TimeChip label={label} action={today.record ? 'Change' : 'Shorten'} disabled={disabled} onOpen={onOpen} />
+  const full = Math.ceil(today.compression.fullEstimateSec / 60)
+  const selected = budgetMin ?? full
+  const values = todayScale(minimum, full, selected)
+  const gesture = useRef({ x: 0, y: 0, left: 0, width: 0 })
+  const clock = pick?.kind === 'clock'
+  const estimate = minutes(today.compression.estimateSec)
+  const label = (min: number) => clock ? clockText(min === selected ? pick.at : deadline(now, min)) : String(min)
+  const blocked = (min: number) => disabled || (min > MAX_BUDGET && (clock || min !== full))
+  const select = (min: number, asClock = clock) => {
+    if (!blocked(min)) onPick(asClock ? { kind: 'clock', at: deadline(Date.now(), min) } : min >= full ? null : { kind: 'left', min })
+  }
+  const warning = passed || !today.compression.fits
+  return <>
+    <Pressable accessibilityRole="button" accessibilityLabel={clock ? 'Finish by, switch to duration' : 'Duration, switch to finish time'}
+      disabled={disabled || (!clock && selected > MAX_BUDGET)} onPress={() => select(selected, !clock)} style={styles.mode}>
+      <Text style={styles.caption}>{clock ? 'Finish by' : 'Duration'}</Text>
+      <Icon name="arrow-left-right" size={15} />
+      <Text style={[styles.caption, { marginLeft: 'auto' }, warning && { color: colors.warning }]}>
+        {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - selected) > 1 ? `~${estimate} min` : ''}
+      </Text>
+    </Pressable>
+    <View style={styles.scale} accessibilityRole="radiogroup" accessibilityLabel="Duration"
+      onLayout={e => { gesture.current.width = e.nativeEvent.layout.width }}
+      onStartShouldSetResponderCapture={({ nativeEvent: e }) => {
+        gesture.current.x = e.pageX
+        gesture.current.y = e.pageY
+        return false
+      }}
+      onMoveShouldSetResponderCapture={({ nativeEvent: e }) => !disabled && Math.abs(e.pageX - gesture.current.x) > Math.max(8, Math.abs(e.pageY - gesture.current.y))}
+      onResponderGrant={e => e.currentTarget.measureInWindow(x => { gesture.current.left = x })}
+      onResponderRelease={({ nativeEvent: e }) => {
+        const { left, width } = gesture.current
+        if (!disabled && width) select(values[Math.max(0, Math.min(values.length - 1, Math.floor((e.pageX - left) / width * values.length)))]!)
+      }}>
+      {values.map(min => <Pressable key={min} accessibilityRole="radio" accessibilityLabel={`${min === selected ? 'Edit' : 'Select'} ${clock ? 'finish time ' + label(min) : min + ' minutes'}`} accessibilityState={{ checked: min === selected }}
+        disabled={blocked(min)} onPress={() => min === selected ? onOpen() : select(min)} style={styles.point}>
+        <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.number, min === selected && styles.selected, clock && { fontSize: min === selected ? 25 : 16 }]}>{label(min)}{min === selected && !clock && <Text style={styles.unit}> min</Text>}</Text>
+        {min === selected && <View style={styles.mark} />}
+      </Pressable>)}
+    </View>
+  </>
 }
 
 // The row of a running workout: what is left, and the only way into Shorten. On Train's dock only the minutes, as a chip.
-export function SessionTimeLine({ session, userExercises, boxed, chip, onOpen }: { session: ActiveWorkout; userExercises?: ReadonlyMap<string, ExerciseMeta>; boxed?: boolean; chip?: boolean; onOpen: () => void }) {
+export function SessionTimeLine({ session, userExercises, chip, onOpen }: { session: ActiveWorkout; userExercises?: ReadonlyMap<string, ExerciseMeta>; chip?: boolean; onOpen: () => void }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 15_000)
@@ -58,19 +77,24 @@ export function SessionTimeLine({ session, userExercises, boxed, chip, onOpen }:
   const base = planCut(session, { leftMin: null, clock: false, straight: false }, now, userExercises)
   if (base.openBefore === 0) return null
   const cut = session.compression?.cut
-  const finishBy = new Date(now + base.result.fullEstimateSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  if (chip) return <TimeChip label={`~${minutes(base.result.fullEstimateSec)} min left`} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen} />
-  return <TimeControl boxed={boxed} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen}
-    value={<><Text style={styles.strong}>~{minutes(base.result.fullEstimateSec)} min</Text> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</>} />
+  const label = `~${minutes(base.result.fullEstimateSec)} min left`
+  if (chip) return <TimeChip label={label} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen} />
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}, Shorten`} style={styles.row} onPress={onOpen}>
+    <Text style={styles.caption}>{label}</Text>
+    <Icon name="adjust" size={18} />
+  </Pressable>
 }
 
 const styles = StyleSheet.create({
+  mode: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, marginTop: 24 },
+  caption: { color: colors.secondary, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
+  scale: { flexDirection: 'row', marginHorizontal: -5, minHeight: 62 },
+  point: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  number: { fontFamily: 'InstrumentSans_400Regular', fontSize: 20, color: colors.secondary },
+  selected: { fontFamily: 'InstrumentSans_700Bold', fontSize: 35, letterSpacing: -1, color: colors.accent },
+  unit: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, letterSpacing: 0 },
+  mark: { position: 'absolute', bottom: -1, height: 2, width: 47, backgroundColor: colors.seam },
   row: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 44 },
-  boxed: { minHeight: 48, marginTop: 4, marginBottom: 8, paddingHorizontal: 14, borderRadius: 12, backgroundColor: 'rgba(255, 255, 255, 0.035)' },
-  value: { flex: 1, color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, fontVariant: ['tabular-nums'] },
-  strong: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
-  action: { minHeight: 44, justifyContent: 'center', paddingLeft: 12 },
-  actionText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
   pressed: { opacity: 0.6 },
   chip: { alignItems: 'center', flexDirection: 'row', flexShrink: 0, gap: 6, height: 52, paddingHorizontal: 14, borderRadius: 10, backgroundColor: 'rgba(255, 255, 255, 0.07)', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.05)' },
   chipText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15, fontVariant: ['tabular-nums'] },

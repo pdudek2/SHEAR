@@ -7,6 +7,8 @@ import { colors } from './theme'
 
 // Lucide-style strokes for the places that used text glyphs (⌄ ⌃ × ✓ ‹ › ＋).
 const paths = {
+  calendar: 'M6 4h12a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM3 10h18M8 2v4m8-4v4',
+  adjust: 'M2 7h4m5 0h11M2 17h11m5 0h4M6 5h5v4H6zM13 15h5v4h-5z',
   'chevron-down': 'm6 9 6 6 6-6',
   'chevron-up': 'm18 15-6-6-6 6',
   'chevron-left': 'm15 18-6-6 6-6',
@@ -15,6 +17,7 @@ const paths = {
   clock: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2',
   check: 'M20 6 9 17l-5-5',
   plus: 'M12 5v14M5 12h14',
+  'arrow-right': 'M3 12h18m-8-8 8 8-8 8',
   'arrow-up': 'M12 19V5M5 12l7-7 7 7',
   'arrow-left-right': 'M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4',
   minus: 'M5 12h14',

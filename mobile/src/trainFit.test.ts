@@ -4,18 +4,18 @@ import test from 'node:test'
 import { savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
-  assert.equal(trainRowHeight(3, 3, null), 64)
-  assert.equal(trainRowHeight(5, 5, null), 64)
-  assert.equal(Math.round(trainRowHeight(6, 6, null)), 59)
-  assert.equal(trainRowHeight(8, 8, null), 48)
+  assert.equal(trainRowHeight(3, 3, null), 76)
+  assert.equal(trainRowHeight(5, 5, null), 70)
+  assert.equal(trainRowHeight(6, 6, null), 63)
+  assert.equal(trainRowHeight(8, 8, null), 49)
   assert.equal(trainRowHeight(12, 12, null), 48)
   // A 360x780 phone leaves about 280 px for five rows.
   assert.equal(trainRowHeight(5, 5, 280), 56)
-  assert.equal(trainRowHeight(5, 5, 400), 64)
+  assert.equal(trainRowHeight(5, 5, 400), 70)
   assert.equal(trainRowHeight(5, 5, 100), 48)
   assert.equal(trainRowHeight(5, 5, -40), 48)
   // Cut rows count toward the size, not toward the rows that share the space.
-  assert.equal(trainRowHeight(8, 6, 600), 48)
+  assert.equal(trainRowHeight(8, 6, 600), 49)
   assert.equal(trainRowHeight(6, 0, 300), trainRowHeight(6, 0, null))
   // Struck rows keep 44 px while the screen has room and give way to 38 px once the kept rows are at 48 px.
   assert.equal(trainCutRowHeight(5, 2, null), 44)

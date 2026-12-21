@@ -1,3 +1,4 @@
+import { FlatTabs } from '../src/TrainSubNav'
 import CoachPlanPanel from '../src/CoachPlanPanel'
 import BottomNavigation, { plateRow, usePlateHeight } from '../src/BottomNavigation'
 import { KeyboardLift } from '../src/KeyboardLift'
@@ -116,15 +117,17 @@ function Coach({ uid }: { uid: string }) {
   const top = <>
     <View style={s.heading}>
       <Text accessibilityRole="header" style={s.title}>Coach</Text>
-      <View style={s.headerActions}>
-        <View style={s.tabs}>{(['chat', 'plan'] as const).map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: tab === value }} onPress={() => { if (value === tab) return; controller.cancel(); setTab(value) }} style={[s.tab, tab === value && s.tabActive]}><Text style={[s.buttonText, tab === value && { color: colors.accentText }]}>{value === 'chat' ? 'Chat' : 'Plan'}</Text></Pressable>)}</View>
-        <Pressable accessibilityRole="button" accessibilityLabel="More Coach options" onPress={() => setMore(true)} style={({ pressed }) => [s.more, pressed && s.pressed]}><Icon name="more" size={20} /></Pressable>
-      </View>
     </View>
     {state.keyLoading ? <Text style={s.description}>Loading key settings…</Text> : state.storageError ? <View><Text accessibilityRole="alert" style={s.error}>{state.storageError}</Text><Button onPress={() => void controller.load()}>Retry key loading</Button></View> : !configured && keyPanel}
   </>
   return <SafeAreaView style={s.screen} edges={['top']}><StatusBar style="light" />
-    <HistoryHeader />
+    <HistoryHeader>
+      <View style={s.headerActions}>
+        <FlatTabs label="Coach mode" items={[['chat', 'Chat'], ['plan', 'Plan']]} current={tab}
+          onPress={value => { if (value !== tab) { controller.cancel(); setTab(value) } }} />
+        <Pressable accessibilityRole="button" accessibilityLabel="More Coach options" onPress={() => setMore(true)} style={({ pressed }) => [s.more, pressed && s.pressed]}><Icon name="more" size={20} /></Pressable>
+      </View>
+    </HistoryHeader>
     <View style={s.grow}>
       <View style={[s.grow, tab !== 'chat' && { display: 'none' }]}>
         {/* The offset keeps the key field above the composer too. */}
@@ -178,8 +181,7 @@ function Coach({ uid }: { uid: string }) {
 }
 const s = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  tabs: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)' }, tab: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 9 }, tabActive: { backgroundColor: colors.choiceSelected },
+  headerActions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: 10 },
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }, pressed: { opacity: 0.6 },
   screen: { flex: 1, backgroundColor: colors.background }, grow: { flex: 1 },
   content: { padding: 16, paddingBottom: 24 },

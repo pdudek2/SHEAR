@@ -1,6 +1,7 @@
+import galleryLight from '../../../src/assets/session/Gallery.webp'
 import WorkoutDraftRecovery from '../../src/WorkoutDraftRecovery'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
@@ -19,10 +20,11 @@ import HistoryHeader from '../../src/HistoryHeader'
 import { formatWorkoutDate, formatWorkoutDuration, hasRecordedDuration, workoutFocusLabel, workoutSetVolumeLabel } from '../../src/history'
 import { workoutTitle } from '../../../src/lib/workoutCopy'
 import { colors } from '../../src/theme'
-import { Icon } from '../../src/icons'
+import { BrandMark, Icon } from '../../src/icons'
 import { WorkoutSteps } from '../../src/WorkoutSteps'
 import { BottomSheet } from '../../src/BottomSheet'
-import BottomNavigation, { plateRow } from '../../src/BottomNavigation'
+import { SetProgress } from '../../src/SetProgress'
+import BottomNavigation from '../../src/BottomNavigation'
 import { pluralize } from '../../../src/lib/pluralize'
 
 export default function SavedWorkoutScreen() {
@@ -84,17 +86,17 @@ export default function SavedWorkoutScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.screen}>
       <StatusBar style="light" />
-      <HistoryHeader />
+      {!resultIsValid && <HistoryHeader />}
       {!resultIsValid && <ActiveWorkoutReturnBar top />}
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.navRow}>
+      <ScrollView contentContainerStyle={[styles.content, resultIsValid && styles.resultContent]}>
+        {!resultIsValid && <View style={styles.navRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={resultIsValid ? 'Back to Train' : `Back to ${from === 'train' ? 'Train' : 'History'}`} onPress={back} style={styles.backButton}>
             {resultIsValid ? <Svg accessibilityElementsHidden height={16} width={16} viewBox="0 0 24 24"><Path d="m12 19-7-7 7-7" fill="none" stroke={colors.muted} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} /><Path d="M19 12H5" fill="none" stroke={colors.muted} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} /></Svg> : <Icon name="chevron-left" size={16} />}<Text style={styles.backText}>{resultIsValid ? 'Back to Train' : from === 'train' ? 'Train' : 'History'}</Text>
           </Pressable>
-        </View>
+        </View>}
 
         <WorkoutDraftRecovery uid={user.uid} workoutId={workoutId} />
-        {resultIsValid && <View style={styles.resultLine}><Icon name="check" size={14} color={colors.muted} /><Text style={styles.resultTitle}>Workout saved</Text></View>}
+
 
         {validWorkoutId && workoutRead.state.status === 'loading' && <View style={styles.feedbackRow}><ActivityIndicator color={colors.accent} /><Text style={styles.statusText}>Loading workout…</Text></View>}
         {!validWorkoutId && <View style={styles.emptyState}><Text style={styles.statusText}>Workout not found.</Text></View>}
@@ -119,6 +121,24 @@ export default function SavedWorkoutScreen() {
         </View>}
 
         {workout && <>
+          {resultIsValid ? <>
+            <View style={styles.hero}>
+              <Image source={galleryLight} style={styles.room} resizeMode="cover" />
+              <View style={[StyleSheet.absoluteFill, styles.fade]} />
+              <View style={styles.byline}><BrandMark width={23} /><Text style={styles.date}>{new Date(workout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</Text></View>
+              <Text style={styles.complete}>Workout complete</Text>
+              <View style={styles.resultHeading}>
+                <Text accessibilityRole="header" style={styles.resultName}>{heroLabel}</Text>
+                {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
+              </View>
+            </View>
+            <View accessibilityLabel="Workout summary" style={styles.resultFacts}>
+              <ResultFact label={pluralize(totalSets, 'Set', 'Sets')} value={String(totalSets)} />
+              <ResultFact label={pluralize(totalReps, 'Rep', 'Reps')} value={String(totalReps)} />
+              <ResultFact label={`Volume · ${active.state.units}`} value={Math.round(kgToDisplayWeight(volume, active.state.units)).toLocaleString('en-US')} right />
+            </View>
+            <SetProgress exercises={workout.exercises} />
+          </> : <>
           <View style={styles.sessionHead}>
             <View style={styles.titleRow}>
               <Text accessibilityRole="header" style={styles.workoutName}>{heroLabel}</Text>
@@ -137,6 +157,7 @@ export default function SavedWorkoutScreen() {
             <SummaryFact label="Volume" value={formatCompactVolume(volume, active.state.units)} />
           </View>
 
+          </>}
           {!workout.materialized && <Text accessibilityLiveRegion="polite" style={styles.projectionStatus}>Stats are still syncing.</Text>}
 
           <View style={styles.exerciseList}>
@@ -145,14 +166,16 @@ export default function SavedWorkoutScreen() {
               const category = exerciseData?.category ? EXERCISE_CATEGORY_LABELS[exerciseData.category] ?? exerciseData.category : null
               const equipment = exerciseData?.equipment ? getEquipmentLabel(exerciseData.equipment) : null
               const open = openExercises.includes(index)
-              return <View key={`${exercise.exerciseSource}:${exercise.exerciseId ?? exercise.name}:${index}`} style={styles.exercisePanel}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${exercise.name}, ${exerciseSummaryLabel(exercise.sets, active.state.units)}`}
+              const summary = exerciseSummaryLabel(exercise.sets, active.state.units)
+              return <View key={`${exercise.exerciseSource}:${exercise.exerciseId ?? exercise.name}:${index}`} style={[styles.exercisePanel, resultIsValid && styles.resultExercise]}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${exercise.name}, ${summary}`}
                   onPress={() => setOpenExercises(open ? openExercises.filter((item) => item !== index) : [...openExercises, index])} style={styles.exerciseRow}>
                   <View style={styles.exerciseRowCopy}>
-                    <Text style={styles.exerciseName}>{exercise.name}</Text>
-                    {(category || equipment) && <Text style={styles.taxonomy}>{category}{category && equipment ? ' · ' : ''}{equipment}</Text>}
+                    <Text style={[styles.exerciseName, resultIsValid && styles.resultExerciseName]}>{exercise.name}</Text>
+                    {resultIsValid && <Text style={styles.taxonomy}>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}</Text>}
+                    {(!resultIsValid || open) && (category || equipment) && <Text style={styles.taxonomy}>{category}{category && equipment ? ' · ' : ''}{equipment}</Text>}
                   </View>
-                  <Text style={styles.exerciseTotals}>{exerciseSummaryLabel(exercise.sets, active.state.units)}</Text>
+                  <Text style={[styles.exerciseTotals, resultIsValid && styles.resultBest]}>{resultIsValid ? summary.split(' · ')[1] : summary}</Text>
                   <View style={open ? styles.chevronOpen : undefined}><Icon name="chevron-down" size={16} /></View>
                 </Pressable>
                 {open && <View accessibilityLabel={`Sets: ${exercise.name}`} style={styles.table}>
@@ -173,8 +196,9 @@ export default function SavedWorkoutScreen() {
             })}
           </View>
         </>}
+        {resultIsValid && workout && uid && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} />}
       </ScrollView>
-      {resultIsValid && <View style={[styles.doneDock, plateRow]}>
+      {resultIsValid && <View style={styles.doneDock}>
         <Pressable accessibilityRole="button" onPress={back} style={({ pressed }) => [styles.done, pressed && styles.donePressed]}><Text style={styles.doneText}>Done</Text></Pressable>
       </View>}
       {resultIsValid && <BottomNavigation savedWorkout />}
@@ -185,6 +209,13 @@ export default function SavedWorkoutScreen() {
       </BottomSheet>}
     </SafeAreaView>
   )
+}
+
+function ResultFact({ label, value, right }: { label: string; value: string; right?: boolean }) {
+  return <View style={{ maxWidth: '46%', alignItems: right ? 'flex-end' : 'flex-start', gap: 3 }}>
+    <Text style={styles.date}>{label}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit style={styles.number}>{value}</Text>
+  </View>
 }
 
 function SummaryFact({ label, value }: { label: string; value: string }) {
@@ -208,8 +239,23 @@ const styles = StyleSheet.create({
   backText: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 },
   resultLine: { alignItems: 'center', flexDirection: 'row', gap: 6, marginBottom: 4 },
   resultTitle: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 14 },
-  doneDock: { paddingHorizontal: 16, paddingVertical: 10 },
-  done: { alignItems: 'center', backgroundColor: colors.primaryStart, borderRadius: 15, justifyContent: 'center', minHeight: 50 },
+  resultContent: { paddingTop: 0, paddingHorizontal: 20 },
+  hero: { marginHorizontal: -20, minHeight: 224, paddingHorizontal: 20, backgroundColor: colors.surface },
+  room: { position: 'absolute', top: 64, width: '100%', height: 160, left: 0 },
+  fade: { experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}, transparent 40%, transparent 65%, ${colors.background})` },
+  byline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 64 },
+  date: { color: colors.secondary, fontSize: 15, fontFamily: 'InstrumentSans_400Regular' },
+  complete: { marginTop: 40, fontSize: 15, fontFamily: 'InstrumentSans_400Regular', color: colors.text },
+  resultHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 5 },
+  resultName: { flex: 1, color: colors.text, fontSize: 43, fontFamily: 'InstrumentSans_700Bold', letterSpacing: -2 },
+  duration: { color: colors.text, fontSize: 22, fontFamily: 'InstrumentSans_600SemiBold' },
+  resultFacts: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 16 },
+  number: { color: colors.text, fontSize: 27, fontFamily: 'InstrumentSans_700Bold', letterSpacing: -0.8 },
+  resultExercise: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingVertical: 6.5 },
+  resultExerciseName: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 17, letterSpacing: -0.4, marginBottom: 4 },
+  resultBest: { color: colors.accent, fontSize: 15 },
+  doneDock: { paddingHorizontal: 20, paddingVertical: 12 },
+  done: { alignItems: 'center', backgroundColor: colors.primaryStart, borderRadius: 11, justifyContent: 'center', minHeight: 54 },
   donePressed: { opacity: 0.8 },
   doneText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
   sessionHead: { paddingBottom: 12 },

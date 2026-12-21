@@ -1,5 +1,6 @@
+import { FlatTabs } from '../src/TrainSubNav'
 import BottomNavigation from '../src/BottomNavigation'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -36,6 +37,9 @@ function ProgressContent({ uid }: { uid: string }) {
   const active = useActiveRuntime()
   const units = active.state.units
   const { width } = useWindowDimensions()
+  const scroll = useRef<ScrollView>(null)
+  const offsets = useRef({ top: 0, Overview: 0, Muscles: 0, Exercises: 0 })
+  const [section, setSection] = useState<'Overview' | 'Exercises' | 'Muscles'>('Overview')
   const [rangeDays, setRangeDays] = useState(90)
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -89,21 +93,27 @@ function ProgressContent({ uid }: { uid: string }) {
 
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <StatusBar style="light" />
-    <HistoryHeader />
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 44 }]} keyboardShouldPersistTaps="handled">
+    <HistoryHeader>
+      {coverage && currentSessions.length > 0 && <View style={{ flex: 1, alignItems: 'center' }}>
+        <FlatTabs label="Progress sections" current={section === 'Muscles' && !summary.muscles.length ? 'Overview' : section}
+          items={summary.muscles.length ? [['Overview', 'Overview'], ['Exercises', 'Exercises'], ['Muscles', 'Muscles']] : [['Overview', 'Overview'], ['Exercises', 'Exercises']]}
+          onPress={value => { setSection(value); scroll.current?.scrollTo({ y: offsets.current.top + offsets.current[value], animated: false }) }} />
+      </View>}
+    </HistoryHeader>
+    <ScrollView ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: 44 }]} keyboardShouldPersistTaps="handled">
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={styles.title}>Progress</Text>
         {/* Loading shows below the range switch, so the switch does not move when it ends. */}
         {!coverage && !notices.length && !loading && <Text style={styles.subtitle}>Workout data is temporarily unavailable.</Text>}
-        <View accessibilityRole="radiogroup" accessibilityLabel="Date range" style={styles.ranges}>{ranges.map(({ label, days }) => <Pressable key={days} accessibilityRole="radio" accessibilityState={{ selected: rangeDays === days }} onPress={() => setRangeDays(days)} style={[styles.rangeButton, rangeDays === days && styles.rangeActive]}><Text style={[styles.rangeText, rangeDays === days && styles.rangeTextActive]}>{label}</Text></Pressable>)}</View>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Date range" style={styles.ranges}>{ranges.map(({ label, days }) => <Pressable key={days} accessibilityRole="radio" accessibilityState={{ selected: rangeDays === days }} onPress={() => { setRangeDays(days); setSection('Overview') }} style={[styles.rangeButton, rangeDays === days && styles.rangeActive]}><Text style={[styles.rangeText, rangeDays === days && styles.rangeTextActive]}>{label}</Text></Pressable>)}</View>
       </View>
 
       {loading && !coverage && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading progress…</Text></View>}
       {notices.length > 0 && <View accessibilityRole="alert" style={styles.notice}><View style={styles.noticeText}><Text style={styles.noticeTitle}>{retryable ? (nothingLoaded ? 'Could not load data' : 'Data needs refreshing') : 'Data range has been limited'}</Text>{notices.map((notice) => <Text key={notice} style={styles.noticeCopy}>{notice}</Text>)}</View>{retryable && <Pressable accessibilityRole="button" disabled={loading} onPress={() => setAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.link}>{loading ? 'Refreshing…' : 'Try again'}</Text></Pressable>}</View>}
 
 
-      {coverage && currentSessions.length > 0 && <View style={styles.analysis}>
-        <View accessibilityLabel="All exercises">
+      {coverage && currentSessions.length > 0 && <View style={styles.analysis} onLayout={e => { offsets.current.top = e.nativeEvent.layout.y }}>
+        <View accessibilityLabel="All exercises" onLayout={e => { offsets.current.Overview = e.nativeEvent.layout.y }}>
           <View style={styles.heroRow}>
             <Text accessibilityRole="header" style={styles.heroLabel}><Text style={styles.heroStrong}>All exercises</Text> · {formatAverageBasis(summary)}</Text>
             <Text style={[styles.heroLabel, styles.heroEnd]}>Workouts</Text>
@@ -119,12 +129,12 @@ function ProgressContent({ uid }: { uid: string }) {
           <View style={styles.weekly}><WeeklyVolumeChart key={rangeDays} weeks={summary.weeks} trainingWeeks={summary.trainingWeeks} average={summary.averageVolume} units={units} width={chartWidth} /></View>
           {recent && <WeekTiles workouts={recent.workouts} goal={recent.goal} at={recent.at} units={units} />}
         </View>
-        {summary.muscles.length > 0 && <View>
+        {summary.muscles.length > 0 && <View onLayout={e => { offsets.current.Muscles = e.nativeEvent.layout.y }}>
           <View style={styles.panelHead}><Text accessibilityRole="header" style={styles.panelTitle}>Sets per muscle group</Text><Text style={styles.panelBadge}>{summary.muscleBasis === 'average' ? 'avg / training week' : 'this week'}</Text></View>
           <MuscleBars points={summary.muscles} />
           <Text style={styles.note}>Assisting muscles count half.</Text>
         </View>}
-        <View>
+        <View onLayout={e => { offsets.current.Exercises = e.nativeEvent.layout.y }}>
           <View style={styles.panelHead}><Text accessibilityRole="header" style={styles.panelTitle}>Exercises</Text><Text style={styles.panelBadge}>best set{compared ? ` · vs ${previousPeriodLabel(rangeDays)}` : ''}</Text></View>
           {summary.exercises.map((row) => {
             const change = formatSetChange(row.change, units)

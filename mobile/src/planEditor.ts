@@ -40,6 +40,7 @@ export interface PlanDraft {
   dirty: boolean
   // Pasted lines that could not be read, shown until the draft is saved or discarded.
   skipped?: ImportedPlan['skipped']
+  pastedText?: string
 }
 
 export function newPlanDraft(draftId: string, units: WeightUnits, template: WorkoutTemplate | null, newId: () => string): PlanDraft {

@@ -1,18 +1,19 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { CUT_STEP_MS, cutChoice, cutSheet, finishByClock, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
-import type { ExerciseMeta, NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { CUT_STEP_MS, cutChoice, cutSheet, pickBudget, finishByClock, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
+import type { ExerciseMeta } from '../../src/shared/nextSessionRecommendation'
 import { readExerciseMetadata } from './firebase'
 import { pluralize } from '../../src/lib/pluralize'
 import type { ActiveWorkout } from './session'
-import { approx, minutes, setsLabel } from './TimeControl'
+import { clockText, minutes } from './TimeControl'
 import { CutList } from './TrainList'
-import { colors, primaryGradient } from './theme'
+import { MAX_BUDGET, finishTime } from '../../src/shared/todayScale'
+import { colors, fieldColors, primaryGradient } from './theme'
 import { Icon } from './icons'
 
 const clockLabel = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+export function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return <Pressable accessibilityRole="switch" accessibilityState={{ checked }} accessibilityLabel={label} onPress={() => onChange(!checked)} style={styles.switchRow}>
     <Text style={styles.switchText}>{label}</Text>
     <View style={[styles.track, checked && styles.trackOn]}><View style={[styles.thumb, checked && styles.thumbOn]} /></View>
@@ -44,62 +45,31 @@ function Preview({ switches, children }: { switches: number; children: ReactNode
   return <ScrollView nestedScrollEnabled style={{ flexGrow: 0, maxHeight: Math.max(96, height * 0.7 - 240 - 52 * switches) }}>{children}</ScrollView>
 }
 
-// „Shorten” before a start: the session's times, and Full sets when a break or a low check-in took sets off.
-export function TrainTimeSheet({ today, plannedSets, pick, minutesOffered, budgetMin, passed, grouped, canMerge, fullSets, startLabel, startDisabled, preview, onPick, onGrouped, onFullSets, onSkip, onStart, close }: {
-  today: NextSessionRecommendation
-  plannedSets: number
-  pick: CutPick
-  minutesOffered: number[]
-  budgetMin: number | null
-  passed: boolean
-  grouped: boolean
-  // Grouping into supersets would change today's version.
-  canMerge: boolean
-  fullSets: boolean
-  startLabel: string
-  startDisabled: boolean
-  // Today's list without buttons, shown once the day differs from the plan.
-  preview: ReactNode
-  onPick: (pick: CutPick) => void
-  onGrouped: (grouped: boolean) => void
-  onFullSets: (fullSets: boolean) => void
-  onSkip: () => void
-  onStart: () => void
-  close: (after?: () => void) => void
+export function TrainTimeSheet({ pick, minimum, full, grouped, canMerge, onApply, close }: {
+  pick: CutPick; minimum: number; full: number; grouped: boolean; canMerge: boolean
+  onApply: (value: CutPick, grouped: boolean) => void; close: (after?: () => void) => void
 }) {
-  const [now] = useState(() => Date.now())
-  const { compression } = today
-  const full = minutes(compression.fullEstimateSec)
-  const fullSetCount = today.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)
-  const clockAt = finishByClock(pick, now, compression.fullEstimateSec)
-  const fits = budgetMin === null || compression.fits
-  const fullSetsOffered = today.breakDays !== null || today.tone === 'low'
-
+  const clock = pick?.kind === 'clock'
+  const [value, setValue] = useState(clock ? clockText(pick.at) : String(pick?.min ?? full))
+  const [merge, setMerge] = useState(grouped)
+  const read = (at: number): CutPick => clock ? finishTime(value, at)
+    : /^\d{1,3}$/.test(value) && +value > 0 && +value <= MAX_BUDGET ? { kind: 'left', min: +value } : null
+  const now = Date.now()
+  const valid = read(now)
+  const apply = () => {
+    const next = read(Date.now())
+    if (next) close(() => onApply(next.kind === 'left' && next.min >= full ? null : next, merge))
+  }
   return <View style={styles.body}>
-    <Text style={styles.lead}>{approx(today)}{full} min · {fullSetCount} {pluralize(fullSetCount, 'set', 'sets')}</Text>
-    {passed ? <Text accessibilityLiveRegion="polite" style={styles.line}>That time has passed.</Text>
-      : !fits ? <Text accessibilityLiveRegion="polite" style={styles.line}><Text style={styles.strong}>Doesn’t fit in {budgetMin} min.</Text> The shortest version takes {approx(today)}{minutes(compression.estimateSec)} min.</Text>
-      : today.record ? <Text accessibilityLiveRegion="polite" style={styles.line}><Text style={styles.strong}>{approx(today)}{minutes(compression.estimateSec)} min</Text> · {setsLabel(today, plannedSets)} · Same weights</Text>
-      : null}
-
-    {today.record && <Preview switches={Number(canMerge) + Number(fullSetsOffered)}>{preview}</Preview>}
-
-    {canMerge && <Switch label="Supersets" checked={grouped} onChange={onGrouped} />}
-
-    <View accessibilityRole="radiogroup" accessibilityLabel="Time today" style={styles.time}>
-      <Choice first label="Usual" checked={pick === null} onPress={() => onPick(null)} />
-      {minutesOffered.map((left) => <Choice key={left} first={false} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => onPick({ kind: 'left', min: left })} />)}
-    </View>
-    <FinishBy pick={pick} clockAt={clockAt} onPick={onPick} />
-    {fullSetsOffered && <Switch label="Full sets" checked={fullSets} onChange={onFullSets} />}
-
+    <TextInput accessibilityLabel={clock ? 'Finish by' : 'Available minutes'} value={value} onChangeText={setValue} selectTextOnFocus
+      keyboardType={clock ? 'default' : 'number-pad'} placeholder={clock ? 'HH:MM' : 'Minutes'} maxLength={clock ? 5 : 3}
+      onSubmitEditing={apply} {...fieldColors} style={styles.custom} />
+    <Text accessibilityLiveRegion="polite" style={styles.line}>{!valid ? clock ? 'Use HH:MM within the next four hours.' : 'Enter 1–240 minutes.'
+      : (pickBudget(valid, now) ?? 0) < minimum ? `Minimum ${minimum} min` : 'Only for this workout'}</Text>
+    {canMerge && <Switch label="Supersets" checked={merge} onChange={setMerge} />}
     <View style={styles.actions}>
-      {!fits && <Pressable accessibilityRole="button" onPress={() => close(onSkip)} style={({ pressed }) => [styles.action, styles.actionQuiet, pressed && styles.pressed]}>
-        <Text style={[styles.actionText, styles.actionQuietText]}>Skip today</Text>
-      </Pressable>}
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: startDisabled }} disabled={startDisabled} onPress={() => close(onStart)} style={({ pressed }) => [styles.action, styles.actionPrimary, startDisabled && styles.disabled, pressed && styles.pressed]}>
-        <Text numberOfLines={1} style={styles.actionText}>{startLabel}</Text>
-      </Pressable>
+      <Pressable accessibilityRole="button" onPress={() => close()} style={[styles.action, styles.actionQuiet]}><Text style={styles.actionQuietText}>Cancel</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={!valid} onPress={apply} style={[styles.action, styles.actionPrimary, !valid && styles.disabled]}><Text style={styles.actionText}>Apply</Text></Pressable>
     </View>
   </View>
 }
@@ -180,6 +150,7 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
 }
 
 const styles = StyleSheet.create({
+  custom: { minHeight: 64, color: colors.text, fontSize: 30, textAlign: 'center', fontFamily: 'InstrumentSans_600SemiBold', backgroundColor: colors.background, borderRadius: 12 },
   body: { gap: 8, paddingBottom: 4 },
   lead: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, fontVariant: ['tabular-nums'], marginTop: -4 },
   time: { flexDirection: 'row', gap: 4 },

@@ -61,7 +61,7 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
         {item.note && <Text numberOfLines={1} style={[styles.note, letter && styles.noteIndent]}>{item.note}</Text>}
       </View>
       <Text onLayout={grow('sets')} style={[styles.sets, quiet && styles.quiet, tone, { minWidth: widths.sets }]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
-      <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
+      <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg ?? (quiet ? '—' : '')}</Text>
       {!preview && <View style={styles.icon}>{item.state === 'done' ? <Icon name="check" size={16} color={colors.text} /> : item.onOpen && <View style={styles.chevron}><Icon name="chevron-right" size={16} /></View>}</View>}
     </>
     return item.onOpen
@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
   nameColumn: { flex: 1, minWidth: 0 },
   nameCell: { alignItems: 'baseline', flexDirection: 'row', minWidth: 0 },
   note: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 13, marginTop: 2 }, noteIndent: { marginLeft: 20 },
-  name: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', letterSpacing: -0.17 },
+  name: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', letterSpacing: -0.47 },
   nameSmall: { fontFamily: 'InstrumentSans_400Regular' },
   letter: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, width: 20 },
   sets: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, fontVariant: ['tabular-nums'], textAlign: 'right' },
@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   groupKind: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
   seam: { backgroundColor: colors.seam, height: 2, marginVertical: 4 },
   bar: { backgroundColor: colors.surfaceHigh, height: 2, marginBottom: 4 }, barFill: { backgroundColor: colors.seam, height: 2 },
-  strip: { alignItems: 'center', flexDirection: 'row', gap: 12, marginBottom: 8 },
+  strip: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 24, marginBottom: 16 },
   days: { flex: 1, flexDirection: 'row', gap: 6, maxWidth: 384 },
   day: { alignItems: 'center', borderRadius: 10, flex: 1, height: 30, justifyContent: 'center' },
   dayDone: { backgroundColor: colors.choiceSelected }, dayToday: { borderColor: colors.text, borderWidth: 1.5 },

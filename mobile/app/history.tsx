@@ -91,7 +91,16 @@ export default function HistoryScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.screen}>
       <StatusBar style="light" />
-      <HistoryHeader />
+      <HistoryHeader>
+        {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
+          <View style={styles.searchWrap}>
+            <Svg accessibilityElementsHidden height={14} width={14} style={styles.searchIcon} viewBox="0 0 24 24"><Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={colors.mutedSoft} strokeWidth={2} /><Path d="m16 16 4.3 4.3" fill="none" stroke={colors.mutedSoft} strokeLinecap="round" strokeWidth={2} /></Svg>
+            <TextInput accessibilityLabel="Search workout history" {...fieldColors} onChangeText={setSearch} placeholder="Workout or exercise" placeholderTextColor={colors.mutedSoft} returnKeyType="search" style={styles.searchInput} value={search} />
+            {search.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Icon name="close" size={18} /></Pressable>}
+            {workouts.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Calendar" onPress={() => setCalendarOpen(true)} style={styles.calendarLink}><Icon name="calendar" size={19} color={colors.secondary} /></Pressable>}
+          </View>
+        )}
+      </HistoryHeader>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <WorkoutDraftRecovery uid={user.uid} />
         <View style={styles.header}>
@@ -112,7 +121,6 @@ export default function HistoryScreen() {
                       ? 'You have no saved workouts yet.'
                       : `${filtered.length} ${pluralize(filtered.length, 'session', 'sessions')} · ${workoutVolumeLabel(totalVolume, active.state.units)}${history.state.status === 'ready' && history.state.data.truncated ? ' · latest 2,000' : ''}`}
           </Text>
-            {workouts.length > 0 && <Pressable accessibilityRole="button" onPress={() => setCalendarOpen(true)} hitSlop={8} style={styles.calendarLink}><Text style={styles.calendarLinkText}>Calendar</Text><Icon name="chevron-right" size={14} color={colors.text} /></Pressable>}
           </View>
         </View>
 
@@ -156,11 +164,6 @@ export default function HistoryScreen() {
                     <Text style={[styles.rangeLabel, range === key && styles.rangeLabelSelected]}>{label}</Text>
                   </Pressable>
                 ))}
-              </View>
-              <View style={styles.searchWrap}>
-                <Svg accessibilityElementsHidden height={14} width={14} style={styles.searchIcon} viewBox="0 0 24 24"><Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={colors.mutedSoft} strokeWidth={2} /><Path d="m16 16 4.3 4.3" fill="none" stroke={colors.mutedSoft} strokeLinecap="round" strokeWidth={2} /></Svg>
-                <TextInput accessibilityLabel="Search workout history" {...fieldColors} onChangeText={setSearch} placeholder="Search workouts or exercises..." placeholderTextColor={colors.mutedSoft} returnKeyType="search" style={styles.searchInput} value={search} />
-                {search.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Icon name="close" size={18} /></Pressable>}
               </View>
               {availableCategories.length > 0 && (
                 <View>
@@ -255,7 +258,7 @@ const styles = StyleSheet.create({
   subtitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, marginTop: 6 },
   filters: { gap: 10, paddingBottom: 14 },
   subtitleRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between' }, subtitleText: { flex: 1 },
-  calendarLink: { alignItems: 'center', columnGap: 2, flexDirection: 'row', minHeight: 44 }, calendarLinkText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
+  calendarLink: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   calendarNav: { flexDirection: 'row', justifyContent: 'flex-end' }, calendarNavButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 }, calendarNavDisabled: { opacity: 0.35 },
   calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' }, calendarCell: { alignItems: 'center', height: 48, justifyContent: 'center', width: '14.28%' },
   calendarWeekday: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 },
@@ -269,7 +272,7 @@ const styles = StyleSheet.create({
   rangeSelected: { backgroundColor: colors.choiceSelected },
   rangeLabel: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 },
   rangeLabelSelected: { color: colors.text },
-  searchWrap: { alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.035)', borderRadius: 12, flexDirection: 'row', minHeight: 44, paddingHorizontal: 12 },
+  searchWrap: { flex: 1, alignItems: 'center', flexDirection: 'row', minHeight: 44, paddingLeft: 12 },
   searchIcon: { marginRight: 6 },
   searchInput: { color: colors.text, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, minHeight: 44, paddingVertical: 0 },
   clearSearch: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },

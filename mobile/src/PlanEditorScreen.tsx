@@ -1,3 +1,5 @@
+import { PastePlanSheet } from './PastePlanSheet'
+import { PlanReview } from './PlanReview'
 import { shouldSaveImportedDraft } from './coachPlan'
 import BottomNavigation, { plateRow, usePlateHeight } from './BottomNavigation'
 import { KeyboardLift } from './KeyboardLift'
@@ -55,6 +57,8 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const saveLock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [durable, setDurable] = useState(true)
+  const [editingImport, setEditingImport] = useState(false)
+  const [showText, setShowText] = useState(false)
   const [picking, setPicking] = useState(false)
   // The pasted row being resolved in the selected day.
   const [resolving, setResolving] = useState<{ rowId: string; mode: 'choose' | 'create' } | null>(null)
@@ -129,10 +133,11 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       if (picking) { setPicking(false); return true }
       if (resolving) { setResolving(null); return true }
       if (inputFocused.current) { Keyboard.dismiss(); inputFocused.current = false; return true }
+      if (editingImport && draftRef.current?.pastedText) { setEditingImport(false); return true }
       latestLeave.current(() => router.back()); return true
     })
     return () => { focused.current = false; subscription.remove() }
-  }, [picking, resolving]))
+  }, [picking, resolving, editingImport]))
 
   useFocusEffect(useCallback(() => {
     let cancelled = false
@@ -266,14 +271,18 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const reloadReady = reloadAvailable || !!draft.resolvedId
   const canSubmit = (!!draft.pending || (draft.name.trim().length >= 2 && draft.days.some((item) => item.exercises.length > 0) && openRows === 0))
     && !(draft.resolvedId && !draft.pending) && !busy && !storageError
+  const reviewing = !!draft.pastedText && !editingImport && !storageError && !reloadReady
   const showDock = !targetId || draft.dirty || !!draft.pending || !!error || reloadReady || busy
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <StatusBar style="light" />
+    {reviewing ? <PlanReview draft={draft} day={day} onDay={item => change(current => ({ ...current, selectedDayId: item.rowId }), false)}
+      onMatch={item => setResolving({ rowId: item.rowId, mode: 'choose' })} onEdit={() => setEditingImport(true)} onText={() => setShowText(true)}
+      disabled={!canSubmit} busy={busy} error={error} onSave={() => void save()} /> : <>
     <HistoryHeader onRequestAction={(_, proceed) => leave(proceed)} />
     <View style={styles.screen}>
       {/* The offset keeps the focused field above the save dock. */}
       <KeyboardAwareScrollView ref={scroll} bottomOffset={showDock ? 76 : 16} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={styles.header}><Pressable accessibilityRole="button" onPress={() => leave(() => exit(false))} style={[styles.headerLink, styles.headerLinkRow]}><Icon name="chevron-left" /><Text style={styles.muted}>{returnTo ? 'Train' : 'Plans'}</Text></Pressable><View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{targetId ? 'Edit plan' : 'New plan'}</Text><Text style={styles.summary}>{draft.days.length} {pluralize(draft.days.length, 'day', 'days')} · {totalExercises} {pluralize(totalExercises, 'exercise', 'exercises')} · {totalSets} {pluralize(totalSets, 'set', 'sets')}</Text></View></View>
+        <View style={styles.header}><Pressable accessibilityRole="button" onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit(false))} style={[styles.headerLink, styles.headerLinkRow]}><Icon name="chevron-left" /><Text style={styles.muted}>{draft.pastedText ? 'Review' : returnTo ? 'Train' : 'Plans'}</Text></Pressable><View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{targetId ? 'Edit plan' : 'New plan'}</Text><Text style={styles.summary}>{draft.days.length} {pluralize(draft.days.length, 'day', 'days')} · {totalExercises} {pluralize(totalExercises, 'exercise', 'exercises')} · {totalSets} {pluralize(totalSets, 'set', 'sets')}</Text></View></View>
         <Text style={styles.label}>Name</Text>
         <TextInput accessibilityLabel="Plan name" {...fieldColors} editable={!locked} maxLength={120} value={draft.name} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }} onChangeText={(value) => change((current) => ({ ...current, name: value }))} placeholder="E.g. Upper / Lower 4 days" placeholderTextColor={colors.muted} style={styles.nameInput} />
         {draft.skipped && draft.skipped.length > 0 && <View accessibilityLabel="Lines not added" style={styles.skipped}><Text style={styles.skippedTitle}>{draft.skipped.length} {pluralize(draft.skipped.length, 'line was', 'lines were')} not added</Text>{draft.skipped.map((item, index) => <View key={index} style={styles.skippedRow}><Text style={styles.skippedLine}>{item.line}</Text><Text style={styles.detail}>{item.reason}</Text></View>)}</View>}
@@ -287,7 +296,15 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       <KeyboardLift rest={0} gap={-plateHeight} style={showDock && plateRow}>{showDock && <View style={styles.dock}><View style={styles.dockCopy}>{(draft.pending || draft.dirty || !durable) && <Text style={styles.dockTitle}>{draft.pending ? busy ? 'Saving plan…' : 'Save outcome unresolved' : !durable ? 'Saving draft…' : openRows > 0 ? `Choose ${openRows} ${pluralize(openRows, 'exercise', 'exercises')} to save` : 'Unsaved changes'}</Text>}{error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}</View><View style={styles.dockActions}>{reloadReady && !draft.pending && <Pressable accessibilityRole="button" onPress={reload} style={styles.secondary}><Text style={styles.accent}>Reload</Text></Pressable>}{storageError && <Pressable accessibilityRole="button" onPress={() => { void persist(draftRef.current!) }} style={styles.secondary}><Text style={styles.accent}>Retry draft</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityState={{ disabled: !canSubmit }} disabled={!canSubmit} onPress={() => void save()} style={[styles.save, !canSubmit && styles.disabled]}><Text style={styles.saveText}>{busy ? 'Saving…' : draft.pending ? 'Retry save' : 'Save plan'}</Text></Pressable></View></View>}</KeyboardLift>
     </View>
     <BottomNavigation onRequestExit={leave} />
-    {resolving?.mode === 'choose' && resolvingRow && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} title={`Choose for “${resolvingRow.name}”`} suggestions={resolvingRow.unmatched?.suggestions} onClose={() => setResolving(null)} onSelect={(exerciseId, name, source) => { resolveRow(resolvingRow.rowId, exerciseId, name, source) }} />}
+    </>}
+    {showText && reviewing && <PastePlanSheet uid={uid} original={draft.pastedText} onClose={() => setShowText(false)}
+      onReview={updated => change(current => ({ ...updated, draftId: current.draftId }))} />}
+    {resolving?.mode === 'choose' && resolvingRow && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} title="Which exercise?"
+      matching={resolvingRow.unmatched ? {
+        line: resolvingRow.unmatched.line,
+        create: resolvingRow.unmatched.reason === 'duplicate' ? undefined : () => setResolving({ rowId: resolvingRow.rowId, mode: 'create' }),
+        remove: () => changeDay(item => ({ ...item, exercises: item.exercises.filter(row => row.rowId !== resolvingRow.rowId) })),
+      } : undefined} suggestions={resolvingRow.unmatched?.suggestions} onClose={() => setResolving(null)} onSelect={(exerciseId, name, source) => { resolveRow(resolvingRow.rowId, exerciseId, name, source) }} />}
     {resolving?.mode === 'create' && resolvingRow && <ExerciseForm uid={uid} exercise={null} initialName={resolvingRow.name} onClose={() => setResolving(null)} onSaved={(created) => { catalog.retry(); if (created) resolveRow(resolvingRow.rowId, created.id, created.name, 'user'); else setResolving(null) }} />}
     {picking && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => setPicking(false)} createFor={uid} onSelect={() => undefined} onSelectMany={(picks) => {
       const result = addPicksToDay(day, picks, newId)
