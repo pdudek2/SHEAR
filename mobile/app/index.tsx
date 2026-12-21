@@ -67,6 +67,7 @@ import { computeReadinessScore, todayKey } from '../../src/shared/readiness'
 import { colors, primaryGradient, fieldColors } from '../src/theme'
 import { showDialog } from '../src/dialog'
 import HistoryHeader from '../src/HistoryHeader'
+import { HeaderScreen } from '../src/HeaderScreen'
 import { takeAccountDeletedNotice } from '../src/accountData'
 import { SessionCut, useUserExerciseMeta } from '../src/SessionCut'
 import { SessionTimeLine } from '../src/TimeControl'
@@ -1187,7 +1188,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const selectSet = (setId: string) => { if (currentId) setSelectedSet({ exerciseId: currentId, setId }) }
 
   return (
-    <View pointerEvents={isFocused ? 'auto' : 'none'} style={styles.sessionShell}>
+    <HeaderScreen pointerEvents={isFocused ? 'auto' : 'none'} barColor={liveSession ? colors.background : colors.surface}>
       <ScrollView style={styles.flex}
         ref={scroll}
         contentContainerStyle={[styles.sessionContent, panelVisible ? styles.sessionContentPanel : !liveSession && { paddingBottom: 32 }]}
@@ -1409,7 +1410,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         </>}
       </BottomSheet>}
       {!liveSession && <BottomNavigation />}
-    </View>
+    </HeaderScreen>
   )
 }
 
@@ -1417,8 +1418,9 @@ export default function IndexScreen() {
   const { user, startupError } = useAuthRuntime()
   useEffect(() => { if (startupError || user === null) revealApp() }, [startupError, user])
 
+  if (user && !startupError) return <SessionScreen key={user.uid} user={user} />
   return (
-    <SafeAreaView edges={user ? ['top'] : ['top', 'bottom']} style={styles.safeArea}>
+    <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
       <StatusBar style="light" />
       {startupError ? (
         <View style={styles.centerState}>
@@ -1430,7 +1432,7 @@ export default function IndexScreen() {
           <View style={[styles.brandMark, styles.loaderMark]}><BrandMark width={26} /></View>
           <Text style={styles.stateTitle}>Restoring sign-in…</Text>
         </View>
-      ) : user ? <SessionScreen key={user.uid} user={user} /> : <LoginForm />}
+      ) : <LoginForm />}
     </SafeAreaView>
   )
 }
@@ -1520,7 +1522,6 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: 128,
   },
-  sessionShell: { flex: 1, backgroundColor: colors.background },
   beam: { position: 'absolute', top: 0, width: '100%', height: '100%' },
   headerFade: { experimental_backgroundImage: `linear-gradient(180deg, transparent 62%, ${colors.background} 100%)` },
   sessionLabel: { flex: 1, minHeight: 44, flexDirection: 'row', gap: 9, alignItems: 'center' },
