@@ -1,10 +1,8 @@
 import { expect, test, type Locator, type Page } from './fixtures'
 import { expectAppReady } from './support/appReady'
-import {
-  closeWorkoutLifecycleEmulator,
-  deleteLifecycleWorkout,
-  seedLifecycleWorkout,
-} from './support/workoutLifecycleEmulator'
+import { deleteApp, initializeApp } from 'firebase-admin/app'
+import { getFirestore } from 'firebase-admin/firestore'
+import { freshAccount, seedTrainPlans } from './support/trainFixture'
 
 interface Rgba {
   r: number
@@ -112,23 +110,15 @@ async function readPrimaryState(cta: Locator) {
 }
 
 test.describe('Contrast contracts', () => {
-  test.beforeEach(async ({ cleanup }, testInfo) => {
-    const sessionId = `phase-1-contrast-week-${testInfo.project.name}`
-    cleanup.add('remove contrast workout fixture', () => deleteLifecycleWorkout(sessionId))
-    await deleteLifecycleWorkout(sessionId)
-    await seedLifecycleWorkout({
-      sessionId,
-      materialized: true,
-      label: 'Phase 1 contrast week',
-    })
-  })
+  test.use({ storageState: { cookies: [], origins: [] } })
+  test.skip(() => process.env.E2E_BACKEND !== 'emulator', 'Needs an emulator account with a plan')
 
-  test.afterAll(async () => {
-    await closeWorkoutLifecycleEmulator()
-  })
-
-  test('computed helper text and enabled primary CTA stay above 4.5:1', async ({ page }) => {
-    await page.goto('/dashboard')
+  test('computed helper text and enabled primary CTA stay above 4.5:1', async ({ page, request, cleanup }) => {
+    const uid = await freshAccount(page, request, 'contrast')
+    const app = initializeApp({ projectId: 'demo-ironlog' }, `contrast-${uid}`)
+    cleanup.add('admin app', () => deleteApp(app))
+    await seedTrainPlans(getFirestore(app), uid)
+    await page.reload()
     await expectAppReady(page, '/dashboard')
 
     const helperText = page.locator('.train-days span[data-done="false"][data-today="false"]').first()

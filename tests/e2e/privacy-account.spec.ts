@@ -56,7 +56,9 @@ test.describe('Privacy and account deletion', () => {
     await sheet.getByLabel('Password').fill(password)
     await expectedBrowserDiagnostics.allowing(
       'deletion stops Firestore and closes its channel',
-      (entry) => entry.kind === 'requestfailed' && entry.message.includes('Firestore/Listen/channel'),
+      (entry) => entry.kind === 'requestfailed' && entry.message === 'net::ERR_ABORTED'
+        && entry.url?.startsWith('http://127.0.0.1:8080/google.firestore.v1.Firestore/Listen/channel?') === true
+        && new URL(entry.url).searchParams.get('TYPE') === 'terminate',
       async () => {
         await sheet.getByRole('button', { name: 'Delete account' }).click()
         await expect(page).toHaveURL(/\/login\?deleted=1$/, { timeout: 30_000 })
