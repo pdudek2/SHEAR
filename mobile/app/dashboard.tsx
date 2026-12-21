@@ -389,7 +389,7 @@ export default function DashboardScreen() {
         {first ? <FirstToday name={data.profile.displayName} onPaste={() => setPasting(true)} onStarter={() => setPreview(true)}
           onBuild={() => router.navigate({ pathname: '/templates/new', params: { returnTo: 'dashboard' } })} /> :
         <View style={styles.head}>
-          {showScale && <Image source={light} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: (chosenName?.length ?? 0) > 16 ? 0.5 : 1 }]} />}
+          {showScale && <Image source={light} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: today?.breakDays != null ? 0.38 : (chosenName?.length ?? 0) > 16 ? 0.5 : 1 }]} />}
           <View style={styles.summary}>
           <Text accessibilityRole="header" style={[styles.title, (chosenName?.length ?? 0) > 16 && { fontSize: 26 }]}>{plansPending ? ' ' : session ? session.label?.trim() || 'Workout' : doneToday ? workoutTitle(doneToday) : weekClosed ? 'Week done' : chosenName ?? `${getGreeting(now)}, ${data.profile.displayName}`}</Text>
           {showScale && !doneToday && !weekClosed && <Text style={styles.count}><Text style={styles.kept}>{keptSets}</Text>{keptSets !== plannedSets && ` of ${plannedSets}`} {pluralize(plannedSets, 'set', 'sets')}</Text>}
@@ -402,7 +402,10 @@ export default function DashboardScreen() {
           {!emptyAccount && !plansPending && (session ? <Pressable accessibilityRole="button" onPress={() => router.navigate('/templates')} style={({ pressed }) => [styles.planLine, pressed && styles.pressed]}>
             <Text numberOfLines={1} style={styles.planLineText}>{planLineName}</Text><Icon name="chevron-right" size={15} />
           </Pressable> : ((canChange && canOfferStart) || planLineName !== 'Plans') && <View style={styles.planRow}>
-            <Text numberOfLines={1} style={styles.planLineText}>{planLineName === 'Plans' ? '' : planLineName}</Text>
+            <View style={styles.planCaption}>
+              {showScale && planLineName !== 'Plans' && <View pointerEvents="none" style={styles.captionShade} />}
+              <Text numberOfLines={1} style={styles.planLineText}>{planLineName === 'Plans' ? '' : planLineName}</Text>
+            </View>
             {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => setPickerOpen(true)} style={({ pressed }) => [styles.change, (pressed || locked) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
           </View>)}
           {doneToday && <View accessible accessibilityRole="header" style={styles.nextHead}><Text style={styles.nextLabel}>Next</Text><Text numberOfLines={1} style={styles.nextName}>{chosenName}</Text></View>}
@@ -486,6 +489,8 @@ const styles = StyleSheet.create({
   meta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, fontVariant: ['tabular-nums'] }, state: { color: colors.text, marginTop: 2 },
   done: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 4 }, doneText: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22.5 },
   planLine: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 4, maxWidth: '100%', minHeight: 44 }, planLineText: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_500Medium', fontSize: 15 },
+  planCaption: { flexShrink: 1 },
+  captionShade: { position: 'absolute', top: -18, bottom: -18, left: -36, right: -36, opacity: 0.76, experimental_backgroundImage: `radial-gradient(ellipse closest-side, ${colors.surface} 68%, ${colors.surface}00 100%)` },
   planRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 44 },
   // The text ends where the list's chevrons do, 6 px inside their 16 px box.
   change: { flexShrink: 0, minHeight: 44, justifyContent: 'center', paddingLeft: 12, paddingRight: 0 }, changeText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },

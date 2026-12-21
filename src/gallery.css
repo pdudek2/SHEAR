@@ -138,8 +138,24 @@
 .today-count { font-size: .9375rem; color: var(--dim); white-space: nowrap; }
 .today-count strong { font-size: 1.1875rem; color: var(--text-strong); }
 .today-page .train-plan-row { margin: 0; }
-.today-page .train-plan-row > span { white-space: normal; overflow-wrap: anywhere; max-width: 70%; }
+.today-page .train-plan-row > span { position: relative; overflow: visible; white-space: normal; overflow-wrap: anywhere; max-width: 70%; }
 .today-page .train-plan-row .time-control-action { padding-right: 0; }
+.today-page .train-head:has(.train-state) .today-light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--surface-1);
+  opacity: .62;
+}
+.today-page .train-head:has(.today-light) .train-plan-row > span:not(:empty)::before {
+  content: '';
+  position: absolute;
+  inset: -18px -36px;
+  pointer-events: none;
+  z-index: -1;
+  background: radial-gradient(ellipse closest-side, var(--surface-1) 68%, transparent);
+  opacity: .76;
+}
 .today-mode {
   margin-top: var(--time-gap);
   align-items: center;
