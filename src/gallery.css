@@ -394,7 +394,8 @@
 .review-row span:last-of-type { margin-left: auto; font-size: .9375rem; letter-spacing: 0; font-weight: 500; text-align: right; white-space: nowrap; }
 .review-edit { display: grid; gap: 14px; }
 .review-edit input { padding: 10px 14px; background: var(--bg); width: 100%; border-radius: 10px; }
-.match-actions { display: flex; justify-content: space-between; gap: 16px; font-size: .9375rem; color: var(--muted); }
+.match-actions { display: flex; flex: none; padding-bottom: env(safe-area-inset-bottom); justify-content: space-between; gap: 16px; font-size: .9375rem; color: var(--muted); }
+.match-actions button:last-child { flex: none; }
 .review-edit button, .match-actions button { min-height: 44px; overflow-wrap: anywhere; }
 .bottom-sheet:has(.match-line) { height: min(68dvh, 568px); }
 .match-line { display: block; margin-top: 12px; font-size: 1rem; overflow-wrap: anywhere; }

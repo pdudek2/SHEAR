@@ -239,7 +239,6 @@ function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany
             ))}
           </>
         )}
-        {!filtered && matchActions}
         {recentResults.length > 0 && (
           <>
             <p className="exercise-picker-group">Recently used</p>
@@ -269,6 +268,7 @@ function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany
           )
         ) : null}
       </div>
+      {matchActions}
       {addPicks}
     </BottomSheet>
   )
