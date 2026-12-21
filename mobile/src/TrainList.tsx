@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
+import Animated, { Easing, ReduceMotion, StretchInX } from 'react-native-reanimated'
 import type { NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CutPlan } from '../../src/shared/sessionCut'
 import type { weekMeasure } from '../../src/shared/week'
@@ -19,6 +20,8 @@ interface Row {
   name: string
   // A set count that changed today, or the current set, stands in bold before the rest.
   strong?: string
+  previousSets?: number
+  countLabel?: string
   // The current set, on a second line under the name, so the numbers column keeps its width.
   note?: string
   sets: string
@@ -29,6 +32,7 @@ interface Row {
 }
 interface Group { key: string; members: Row[] }
 
+const strike = StretchInX.duration(260).easing(Easing.bezier(0.22, 0.74, 0.18, 1)).reduceMotion(ReduceMotion.System)
 const CUT_ROW = 44
 const GROUP_TITLE = 36
 const SEAM = 10
@@ -36,7 +40,7 @@ const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 // `space` is the height the screen leaves for the list; without it only the number of rows sets their height.
-function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean; space?: number | null }) {
+function Rows({ kept, cut, quiet, preview, compact = false, space = null }: { compact?: boolean; kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean; space?: number | null }) {
   // No shared grid tracks here: each column takes the width of its widest cell once the cells are measured.
   const [widths, setWidths] = useState({ sets: 0, kg: 0 })
   const grow = (column: 'sets' | 'kg') => (event: LayoutChangeEvent) => {
@@ -52,22 +56,29 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
 
   const row = (item: Row, letter?: string) => {
     const tone = item.state === 'cut' ? styles.cut : item.state === 'done' ? styles.done : null
+    const { countLabel } = item
     const cells = <>
       <View style={styles.nameColumn}>
         <View style={styles.nameCell}>
           {letter && <Text style={styles.letter}>{letter}</Text>}
-          <Text numberOfLines={1} style={[styles.name, { fontSize: nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
+          <Text numberOfLines={compact || item.previousSets ? 2 : 1} style={[styles.name, { fontSize: compact ? Math.min(nameSize, 17) : nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
         </View>
         {item.note && <Text numberOfLines={1} style={[styles.note, letter && styles.noteIndent]}>{item.note}</Text>}
       </View>
-      <Text onLayout={grow('sets')} style={[styles.sets, quiet && styles.quiet, tone, { minWidth: widths.sets }]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
+      <View onLayout={grow('sets')} accessible={!!countLabel && !item.onOpen} accessibilityLabel={countLabel} style={[styles.setColumn, { minWidth: widths.sets }]}>
+        {item.previousSets !== undefined && <View style={styles.previous}>
+          <Text style={[styles.sets, styles.previousCount]}>{item.previousSets}</Text>
+          <View style={styles.diagonal}><Animated.View entering={strike} style={styles.strike} /></View>
+        </View>}
+        <Text style={[styles.sets, quiet && styles.quiet, tone]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
+      </View>
       <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg ?? (quiet ? '—' : '')}</Text>
       {!preview && <View style={styles.icon}>{item.state === 'done' ? <Icon name="check" size={16} color={colors.text} /> : item.onOpen && <View style={styles.chevron}><Icon name="chevron-right" size={16} /></View>}</View>}
     </>
     return item.onOpen
-      ? <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={item.state === 'done' ? `${item.name}, ${item.strong ?? ''}${item.sets}${item.kg ? `, ${item.kg}` : ''}, Done` : undefined}
-        onPress={item.onOpen} style={({ pressed }) => [styles.row, { minHeight: height }, pressed && styles.pressed]}>{cells}</Pressable>
-      : <View key={item.key} style={[styles.row, { minHeight: item.state === 'cut' ? cutHeight : height }]}>{cells}</View>
+      ? <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={countLabel ? [letter, item.name, countLabel, item.kg].filter(Boolean).join(', ') : item.state === 'done' ? `${item.name}, ${item.strong ?? ''}${item.sets}${item.kg ? `, ${item.kg}` : ''}, Done` : undefined}
+        onPress={item.onOpen} style={({ pressed }) => [styles.row, compact && styles.compactRow, { minHeight: height }, pressed && styles.pressed]}>{cells}</Pressable>
+      : <View key={item.key} style={[styles.row, compact && styles.compactRow, { minHeight: item.state === 'cut' ? cutHeight : height }]}>{cells}</View>
   }
 
   return <View>
@@ -85,7 +96,6 @@ function Rows({ kept, cut, quiet, preview, space = null }: { kept: (Row | Group)
   </View>
 }
 
-// The day Start launches: a changed set count in bold, cut exercises struck under the red line.
 export function TodayList({ exercises, today, saved, weightOf, units, quiet, space, onOpen }: {
   exercises: TemplateExercise[]
   // Null when today's version cannot be worked out (plans or workouts from the device's copy): the day as written.
@@ -100,6 +110,7 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   // Without it the list is a preview: no buttons.
   onOpen?: (exercise: TemplateExercise) => void
 }) {
+  const { width } = useWindowDimensions()
   const blocks = saved ?? today?.compression.blocks ?? exercises.map((exercise, index) => ({ items: [{ index, sets: exercise.sets }] }))
   const toRow = (index: number, sets: number): Row | null => {
     const exercise = exercises[index]
@@ -109,6 +120,8 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
       key: `${exercise.exerciseSource}:${exercise.exerciseId}:${index}`,
       name: exercise.name,
       strong: changed ? String(sets) : undefined,
+      previousSets: changed ? exercise.sets : undefined,
+      countLabel: changed ? `${sets} of ${exercise.sets} sets, ${exercise.targetReps} reps` : undefined,
       sets: `${changed ? '' : exercise.sets} × ${exercise.targetReps}`,
       kg: weightLabel(weightOf(exercise), units),
       state: sets === 0 ? 'cut' : undefined,
@@ -123,7 +136,7 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
-  return <Rows kept={kept} cut={cut} quiet={quiet} preview={!onOpen} space={space} />
+  return <Rows kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
 }
 
 // The running workout: a thin bar of logged sets, then its exercises in session order with the current one on its next set.
@@ -207,6 +220,7 @@ export function TrainWeek({ week, goal }: { week: ReturnType<typeof weekMeasure>
 }
 
 const styles = StyleSheet.create({
+  compactRow: { gap: 9 },
   row: { alignItems: 'center', flexDirection: 'row', gap: 14 },
   pressed: { opacity: 0.6 },
   nameColumn: { flex: 1, minWidth: 0 },
@@ -215,6 +229,11 @@ const styles = StyleSheet.create({
   name: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', letterSpacing: -0.47 },
   nameSmall: { fontFamily: 'InstrumentSans_400Regular' },
   letter: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, width: 20 },
+  setColumn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end' },
+  previous: { marginRight: 9, justifyContent: 'center' },
+  previousCount: { color: colors.secondary },
+  diagonal: { position: 'absolute', left: -4, right: -4, transform: [{ rotate: '-38deg' }] },
+  strike: { height: 1.25, backgroundColor: colors.seam },
   sets: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, fontVariant: ['tabular-nums'], textAlign: 'right' },
   strong: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold' },
   kg: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, fontVariant: ['tabular-nums'], textAlign: 'right' },
