@@ -321,3 +321,14 @@
   color: var(--accent-foreground);
 }
 [data-sonner-toast].session-question[data-styled=true] [data-cancel] { color: var(--text-strong); background: var(--surface-3); }
+
+[data-recap="archive"] .recap-hero { min-height: 153px; padding-block: 36px; }
+[data-recap="archive"] .recap-hero::before {
+  background: url('./assets/today/full.webp') center / 100% 100% no-repeat;
+  mask-image: linear-gradient(black 58%, transparent);
+}
+[data-recap="archive"] .workout-exercise-panel + .workout-exercise-panel { border: 0; }
+[data-recap="archive"] .workout-exercise-row { min-height: 73px; }
+[data-recap="archive"] .workout-exercise-row strong { font-size: 19px; }
+[data-recap="archive"] .workout-exercise-row-value { font-size: 16px; }
+[data-recap="archive"] .workout-detail-session-facts dd { font-weight: 600; }

@@ -3,7 +3,7 @@ import { ApiRejectedError } from '../lib/authedApi'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
 import { mainExercise } from '../shared/workoutMoments'
-import { bestSet } from '../shared/workoutDisplay'
+import { savedBest } from '../shared/workoutHistory'
 import { countsTowardVolume } from '../shared/progress'
 import { acceptSetInput, weightSlip } from '../shared/setInput'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -635,7 +635,8 @@ export default function WorkoutDetailPage() {
   const date = new Date(displayedWorkout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
   const duration = hasRecordedDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt)
     ? formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) : null
-  const backLabel = (location.state as { from?: string } | null)?.from === 'train' ? 'Train' : 'History'
+  const origin = (location.state as { from?: string } | null)?.from
+  const backLabel = origin === 'train' ? 'Train' : origin === 'progress' ? 'Progress' : 'History'
   const volumeValue = kgToDisplayWeight(volume, units).toLocaleString('en-US')
   const actions = (
     <div className="workout-detail-desktop-actions" data-editing={isEditing || undefined} role="group" aria-label="Workout actions">
@@ -644,7 +645,7 @@ export default function WorkoutDetailPage() {
   )
   return (
     <>
-      <div className="workout-detail-page workout-detail-content" data-recap={!isEditing || undefined}>
+      <div className="workout-detail-page workout-detail-content" data-recap={isEditing ? undefined : workoutResult ? 'complete' : 'archive'}>
         <div className="recap-bar">
           <motion.button
             onClick={handleBack}
@@ -787,7 +788,7 @@ export default function WorkoutDetailPage() {
               ? getEquipmentLabel(exerciseData.equipment)
               : null
             const exerciseHeadingId = `workout-exercise-${exerciseIndex}`
-            const best = bestSet(exercise.sets)
+            const best = savedBest(exercise, units, !!workoutResult)
             const exerciseOpen = openExercises.includes(exerciseIndex)
             const taxonomy = [categoryLabel, equipmentLabel].filter(Boolean).join(' · ')
 
@@ -826,16 +827,14 @@ export default function WorkoutDetailPage() {
                   >
                     <span>
                       <strong id={exerciseHeadingId}>{exercise.name}</strong>
-                      <small>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}{exerciseOpen && taxonomy && ` · ${taxonomy}`}</small>
+                      <small>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}{exerciseOpen && taxonomy ? ` · ${taxonomy}` : !workoutResult && exercise.sets.length > 1 ? ' · Best set' : ''}</small>
                     </span>
-                    {best && <span className="workout-exercise-row-value tabular-nums">
-                      {best.weight > 0 ? `${kgToDisplayWeight(best.weight, units)} ${units} × ${best.reps}` : `${best.reps} reps`}
-                    </span>}
+                    <span className="workout-exercise-row-value tabular-nums">{best}</span>
                     <ChevronDown size={16} aria-hidden="true" />
                   </button>
                 )}
 
-                {user && exercise === progressExercise && (
+                {user && exercise === progressExercise && countsTowardVolume(exercise.exerciseId, exercise.exerciseSource) && (
                   <WorkoutSteps uid={user.uid} workout={workout} units={units} expanded={exerciseOpen} />
                 )}
                 <div className="workout-exercise-body">

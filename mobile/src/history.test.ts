@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { savedBest } from '../../src/shared/workoutHistory'
 import { exercises } from '../../data/exercises'
 import {
   deriveWorkout,
@@ -64,6 +65,9 @@ test('history formatting stays aligned with web duration, preview, and unit conv
   assert.equal(formatWorkoutDuration(0, 45 * 60_000), '45 min')
   assert.deepEqual([hasRecordedDuration(5, 5), hasRecordedDuration(5, 6)], [false, true])
   assert.equal(formatWorkoutDuration(0, 13 * 60 * 60_000), '12 h')
+  const pull = { exerciseId: 'assisted-pull-up', name: 'Pull-up', sets: [{ weight: 30, reps: 6 }, { weight: 25, reps: 5 }] }
+  assert.equal(savedBest(pull, 'kg'), '25 kg assist × 5')
+  assert.equal(savedBest({ ...pull, exerciseSource: 'user' }, 'kg'), '30 kg × 6')
   assert.equal(workoutSetVolumeLabel(65, 8, 'lbs'), '1,146.4')
 })
 
