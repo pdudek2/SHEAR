@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   createTemplate: vi.fn(),
   loadTemplateExerciseHistory: vi.fn(async () => new Map()),
   toastError: vi.fn(),
+  toastMessage: vi.fn(),
   saveActivePlan: vi.fn<(uid: string, plan: ActivePlan | null) => Promise<void>>(async () => undefined),
   getProfile: vi.fn(),
   navigate: vi.fn(),
@@ -139,7 +140,7 @@ vi.mock('react-router-dom', async () => {
 })
 
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: mocks.toastError },
+  toast: { success: vi.fn(), error: mocks.toastError, message: mocks.toastMessage },
 }))
 
 vi.mock('framer-motion', () => ({
@@ -197,6 +198,7 @@ describe('Dashboard workout projection status', () => {
     mocks.getTemplates.mockReset()
     mocks.getTemplates.mockResolvedValue([])
     mocks.toastError.mockReset()
+    mocks.toastMessage.mockReset()
     mocks.navigate.mockReset()
     mocks.preloadRouteByPath.mockReset()
     mocks.preloadRouteByPath.mockResolvedValue(undefined)
@@ -1349,7 +1351,7 @@ describe('Dashboard workout projection status', () => {
       fireEvent.click(screen.getByRole('button', { name: /Edit finish time/ }))
       fireEvent.change(document.querySelector('input[type=time]')!, { target: { value: '13:00' } })
       fireEvent.click(screen.getByText('Apply'))
-      act(() => { vi.advanceTimersByTime(15 * 60_000) })
+      act(() => { vi.advanceTimersByTime(14 * 60_000 + 1000) })
       const dock = screen.getByRole('region', { name: 'Start' })
       fireEvent.click(within(dock).getByRole('button', { name: /^Start / }))
       expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(template, 0, 'dashboard:template-1:selection:0', expect.objectContaining({
@@ -1358,12 +1360,16 @@ describe('Dashboard workout projection status', () => {
       const target = { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0', launch: mocks.requestTemplateLaunch.mock.calls[0]![3] }
       mocks.launchOperation = { target, replaceExisting: true, status: 'error', errorMessage: 'Could not start the plan.' }
       view!.rerender(<DashboardPage />)
-      act(() => { vi.advanceTimersByTime(5 * 60_000) })
+      act(() => { vi.advanceTimersByTime(2 * 60_000) })
+      fireEvent.click(within(dock).getByRole('button', { name: 'Try again' }))
+      expect(mocks.retryTemplateLaunch).not.toHaveBeenCalled()
+      expect(mocks.toastMessage).toHaveBeenCalledWith(expect.stringMatching(/review/i))
+      act(() => { vi.advanceTimersByTime(3 * 60_000) })
       fireEvent.click(within(dock).getByRole('button', { name: 'Try again' }))
       expect(mocks.retryTemplateLaunch).toHaveBeenCalledWith(expect.objectContaining({
         compression: expect.objectContaining({ budgetMin: 40 }),
       }))
-      act(() => { vi.advanceTimersByTime(40 * 60_000) })
+      act(() => { vi.advanceTimersByTime(41 * 60_000) })
       expect(screen.getByText('Time passed')).toBeVisible()
       expect(within(dock).queryByRole('button', { name: /^Start / })).toBeNull()
     } finally {

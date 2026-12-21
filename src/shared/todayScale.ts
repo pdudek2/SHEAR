@@ -1,4 +1,6 @@
-import type { CutPick } from './sessionCut'
+import type { CompressionProposal, LaunchItem } from './compressionRecord'
+import { todayLaunch, type NextSessionRecommendation } from './nextSessionRecommendation'
+import { pickBudget, type CutPick } from './sessionCut'
 
 export const MAX_BUDGET = 240
 
@@ -23,4 +25,37 @@ export function finishTime(value: string, now: number): CutPick {
   if (+date <= now) date.setDate(date.getDate() + 1)
   if (date.getHours() !== hours || (+date - now) > MAX_BUDGET * 60_000) return null
   return { kind: 'clock', at: +date }
+}
+
+export function proposalMode(plan: NextSessionRecommendation | null, budget: number | null): CompressionProposal['mode'] {
+  return budget === null ? 'usual' : plan?.record?.mode ?? 'usual'
+}
+
+function sameWorkout(shown: LaunchItem[] | undefined, current: LaunchItem[]) {
+  return shown?.length === current.length && current.every(({ dayExerciseIndex, sets, group }, index) => {
+    const item = shown[index]!
+    return item.dayExerciseIndex === dayExerciseIndex && item.sets === sets && item.group === group
+  })
+}
+
+export function prepareTodayStart({ pick, at, shown, recommend, checkedIn, proposals }: {
+  pick: CutPick
+  at: number
+  shown: LaunchItem[] | undefined
+  recommend: (budget: number | null) => NextSessionRecommendation | null
+  checkedIn: boolean
+  proposals: CompressionProposal[]
+}) {
+  const budgetMin = pickBudget(pick, at)
+  const plan = recommend(budgetMin)
+  if (budgetMin !== null && !plan) {
+    return { status: 'unavailable', message: 'Reconnect and reload the plan before starting with a time limit.' } as const
+  }
+  if (plan && (!plan.compression.fits || (pick?.kind === 'clock' && (pick.at <= at || !sameWorkout(shown, plan.launch))))) {
+    return { status: 'review', message: 'Review the workout before starting.' } as const
+  }
+  const mode = proposalMode(plan, budgetMin)
+  const last = proposals[proposals.length - 1]
+  const history = last && last.mode !== mode ? [...proposals, { budgetMin, mode }].slice(-12) : proposals
+  return { status: 'ready', plan, launch: todayLaunch(plan, checkedIn, { budgetMin, proposals: history }) } as const
 }

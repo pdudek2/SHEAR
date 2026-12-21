@@ -38,7 +38,7 @@ export interface TemplateWorkoutLaunch {
     requestKey: string,
     launch?: TemplateLaunch,
   ) => Promise<void>
-  confirmTemplateLaunch: () => Promise<void>
+  confirmTemplateLaunch: (launch?: TemplateLaunch) => Promise<void>
   cancelTemplateLaunch: () => void
   // A rebuilt launch replaces the failed one; null starts the plan as written.
   retryTemplateLaunch: (launch?: TemplateLaunch | null) => Promise<void>
@@ -178,9 +178,9 @@ export function useTemplateWorkoutLaunch(
     await beginLaunch(target, false)
   }, [active, beginLaunch, uid])
 
-  const confirmTemplateLaunch = useCallback(async () => {
+  const confirmTemplateLaunch = useCallback(async (launch?: TemplateLaunch) => {
     if (!pendingLaunch || launchLockRef.current) return
-    const target = pendingLaunch
+    const target = launch ? { ...pendingLaunch, launch } : pendingLaunch
     setPendingLaunch(null)
     await beginLaunch(target, true)
   }, [beginLaunch, pendingLaunch])

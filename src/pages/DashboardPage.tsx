@@ -8,8 +8,7 @@ import ReadinessWidget from '../components/ReadinessWidget'
 import { TrainTimeControl } from '../components/TimeControl'
 import { TodayList, TrainLive, TrainWeek } from '../components/TrainList'
 import { SessionTimeLine } from '../components/workout/SessionList'
-import { buildNextSessionRecommendation, mergesSupersets, todayLaunch, type TodayOptions } from '../shared/nextSessionRecommendation'
-import type { CompressionProposal } from '../shared/compressionRecord'
+import { buildNextSessionRecommendation, mergesSupersets, type TodayOptions } from '../shared/nextSessionRecommendation'
 import { planDayId as planDayIdOf, planDayName } from '../shared/planDay'
 import { pickBudget, type CutPick } from '../shared/sessionCut'
 import { useUserExercises } from '../hooks/useUserExercises'
@@ -48,7 +47,7 @@ import { latestRecord, recordLine } from '../shared/workoutMoments'
 import { getGreeting, weekMeasure, weekdayLabel, workoutToday } from '../shared/week'
 import { activePlanDay, choiceStamp } from '../shared/activePlan'
 import FirstToday from '../components/FirstToday'
-import { MAX_BUDGET } from '../shared/todayScale'
+import { MAX_BUDGET, prepareTodayStart, proposalMode } from '../shared/todayScale'
 import { TrainSubNav } from '../components/TrainSubNav'
 
 interface TemplatesResource {
@@ -491,7 +490,6 @@ export default function DashboardPage() {
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
   const minimum = todayPlan ? Math.ceil((planToday(1, choice.straight, choice.fullSets)!.compression.estimateSec) / 60) : 0
   const tooShort = passed || todayPlan?.compression.fits === false
-  const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   function chooseTime(pick: CutPick, keepSeparate: boolean, fullSets = choice.fullSets) {
     const now = Date.now()
     const straight = keepSeparate || !merges(pick, fullSets, now)
@@ -499,31 +497,26 @@ export default function DashboardPage() {
     setClock(now)
     setTodayChoice({ key: dayKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
   }
-  // A finish time is measured again at the tap, also on a retry; a version it changed since the choice joins the proposals.
-  function launchNow(budget: number | null) {
-    const plan = planToday(budget, choice.straight, choice.fullSets)
-    const mode = proposalMode(plan, budget)
-    const proposals = choice.proposals.length && choice.proposals.at(-1)!.mode !== mode ? [...choice.proposals, { budgetMin: budget, mode }].slice(-12) : choice.proposals
-    return todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals })
-  }
   function startToday(action: 'start' | 'retry' | 'confirm' = 'start') {
-    const now = Date.now()
-    const budget = pickBudget(choice.pick, now)
+    const at = Date.now()
+    const timed = choice.pick?.kind === 'clock'
+    if (timed) setClock(at)
     const changedTarget = action === 'confirm' && (pendingLaunch?.requestKey !== quickTemplateRequestKey
-      || (pendingLaunch?.launch?.compression?.budgetMin ?? null) !== budget)
-    if (changedTarget || tooShort || budget !== budgetMin || (choice.pick?.kind === 'clock' && choice.pick.at <= now)) {
-      setClock(now)
+      || (!timed && (pendingLaunch?.launch?.compression?.budgetMin ?? null) !== budgetMin))
+    const current = prepareTodayStart({
+      pick: choice.pick, at, shown: action === 'confirm' ? pendingLaunch?.launch?.items : todayPlan?.launch,
+      checkedIn: readinessEntry !== null, proposals: choice.proposals,
+      recommend: budget => planToday(budget, dayChoice.straight || !merges(choice.pick, choice.fullSets, at), choice.fullSets),
+    })
+    if (changedTarget || current.status !== 'ready') {
       if (action === 'confirm') cancelTemplateLaunch()
-      toast.message('Time changed. Review the workout before starting.')
+      if (current.status === 'unavailable') toast.error(current.message)
+      else toast.message('Time changed. Review the workout before starting.')
       return
     }
-    if (action === 'confirm') {
-      void confirmTemplateLaunch()
-      return
-    }
-    const launch = launchNow(budget)
-    if (action === 'retry') void retryTemplateLaunch(launch ?? null)
-    else launchSelectedWorkout(launch)
+    if (action === 'confirm') void confirmTemplateLaunch(timed ? current.launch : undefined)
+    else if (action === 'retry') void retryTemplateLaunch(current.launch ?? null)
+    else launchSelectedWorkout(current.launch)
   }
   async function skipToday() {
     if (!user || !quickTemplate || !quickTemplateDay || skipping) return

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
+import { prepareTodayStart } from '../../src/shared/todayScale'
 import { savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
@@ -98,4 +100,28 @@ test('after a restart Train lists a saved start as Try again launches it: kept s
     { items: [{ index: 2, sets: 1 }, { index: 3, sets: 1 }], group: 'g1' },
     { items: [{ index: 4, sets: 1 }], group: null },
   ])
+})
+
+test('Finish by starts the visible workout with the remaining minutes and requests review when sets or groups change', () => {
+  const exercises = ['bench-press', 'ohp', 'incline-bench', 'db-lateral-raise', 'tricep-pushdown'].map((exerciseId, index) => ({
+    exerciseId, exerciseSource: 'global' as const, name: exerciseId, sets: index ? 3 : 4,
+    targetReps: [6, 8, 10, 12, 12][index]!, targetWeight: 20,
+  }))
+  const template = { name: 'PPL', days: [{ name: 'Push', exercises }] }
+  const recommend = (budgetMin: number | null) => buildNextSessionRecommendation(template, 0, null, [], 0, 'kg', { budgetMin, straight: true })
+  const pick = { kind: 'clock' as const, at: 31 * 60_000 }
+  const start = (minutes: number, shown = recommend(minutes + 1).launch) => prepareTodayStart({
+    pick, at: pick.at - minutes * 60_000, shown, recommend, checkedIn: false, proposals: [],
+  })
+  const same = start(30)
+  assert.equal(same.status, 'ready')
+  assert.equal(same.launch?.compression?.budgetMin, 30)
+  const changed = start(29)
+  assert.equal(changed.status, 'review')
+  assert.ok(changed.message)
+  assert.equal(start(29, recommend(29).launch).status, 'ready')
+  const grouped = recommend(30).launch.map((item, index) => index < 2 ? { ...item, group: 'g1' } : item)
+  assert.equal(start(30, grouped).status, 'review')
+  assert.equal(start(1, recommend(1).launch).status, 'review')
+  assert.equal(start(0).status, 'review')
 })

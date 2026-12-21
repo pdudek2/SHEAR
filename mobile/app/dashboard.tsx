@@ -3,7 +3,7 @@ import briefLight from '../../src/assets/today/brief.webp'
 import shortLight from '../../src/assets/today/short.webp'
 import fullLight from '../../src/assets/today/full.webp'
 import { FirstToday, StarterPreview } from '../src/FirstToday'
-import { MAX_BUDGET } from '../../src/shared/todayScale'
+import { MAX_BUDGET, prepareTodayStart, proposalMode } from '../../src/shared/todayScale'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
@@ -22,7 +22,7 @@ import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
 import { planDayId, planDayName } from '../../src/shared/planDay'
-import { recommendationHistory, todayLaunch } from '../src/readiness'
+import { recommendationHistory } from '../src/readiness'
 import { showDialog } from '../src/dialog'
 import type { ExerciseMetadata } from '../src/scopedRead'
 
@@ -291,7 +291,6 @@ export default function DashboardScreen() {
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
   const cutShown = savedCutShown(launch?.state, budgetMin)
   const savedVersion = saved && launch?.state.savedExercises && chosen ? savedStart(chosen.day.exercises, launch.state.savedExercises) : undefined
-  const proposalMode = (plan: typeof todayPlan, budget: number | null): CompressionProposal['mode'] => (budget === null ? 'usual' : plan?.record?.mode ?? 'usual')
   const chooseTime = (pick: CutPick, grouping: boolean, fullSets = choice.fullSets) => {
     const at = Date.now()
     const straight = !merges(pick, fullSets, at) || grouping
@@ -311,21 +310,16 @@ export default function DashboardScreen() {
       showDialog('Could not skip today', 'Try again.')
     } finally { setSkipping(false) }
   }
-  // A finish time is measured again at the tap, also on a retry; a version it changed since the choice joins the proposals.
   const launchNow = () => {
     const at = Date.now()
     setClock(at)
-    const budget = pickBudget(choice.pick, at)
-    const plan = budget === budgetMin ? todayPlan : planToday(budget, choice.straight, choice.fullSets)
-    const mode = proposalMode(plan, budget)
-    const last = choice.proposals[choice.proposals.length - 1]
-    const proposals = last && last.mode !== mode ? [...choice.proposals, { budgetMin: budget, mode }].slice(-12) : choice.proposals
-    if (!saved && budget !== null && !plan) {
-      showDialog('Could not confirm the workout', 'Reconnect and reload the plan before starting with a time limit.')
-      return null
-    }
-    if (!saved && budget !== null && (budget !== budgetMin || !plan?.compression.fits || (choice.pick?.kind === 'clock' && choice.pick.at <= at))) return null
-    return { plan, launch: todayLaunch(plan, readinessEntry !== null, { budgetMin: budget, proposals }) }
+    const current = prepareTodayStart({
+      pick: choice.pick, at, shown: todayPlan?.launch, checkedIn: readinessEntry !== null, proposals: choice.proposals,
+      recommend: budget => planToday(budget, dayChoice.straight || !merges(choice.pick, choice.fullSets, at), choice.fullSets),
+    })
+    if (current.status === 'ready') return current
+    showDialog(current.status === 'review' ? 'Time changed' : 'Could not confirm the workout', current.message)
+    return null
   }
   const startToday = () => {
     if (skipping) return
