@@ -87,7 +87,10 @@
 }
 .result-hero h1, .lift-detail h1 { font-size: clamp(33px, 9.7vw, 38px); line-height: 1.18; font-weight: 700; letter-spacing: -.05em; overflow-wrap: anywhere; }
 .result-hero .result-picker, .lift-controls .result-picker { font-size: 15px; color: var(--puls-bone); }
-.result-overview, .lift-list { padding-inline: var(--edge); }
+.result-overview, .lift-list, .result-body > p { padding-inline: var(--edge); }
+.results .progress-empty-state, .results .progress-data-notice { margin: 12px var(--edge); }
+.results .progress-empty-state { border-block: 1px solid var(--border); }
+.results .progress-empty-copy .ui-button { margin-top: 12px; }
 .result-stats { display: flex; justify-content: space-between; padding: 12px 0 30px; gap: 12px; color: var(--dim); font-size: 15px; }
 .result-stats > :last-child { text-align: right; }
 .result-stats button { display: flex; align-items: center; gap: 6px; min-height: 44px; margin-block: -11px; }
