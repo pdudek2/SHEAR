@@ -1,7 +1,8 @@
+import historyArt from '../../src/assets/session/history.webp'
 import WorkoutDraftRecovery from '../src/WorkoutDraftRecovery'
 import BottomNavigation from '../src/BottomNavigation'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
+import { ActivityIndicator, Image, Pressable, useWindowDimensions, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import { useRouter } from 'expo-router'
@@ -15,7 +16,6 @@ import { readExerciseMetadata, readWorkoutHistory } from '../src/firebase'
 import {
   deriveWorkout,
   filterWorkouts,
-  formatHistoryDate,
   formatWorkoutDuration,
   hasRecordedDuration,
   groupWorkoutsByMonth,
@@ -29,14 +29,8 @@ import { BottomSheet } from '../src/BottomSheet'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { colors, fieldColors } from '../src/theme'
 import { Icon } from '../src/icons'
-
-const RANGES: Array<{ key: HistoryRange; label: string }> = [
-  { key: '30', label: '30 days' },
-  { key: '90', label: '90 days' },
-  { key: '365', label: 'Year' },
-  { key: 'all', label: 'All' },
-]
-
+import { ResultPicker } from '../src/ResultPicker'
+import { historyPeriods, savedBest } from '../../src/shared/workoutHistory'
 
 export default function HistoryScreen() {
   const { user } = useAuthRuntime()
@@ -50,6 +44,10 @@ export default function HistoryScreen() {
   const [range, setRange] = useState<HistoryRange>('90')
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
   const [search, setSearch] = useState('')
+  const { width } = useWindowDimensions()
+  const heroHeight = Math.min(190, Math.max(132, width * 0.3535))
+  const [expanded, setExpanded] = useState(false)
+  const input = useRef<TextInput>(null)
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [category, setCategory] = useState<string | null>(null)
   const historyStatus = history.state.status
@@ -91,38 +89,25 @@ export default function HistoryScreen() {
   return (
     <SafeAreaView edges={['top']} style={styles.screen}>
       <StatusBar style="light" />
-      <HistoryHeader>
+      <HistoryHeader expanded={expanded}>
         {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
           <View style={styles.searchWrap}>
-            <Svg accessibilityElementsHidden height={14} width={14} style={styles.searchIcon} viewBox="0 0 24 24"><Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={colors.mutedSoft} strokeWidth={2} /><Path d="m16 16 4.3 4.3" fill="none" stroke={colors.mutedSoft} strokeLinecap="round" strokeWidth={2} /></Svg>
-            <TextInput accessibilityLabel="Search workout history" {...fieldColors} onChangeText={setSearch} placeholder="Workout or exercise" placeholderTextColor={colors.mutedSoft} returnKeyType="search" style={styles.searchInput} value={search} />
-            {search.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Icon name="close" size={18} /></Pressable>}
-            {workouts.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Calendar" onPress={() => setCalendarOpen(true)} style={styles.calendarLink}><Icon name="calendar" size={19} color={colors.secondary} /></Pressable>}
+            {expanded ? <Pressable accessibilityRole="button" accessibilityLabel="Close search" style={styles.calendarLink} onPress={() => { input.current?.blur(); setSearch(''); setExpanded(false) }}><Icon name="arrow-left" size={20} /></Pressable>
+              : <Svg accessibilityElementsHidden height={18} width={18} style={styles.searchIcon} viewBox="0 0 24 24"><Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={colors.secondary} strokeWidth={2} /><Path d="m16 16 4.3 4.3" fill="none" stroke={colors.secondary} strokeLinecap="round" strokeWidth={2} /></Svg>}
+            <TextInput ref={input} onFocus={() => setExpanded(true)} accessibilityLabel="Search workout history" {...fieldColors} onChangeText={setSearch} placeholder="Workout or exercise" placeholderTextColor={colors.secondary} returnKeyType="search" style={[styles.searchInput, expanded && { fontSize: 18 }]} value={search} />
+            {expanded && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Icon name="close" size={18} /></Pressable>}
+            {!expanded && workouts.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Calendar" onPress={() => setCalendarOpen(true)} style={styles.calendarLink}><Icon name="calendar" size={19} color={colors.secondary} /></Pressable>}
           </View>
         )}
       </HistoryHeader>
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <WorkoutDraftRecovery uid={user.uid} />
-        <View style={styles.header}>
+        {!expanded && <View style={[styles.header, { minHeight: heroHeight }]}>
+          <Image source={historyArt} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height: heroHeight }]} />
+          <View style={styles.shade} />
           <Text accessibilityRole="header" style={styles.title}>History</Text>
-          <View style={styles.subtitleRow}>
-          <Text style={[styles.subtitle, styles.subtitleText]}>
-            {history.state.status === 'loading'
-              ? 'Loading history…'
-              : history.state.status === 'error'
-              ? 'Could not load workout history.'
-              : showFilterEmpty
-                ? 'No workouts match these filters.'
-                : showRangeEmpty
-                  ? 'No workouts in this date range.'
-                  : history.state.status === 'ready' && history.state.data.workouts.length === 0 && history.state.fromCache
-                    ? 'Could not confirm your saved workouts.'
-                    : filtered.length === 0
-                      ? 'You have no saved workouts yet.'
-                      : `${filtered.length} ${pluralize(filtered.length, 'session', 'sessions')} · ${workoutVolumeLabel(totalVolume, active.state.units)}${history.state.status === 'ready' && history.state.data.truncated ? ' · latest 2,000' : ''}`}
-          </Text>
-          </View>
-        </View>
+          {filtered.length > 0 && <Text style={styles.subtitle}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
+        </View>}
 
         {history.state.status === 'loading' && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.mutedText}>Loading history…</Text></View>}
         {history.state.status === 'error' && (
@@ -157,27 +142,13 @@ export default function HistoryScreen() {
 
         {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
           <>
-            <View accessibilityLabel="History filters" style={styles.filters}>
-              <View accessibilityRole="radiogroup" accessibilityLabel="History range" style={styles.rangeRow}>
-                {RANGES.map(({ key, label }) => (
-                  <Pressable key={key} accessibilityRole="radio" accessibilityState={{ selected: range === key }} onPress={() => { setRange(key); setRangeAnchorMs(Date.now()) }} style={[styles.rangeButton, range === key && styles.rangeSelected]}>
-                    <Text style={[styles.rangeLabel, range === key && styles.rangeLabelSelected]}>{label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              {availableCategories.length > 0 && (
-                <View>
-                  <ScrollView accessibilityLabel="Exercise categories" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryRow} style={styles.categoryScroll}>
-                    {availableCategories.map((value) => {
-                      const activeCategory = category === value
-                      return <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: activeCategory }} onPress={() => setCategory(activeCategory ? null : value)} style={[styles.categoryButton, activeCategory && styles.categorySelected]}>
-                        <Text style={[styles.categoryText, activeCategory && styles.categoryTextSelected]}>{EXERCISE_CATEGORY_LABELS[value] ?? value}</Text>
-                      </Pressable>
-                    })}
-                  </ScrollView>
-                </View>
-              )}
-            </View>
+            {workouts.length > 0 && <View accessibilityLabel="History filters" style={styles.filters}>
+              <ResultPicker title="History range" value={range} options={historyPeriods} onChange={value => { setRange(value); setRangeAnchorMs(Date.now()) }} />
+              {availableCategories.length > 0 && <ResultPicker title="Exercise categories"
+                options={[{ key: '', label: 'All muscles' }, ...availableCategories.map(key => ({ key, label: EXERCISE_CATEGORY_LABELS[key] ?? key }))]}
+                value={category ?? ''} onChange={key => setCategory(key || null)} />}
+            </View>}
+            {expanded && filtered.length > 0 && <Text style={styles.searchCount}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')}{filtered.some(row => row.matches.length) && ' · Best set per exercise'}</Text>}
 
             {showRangeEmpty ? (
               <EmptyState title="No workouts in this date range" copy="Earlier sessions are still in your history." action="Show all" onPress={() => setRange('all')} />
@@ -186,23 +157,29 @@ export default function HistoryScreen() {
             ) : filtered.length === 0 ? (
               <View style={styles.emptyState}><Text style={styles.emptyTitle}>Your history is empty</Text><Text style={styles.mutedText}>Your first completed workout will appear here.</Text></View>
             ) : (
-              <View style={styles.monthList}>
-                {groups.map((group) => (
-                  <View key={group.key} style={styles.monthGroup}>
+              <View>
+                {groups.map((group, index) => (
+                  <View key={group.key} style={[styles.monthGroup, index > 0 && styles.divider]}>
                     <View style={styles.monthHeading}><Text style={styles.monthTitle}>{group.label}</Text><Text style={styles.monthCount}>{group.workouts.length} {pluralize(group.workouts.length, 'session', 'sessions')}</Text></View>
-                    <View style={styles.workoutList}>
-                      {group.workouts.map(({ workout, totalSets, totalVolume }) => {
-                        return <Pressable key={workout.id} accessibilityRole="button" accessibilityLabel={`${workoutTitle(workout)}, ${formatHistoryDate(workout.startedAt)}`} onPress={() => router.push({ pathname: '/workout/[workoutId]', params: { workoutId: workout.id } })} style={styles.workoutRow}>
+                    <View>
+                      {group.workouts.map(({ workout, totalSets, totalVolume, matches }) => {
+                        return <Pressable key={workout.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/workout/[workoutId]', params: { workoutId: workout.id } })} style={styles.workoutRow}>
                           <View style={styles.workoutMain}>
                             <View style={styles.workoutDate}>
                               <Text style={styles.workoutWeekday}>{new Date(workout.startedAt).toLocaleDateString('en-US', { weekday: 'short' })}</Text>
                               <Text style={styles.workoutDay}>{new Date(workout.startedAt).getDate()}</Text>
                             </View>
                             <View style={styles.workoutCopy}>
-                              <Text numberOfLines={2} style={styles.workoutTitle}>{workoutTitle(workout)}</Text>
-                              <Text style={styles.workoutMetaText}>{[hasRecordedDuration(workout.startedAt, workout.finishedAt) ? formatWorkoutDuration(workout.startedAt, workout.finishedAt) : null, workoutVolumeLabel(totalVolume, active.state.units), `${totalSets} ${pluralize(totalSets, 'set', 'sets')}`].filter(Boolean).join(' · ')}</Text>
+                              <View style={styles.info}>
+                                <Text style={styles.workoutTitle}>{workoutTitle(workout)}</Text>
+                                {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
+                              </View>
+                              {matches.length ? matches.map((ex, index) => <View key={index} style={[styles.info, { marginTop: 7 }]}>
+                                <Text style={[styles.workoutMetaText, { flexShrink: 1 }]}>{ex.name}</Text>
+                                <Text style={styles.best}>{savedBest(ex, active.state.units)}</Text>
+                              </View>) : <Text style={styles.workoutMetaText}>{totalSets} {pluralize(totalSets, 'set', 'sets')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
                             </View>
-                            <Svg accessibilityElementsHidden height={18} width={18} viewBox="0 0 24 24"><Path d="m9 18 6-6-6-6" fill="none" stroke={colors.mutedSoft} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} /></Svg>
+                            <View style={{ marginTop: 5 }}><Icon name="chevron-right" /></View>
                           </View>
                         </Pressable>
                       })}
@@ -224,9 +201,10 @@ export default function HistoryScreen() {
 function CalendarSheet({ workouts, onOpenWorkout, onClose }: { workouts: { id: string; startedAt: number }[]; onOpenWorkout: (workoutId: string) => void; onClose: () => void }) {
   const [offset, setOffset] = useState(0)
   const { label, leadingBlanks, days } = monthCalendar(offset, workouts)
-  return <BottomSheet title={label} onClose={onClose}>{(close) => <View>
+  return <BottomSheet title="Calendar" onClose={onClose}>{(close) => <View>
     <View style={styles.calendarNav}>
       <Pressable accessibilityRole="button" accessibilityLabel="Previous month" onPress={() => setOffset(offset - 1)} style={styles.calendarNavButton}><Icon name="chevron-left" size={18} /></Pressable>
+      <Text style={styles.label}>{label}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Next month" accessibilityState={{ disabled: offset === 0 }} disabled={offset === 0} onPress={() => setOffset(offset + 1)} style={[styles.calendarNavButton, offset === 0 && styles.calendarNavDisabled]}><Icon name="chevron-right" size={18} /></Pressable>
     </View>
     <View style={styles.calendarGrid}>
@@ -234,8 +212,9 @@ function CalendarSheet({ workouts, onOpenWorkout, onClose }: { workouts: { id: s
       {Array.from({ length: leadingBlanks }, (_, index) => <View key={index} style={styles.calendarCell} />)}
       {days.map(({ day, today, workoutId }) => <View key={day} style={styles.calendarCell}>
         <Pressable accessibilityRole="button" accessibilityLabel={workoutId ? `Open workout from ${label.split(' ')[0]} ${day}` : `${day}`} disabled={!workoutId}
-          onPress={() => close(() => { if (workoutId) onOpenWorkout(workoutId) })} style={[styles.calendarDay, workoutId !== null && styles.calendarDayActive, today && styles.calendarDayToday]}>
+          onPress={() => close(() => { if (workoutId) onOpenWorkout(workoutId) })} style={[styles.calendarDay, today && styles.calendarDayToday]}>
           <Text style={[styles.calendarDayText, workoutId !== null && styles.calendarDayTextActive]}>{day}</Text>
+          {workoutId && <View style={styles.seam} />}
         </Pressable>
       </View>)}
     </View>
@@ -252,48 +231,45 @@ function EmptyState({ title, copy, action, onPress }: { title: string; copy: str
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: colors.background, flex: 1 },
-  content: { flexGrow: 1, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 16 },
-  header: { paddingBottom: 12 },
-  title: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 28, lineHeight: 31, letterSpacing: -0.67 },
-  subtitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, marginTop: 6 },
-  filters: { gap: 10, paddingBottom: 14 },
-  subtitleRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between' }, subtitleText: { flex: 1 },
+  content: { flexGrow: 1, paddingHorizontal: 20 },
+  header: { paddingHorizontal: 20, marginHorizontal: -20, justifyContent: 'flex-end', paddingVertical: 20 },
+  shade: { ...StyleSheet.absoluteFill, experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}, ${colors.surface}00 13%, ${colors.background}00 68%, ${colors.background})` },
+  title: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 36, lineHeight: 42, letterSpacing: -1.98 },
+  subtitle: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, marginTop: 9 },
+  filters: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 50, marginHorizontal: -20, paddingHorizontal: 20, borderBottomWidth: 1, borderColor: colors.lineStrong },
   calendarLink: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
-  calendarNav: { flexDirection: 'row', justifyContent: 'flex-end' }, calendarNavButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 }, calendarNavDisabled: { opacity: 0.35 },
-  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' }, calendarCell: { alignItems: 'center', height: 48, justifyContent: 'center', width: '14.28%' },
-  calendarWeekday: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 },
-  calendarDay: { alignItems: 'center', borderRadius: 14, height: 44, justifyContent: 'center', width: 44 }, calendarDayActive: { backgroundColor: colors.choiceSelected }, calendarDayToday: { borderColor: colors.text, borderWidth: 1.5 },
-  calendarDayText: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, fontVariant: ['tabular-nums'] }, calendarDayTextActive: { color: colors.textStrong },
-  workoutDate: { alignItems: 'center', width: 36 },
-  workoutWeekday: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 11, lineHeight: 12 },
-  workoutDay: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18, lineHeight: 20, letterSpacing: -0.18, fontVariant: ['tabular-nums'] },
-  rangeRow: { backgroundColor: 'rgba(255,255,255,0.035)', borderRadius: 12, flexDirection: 'row', gap: 2, padding: 3 },
-  rangeButton: { alignItems: 'center', borderRadius: 9, flex: 1, justifyContent: 'center', minHeight: 44, paddingHorizontal: 3 },
-  rangeSelected: { backgroundColor: colors.choiceSelected },
-  rangeLabel: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 },
-  rangeLabelSelected: { color: colors.text },
-  searchWrap: { flex: 1, alignItems: 'center', flexDirection: 'row', minHeight: 44, paddingLeft: 12 },
-  searchIcon: { marginRight: 6 },
-  searchInput: { color: colors.text, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, minHeight: 44, paddingVertical: 0 },
+  calendarNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  calendarNavButton: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
+  calendarNavDisabled: { opacity: 0.35 },
+  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' }, calendarCell: { alignItems: 'center', height: 46, justifyContent: 'center', width: '14.28%' },
+  calendarWeekday: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
+  calendarDay: { alignItems: 'center', borderRadius: 9, height: 44, justifyContent: 'center', width: '100%' },
+  calendarDayToday: { borderColor: colors.mutedSoft, borderWidth: 1 },
+  calendarDayText: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', fontSize: 16 },
+  calendarDayTextActive: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
+  seam: { backgroundColor: colors.seam, position: 'absolute', bottom: 4, height: 2, width: 18, transform: [{ skewX: '-32deg' }] },
+  workoutDate: { alignItems: 'center', width: 36, paddingTop: 3 },
+  workoutWeekday: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, lineHeight: 15 },
+  workoutDay: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, lineHeight: 22 },
+  searchWrap: { flex: 1, alignItems: 'center', flexDirection: 'row', minHeight: 44, paddingLeft: 6 },
+  searchIcon: { marginHorizontal: 9 },
+  searchInput: { color: colors.text, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 16, minHeight: 44, paddingVertical: 0 },
   clearSearch: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
-  clearText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 22, lineHeight: 26 },
-  categoryScroll: { marginHorizontal: -16 },
-  categoryRow: { alignItems: 'center', gap: 6, paddingHorizontal: 16 },
-  categoryButton: { backgroundColor: 'rgba(255,255,255,0.035)', borderRadius: 8, minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 14 },
-  categorySelected: { backgroundColor: colors.choiceSelected },
-  categoryText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 },
-  categoryTextSelected: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
-  monthList: { gap: 24, marginTop: 12, width: '100%' },
-  monthGroup: { minWidth: 0 },
-  monthHeading: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 4 },
-  monthTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
-  monthCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 },
-  workoutList: { gap: 2 },
-  workoutRow: { minHeight: 56 },
-  workoutMain: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', paddingVertical: 8 },
-  workoutCopy: { flex: 1, minWidth: 0 },
-  workoutMetaText: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 18, marginTop: 2, fontVariant: ['tabular-nums'] },
-  workoutTitle: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, lineHeight: 21 },
+  searchCount: { fontSize: 14, fontFamily: 'InstrumentSans_400Regular', color: colors.secondary, paddingTop: 14 },
+  divider: { borderTopWidth: 1, borderColor: colors.line },
+  monthGroup: { paddingTop: 14, paddingBottom: 10 },
+  monthHeading: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 7 },
+  monthTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 24 },
+  monthCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
+  workoutRow: { minHeight: 72 },
+  workoutMain: { flexDirection: 'row', gap: 4, paddingVertical: 12 },
+  workoutCopy: { flex: 1, minWidth: 0, paddingLeft: 9 },
+  info: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'space-between' },
+  workoutMetaText: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21 },
+  best: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 14 },
+  duration: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, letterSpacing: -0.32 },
+  label: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 19 },
+  workoutTitle: { flexShrink: 1, color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, lineHeight: 28, letterSpacing: -0.65 },
   loading: { alignItems: 'center', flexDirection: 'row', gap: 10, paddingVertical: 20 },
   errorNotice: { backgroundColor: colors.surfaceRaised, gap: 7, marginBottom: 10, padding: 14 },
   errorTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 16 },

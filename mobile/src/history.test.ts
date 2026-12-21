@@ -41,6 +41,8 @@ test('saved workout parser keeps owner, source, set values, and projection state
 test('history derives source-scoped categories, filters title/exercises and groups newest first', () => {
   const recent = deriveWorkout(workout('recent', Date.UTC(2025, 2, 15)), exerciseMap)
   const older = deriveWorkout(workout('older', Date.UTC(2024, 2, 15)), exerciseMap)
+  const lookup = filterWorkouts([recent], { search: 'wyciskanie', category: null, range: 'all', rangeAnchorMs: 0 })
+  assert.deepEqual(lookup[0]?.matches.map(exercise => exercise.name), ['Bench Press'])
   assert.equal(recent.totalSets, 2)
   assert.equal(recent.totalVolume, 1120)
   const assisted = deriveWorkout(workout('assisted', Date.UTC(2025, 2, 16), { exercises: [

@@ -1,3 +1,7 @@
+import { exercises, matchesExerciseQuery } from '../../data/exercises'
+import { isAssistedExercise, workoutVolume } from './progress'
+import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
+
 // History list formatting shared by web and native, so both show the same dates and month groups.
 export interface WorkoutMonthGroup<T> {
   key: string
@@ -24,4 +28,77 @@ export function formatHistoryDate(timestamp: number): string {
   const date = new Date(timestamp)
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   return `${weekdays[date.getDay()]}, ${date.getDate()}`
+}
+
+type Lift = { name: string; exerciseId?: string; exerciseSource?: 'global' | 'user' }
+type LoggedLift = Lift & { sets: { weight: number; reps: number }[] }
+type HistoryWorkout = { startedAt: number; label?: string | null; exercises: LoggedLift[] }
+
+const catalogue = new Map(exercises.map(exercise => [exercise.id, exercise]))
+
+export function matchesLift(exercise: Lift, search: string) {
+  const current = exercise.exerciseSource !== 'user' && exercise.exerciseId ? catalogue.get(exercise.exerciseId) : null
+  return matchesExerciseQuery(exercise, search) || (!!current && matchesExerciseQuery(current, search))
+}
+
+export function savedBest(exercise: LoggedLift, units: WeightUnits, showUnits = true) {
+  const assisted = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource ?? 'global')
+  const best = exercise.sets.reduce<LoggedLift['sets'][number] | null>((top, set) => {
+    if (!top || top.weight === set.weight) return !top || top.reps < set.reps ? set : top
+    return (assisted ? set.weight < top.weight : set.weight > top.weight) ? set : top
+  }, null)
+  if (!best) return '—'
+  if (best.weight === 0 && !assisted) return best.reps === 1 ? '1 rep' : `${best.reps} reps`
+  return `${kgToDisplayWeight(best.weight, units)}${showUnits ? ' ' + units : ''}${assisted ? ' assist' : ''} × ${best.reps}`
+}
+
+export const periods = [
+  { key: '30', label: '30 days' },
+  { key: '90', label: '90 days' },
+  { key: '365', label: 'Year' },
+] as const
+export const historyPeriods = [...periods, { key: 'all', label: 'All' }] as const
+
+export interface DerivedWorkout<T extends HistoryWorkout> {
+  workout: T
+  totalSets: number
+  totalReps: number
+  totalVolume: number
+  categories: Set<string>
+}
+
+export type HistoryRange = '30' | '90' | '365' | 'all'
+
+export function deriveWorkout<T extends HistoryWorkout>(workout: T, exerciseMap: ReadonlyMap<string, { category?: string }>): DerivedWorkout<T> {
+  const categories = new Set<string>()
+  let totalSets = 0
+  let totalReps = 0
+  const totalVolume = workoutVolume(workout.exercises)
+  for (const exercise of workout.exercises) {
+    totalSets += exercise.sets.length
+    for (const set of exercise.sets) {
+      totalReps += set.reps
+    }
+    if (exercise.exerciseId) {
+      const category = exerciseMap.get(`${exercise.exerciseSource ?? 'global'}:${exercise.exerciseId}`)?.category
+      if (category) categories.add(category)
+    }
+  }
+  return { workout, totalSets, totalReps, totalVolume, categories }
+}
+
+export function filterWorkouts<T extends HistoryWorkout>(
+  workouts: DerivedWorkout<T>[],
+  filters: { range: HistoryRange; rangeAnchorMs: number; search: string; category: string | null },
+) {
+  const days = filters.range === 'all' ? null : Number(filters.range)
+  const cutoff = days === null ? 0 : filters.rangeAnchorMs - days * 86_400_000
+  const search = filters.search.trim().toLocaleLowerCase('en-US')
+  return workouts.flatMap((row) => {
+    const { workout, categories } = row
+    if (workout.startedAt < cutoff || (filters.category && !categories.has(filters.category))) return []
+    const matches = search ? workout.exercises.filter((exercise) => matchesLift(exercise, search)) : []
+    if (search && !matches.length && !workout.label?.toLowerCase().includes(search)) return []
+    return [{ ...row, matches }]
+  })
 }

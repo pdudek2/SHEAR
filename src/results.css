@@ -1,0 +1,68 @@
+.page-shell:has(.archive, .results) { padding-top: 0; }
+.archive, .results { width: min(100%, 44rem); margin-inline: auto; --edge: 20px; }
+@media (max-width: 740px) {
+  .archive, .results { width: auto; margin-inline: calc(-1 * var(--page-gutter)); }
+}
+.archive-hero {
+  min-height: clamp(132px, 35.35vw, 190px);
+  display: grid;
+  align-content: end;
+  padding: 18px var(--edge) 20px;
+  background: linear-gradient(var(--surface-1), transparent 13%, transparent 68%, var(--bg)),
+    url('./assets/session/history.webp') center / 100% 100% no-repeat;
+}
+.archive-hero h1 { font-size: 36px; letter-spacing: -.055em; font-weight: 700; line-height: 42px; color: var(--text-strong); }
+.archive-hero p { margin-top: 9px; font-size: 15px; }
+.archive .history-nav button, .history-calendar-nav button { display: grid; width: 44px; height: 44px; place-items: center; flex: none; }
+.archive .history-search { display: flex; align-items: center; gap: 10px; padding-left: 10px; }
+.archive .history-search svg { flex: none; }
+.archive .history-search-input { width: 100%; min-width: 0; background: transparent; font-size: 16px; }
+.archive .history-search-input::placeholder { color: var(--puls-bone); opacity: .84; }
+.archive .history-nav[data-open=true] { left: 0; right: 0; background: var(--surface-1); }
+.archive .history-nav[data-open=true] input { font-size: 18px; }
+.archive .history-nav input:focus:not(:focus-visible) { outline: none; }
+.archive-filters, .archive-heading, .archive-info > div, .history-calendar-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.archive-filters { padding-inline: var(--edge); min-height: 50px; border-bottom: 1px solid var(--border-strong); }
+.result-picker, .result-option { display: flex; align-items: center; gap: 7px; min-height: 44px; font-weight: 500; font-size: 16px; letter-spacing: -.02em; }
+.result-picker svg { color: var(--muted); }
+.result-option { width: 100%; min-height: 52px; justify-content: space-between; }
+.result-option:disabled { opacity: .45; }
+.archive-count { padding: 14px var(--edge) 0; font-size: 14px; color: var(--puls-bone); }
+.archive-month { padding: 14px var(--edge) 10px; }
+.archive-month + .archive-month { border-top: 1px solid var(--border); }
+.archive-heading { padding-bottom: 7px; font-size: 15px; color: var(--muted); }
+.archive-heading h2 { font-size: 16px; font-weight: 600; color: var(--puls-bone); }
+.history-workout-row {
+  display: grid;
+  grid-template-columns: 36px 1fr 16px;
+  align-items: start;
+  gap: 4px;
+  min-height: 72px;
+  padding: 12px 0;
+  width: 100%;
+  text-align: left;
+}
+.history-workout-row:active, .result-picker:active { opacity: .65; }
+.history-workout-row > svg { margin-top: 6px; color: var(--muted-soft); }
+.archive-date { display: grid; text-align: center; line-height: 1.15; padding-top: 3px; }
+.archive-date small { color: var(--muted); font-size: 13px; font-weight: 500; }
+.archive-date b { font-size: 19px; font-weight: 600; }
+.archive-info { padding-left: 9px; min-width: 0; overflow-wrap: anywhere; }
+.archive-info h3 { font-weight: 600; font-size: 19px; letter-spacing: -.035em; color: var(--text-strong); }
+.archive-info div > :last-child { flex: none; font-weight: 500; letter-spacing: -.02em; }
+.archive-info p, .archive-match { font-size: 14px; color: var(--muted); }
+.archive-match { margin-top: 8px; color: color-mix(in srgb, var(--text) 45%, var(--muted)); }
+.archive-match b { color: var(--text); }
+.history-calendar-nav { font-size: 19px; font-weight: 500; }
+.history-calendar-nav button:disabled { opacity: .35; }
+.history-calendar { display: grid; grid-template-columns: repeat(7, 1fr); align-items: center; text-align: center; }
+.history-calendar span { color: var(--muted); font-size: 14px; padding-block: 12px; }
+.history-calendar button { height: 46px; border-radius: 9px; font-weight: 600; position: relative; }
+.history-calendar button:enabled::after { content: ''; position: absolute; bottom: 5px; width: 18px; left: calc(50% - 9px); height: 2px; background: var(--seam); transform: skewX(-32deg); }
+.history-calendar button:disabled { font-weight: 400; color: var(--muted-soft); }
+.history-calendar button[data-today] { box-shadow: inset 0 0 0 1px var(--muted-soft); color: var(--text); }

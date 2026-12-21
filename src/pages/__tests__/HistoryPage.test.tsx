@@ -86,7 +86,7 @@ describe('HistoryPage range state', () => {
     fireEvent.click(action)
 
     expect(screen.getByText('Starsza session')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'All' })).toBeVisible()
   })
 
   it('keeps workout history visible while a failed user catalog remains retryable', async () => {
@@ -149,7 +149,8 @@ describe('HistoryPage range state', () => {
 
     render(<HistoryPage />)
 
-    const categories = await screen.findByRole('group', { name: 'Exercise categories' })
+    fireEvent.click(await screen.findByRole('button', { name: 'All muscles' }))
+    const categories = await screen.findByRole('dialog', { name: 'Exercise categories' })
     expect(within(categories).getByRole('button', { name: 'Back' })).toBeInTheDocument()
   })
 

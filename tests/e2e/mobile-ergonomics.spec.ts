@@ -153,7 +153,7 @@ test.describe('Phase 4 mobile ergonomics', () => {
 
     await page.goto('/history')
     await expectAppReady(page, '/history')
-    await expectMinHitArea(page.getByRole('button', { name: 'All', exact: true }), 'history range')
+    await expectMinHitArea(page.getByRole('button', { name: '90 days', exact: true }), 'history range')
     const historySearch = page.getByLabel('Search workout history')
     await historySearch.fill('bench')
     expect(await page.evaluate(() => Array.from(document.styleSheets).some((sheet) => {

@@ -1,3 +1,4 @@
+import { expectAppReady } from './support/appReady'
 import { test, expect, type Page } from './fixtures'
 
 // Three workouts the way a sheet from Notion has them: Polish headers, a muscle name to map, one set marked to check.
@@ -31,6 +32,7 @@ async function signUpFresh(page: Page, request: import('@playwright/test').APIRe
   await page.getByLabel('Name').fill('History E2E')
   await page.getByRole('button', { name: 'Save profile' }).click()
   await page.waitForURL('/dashboard', { timeout: 20_000 })
+  await expectAppReady(page, '/dashboard')
 }
 
 async function chooseFile(page: Page, name: string, text: string) {
@@ -66,8 +68,9 @@ test.describe('History import', () => {
     await expect(page.getByRole('heading', { name: '3 workouts imported' })).toBeVisible({ timeout: 30_000 })
 
     await page.getByRole('link', { name: 'View history' }).click()
+    await page.getByRole('button', { name: '90 days' }).click()
     await page.getByRole('button', { name: 'All', exact: true }).click()
-    const rows = page.locator('.history-workout-meta')
+    const rows = page.locator('.history-workout-row')
     await expect(rows).toHaveCount(3)
     await expect(rows.first()).not.toContainText('min')
     await expect(page.getByRole('heading', { name: 'Upper' }).first()).toBeVisible()
@@ -106,8 +109,9 @@ test.describe('History import', () => {
     await page.getByRole('button', { name: 'Undo import' }).click()
     await expect(page.getByRole('heading', { name: 'Import undone' })).toBeVisible({ timeout: 30_000 })
     await page.goto('/history')
+    await page.getByRole('button', { name: '90 days' }).click()
     await page.getByRole('button', { name: 'All', exact: true }).click()
-    await expect(page.locator('.history-workout-meta')).toHaveCount(3)
+    await expect(page.locator('.history-workout-row')).toHaveCount(3)
   })
 
   test('undoes the batches that went through when a later one keeps failing', async ({ page, request, expectedBrowserDiagnostics }, testInfo) => {

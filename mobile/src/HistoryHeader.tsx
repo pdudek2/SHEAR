@@ -13,7 +13,7 @@ import { TrainSubNav } from './TrainSubNav'
 export type HeaderAction = 'home' | 'progress' | 'profile'
 
 // `section`: Train's Today · Plans · Exercises, which sit in the bar after the mark on those three screens.
-export default function HistoryHeader({ onRequestAction, section, children }: { children?: ReactNode; onRequestAction?: (action: HeaderAction, proceed: () => void | Promise<boolean>) => void; section?: 'Today' | 'Plans' | 'Exercises' } = {}) {
+export default function HistoryHeader({ onRequestAction, section, children, expanded }: { children?: ReactNode; expanded?: boolean; onRequestAction?: (action: HeaderAction, proceed: () => void | Promise<boolean>) => void; section?: 'Today' | 'Plans' | 'Exercises' } = {}) {
   const router = useRouter()
   // A phone's bar has no room for the streak beside the sections; Progress still shows it.
   const narrow = useWindowDimensions().width < 480
@@ -23,13 +23,13 @@ export default function HistoryHeader({ onRequestAction, section, children }: { 
 
   return <View style={styles.header}>
     <View style={styles.lead}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => onRequestAction ? onRequestAction('home', () => router.replace('/dashboard')) : router.navigate('/dashboard')} style={styles.brand}>
+      {!expanded && <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => onRequestAction ? onRequestAction('home', () => router.replace('/dashboard')) : router.navigate('/dashboard')} style={styles.brand}>
         <BrandMark width={23} />
-      </Pressable>
+      </Pressable>}
       {children}
       {section && <TrainSubNav current={section} style={styles.sections} />}
     </View>
-    <View style={styles.actions}>
+    {!expanded && <View style={styles.actions}>
     {streak > 0 && !((section || children) && narrow) && <Pressable accessibilityRole="button" accessibilityLabel={`Workout streak ${streak} ${streak === 1 ? 'day' : 'days'}`} onPress={() => onRequestAction ? onRequestAction('progress', open('progress')) : open('progress')()} style={styles.streakTarget}><View style={styles.streak}>
       <Svg accessibilityElementsHidden height={13} width={13} viewBox="0 0 24 24" fill="none" stroke={colors.muted} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><Path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" /></Svg>
       <Text style={styles.streakText}>{streak}</Text>
@@ -37,7 +37,7 @@ export default function HistoryHeader({ onRequestAction, section, children }: { 
     <Pressable accessibilityRole="button" accessibilityLabel="Profile" accessibilityState={{ selected: pathname === '/profile' }} onPress={() => onRequestAction ? onRequestAction('profile', open('profile')) : open('profile')()} style={[styles.iconButton, pathname === '/profile' && styles.selected]}>
       <Svg accessibilityElementsHidden height={19} width={19} viewBox="0 0 24 24" fill="none" stroke={pathname === '/profile' ? colors.text : colors.muted} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><Path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0" /></Svg>
     </Pressable>
-    </View>
+    </View>}
   </View>
 }
 
