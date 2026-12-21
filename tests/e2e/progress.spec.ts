@@ -137,7 +137,15 @@ test.describe('Progress analytics', () => {
       await expectNoHorizontalOverflow(rows.nth(index), viewport!.width)
     }
 
-    await exercises.getByRole('button', { name: /Phase 7 Volume Detail/ }).click()
+    await page.getByRole('button', { name: '90 days' }).click()
+    await page.getByRole('button', { name: '30 days' }).click()
+    await page.getByRole('button', { name: 'Recent' }).click()
+    await page.getByRole('button', { name: 'A–Z' }).click()
+    await page.getByLabel('Find exercise').fill('Volume')
+    const lift = exercises.getByRole('button', { name: /Phase 7 Volume Detail/ })
+    await lift.scrollIntoViewIfNeeded()
+    const position = await page.evaluate(() => window.scrollY)
+    await lift.click()
     await expect(page.getByRole('button', { name: 'Add to plan' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Phase 7 Volume Detail' })).toBeVisible()
     await expect(page.locator('.lift-graph')).toBeVisible()
@@ -145,8 +153,12 @@ test.describe('Progress analytics', () => {
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
     await expect(nav.getByRole('button', { name: 'Progress', exact: true })).toHaveAttribute('aria-current', 'page')
 
-    await page.locator('.results-back').click()
-    await expect(exercises).toBeVisible()
+    await page.goBack()
+    await expect(lift).toBeVisible()
+    await expect(page.getByLabel('Find exercise')).toHaveValue('Volume')
+    await expect(page.getByRole('button', { name: 'A–Z' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '30 days' })).toBeVisible()
+    expect(await page.evaluate(() => window.scrollY)).toBe(position)
     await expect(page).toHaveURL('/progress')
   })
 

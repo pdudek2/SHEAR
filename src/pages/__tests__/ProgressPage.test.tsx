@@ -138,6 +138,7 @@ describe('ProgressPage', () => {
   })
 
   afterEach(() => {
+    window.history.replaceState(null, '')
     consoleError.mockRestore()
     dateNow.mockRestore()
   })

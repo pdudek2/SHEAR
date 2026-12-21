@@ -62,7 +62,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const weeklyGoal = useProfileStore((state) => state.profile?.weeklyGoal ?? 3)
   // Null until the latest workouts are read, and again when that read fails: no tiles then, not an empty week.
   const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number } | null>(null)
-  const saved = window.history.state?.results
+  const saved = window.history.state?.usr?.results
   const returning = saved?.uid === userId ? saved : null
   const [rangeDays, setRangeDays] = useState<number>(returning?.rangeDays ?? 90)
   const [requestedRangeDays, setRequestedRangeDays] = useState(rangeDays)
@@ -75,24 +75,48 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const navigate = useNavigate()
   const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
-  const scroll = useRef<{ parent: number; list: number; top: number | null }>({ list: returning?.list ?? 0, parent: returning?.parent ?? 0, top: returning?.top ?? null })
+  const scroll = useRef<number | null>(returning?.top ?? null)
   function update(patch: Partial<ResultsView>) {
     setView(current => ({ ...current, ...patch }))
   }
+  function remember() {
+    const results = { uid: userId, rangeDays, view, top: window.scrollY }
+    const state = window.history.state
+    window.history.replaceState({ ...state, usr: { ...state?.usr, results } }, '')
+  }
+  function enter(patch: Partial<ResultsView>) {
+    remember()
+    const next = { ...view, ...patch }
+    scroll.current = 0
+    setView(next)
+    navigate('/progress', { state: { results: { uid: userId, rangeDays, view: next, top: 0 } } })
+  }
   function open(row: ExerciseSummaryRow, ids?: string[]) {
-    scroll.current.parent = window.scrollY
-    scroll.current.top = 0
-    update({ exercise: row.key, metric: 'load', open: ids ?? null })
+    enter({ exercise: row.key, metric: 'load', open: ids ?? null })
   }
   function workout(id: string) {
-    const results = { uid: userId, rangeDays, view, list: scroll.current.list, parent: scroll.current.parent, top: window.scrollY }
-    window.history.replaceState({ ...window.history.state, results }, '')
+    remember()
     navigate('/workout/' + id, { state: { from: 'progress' } })
   }
   useEffect(() => {
-    if (loading || refreshing || scroll.current.top === null) return
-    window.scrollTo(0, scroll.current.top)
-    scroll.current.top = null
+    function restore(event: PopStateEvent) {
+      const entry = event.state?.usr?.results
+      if (!entry || entry.uid !== userId) return
+      scroll.current = entry.top
+      setView(entry.view)
+      setRangeDays(entry.rangeDays)
+      if (entry.rangeDays > requestedRangeDays) {
+        setRequestedRangeDays(entry.rangeDays)
+        setRefreshing(true)
+      }
+    }
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [userId, requestedRangeDays])
+  useEffect(() => {
+    if (loading || refreshing || scroll.current === null) return
+    window.scrollTo(0, scroll.current)
+    scroll.current = null
   }, [loading, refreshing, view])
 
 
@@ -224,8 +248,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const issues = [...retryableIssues, ...limitNotices]
   const detail = !!(view.exercise || view.muscle)
   function back() {
-    scroll.current.top = view.exercise ? scroll.current.parent : scroll.current.list
-    update(view.exercise ? { exercise: null } : { muscle: null })
+    remember()
+    navigate(-1)
   }
 
   return (
@@ -238,7 +262,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         <nav className="progress-nav" data-detail={detail} aria-label="Progress sections">
           {detail ? <button className="results-back" onClick={back}><ArrowLeft size={20} />{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</button> : sections.map(section =>
             <button key={section} aria-current={section === view.section ? 'location' : undefined}
-              onClick={() => { scroll.current.top = 0; update({ section }) }}>{section}</button>)}
+              onClick={() => { scroll.current = 0; update({ section }) }}>{section}</button>)}
         </nav>
         {!selected && !(view.muscle && !view.exercise && currentSessions.length) && <header className="result-hero" data-section={view.section}>
           <h1>{view.section === 'Overview' ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</h1>
@@ -271,10 +295,10 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
               : view.exercise ? <p role="status">No workouts in this date range</p>
               : view.section === 'Overview' ? <ResultsOverview summary={summary} units={units} days={rangeDays} goal={weeklyGoal} open={open}
                 week={recent && weekMeasure(recent.workouts, new Date(recent.at), calcVolume)}
-                exercises={filter => { scroll.current.top = 0; update({ section: 'Exercises', filter, search: '' }) }} />
+                exercises={filter => { scroll.current = 0; update({ section: 'Exercises', filter, search: '' }) }} />
               : view.section === 'Exercises' ? <LiftList rows={summary.exercises} units={units} view={view} update={update} open={open} />
               : <MuscleResults summary={summary} range={range} view={view} update={update} open={open} workout={workout}
-                select={muscle => { scroll.current.list = window.scrollY; scroll.current.top = 0; update({ muscle }) }} />}
+                select={muscle => enter({ muscle })} />}
           </div>
         )}
 

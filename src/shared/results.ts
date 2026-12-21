@@ -56,7 +56,11 @@ export function visibleLifts(rows: ExerciseSummaryRow[], view: ResultsView) {
   const filtered = rows.filter(row => (!view.filter || classify(row) === view.filter) && (!view.search.trim()
     || matchesLift({ ...row, name: row.exerciseName }, view.search)))
   if (view.sort === 'A–Z') filtered.sort((a, b) => a.exerciseName.localeCompare(b.exerciseName, 'en-US'))
-  if (view.sort === 'Biggest gain') filtered.sort((a, b) => (gain(b) ?? -Infinity) - (gain(a) ?? -Infinity))
+  if (view.sort === 'Biggest gain') filtered.sort((a, b) => {
+    if (!a.change || !b.change) return Number(!!b.change) - Number(!!a.change)
+    if (a.change.unit !== b.change.unit) return a.change.unit === 'kg' ? -1 : 1
+    return gain(b)! - gain(a)!
+  })
   return filtered
 }
 

@@ -98,6 +98,14 @@ describe('summarizeAllExercises', () => {
 
     const assisted = summarizeAllExercises(sessions, 90, anchor).exercises.find(row => row.assisted)!
     expect(classify(assisted)).toBe('Improved')
+    const mixed = [
+      { ...assisted, key: 'reps', assisted: false, change: { unit: 'reps' as const, value: 3 } },
+      { ...assisted, key: 'load', assisted: false, change: { unit: 'kg' as const, value: 2.5 } },
+      assisted,
+      summary.exercises.find(row => row.sessions === 1)!,
+    ]
+    expect(visibleLifts(mixed, { ...initialView, sort: 'Biggest gain' }).map(row => row.key))
+      .toEqual([assisted.key, 'load', 'reps', mixed[3]!.key])
     expect(liftDetail(assisted, 'load', 'lbs').value).toBe('55.1 lbs assist × 8')
     for (const { label, count } of changeCounts(summary.exercises)) {
       expect(visibleLifts(summary.exercises, { ...initialView, filter: label })).toHaveLength(count)
