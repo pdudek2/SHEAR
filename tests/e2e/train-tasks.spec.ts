@@ -3,6 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { test, expect, type CleanupRegistry } from './fixtures'
 import { expectAppReady } from './support/appReady'
+import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
 import { atTop, tap } from './support/firstScreen'
 import { freshAccount, LEGS_LONG, seedTrainPlans } from './support/trainFixture'
 
@@ -25,6 +26,84 @@ test.describe('Train tasks on a phone', () => {
   const ownExercises = async (db: Firestore, uid: string) => (await db.collection('userExercises').where('userId', '==', uid).get()).docs.map((doc) => doc.get('name'))
   const weekCounts = async (page: Page, count: string) => (await page.getByRole('main').innerText()).match(new RegExp(`\\b${count}\\b`, 'g'))
 
+  test('a pasted plan keeps matched rows through Back and resolves duplicates before saving once', async ({ page, request, cleanup }) => {
+    const uid = await freshAccount(page, request, 'match')
+    const app = initializeApp({ projectId: 'demo-ironlog' }, `match-${uid}`)
+    cleanup.add('admin app', () => deleteApp(app))
+    const db = getFirestore(app)
+    const plans = () => db.collection('templates').where('userId', '==', uid).get()
+    const button = (name: string | RegExp) => page.getByRole('button', { name })
+    await button('Paste a plan').click()
+    await button('Use example').click()
+    const input = page.getByRole('textbox', { name: 'Plan text' })
+    const text = (await input.inputValue()) + '\nSquat 2x12 25 kg\nBiceps 3x10 5 kg'
+    await input.fill(text)
+    await button('Review plan').click()
+    await button('Match 3 exercises').click()
+    await button(/^Tricep Pushdown/).click()
+    await button('Plan text').click()
+    await expect(input).toHaveValue(text)
+    await button('Review plan').click()
+    await expect(button(/^Tricep Pushdown/)).toContainText('20 kg')
+    await button('Match 2 exercises').click()
+    await button('Remove line').click()
+    await expect(button('Save plan')).toHaveCount(0)
+    await button(/Match .*Biceps/).click()
+    await button(/^Barbell Curl/).click()
+    expect((await plans()).empty).toBe(true)
+    await button('Save plan').click()
+    await expect(button('Start workout · Push')).toBeVisible()
+    const saved = await plans()
+    expect(saved.size).toBe(1)
+    expect(saved.docs[0]!.get('days')[0].exercises[4]).toMatchObject({
+      exerciseId: 'tricep-pushdown', exerciseSource: 'global', sets: 3, targetReps: 12, targetWeight: 20,
+    })
+    expect(saved.docs[0]!.get('days')[2].exercises).toHaveLength(4)
+    expect((await db.doc(`users/${uid}`).get()).get('activePlan.templateId')).toBe(saved.docs[0]!.id)
+  })
+
+  test('Push keeps the queue on skip and starts the previewed 9 sets without editing the plan', async ({ page, request, cleanup, context, expectedBrowserDiagnostics }) => {
+    const { uid, db, plans } = await account(page, request, cleanup)
+    const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
+    await atTop(page)
+    await button('Change workout').click()
+    await button('Select Push from plan Push Pull Legs').click()
+    const template = db.doc(`templates/${plans.ppl}`)
+    const original = (await template.get()).get('days')
+    await button('Edit 54 minutes').click()
+    await page.getByRole('textbox', { name: 'Available minutes' }).fill('7')
+    await button('Apply').click()
+    await expect(button('Use 14 min')).toBeVisible()
+    await expectedBrowserDiagnostics.during('skip while offline', isExpectedFirestoreOfflineDiagnostic, async () => {
+      await context.setOffline(true)
+      try {
+        await button('Skip today').click()
+        await expect(button('Edit 7 minutes')).toBeVisible()
+        await expect(button('Skip today')).toBeEnabled()
+      } finally {
+        await context.setOffline(false)
+      }
+      await button('Skip today').click()
+      await expect(button('Edit 54 minutes')).toBeVisible()
+    })
+    await page.reload()
+    await expect(button('Start workout · Push')).toBeVisible()
+    await button('Select 30 minutes').click()
+    await button('Profile').click()
+    await button('Back').click()
+    await expect(button('Edit 30 minutes')).toBeVisible()
+    await page.locator('.train-fill-row').first().click()
+    await page.locator('.template-editor-back').click()
+    await expect(page.locator('.today-count')).toHaveText('9 of 16 sets')
+    await button('Select 54 minutes').click()
+    await expect(page.locator('.today-count')).toHaveText('16 sets')
+    await button('Select 30 minutes').click()
+    await button('Start workout · Push').click()
+    await page.waitForURL('/workout/new')
+    expect((await session(db, uid))?.exercises.map((exercise: { sets: unknown[] }) => exercise.sets.length)).toEqual([2, 2, 2, 2, 1])
+    expect((await template.get()).get('days')).toEqual(original)
+  })
+
   test('today\'s day starts in one tap, Plans is one tap away above eight exercises, and the week is counted once', async ({ page, request, cleanup }) => {
     const { uid, db } = await account(page, request, cleanup)
     await atTop(page)
@@ -40,7 +119,7 @@ test.describe('Train tasks on a phone', () => {
 
     await atTop(page)
     const toStart = { count: 0 }
-    await tap(page.getByRole('button', { name: 'Start Legs' }), toStart)
+    await tap(page.getByRole('button', { name: 'Start workout · Legs' }), toStart)
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     expect([toPlans.count, toStart.count]).toEqual([1, 1])
     expect((await session(db, uid))?.exercises.map((exercise: { name: string }) => exercise.name)).toEqual(LEGS_LONG.map(([, name]) => name))
@@ -107,14 +186,14 @@ test.describe('Train tasks on a phone', () => {
       return { row: Math.round(rows[0]!.height), scroll: Math.sign(scroll), hidden }
     })
     await expect(page.locator('.train-fill-row')).toHaveCount(3)
-    expect(await fit()).toEqual({ row: 64, scroll: 0, hidden: 0 })
+    expect(await fit()).toEqual({ row: 76, scroll: 0, hidden: 0 })
     await page.setViewportSize({ width: 393, height: 540 })
-    expect(await fit()).toEqual({ row: 57, scroll: 0, hidden: 0 })
+    expect(await fit()).toEqual({ row: 48, scroll: 1, hidden: 0 })
     await page.setViewportSize({ width: 393, height: 500 })
     expect(await fit()).toEqual({ row: 48, scroll: 1, hidden: 0 })
     await page.setViewportSize({ width: 393, height: 852 })
 
-    await tap(page.getByRole('button', { name: 'Start Plan siłowy' }), taps)
+    await tap(page.getByRole('button', { name: 'Start workout · Plan siłowy' }), taps)
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     expect(taps.count).toBeLessThanOrEqual(3)
     expect(await session(db, uid)).toMatchObject({ templateId: plans.silowy, label: 'Plan siłowy' })
@@ -166,22 +245,15 @@ test.describe('Train tasks on a phone', () => {
     await expect(page.locator('.train-fill-row')).toHaveCount(8)
     await expect(page.locator('.train-fill-seam')).toHaveCount(0)
 
-    await page.getByRole('region', { name: 'Start' }).getByRole('button', { name: /^~?\d+ min, Shorten$/ }).click()
-    const sheet = page.getByRole('dialog', { name: 'Shorten' })
-    await sheet.getByRole('radio', { name: '30 min' }).click()
-    await expect(sheet.getByRole('status')).toContainText(/\d+ of 26 sets · Same weights/)
-    await expect(sheet.getByRole('group', { name: /^(Superset|Circuit)/ })).toHaveCount(0)
-    await sheet.getByRole('button', { name: 'Close' }).click()
-    await expect(sheet).toHaveCount(0)
-
+    await page.getByRole('button', { name: 'Select 30 minutes' }).click()
+    await expect(page.locator('.today-count')).toContainText(/\d+ of 26 sets/)
+    await expect(page.getByRole('group', { name: /^(Superset|Circuit)/ })).toHaveCount(0)
     await expect(page.locator('.train-fill-seam')).toHaveCount(1)
     const cut = await page.locator('.train-fill-row[data-state="cut"]').count()
     expect(cut).toBeGreaterThan(0)
     await expect(page.locator('button.train-fill-row[data-state="cut"]')).toHaveCount(0)
     await expect(page.locator('button.train-fill-row')).toHaveCount(8 - cut)
-    // The shortened day fits this screen without scrolling; a shorter one costs a short scroll, with kept rows at least 48 px
-    // and the last row clear of the dock.
-    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
+    await expect(page.locator('.train-fill-row').last()).toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ width: 393, height: 760 })
     const shortened = await page.evaluate(() => {
       const scroll = document.documentElement.scrollHeight - window.innerHeight
@@ -192,12 +264,12 @@ test.describe('Train tasks on a phone', () => {
       window.scrollTo(0, 0)
       return { scroll, shortest: Math.min(...kept), hidden }
     })
-    expect(shortened.scroll).toBeLessThanOrEqual(32)
+    expect(shortened.scroll).toBeLessThanOrEqual(160)
     expect(shortened.shortest).toBeGreaterThanOrEqual(48)
     expect(shortened.hidden).toBe(0)
     await page.setViewportSize({ width: 393, height: 852 })
 
-    await page.getByRole('button', { name: 'Start Legs' }).click()
+    await page.getByRole('button', { name: 'Start workout · Legs' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     const started = (await session(db, uid))?.exercises as { group?: string }[]
     expect(started).toHaveLength(8 - cut)

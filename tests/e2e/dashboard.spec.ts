@@ -68,7 +68,7 @@ test.describe('Dashboard regressions', () => {
     await expect(page.getByRole('button', { name: /^Delete workout/ })).toHaveCount(0)
   })
 
-  test('keeps one Start and the time row in the dock, with the times in the Shorten sheet, on a narrow phone', async ({ page, cleanup }, testInfo) => {
+  test('keeps one Start and the time scale on a narrow phone', async ({ page, cleanup }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only dock contract')
     await page.setViewportSize({ width: 320, height: 844 })
     cleanup.add('discard active session', () => discardActiveSession(page))
@@ -103,21 +103,12 @@ test.describe('Dashboard regressions', () => {
     const dock = page.getByRole('region', { name: 'Start' })
     await expect(dock).toBeVisible({ timeout: 10_000 })
     await expect(page.getByRole('button', { name: /^Start / })).toHaveCount(1)
-    await expect(dock.getByRole('button', { name: /^~?\d+ min, Shorten$/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /rough day/i })).toHaveCount(0)
-
-    // The times live in the sheet, which has the one Start while it is open.
-    await dock.getByRole('button', { name: /, Shorten$/ }).click()
-    const sheet = page.getByRole('dialog', { name: 'Shorten' })
-    await sheet.getByRole('radio', { name: '30 min' }).click()
-    await expect(sheet.getByText(/of 20 sets · Same weights/)).toBeVisible()
+    await page.getByRole('button', { name: 'Select 30 minutes' }).click()
+    await expect(page.locator('.today-count')).toContainText('of 20 sets')
     await expect(page.getByRole('button', { name: /^Start / })).toHaveCount(1)
-    expect(await page.evaluate(() => (
-      document.documentElement.scrollWidth - document.documentElement.clientWidth
-    ))).toBe(0)
-    await sheet.getByRole('button', { name: 'Close' }).click()
-
-    await expect(dock.getByRole('button', { name: /^~?\d+ min, Change$/ })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+    await expect(page.getByRole('button', { name: 'Edit 30 minutes' })).toHaveAttribute('aria-pressed', 'true')
     await dock.getByRole('button', { name: /^Start / }).click()
     await expect(page).toHaveURL('/workout/new', { timeout: 15_000 })
     await expect(page.getByText('Bench Press', { exact: true }).first()).toBeVisible({ timeout: 15_000 })

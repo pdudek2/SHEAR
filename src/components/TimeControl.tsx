@@ -1,20 +1,19 @@
-import { useState, type ReactNode } from 'react'
-import { Clock, Minus, Plus } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { ArrowRightLeft, Clock } from 'lucide-react'
+import { motion } from 'framer-motion'
 import BottomSheet from './BottomSheet'
-import { CUT_STEP_MS, finishByClock, type CutPick } from '../shared/sessionCut'
+import { pickBudget, type CutPick } from '../shared/sessionCut'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
-import { pluralize } from '../lib/pluralize'
+import { finishTime, MAX_BUDGET, todayScale } from '../shared/todayScale'
+import { SPRING } from '../shared/motion'
 
-const minutes = (sec: number) => Math.round(sec / 60)
-const clockLabel = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-const approx = (today: NextSessionRecommendation) => (today.calibration.source === 'none' ? '~' : '')
-// "9 of 16 sets" once today's version drops sets, the plan's count otherwise.
-function setsLabel(today: NextSessionRecommendation, plannedSets: number) {
-  const kept = today.compression.sets.reduce((sum, sets) => sum + sets, 0)
-  return `${kept < plannedSets ? `${kept} of ${plannedSets}` : plannedSets} ${pluralize(plannedSets, 'set', 'sets')}`
+const clockLabel = (at: number) => new Date(at).toTimeString().slice(0, 5)
+const deadline = (now: number, minutes: number) => Math.ceil(now / 60000) * 60000 + minutes * 60000
+
+function asClock(min: number): CutPick {
+  return { kind: 'clock', at: deadline(Date.now(), min) }
 }
 
-// The one time control: the same row on Train and in the session.
 export function TimeControl({ value, action, onOpen }: { value: ReactNode; action: string; onOpen: () => void }) {
   return (
     <div className="time-control">
@@ -35,117 +34,126 @@ export function TimeChip({ label, action, onOpen }: { label: string; action: str
   )
 }
 
-// What Start launches today. `budgetMin` is the time picked, null for the usual day; `passed` marks a finish time
-// already reached.
-export function TrainTimeControl({ today, budgetMin, passed, onOpen }: {
+interface TimeProps {
   today: NextSessionRecommendation
-  budgetMin: number | null
-  passed: boolean
-  onOpen: () => void
-}) {
-  const { compression } = today
-  const label = passed ? 'Time passed' : budgetMin !== null && !compression.fits
-    ? `${budgetMin} min`
-    : `${approx(today)}${minutes(today.record ? compression.estimateSec : compression.fullEstimateSec)} min`
-  // A day that is not the plan as written (a time, a break, a low check-in from an older app) is changed, not shortened.
-  return <TimeChip label={label} action={today.record ? 'Change' : 'Shorten'} onOpen={onOpen} />
+  pick: CutPick
+  now: number
+  minimum: number
+  canMerge: boolean
+  grouped: boolean
+  fullSets: boolean
+  onFullSets: (full: boolean) => void
+  onPick: (pick: CutPick, grouped?: boolean) => void
 }
 
-// The control's choices before a start: the session's times, and Full sets when a break or a low check-in took sets off.
-export function TrainTimeSheet({ today, plannedSets, pick, minutesOffered, budgetMin, passed, grouped, canMerge, fullSets, startLabel, skipping, preview, onPick, onGrouped, onFullSets, onSkip, onStart, onClose }: {
-  today: NextSessionRecommendation
-  plannedSets: number
-  pick: CutPick
-  minutesOffered: number[]
-  budgetMin: number | null
-  passed: boolean
-  grouped: boolean
-  // Grouping into supersets would change today's version.
+export function TrainTimeControl({ today, minimum, pick, now, grouped, canMerge, fullSets, onPick, onFullSets }: TimeProps) {
+  const [editing, setEditing] = useState(false)
+  const drag = useRef<{ x: number; index: number } | null>(null)
+  const { compression } = today
+  const clock = pick?.kind === 'clock'
+  const full = Math.ceil(compression.fullEstimateSec / 60)
+  const chosen = pickBudget(pick, now) ?? full
+  const points = todayScale(minimum, full, chosen)
+  const index = points.indexOf(chosen)
+  const passed = clock && pick.at <= now
+  const warning = passed || !compression.fits
+  const estimate = Math.round(compression.estimateSec / 60)
+  const canRestore = today.breakDays !== null || today.tone === 'low'
+  const duration = (min: number): CutPick => min >= full ? null : { kind: 'left', min }
+  function select(min: number) {
+    if (min <= MAX_BUDGET || (!clock && min === full)) onPick(clock ? asClock(min) : duration(min))
+  }
+  const label = (min: number) => clock ? clockLabel(min === chosen ? pick.at : deadline(now, min)) : String(min)
+  return (
+    <>
+      <div className="today-mode">
+        <button type="button" disabled={!clock && chosen > MAX_BUDGET} onClick={() => onPick(clock ? duration(chosen) : asClock(chosen))}
+          aria-label={clock ? 'Finish by, switch to duration' : 'Duration, switch to finish time'}>
+          {clock ? 'Finish by' : 'Duration'} <ArrowRightLeft size={15} aria-hidden />
+        </button>
+        <span role="status" data-warning={warning}>
+          {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - chosen) > 1 ? `~${estimate} min` : null}
+        </span>
+      </div>
+      <div className="today-scale" role="group" aria-label="Training time" data-clock={clock}
+        onPointerDown={event => {
+          if (event.button === 0 && event.isPrimary) drag.current = { x: event.clientX, index: -1 }
+        }}
+        onPointerMove={event => {
+          const start = drag.current
+          if (!start || !event.isPrimary || (start.index < 0 && Math.abs(event.clientX - start.x) < 6)) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          const { left, width } = event.currentTarget.getBoundingClientRect()
+          const next = Math.max(0, Math.min(points.length - 1, Math.floor((event.clientX - left) * points.length / width)))
+          if (start.index !== next && next !== index) select(points[next]!)
+          start.index = next
+        }}
+        onPointerUp={() => { drag.current = null }}
+        onPointerCancel={() => { drag.current = null }}>
+        {points.map((min, i) => {
+          const active = i === index
+          const text = label(min)
+          return (
+            <button type="button" key={i} aria-pressed={active}
+              disabled={min > MAX_BUDGET && (clock || min !== full)}
+              aria-label={`${active ? 'Edit' : 'Select'} ${clock ? 'finish time ' + text : text + ' minutes'}`}
+              onClick={() => active ? setEditing(true) : select(min)}>
+              <span>{text}</span>{active && !clock && <small>min</small>}
+              {active && <motion.i layoutId="today-time" transition={{ type: 'spring', ...SPRING.layout }} />}
+            </button>
+          )
+        })}
+      </div>
+      {(canRestore || grouped) && (
+        <div className="today-options">
+          {grouped && <button type="button" onClick={() => onPick(pick, false)}>Undo supersets</button>}
+          {canRestore && <label><input type="checkbox" role="switch" checked={fullSets} onChange={event => onFullSets(event.target.checked)} />Full sets</label>}
+        </div>
+      )}
+      {editing && <TimeEditor now={now} canMerge={canMerge} grouped={grouped} clock={clock} initial={label(chosen)} minimum={minimum} onClose={() => setEditing(false)}
+        onApply={(value, merge) => {
+          onPick(value.kind === 'left' ? duration(value.min) : value, merge)
+          setEditing(false)
+        }} />}
+    </>
+  )
+}
+
+function TimeEditor({ now, canMerge, grouped, clock, initial, minimum, onApply, onClose }: {
+  now: number
   canMerge: boolean
-  fullSets: boolean
-  startLabel: string
-  skipping: boolean
-  // Today's list without links, shown once the day differs from the plan.
-  preview: ReactNode
-  onPick: (pick: CutPick) => void
-  onGrouped: (grouped: boolean) => void
-  onFullSets: (fullSets: boolean) => void
-  onSkip: () => void
-  onStart: () => void
+  grouped: boolean
+  clock: boolean
+  initial: string
+  minimum: number
+  onApply: (value: NonNullable<CutPick>, merge: boolean) => void
   onClose: () => void
 }) {
-  const [now] = useState(() => Date.now())
-  const { compression } = today
-  const full = minutes(compression.fullEstimateSec)
-  const fullSetCount = today.exercises.reduce((sum, exercise) => sum + exercise.sets, 0)
-  const clockAt = finishByClock(pick, now, compression.fullEstimateSec)
-  const fits = budgetMin === null || compression.fits
-
+  const [merge, setMerge] = useState(grouped)
+  const [value, setValue] = useState(initial)
+  const ref = useRef<HTMLInputElement>(null)
+  const title = clock ? 'Finish by' : 'Available minutes'
+  const read = (at: number): CutPick => clock ? finishTime(value, at)
+    : /^\d{1,3}$/.test(value) && +value > 0 && +value <= MAX_BUDGET ? { kind: 'left', min: +value } : null
+  const valid = read(now)
   return (
-    <BottomSheet
-      title="Shorten"
-      description={<span className="tabular-nums">{approx(today)}{full} min · {fullSetCount} {pluralize(fullSetCount, 'set', 'sets')}</span>}
-      onClose={onClose}
-    >
-      <div className="session-cut">
-        {passed ? (
-          <p className="train-dock-line" role="status">That time has passed.</p>
-        ) : !fits ? (
-          <p className="train-dock-line" role="status">
-            <strong>Doesn’t fit in {budgetMin} min.</strong> The shortest version takes {approx(today)}{minutes(compression.estimateSec)} min.
-          </p>
-        ) : today.record ? (
-          <p className="train-dock-line" role="status">
-            <strong>{approx(today)}{minutes(compression.estimateSec)} min</strong>{' · '}{setsLabel(today, plannedSets)}{' · '}Same weights
-          </p>
-        ) : null}
-
-        {today.record && preview}
-
-        {canMerge && (
-          <label className="train-time-switch">
-            <span>Supersets</span>
-            <input type="checkbox" role="switch" checked={grouped} onChange={(event) => onGrouped(event.target.checked)} />
-          </label>
-        )}
-
-        <div className="train-dock-time" role="radiogroup" aria-label="Time today">
-          <button type="button" role="radio" aria-checked={pick === null} onClick={() => onPick(null)}>
-            Usual
-          </button>
-          {minutesOffered.map((left) => (
-            <button key={left} type="button" role="radio" aria-checked={pick?.kind === 'left' && pick.min === left} onClick={() => onPick({ kind: 'left', min: left })}>
-              {left} min
-            </button>
-          ))}
-        </div>
-        <div className="session-cut-clock" data-active={pick?.kind === 'clock' || undefined}>
-          <span>Finish by</span>
-          <button type="button" aria-label="Five minutes earlier" onClick={() => onPick({ kind: 'clock', at: clockAt - CUT_STEP_MS })}>
-            <Minus size={16} aria-hidden="true" />
-          </button>
-          <button type="button" className="tabular-nums" aria-pressed={pick?.kind === 'clock'} onClick={() => onPick({ kind: 'clock', at: clockAt })}>
-            {clockLabel(clockAt)}
-          </button>
-          <button type="button" aria-label="Five minutes later" onClick={() => onPick({ kind: 'clock', at: clockAt + CUT_STEP_MS })}>
-            <Plus size={16} aria-hidden="true" />
-          </button>
-        </div>
-        {(today.breakDays !== null || today.tone === 'low') && (
-          <label className="train-time-switch">
-            <span>Full sets</span>
-            <input type="checkbox" role="switch" checked={fullSets} onChange={(event) => onFullSets(event.target.checked)} />
-          </label>
-        )}
+    <BottomSheet title={title} initialFocusRef={ref} onClose={onClose}>
+      <form className="today-time-editor" onSubmit={event => {
+        event.preventDefault()
+        const next = read(Date.now())
+        if (next) onApply(next, merge)
+      }}>
+        <input aria-label={title} ref={ref} type={clock ? 'time' : 'text'} inputMode={clock ? undefined : 'numeric'}
+          onFocus={event => { if (!clock) event.target.select() }}
+          value={value} onChange={event => setValue(event.target.value)} />
+        <p role="status">{!valid ? clock ? 'Choose a time within the next four hours.' : 'Enter 1–240 minutes.'
+          : (pickBudget(valid, now) ?? 0) < minimum ? `Minimum ${minimum} min` : 'Only for this workout'}</p>
+        {canMerge && <label className="train-time-switch">Supersets<input type="checkbox" role="switch" checked={merge} onChange={event => setMerge(event.target.checked)} /></label>}
         <div className="train-dock-actions">
-          {!fits && (
-            <button type="button" className="workout-set-panel-action" data-quiet onClick={onSkip} disabled={skipping}>
-              {skipping ? 'Skipping…' : 'Skip today'}
-            </button>
-          )}
-          <button type="button" className="workout-set-panel-action" onClick={onStart}>{startLabel}</button>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button disabled={!valid} className="workout-set-panel-action">Apply</button>
         </div>
-      </div>
+      </form>
     </BottomSheet>
   )
 }

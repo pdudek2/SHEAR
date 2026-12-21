@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backLabel, backTarget, focusExerciseIndex, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
+import { backLabel, backTarget, focusExerciseIndex, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restLeftMs, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
 import type { Role } from '../compression'
 
 it('dates training from the first workout when imported history is older than the account', () => {
@@ -78,6 +78,13 @@ describe('session flow', () => {
     expect(backTarget([exercise(3, 3, 'g1'), exercise(3, 3, 'g1')], 0)).toBeNull()
     expect(backLabel(0, 'B')).toBe('Back to 1B')
     expect(backLabel(1, null)).toBe('Back to set 2')
+  })
+
+  it('never shows extra time when logging again before the next timer tick', () => {
+    const rest = { startedAt: 1_000, totalSec: 180 }
+    expect(restLeftMs(rest, 950)).toBe(180_000)
+    expect(restLeftMs(rest, 2_000)).toBe(179_000)
+    expect(restLeftMs(rest, 181_001)).toBe(0)
   })
 
   it('brings back the rest after the latest logged set when the app was killed', () => {

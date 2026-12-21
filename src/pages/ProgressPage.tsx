@@ -144,6 +144,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const [freshnessUncertain, setFreshnessUncertain] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const navigate = useNavigate()
+  const [section, setSection] = useState('Overview')
 
   function handleRangeChange(days: number) {
     if (days === rangeDays) return
@@ -326,7 +327,17 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
 
         {hasSessionSnapshot && currentSessions.length > 0 && (
           <div className="progress-analysis-grid">
-            <section className="progress-overview" aria-label="All exercises">
+            <nav className="progress-nav" aria-label="Progress sections">
+              {['Overview', 'Exercises', ...(summary.muscles.length ? ['Muscles'] : [])].map(label => (
+                <button key={label} type="button" aria-current={section === label ? 'location' : undefined} onClick={() => {
+                  setSection(label)
+                  const target = document.querySelector<HTMLElement>(`.progress-${label.toLowerCase()}`)
+                  target?.focus({ preventScroll: true })
+                  target?.scrollIntoView({ block: 'start' })
+                }}>{label}</button>
+              ))}
+            </nav>
+            <section tabIndex={-1} className="progress-overview" aria-label="All exercises">
               <div className="progress-hero">
                 <p className="progress-hero-label">
                   <b>All exercises</b> · {formatAverageBasis(summary)}
@@ -357,7 +368,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             </section>
 
             {summary.muscles.length > 0 && (
-              <section className="progress-muscles">
+              <section tabIndex={-1} className="progress-muscles">
                 <div className="progress-section-head">
                   <h2>Sets per muscle group</h2>
                   <span>{summary.muscleBasis === 'average' ? 'avg / training week' : 'this week'}</span>
@@ -375,7 +386,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
               </section>
             )}
 
-            <section className="progress-exercises" data-compared={compared || undefined}>
+            <section tabIndex={-1} className="progress-exercises" data-compared={compared || undefined}>
               <div className="progress-section-head">
                 <h2>Exercises</h2>
                 <span>best set{compared ? ` · vs ${previousPeriodLabel(rangeDays)}` : ''}</span>

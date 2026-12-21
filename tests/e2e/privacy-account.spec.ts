@@ -30,8 +30,9 @@ test.describe('Privacy and account deletion', () => {
     await page.getByLabel('Name').fill('Delete E2E')
     await page.getByRole('button', { name: 'Save profile' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
+    await page.getByRole('button', { name: /Try a starter plan/ }).click()
     await page.getByRole('button', { name: 'Use the starter plan' }).click()
-    await expect(page.getByRole('button', { name: 'Start Day A' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start workout · Day A' })).toBeVisible({ timeout: 15_000 })
     await page.evaluate((id) => {
       localStorage.setItem(`ironlog:workout-closure:${id}`, '{}')
       localStorage.setItem('ironlog:workout-closure:someone-else', '{}')

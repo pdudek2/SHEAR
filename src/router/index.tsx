@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react'
 import {
   createBrowserRouter,
   createRoutesFromElements,
@@ -118,7 +118,9 @@ function PublicRouteOutlet() {
 }
 
 function RouteScrollReset() {
-  const { pathname, hash } = useLocation()
+  const { pathname, hash, key, state } = useLocation()
+  const currentEntry = useEffectEvent(() => ({ key, state }))
+  const profileOrigin = useRef<{ key: string; top: number } | null>(null)
 
   useEffect(() => {
     if ('scrollRestoration' in window.history) {
@@ -134,7 +136,20 @@ function RouteScrollReset() {
       return
     }
 
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+    const { key, state } = currentEntry()
+    const previous = profileOrigin.current
+    profileOrigin.current = pathname === '/profile' && state?.fromKey
+      ? { key: state.fromKey, top: state.scrollY } : null
+    const top = previous?.key === key ? previous.top : 0
+    window.scrollTo({ top, left: 0, behavior: 'auto' })
+    if (!top || window.scrollY >= top) return
+    const observer = new ResizeObserver(() => {
+      if (document.documentElement.scrollHeight < top + window.innerHeight) return
+      observer.disconnect()
+      window.scrollTo({ top, behavior: 'auto' })
+    })
+    observer.observe(document.body)
+    return () => observer.disconnect()
   }, [pathname, hash])
 
   return null

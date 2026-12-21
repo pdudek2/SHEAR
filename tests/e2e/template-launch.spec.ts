@@ -153,7 +153,7 @@ test.describe('Template launch contract', () => {
     const minimize = page.getByRole('button', { name: 'Back to Train' })
     if (await minimize.isVisible()) await minimize.click()
     else await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Train', exact: true }).click()
-    await page.locator('.train-plan-line').click()
+    await page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Plans' }).click()
     await expectAppReady(page, '/templates')
     await expect(launch).toBeVisible({ timeout: 15_000 })
 
@@ -239,7 +239,7 @@ test.describe('Chosen day on the server', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/dashboard', { timeout: 20_000 })
     // With no workouts the queue offers day 1.
-    await expect(page.getByRole('button', { name: 'Start Day 1', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start workout · Day 1', exact: true })).toBeVisible({ timeout: 15_000 })
 
     await page.getByRole('button', { name: 'Change workout' }).click()
     const picker = page.getByRole('dialog', { name: 'Choose a workout' })
@@ -247,7 +247,7 @@ test.describe('Chosen day on the server', () => {
     const chosen = (await docWhere(profile, (data) => data?.activePlan?.dayId === 'day-3'))!.activePlan as { setAt: number }
 
     await page.reload()
-    const startDay3 = page.getByRole('button', { name: 'Start Day 3', exact: true })
+    const startDay3 = page.getByRole('button', { name: 'Start workout · Day 3', exact: true })
     await expect(startDay3).toBeVisible({ timeout: 15_000 })
 
     // A discarded session leaves no workout and the choice stands.
@@ -274,16 +274,16 @@ test.describe('Chosen day on the server', () => {
       const offered: string[] = []
       ;(window as unknown as { offered: string[] }).offered = offered
       new MutationObserver(() => {
-        const start = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')?.textContent
+        const start = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')?.getAttribute('aria-label')
         if (start && offered.at(-1) !== start) offered.push(start)
       }).observe(document.body, { childList: true, subtree: true, characterData: true })
     })
     await page.getByRole('button', { name: 'Back to Train' }).first().click()
     await expect(page.getByText(/^Done · 1 set/)).toBeVisible({ timeout: 15_000 })
-    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start Day 4'])
+    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start workout · Day 4'])
 
     await page.goto('/dashboard')
-    await expect(page.getByRole('button', { name: 'Start Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start workout · Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
     const settled = (await docWhere(profile, (data) => data?.activePlan?.dayId === null))!.activePlan
     expect(settled).toEqual({ templateId: planId, dayId: null, setAt: workout.startedAt })
   })

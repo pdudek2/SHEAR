@@ -135,7 +135,7 @@ vi.mock('../../components/TemplateLaunchConfirmDialog', () => ({ default: () => 
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
-  return { ...actual, useNavigate: () => mocks.navigate }
+  return { ...actual, useLocation: () => ({ key: 'test', pathname: '/dashboard' }), useNavigate: () => mocks.navigate }
 })
 
 vi.mock('sonner', () => ({
@@ -330,17 +330,16 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    expect(await screen.findByText('No plans yet')).toBeInTheDocument()
-    expect(screen.getByText('Paste the plan from your notes, start from ours, or build your own.')).toBeInTheDocument()
+    expect(await screen.findByText('Use your own plan')).toBeInTheDocument()
+    expect(screen.getByText('From notes, a spreadsheet or another app.')).toBeInTheDocument()
     expect(screen.queryByText('0 of 3')).not.toBeInTheDocument()
     const sections = screen.getByRole('navigation', { name: 'Train sections' })
     expect(within(sections).getByRole('button', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getAllByRole('button', { name: 'Plans' })).toEqual([within(sections).getByRole('button', { name: 'Plans' })])
 
-    // A running workout hides the sections; an empty one on the new account still leaves the way to Plans.
     act(() => useWorkoutStore.setState({ active: { sessionId: 'first', startedAt: 1, exercises: [] } }))
-    expect(screen.queryByRole('navigation', { name: 'Train sections' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Plans' })).toHaveClass('train-plan-line')
+    expect(within(sections).getByRole('button', { name: 'Plans' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Paste a plan' })).toBeNull()
   })
 
   it('uses the same compact goal summary when a returning user has an empty week', async () => {
@@ -570,7 +569,7 @@ describe('Dashboard workout projection status', () => {
     expect(document.querySelector('.train-plan-row')).toHaveTextContent(/^Push PullChange$/)
     expect(screen.getByRole('button', { name: 'Change workout' })).toBeEnabled()
     expect(screen.getAllByText('1 of 3')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Start Pull' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Start workout · Pull' })).toBeEnabled()
     first.unmount()
 
     // A closed week keeps the plan's name on the line, also for a one-day plan, whose name the title no longer carries.
@@ -664,11 +663,11 @@ describe('Dashboard workout projection status', () => {
     render(<DashboardPage />)
 
     expect(await screen.findByText('Plans unavailable')).toBeInTheDocument()
-    expect(screen.queryByText('No plans yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('Use your own plan')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByText('No plans yet')).toBeInTheDocument()
+    expect(await screen.findByText('Use your own plan')).toBeInTheDocument()
     expect(mocks.getTemplates).toHaveBeenCalledTimes(2)
   })
 
@@ -684,14 +683,18 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    expect(await screen.findByText('No plans yet')).toBeInTheDocument()
+    expect(await screen.findByText('Use your own plan')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Paste a plan' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Build a plan' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start empty workout' })).toHaveClass('train-choice-button')
+    expect(screen.getByRole('button', { name: /Build a plan/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start empty workout' })).toBeEnabled()
 
+    fireEvent.click(screen.getByRole('button', { name: /Try a starter plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Day B' }))
+    expect(screen.getByText('Romanian Deadlift')).toBeInTheDocument()
+    expect(mocks.createTemplate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Use the starter plan' }))
 
-    expect(await screen.findByRole('button', { name: 'Start Day A' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Day A' })).toBeInTheDocument()
     const input = mocks.createTemplate.mock.calls[0]?.[1] as Pick<WorkoutTemplate, 'name' | 'days'>
     expect(input.days.map((day) => day.name)).toEqual(['Day A', 'Day B'])
     expect(input.days.flatMap((day) => day.exercises).every((exercise) => exercise.targetWeight === 0)).toBe(true)
@@ -721,12 +724,12 @@ describe('Dashboard workout projection status', () => {
     render(<DashboardPage />)
 
     // A one-day plan shows one name, the plan's, and no day count.
-    expect(await screen.findByRole('button', { name: 'Start Upper / Lower' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Upper / Lower' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Upper / Lower' })).toBeInTheDocument()
     expect(screen.queryByText(/Day 1 of 1/)).not.toBeInTheDocument()
     expect(screen.queryByText('Upper')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Plans' })).not.toBeInTheDocument()
-    expect(screen.queryByText('No plans yet')).not.toBeInTheDocument()
+    expect(screen.queryByText('Use your own plan')).not.toBeInTheDocument()
   })
 
   it('uses the first launchable day when the first saved day is empty', async () => {
@@ -756,7 +759,7 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    const start = await screen.findByRole('button', { name: 'Start Lower A' })
+    const start = await screen.findByRole('button', { name: 'Start workout · Lower A' })
     fireEvent.click(start)
 
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(
@@ -784,7 +787,7 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    expect(await screen.findByRole('button', { name: 'Start First plan' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · First plan' })).toBeInTheDocument()
   })
 
   it('chooses a non-first day without launching until Start is pressed', async () => {
@@ -834,7 +837,7 @@ describe('Dashboard workout projection status', () => {
     expect(mocks.requestTemplateLaunch).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog', { name: 'Choose a workout' })).not.toBeInTheDocument()
     expect(screen.getByText('Lower A')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Start Lower A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start workout · Lower A' }))
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(
       template,
       1,
@@ -920,7 +923,7 @@ describe('Dashboard workout projection status', () => {
     }))
 
     template.days[1].exercises = []
-    fireEvent.click(screen.getByRole('button', { name: 'Start Lower A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start workout · Lower A' }))
 
     expect(mocks.requestTemplateLaunch).not.toHaveBeenCalled()
     expect(screen.getByText('Workout no longer available')).toBeInTheDocument()
@@ -946,12 +949,12 @@ describe('Dashboard workout projection status', () => {
 
     render(<DashboardPage />)
 
-    await screen.findByRole('button', { name: 'Start Upper / Lower' })
+    await screen.findByRole('button', { name: 'Start workout · Upper / Lower' })
     act(() => mocks.targetUnavailable?.({ template, dayIndex: 0 }, []))
 
     expect(await screen.findByText('Workout no longer available')).toBeInTheDocument()
     expect(screen.getByText('Choose another workout before starting.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Start Upper / Lower' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start workout · Upper / Lower' })).not.toBeInTheDocument()
   })
 
   it('skips an empty newest plan when choosing the documented default', async () => {
@@ -972,7 +975,7 @@ describe('Dashboard workout projection status', () => {
     render(<DashboardPage />)
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Ready plan' })).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: 'Start Ready plan' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Start workout · Ready plan' })).toBeEnabled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Change workout' }))
     const picker = screen.getByRole('dialog', { name: 'Choose a workout' })
@@ -1013,7 +1016,7 @@ describe('Dashboard workout projection status', () => {
     const dock = await screen.findByRole('region', { name: 'Start' })
     const starts = screen.getAllByRole('button', { name: /^Start / })
     expect(starts).toHaveLength(1)
-    fireEvent.click(within(dock).getByRole('button', { name: 'Start Upper / Lower' }))
+    fireEvent.click(within(dock).getByRole('button', { name: 'Start workout · Upper / Lower' }))
 
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(
       template,
@@ -1023,7 +1026,7 @@ describe('Dashboard workout projection status', () => {
     )
   })
 
-  it('gives the break as the reason under the title and keeps Full sets in the Shorten sheet, also on a low check-in', async () => {
+  it('gives the break as the reason under the title and keeps Full sets available, also on a low check-in', async () => {
     const template = {
       id: 'template-1', userId: 'user-1', name: 'Upper', createdAt: 1, updatedAt: 2,
       days: [{ name: 'Upper A', exercises: [
@@ -1039,52 +1042,20 @@ describe('Dashboard workout projection status', () => {
 
     const view = render(<DashboardPage />)
     expect(await screen.findByText(/^\d+ days since your last workout · fewer sets today$/)).toBeInTheDocument()
-    const dock = screen.getByRole('region', { name: 'Start' })
-    // Under the open sheet the dock's row is hidden but still follows the choices.
-    const time = () => dock.querySelector('.time-chip')!.textContent
+    const time = () => screen.getByRole('button', { name: /^Edit .* minutes$/ }).textContent
     const fewer = time()
-    expect(screen.queryByRole('switch', { name: 'Full sets' })).not.toBeInTheDocument()
-
-    fireEvent.click(within(dock).getByRole('button', { name: /, Change$/ }))
-    const sheet = screen.getByRole('dialog', { name: 'Shorten' })
-    // The sheet has the one Start while it is open.
-    expect(screen.getAllByRole('button', { name: 'Start Upper' })).toHaveLength(1)
-    fireEvent.click(within(sheet).getByRole('switch', { name: 'Full sets' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Full sets' }))
     expect(screen.getByText(/^\d+ days since your last workout$/)).toBeInTheDocument()
     const full = time()
     expect(full).not.toBe(fewer)
-
-    // Minutes picked for the full day that the shorter day no longer offers fall back to Usual.
-    const chips = () => within(sheet).getAllByRole('radio').map((chip) => chip.textContent)
-    const longest = chips()[1]!
-    fireEvent.click(within(sheet).getByRole('radio', { name: longest }))
-    fireEvent.click(within(sheet).getByRole('switch', { name: 'Full sets' }))
-    expect(chips()).not.toContain(longest)
-    expect(within(sheet).getByRole('radio', { name: 'Usual' })).toBeChecked()
-    fireEvent.click(within(sheet).getByRole('switch', { name: 'Full sets' }))
-
-    // A low check-in saved by an older app takes sets off too; Full sets stays on and stays the way out.
     mocks.readinessEntry = { ...day, sleep: 2, mood: 2, soreness: 4 }
     view.rerender(<DashboardPage />)
     await waitFor(() => expect(mocks.reportedReadinessEntry).toBe(mocks.readinessEntry))
     expect(screen.getByRole('switch', { name: 'Full sets' })).toBeChecked()
     expect(time()).toBe(full)
     expect(screen.queryByText(/rough day/i)).not.toBeInTheDocument()
-
-    // Back on Train with last visit's plans: minutes picked before this visit's read of a shorter day fall back to Usual too.
-    view.unmount()
-    const reread = deferred<WorkoutTemplate[]>()
-    mocks.getTemplates.mockReturnValueOnce(reread.promise)
-    render(<DashboardPage />)
-    fireEvent.click(within(await screen.findByRole('region', { name: 'Start' })).getByRole('button', { name: /, Change$/ }))
-    const cachedSheet = screen.getByRole('dialog', { name: 'Shorten' })
-    const offeredChip = within(cachedSheet).getAllByRole('radio')[1]!
-    fireEvent.click(offeredChip)
-    expect(offeredChip).toBeChecked()
-    const shorter = { ...template, days: [{ ...template.days[0]!, exercises: template.days[0]!.exercises.map((exercise) => ({ ...exercise, sets: 1 })) }] }
-    await act(async () => reread.resolve([shorter]))
-    expect(within(cachedSheet).getAllByRole('radio').map((chip) => chip.textContent)).not.toContain(offeredChip.textContent)
-    expect(within(cachedSheet).getByRole('radio', { name: 'Usual' })).toBeChecked()
+    fireEvent.click(screen.getByRole('switch', { name: 'Full sets' }))
+    expect(time()).not.toBe(full)
   })
 
   it('stays on the active plan after another plan is edited, saving the plan it first settles on', async () => {
@@ -1097,7 +1068,7 @@ describe('Dashboard workout projection status', () => {
     mocks.getTemplates.mockResolvedValueOnce([planA])
 
     const first = render(<DashboardPage />)
-    expect(await screen.findByRole('button', { name: 'Start Push' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Push' })).toBeInTheDocument()
     // The first fallback carries the profile's creation time, so it cannot beat a choice made on another device.
     await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-a', dayId: null, setAt: 1 }))
     first.unmount()
@@ -1107,8 +1078,8 @@ describe('Dashboard workout projection status', () => {
     mocks.getTemplates.mockResolvedValueOnce([planB, planA])
     render(<DashboardPage />)
 
-    expect(await screen.findByRole('button', { name: 'Start Push' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Start Legs' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Push' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start workout · Legs' })).not.toBeInTheDocument()
     expect(mocks.saveActivePlan).not.toHaveBeenCalled()
   })
 
@@ -1125,7 +1096,7 @@ describe('Dashboard workout projection status', () => {
     setStoredProfile({ templateId: 'template-1', dayId: null, setAt: 1 })
 
     const first = render(<DashboardPage />)
-    await screen.findByRole('button', { name: 'Start Upper A' })
+    await screen.findByRole('button', { name: 'Start workout · Upper A' })
     fireEvent.click(screen.getByRole('button', { name: 'Change workout' }))
     const picker = screen.getByRole('dialog', { name: 'Choose a workout' })
     fireEvent.click(within(picker).getByRole('button', { name: 'Select Lower A from plan Upper / Lower' }))
@@ -1138,23 +1109,23 @@ describe('Dashboard workout projection status', () => {
     setStoredProfile(saved ?? undefined)
     render(<DashboardPage />)
 
-    expect(await screen.findByRole('button', { name: 'Start Lower A' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Start Upper A' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Lower A' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start workout · Upper A' })).not.toBeInTheDocument()
 
     // Starting writes nothing to the profile; a discarded session leaves no workout, so the day is offered again.
     mocks.saveActivePlan.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: 'Start Lower A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start workout · Lower A' }))
     expect(mocks.requestTemplateLaunch).toHaveBeenCalled()
     expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     cleanup()
     render(<DashboardPage />)
-    expect(await screen.findByRole('button', { name: 'Start Lower A' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Lower A' })).toBeInTheDocument()
 
     // Once that workout is finished the chosen day is done and the queue goes on.
     cleanup()
     mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, startedAt: saved!.setAt + 1, finishedAt: saved!.setAt + 2, templateId: 'template-1', planDayId: 'lower', materialized: true }])
     render(<DashboardPage />)
-    expect(await screen.findByRole('button', { name: 'Start Upper A' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Upper A' })).toBeInTheDocument()
     await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'template-1', dayId: null, setAt: saved!.setAt + 1 }))
   })
 
@@ -1168,8 +1139,8 @@ describe('Dashboard workout projection status', () => {
     mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, templateId: 'plan-b', planDayId: 'legs', materialized: true }])
     render(<DashboardPage />)
 
-    expect(await screen.findByRole('button', { name: 'Start Arms' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Start Pull' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start workout · Arms' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Start workout · Pull' })).not.toBeInTheDocument()
     await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-b', dayId: null, setAt: pendingWorkout.startedAt }))
   })
 
@@ -1187,7 +1158,7 @@ describe('Dashboard workout projection status', () => {
     const exercise = (exerciseId: string) => [{ exerciseId, exerciseSource: 'global' as const, name: exerciseId, sets: 3, targetReps: 8, targetWeight: 60 }]
     const planA = { id: 'plan-a', userId: 'user-1', name: 'Strength block', createdAt: 1, updatedAt: 2, days: [{ id: 'push', name: 'Push', exercises: exercise('bench') }, { id: 'pull', name: 'Pull', exercises: exercise('row') }] }
     const planB = { id: 'plan-b', userId: 'user-1', name: 'Other plan', createdAt: 1, updatedAt: 1, days: [{ id: 'legs', name: 'Legs', exercises: exercise('squat') }, { id: 'arms', name: 'Arms', exercises: exercise('curl') }] }
-    const startButton = () => screen.queryByRole('button', { name: /^Start (Push|Pull|Legs|Arms)$/ })
+    const startButton = () => screen.queryByRole('button', { name: /^Start workout · (Push|Pull|Legs|Arms)$/ })
 
     it('shows the loaded day while the profile is re-read, saves nothing until it answers, then follows a newer choice', async () => {
       // The loaded profile names a deleted plan, so Train falls back to a day it would save once the re-read allows it.
@@ -1197,13 +1168,13 @@ describe('Dashboard workout projection status', () => {
       const read = deferred<unknown>()
       mocks.getProfile.mockReturnValueOnce(read.promise)
       render(<DashboardPage />)
-      expect(await screen.findByRole('button', { name: 'Start Push' })).toBeEnabled()
+      expect(await screen.findByRole('button', { name: 'Start workout · Push' })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Change workout' })).toBeEnabled()
       await act(async () => undefined)
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
 
       await act(async () => read.resolve({ ...useProfileStore.getState().profile, activePlan: { templateId: 'plan-a', dayId: 'pull', setAt: 50 } }))
-      expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Start workout · Pull' })).toBeInTheDocument()
       await act(async () => undefined)
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     })
@@ -1215,7 +1186,7 @@ describe('Dashboard workout projection status', () => {
       mocks.getProfile.mockReturnValueOnce(deferred<unknown>().promise)
       render(<DashboardPage />)
       fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
-      expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeEnabled()
+      expect(await screen.findByRole('button', { name: 'Start workout · Pull' })).toBeEnabled()
       expect(screen.getByRole('button', { name: 'Change workout' })).toBeEnabled()
 
       cleanup()
@@ -1223,9 +1194,9 @@ describe('Dashboard workout projection status', () => {
       const read = deferred<unknown>()
       mocks.getProfile.mockReturnValueOnce(read.promise)
       render(<DashboardPage />)
-      expect(await screen.findByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Start workout · Pull' })).toBeInTheDocument()
       await act(async () => read.reject(new Error('offline')))
-      expect(screen.getByRole('button', { name: 'Start Pull' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Start workout · Pull' })).toBeInTheDocument()
       expect(useProfileStore.getState().profile?.activePlan).toEqual({ templateId: 'plan-a', dayId: 'pull', setAt: 5 })
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     })
@@ -1242,13 +1213,13 @@ describe('Dashboard workout projection status', () => {
       await act(async () => undefined)
 
       const shown: string[] = []
-      const observer = new MutationObserver(() => { const name = startButton()?.textContent; if (name) shown.push(name) })
+      const observer = new MutationObserver(() => { const name = startButton()?.getAttribute('aria-label'); if (name) shown.push(name) })
       observer.observe(document.body, { subtree: true, childList: true, characterData: true })
       await act(async () => read.resolve({ ...useProfileStore.getState().profile, activePlan: { templateId: 'plan-new', dayId: null, setAt: 60 } }))
-      expect(await screen.findByRole('button', { name: 'Start Legs' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Start workout · Legs' })).toBeInTheDocument()
       observer.disconnect()
       // The day does not show the old plan's queue while the new plan is being read.
-      expect(new Set(shown)).toEqual(new Set(['Start Legs']))
+      expect(new Set(shown)).toEqual(new Set(['Start workout · Legs']))
       expect(mocks.getTemplates).toHaveBeenCalledTimes(2)
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     })
@@ -1263,7 +1234,7 @@ describe('Dashboard workout projection status', () => {
       mocks.getTemplates.mockReturnValueOnce(plans.promise).mockResolvedValue([planNew, planA])
 
       const shown: string[] = []
-      const observer = new MutationObserver(() => { const name = startButton()?.textContent; if (name) shown.push(name) })
+      const observer = new MutationObserver(() => { const name = startButton()?.getAttribute('aria-label'); if (name) shown.push(name) })
       observer.observe(document.body, { subtree: true, childList: true, characterData: true })
       render(<DashboardPage />)
       await waitFor(() => expect(useProfileStore.getState().profile?.activePlan?.templateId).toBe('plan-new'))
@@ -1271,9 +1242,9 @@ describe('Dashboard workout projection status', () => {
       expect(startButton()).toBeNull()
 
       await act(async () => plans.resolve([planNew, planA]))
-      expect(await screen.findByRole('button', { name: 'Start Legs' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Start workout · Legs' })).toBeInTheDocument()
       observer.disconnect()
-      expect(new Set(shown)).toEqual(new Set(['Start Legs']))
+      expect(new Set(shown)).toEqual(new Set(['Start workout · Legs']))
       expect(mocks.saveActivePlan).not.toHaveBeenCalled()
     })
 
@@ -1307,7 +1278,7 @@ describe('Dashboard workout projection status', () => {
       await act(async () => undefined)
       expect(mocks.saveActivePlan).toHaveBeenCalledTimes(1)
       expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'plan-a', dayId: null, setAt: 60 })
-      expect(await screen.findByRole('button', { name: 'Start Push' })).toBeEnabled()
+      expect(await screen.findByRole('button', { name: 'Start workout · Push' })).toBeEnabled()
     })
   })
 
@@ -1327,56 +1298,29 @@ describe('Dashboard workout projection status', () => {
 
     try {
       await act(async () => { render(<DashboardPage />) })
-      fireEvent.click(screen.getByRole('button', { name: /, Shorten$/ }))
-      const sheet = screen.getByRole('dialog', { name: 'Shorten' })
-      expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['Usual', '30 min'])
-      fireEvent.click(within(sheet).getByRole('radio', { name: '30 min' }))
-      expect(screen.getByRole('switch', { name: 'Supersets' })).not.toBeChecked()
-      expect(screen.queryByRole('group', { name: /^(Superset|Circuit)$/ })).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
-      expect(screen.getByRole('switch', { name: 'Supersets' })).toBeChecked()
+      fireEvent.click(screen.getByRole('button', { name: 'Select 30 minutes' }))
+      expect(screen.queryByRole('group', { name: /^(Superset|Circuit)$/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Edit 30 minutes' }))
+      const supersets = screen.getByRole('switch', { name: 'Supersets' })
+      expect(supersets).not.toBeChecked()
+      fireEvent.click(supersets)
+      fireEvent.click(screen.getByText('Apply'))
       expect(screen.getAllByRole('group', { name: /^(Superset|Circuit)$/ }).length).toBeGreaterThan(0)
-
-      // 20 minutes do not fit even Bench and the treadmill; a finish time gets there and offers Skip today, once.
-      const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
-      while (!finishBy().textContent!.includes('12:20')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
-      fireEvent.click(finishBy())
-      expect(screen.getByText('Doesn’t fit in 20 min.')).toBeInTheDocument()
+      fireEvent.click(screen.getByText('Undo supersets'))
+      expect(screen.queryByRole('group', { name: /^(Superset|Circuit)$/ })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Edit 30 minutes' }))
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '7' } })
+      fireEvent.click(screen.getByText('Apply'))
       expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
-
-      // A workout started on another device closes the sheet, and its end does not bring the sheet back.
+      expect(screen.queryByRole('button', { name: /^Start / })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /^Use .* min$/ }))
+      expect(mocks.requestTemplateLaunch).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: /^Start / })).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: /^Edit .* minutes$/ }))
       act(() => useWorkoutStore.getState().hydrateFromDoc({ sessionId: 'elsewhere', startedAt: Date.now(), exercises: [] }))
-      expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).toBeNull()
       act(() => useWorkoutStore.setState({ active: null }))
-      expect(screen.getByRole('button', { name: /, Change$/ })).toBeInTheDocument()
-      expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('works out the times without supersets once the Supersets switch is hidden', async () => {
-    const exercise = (exerciseId: string, name: string, sets: number) => ({ exerciseId, exerciseSource: 'global' as const, name, sets, targetReps: 5, targetWeight: 60 })
-    const template = { id: 'template-1', userId: 'user-1', name: 'Full body', createdAt: 1, updatedAt: 2, days: [{ name: 'A', exercises: [exercise('squat', 'Squat', 5), exercise('bench-press', 'Bench Press', 5)] }] }
-    mocks.getRecentWorkouts.mockResolvedValue([])
-    mocks.getTemplates.mockResolvedValue([template])
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-07-10T12:00:00'))
-
-    try {
-      await act(async () => { render(<DashboardPage />) })
-      fireEvent.click(screen.getByRole('button', { name: /, Shorten$/ }))
-      const sheet = screen.getByRole('dialog', { name: 'Shorten' })
-      const times = () => within(sheet).getAllByRole('radio').map((option) => option.textContent)
-      expect(times()).toEqual(['Usual', '30 min', '20 min', '15 min'])
-      // As a superset 15 minutes keep what 20 do; the picked 15 stays.
-      fireEvent.click(within(sheet).getByRole('radio', { name: '15 min' }))
-      fireEvent.click(within(sheet).getByRole('switch', { name: 'Supersets' }))
-      expect(times()).toEqual(['Usual', '30 min', '20 min', '15 min'])
-      // Past the whole day the switch goes, and the times are those without it, not the superset ones.
-      for (let tap = 0; tap < 20 && within(sheet).queryByRole('switch', { name: 'Supersets' }); tap++) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes later' }))
-      expect(within(sheet).queryByRole('switch', { name: 'Supersets' })).not.toBeInTheDocument()
-      expect(times()).toEqual(['Usual', '30 min', '20 min', '15 min'])
+      expect(screen.queryByRole('dialog')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -1401,37 +1345,27 @@ describe('Dashboard workout projection status', () => {
       await act(async () => {
         view = render(<DashboardPage />)
       })
-      fireEvent.click(screen.getByRole('button', { name: /, Shorten$/ }))
-      const sheet = screen.getByRole('dialog', { name: 'Shorten' })
-      const finishBy = () => within(sheet).getByText('Finish by').parentElement!.querySelector('button.tabular-nums')!
-      // The control starts at the end of the full workout; step back to 12:25.
-      while (!finishBy().textContent!.includes('12:25')) fireEvent.click(within(sheet).getByRole('button', { name: 'Five minutes earlier' }))
-      expect(within(sheet).getByText('Doesn’t fit in 25 min.')).toBeInTheDocument()
-      fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
-
+      fireEvent.click(screen.getByRole('button', { name: /switch to finish time/ }))
+      fireEvent.click(screen.getByRole('button', { name: /Edit finish time/ }))
+      fireEvent.change(document.querySelector('input[type=time]')!, { target: { value: '13:00' } })
+      fireEvent.click(screen.getByText('Apply'))
       act(() => { vi.advanceTimersByTime(15 * 60_000) })
       const dock = screen.getByRole('region', { name: 'Start' })
-      expect(within(dock).getByRole('button', { name: '10 min, Change' })).toBeInTheDocument()
-      fireEvent.click(within(dock).getByRole('button', { name: 'Start Upper' }))
+      fireEvent.click(within(dock).getByRole('button', { name: /^Start / }))
       expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(template, 0, 'dashboard:template-1:selection:0', expect.objectContaining({
-        compression: expect.objectContaining({ budgetMin: 10 }),
+        compression: expect.objectContaining({ budgetMin: 45 }),
       }))
-
-      // That start failed; five minutes later Try again launches the five minutes left, not the ten of the first tap.
       const target = { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0', launch: mocks.requestTemplateLaunch.mock.calls[0]![3] }
       mocks.launchOperation = { target, replaceExisting: true, status: 'error', errorMessage: 'Could not start the plan.' }
       view!.rerender(<DashboardPage />)
       act(() => { vi.advanceTimersByTime(5 * 60_000) })
-      expect(within(dock).getByRole('button', { name: '5 min, Change' })).toBeInTheDocument()
       fireEvent.click(within(dock).getByRole('button', { name: 'Try again' }))
       expect(mocks.retryTemplateLaunch).toHaveBeenCalledWith(expect.objectContaining({
-        compression: expect.objectContaining({ budgetMin: 5 }),
+        compression: expect.objectContaining({ budgetMin: 40 }),
       }))
-
-      // Past 12:25 Train and its sheet say the time passed, as the session's sheet does.
-      act(() => { vi.advanceTimersByTime(10 * 60_000) })
-      fireEvent.click(within(dock).getByRole('button', { name: 'Time passed, Change' }))
-      expect(within(screen.getByRole('dialog', { name: 'Shorten' })).getByText('That time has passed.')).toBeInTheDocument()
+      act(() => { vi.advanceTimersByTime(40 * 60_000) })
+      expect(screen.getByText('Time passed')).toBeVisible()
+      expect(within(dock).queryByRole('button', { name: /^Start / })).toBeNull()
     } finally {
       view?.unmount()
       vi.useRealTimers()
@@ -1487,10 +1421,10 @@ describe('Dashboard workout projection status', () => {
     act(() => useAuthStore.getState().setUser({ uid: 'user-2' } as User))
     rerender(<DashboardPage />)
 
-    await screen.findByText('No plans yet')
+    await screen.findByText('Use your own plan')
     await act(async () => obsoleteRequest.reject(new Error('obsolete templates failure')))
 
-    expect(screen.getByText('No plans yet')).toBeInTheDocument()
+    expect(screen.getByText('Use your own plan')).toBeInTheDocument()
     expect(mocks.toastError).not.toHaveBeenCalled()
     expect(consoleError).not.toHaveBeenCalled()
     consoleError.mockRestore()

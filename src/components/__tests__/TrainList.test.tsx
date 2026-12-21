@@ -54,11 +54,9 @@ describe('TodayList', () => {
     expect(document.querySelector('.train-fill-seam')).toBeNull()
   })
 
-  it('keeps its shape while held and rearranges once released, and is a list without links as a preview', () => {
-    const view = render(<TodayList template={push} dayIndex={0} today={today(push)} best={null} units="kg" held />)
+  it('rearranges on a time change, and is a list without links as a preview', () => {
+    const view = render(<TodayList template={push} dayIndex={0} today={today(push)} best={null} units="kg" />)
     expect(screen.queryByRole('button')).toBeNull()
-    view.rerender(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 10 })} best={null} units="kg" held />)
-    expect(document.querySelectorAll('[data-state="cut"]')).toHaveLength(0)
     const press = screen.getByText('Overhead Press').closest('.train-fill-row')
     view.rerender(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 10 })} best={null} units="kg" />)
     expect(rowTexts()).toEqual(['Bench Press2 × 6', 'Overhead Press3 × 8', 'Incline Bench Press3 × 10', 'Lateral Raise3 × 12', 'Tricep Pushdown3 × 12'])

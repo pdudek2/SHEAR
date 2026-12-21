@@ -1,3 +1,5 @@
+import type { CutPick } from '../shared/sessionCut'
+import type { CompressionProposal } from '../shared/compressionRecord'
 import { create } from 'zustand'
 import { useAuthStore } from './authStore'
 import type { WorkoutSummary } from '../lib/workoutService'
@@ -8,7 +10,16 @@ interface DashboardSnapshot {
   streak: number
 }
 
+export interface TodayChoice {
+  key: string | null
+  pick: CutPick
+  straight: boolean
+  fullSets: boolean
+  proposals: CompressionProposal[]
+}
+
 interface DashboardState extends DashboardSnapshot {
+  timeChoice: { uid: string; visit: string; choice: TodayChoice } | null
   uid: string | null
   ready: boolean
   plans: { uid: string; templates: WorkoutTemplate[] } | null
@@ -26,6 +37,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   uid: null,
   ready: false,
   plans: null,
+  timeChoice: null,
   setSnapshot: (uid, snapshot) => {
     if (useAuthStore.getState().user?.uid !== uid) return false
     set({ ...snapshot, uid, ready: true })
@@ -44,6 +56,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   }),
   clearSnapshot: () => set({
     plans: null,
+    timeChoice: null,
     uid: null,
     workouts: [],
     streak: 0,

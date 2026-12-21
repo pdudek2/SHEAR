@@ -69,15 +69,14 @@ test('Home changes the selected day without launching and then starts that exact
   await expect(page.getByText('Upper first', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
 
   const changeWorkout = page.getByRole('button', { name: 'Change workout' })
-  // Change's text ends where the list's chevrons do, while its 44 px tap area still reaches the edge.
+  // On mobile the day and the list share an outer edge.
   const change = (await changeWorkout.boundingBox())!
   const row = (await page.locator('.train-fill-row').first().boundingBox())!
-  const chevron = (await page.locator('.train-fill-row svg path').first().boundingBox())!
-  const [fontSize, paddingRight] = await changeWorkout.evaluate((button) => [getComputedStyle(button).fontSize, parseFloat(getComputedStyle(button).paddingRight)] as const)
+  const fontSize = await changeWorkout.evaluate(button => getComputedStyle(button).fontSize)
   expect(fontSize).toBe('16px')
   expect(change.height).toBeGreaterThanOrEqual(44)
-  expect(Math.abs(change.x + change.width - (row.x + row.width))).toBeLessThan(1)
-  expect(Math.abs(change.x + change.width - paddingRight - (chevron.x + chevron.width))).toBeLessThan(1)
+  if (page.viewportSize()!.width < 1024) expect(Math.abs(change.x + change.width - (row.x + row.width))).toBeLessThan(1)
+  else expect(change.x + change.width).toBeLessThan(row.x)
   await changeWorkout.click()
   const picker = page.getByRole('dialog', { name: 'Choose a workout' })
   await picker.getByRole('button', { name: 'Close workout picker' }).click()
@@ -89,7 +88,7 @@ test('Home changes the selected day without launching and then starts that exact
   await expect(picker).toHaveCount(0)
   await expect(page.getByText('Pull second', { exact: true }).first()).toBeVisible()
 
-  await page.getByRole('button', { name: 'Start Pull second' }).click()
+  await page.getByRole('button', { name: 'Start workout · Pull second' }).click()
   await expect(page).toHaveURL('/workout/new', { timeout: 15_000 })
   await expect(page.getByRole('region', { name: 'Active session: Pull second' })).toBeVisible()
   await expect(page.getByText('Barbell Row', { exact: true }).first()).toBeVisible()
@@ -125,11 +124,11 @@ test('Home rejects a plan deleted after its selection loaded', async ({ page, cl
   await expect(page.getByText('Upper first', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
 
   await templateRef.delete()
-  await page.getByRole('button', { name: 'Start Upper first' }).click()
+  await page.getByRole('button', { name: 'Start workout · Upper first' }).click()
 
   await expect(page).toHaveURL('/dashboard')
   await expect(page.getByText('Workout no longer available', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Start Upper first' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Start workout · Upper first' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Start empty workout' })).toBeVisible()
   await page.screenshot({ path: `output/home-plans/deleted-target-${testInfo.project.name}.png` })
 })

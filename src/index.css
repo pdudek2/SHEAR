@@ -1647,14 +1647,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   white-space: nowrap;
 }
 
-.active-workout-return-action {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 0.125rem;
-  font-weight: 600;
-}
-
 .active-workout-return-rest {
   position: absolute;
   top: -1px;

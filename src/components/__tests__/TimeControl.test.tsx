@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SessionCutSheet from '../SessionCutSheet'
-import { TrainTimeControl, TrainTimeSheet } from '../TimeControl'
+import { TrainTimeControl } from '../TimeControl'
 import { buildNextSessionRecommendation, type TodayOptions } from '../../shared/nextSessionRecommendation'
-import { CUT_STEP_MS, finishByClock } from '../../shared/sessionCut'
+import { pickBudget } from '../../shared/sessionCut'
+import { todayScale, finishTime } from '../../shared/todayScale'
 import type { ActiveWorkout } from '../../store/workoutStore'
 
 const NOW = new Date(2026, 10, 26, 12).getTime()
@@ -17,88 +17,36 @@ const today = (options: TodayOptions = {}, state: { breakDays?: number; low?: bo
 )
 
 describe('TrainTimeControl', () => {
-  it.each([
-    ['the plan as written', today(), null, '~54 min, Shorten'],
-    ['a shorter day', today({ budgetMin: 30 }), 30, '~30 min, Change'],
-    ['a time the day does not fit', today({ budgetMin: 10 }), 10, '10 min, Change'],
-    ['the first workout after a break', today({}, { breakDays: 40 }), null, '~33 min, Change'],
-    ['a low check-in from an older app', today({}, { low: true }), null, '~38 min, Change'],
-    ['Full sets after a break', today({ fullSets: true }, { breakDays: 40 }), null, '~54 min, Change'],
-  ])('reads %s', (_, plan, budgetMin, name) => {
-    const onOpen = vi.fn()
-    render(<TrainTimeControl today={plan} budgetMin={budgetMin} passed={false} onOpen={onOpen} />)
-    const button = screen.getByRole('button', { name })
-    expect(button).toHaveTextContent(name.split(',')[0]!)
-    expect(button).toHaveAttribute('aria-haspopup', 'dialog')
-    fireEvent.click(button)
-    expect(onOpen).toHaveBeenCalledTimes(1)
-    expect(document.body).not.toHaveTextContent(/rough day/i)
-  })
-})
-
-describe('TrainTimeSheet', () => {
-  beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(NOW) })
-  afterEach(() => { vi.restoreAllMocks() })
-
-  const on = () => ({ onPick: vi.fn(), onGrouped: vi.fn(), onFullSets: vi.fn(), onSkip: vi.fn(), onStart: vi.fn(), onClose: vi.fn() })
-  const sheet = (props: Partial<ComponentProps<typeof TrainTimeSheet>>, handlers = on()) => {
-    render(
-      <TrainTimeSheet
-        today={today()} plannedSets={16} pick={null} minutesOffered={[30, 20]} budgetMin={null} passed={false} grouped={false} canMerge={false} fullSets={false}
-        startLabel="Start Push" skipping={false} preview={<p>preview</p>} {...handlers} {...props}
-      />,
-    )
-    return { handlers, dialog: screen.getByRole('dialog', { name: 'Shorten' }) }
-  }
-
-  it('offers the session\'s times before a start, and only Start for the plan as written', () => {
-    const { handlers, dialog } = sheet({})
-    expect(dialog).toHaveTextContent('~54 min · 16 sets')
-    const times = within(dialog).getByRole('radiogroup', { name: 'Time today' })
-    expect(within(times).getAllByRole('radio').map((option) => [option.textContent, option.getAttribute('aria-checked')])).toEqual([['Usual', 'true'], ['30 min', 'false'], ['20 min', 'false']])
-    expect(within(dialog).queryByRole('switch')).toBeNull()
-    expect(within(dialog).queryByText('preview')).toBeNull()
-    expect(within(dialog).queryByRole('button', { name: 'Skip today' })).toBeNull()
-
-    fireEvent.click(within(dialog).getByRole('radio', { name: '20 min' }))
-    expect(handlers.onPick).toHaveBeenLastCalledWith({ kind: 'left', min: 20 })
-    const end = finishByClock(null, NOW, today().compression.fullEstimateSec)
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Five minutes later' }))
-    expect(handlers.onPick).toHaveBeenLastCalledWith({ kind: 'clock', at: end + CUT_STEP_MS })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start Push' }))
-    expect(handlers.onStart).toHaveBeenCalledTimes(1)
+  it('keeps the full day reachable while editing a shorter duration, including below the minimum', () => {
+    expect(todayScale(14, 54, 30)).toEqual([14, 20, 30, 54])
+    expect(todayScale(14, 54, 7)).toEqual([7, 20, 30, 54])
+    expect(todayScale(14, 54, 51)).toEqual([14, 20, 51, 54])
+    expect(todayScale(12, 12, 7)).toEqual([7, 12])
+    expect(todayScale(12, 12, 12)).toEqual([12])
   })
 
-  it('shows what a shorter day keeps, with Supersets when grouping would change it', () => {
-    const { handlers, dialog } = sheet({ today: today({ budgetMin: 30 }), pick: { kind: 'left', min: 30 }, budgetMin: 30, canMerge: true })
-    expect(within(dialog).getByRole('status')).toHaveTextContent('~30 min · 9 of 16 sets · Same weights')
-    expect(within(dialog).getByText('preview')).toBeInTheDocument()
-    expect(within(dialog).getByRole('radio', { name: '30 min' })).toHaveAttribute('aria-checked', 'true')
-    const supersets = within(dialog).getByRole('switch', { name: 'Supersets' })
-    expect(supersets).not.toBeChecked()
-    fireEvent.click(supersets)
-    expect(handlers.onGrouped).toHaveBeenCalledWith(true)
+  it('accepts a deadline after midnight within the four-hour launch limit', () => {
+    const now = new Date(2026, 10, 26, 23, 45).getTime()
+    expect(pickBudget(finishTime('00:15', now), now)).toBe(30)
+    expect(finishTime('23:44', now)).toBeNull()
+    expect(finishTime('03:46', now)).toBeNull()
   })
 
-  it('offers Skip today beside Start only when the day does not fit the time', () => {
-    const { handlers, dialog } = sheet({ today: today({ budgetMin: 10 }), pick: { kind: 'left', min: 10 }, budgetMin: 10 })
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Doesn’t fit in 10 min. The shortest version takes ~14 min.')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Skip today' }))
-    expect(handlers.onSkip).toHaveBeenCalledTimes(1)
-    expect(within(dialog).getByRole('button', { name: 'Start Push' })).toBeInTheDocument()
-  })
-
-  it.each([
-    ['after a break', { breakDays: 40 }, '~33 min · 10 sets'],
-    ['on a low check-in from an older app', { low: true }, '~38 min · 11 sets'],
-  ])('keeps Full sets as the way back to the plan %s, without naming a rough day', (_, state, description) => {
-    const { handlers, dialog } = sheet({ today: today({}, state) })
-    expect(dialog).toHaveTextContent(description)
-    const fullSets = within(dialog).getByRole('switch', { name: 'Full sets' })
-    expect(fullSets).not.toBeChecked()
-    fireEvent.click(fullSets)
-    expect(handlers.onFullSets).toHaveBeenCalledWith(true)
-    expect(dialog).not.toHaveTextContent(/rough day/i)
+  it('edits a duration without applying a cancelled or invalid budget', () => {
+    const onPick = vi.fn()
+    render(<TrainTimeControl today={today()} minimum={14} now={NOW} pick={null} grouped={false} canMerge={false} fullSets={false}
+      onPick={onPick} onFullSets={vi.fn()} />)
+    const open = screen.getByRole('button', { name: 'Edit 54 minutes' })
+    fireEvent.click(open)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '241' } })
+    expect(screen.getByText('Apply')).toBeDisabled()
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.click(open)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '7' } })
+    fireEvent.click(screen.getByText('Apply'))
+    expect(onPick).toHaveBeenCalledWith({ kind: 'left', min: 7 }, false)
   })
 })
 
@@ -120,7 +68,8 @@ describe('SessionCutSheet', () => {
     render(<SessionCutSheet session={session} userExercises={new Map()} disabled={false} onCut={onCut} onFinish={vi.fn()} onClose={vi.fn()} />)
     const sheet = screen.getByRole('dialog', { name: 'Shorten' })
     expect(sheet).toHaveTextContent('~29 min of work left · 12 sets')
-    expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['20 min', '15 min', '10 min'])
+    expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['10 min', '15 min', '20 min'])
+    expect(sheet.querySelector('.session-cut-scope')).toHaveTextContent('Bench Press4 sets')
     expect(sheet.querySelector('.train-fill')).toBeNull()
 
     fireEvent.click(within(sheet).getByRole('radio', { name: '15 min' }))

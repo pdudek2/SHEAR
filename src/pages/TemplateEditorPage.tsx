@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { motion } from 'framer-motion'
 import { ChevronLeft, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../components/PlanImportReview'
 import ExercisePicker from '../components/ExercisePicker'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
@@ -34,11 +35,8 @@ import { picksForDay, skippedPicksMessage, type ExercisePick } from '../shared/e
 import { MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
 import { acceptSetInput } from '../shared/setInput'
 import { createUserExercise, type UserExerciseInput } from '../lib/userExercisesService'
-import { CHECK_HINT, unmatchedHint, type ImportedPlan, type ImportedRow } from '../shared/planImport'
+import { CHECK_HINT, unmatchedHint, type ImportedPlan } from '../shared/planImport'
 import type { PlanAddition } from '../components/AddToPlanSheet'
-
-type DraftExercise = TemplateExercise & { _id?: string; detail?: string | null; check?: string | null; unmatched?: ImportedRow['unmatched'] }
-type DraftDay = Omit<TemplateDay, 'exercises'> & { _id: string; exercises: DraftExercise[] }
 
 function pastedDays(plan: ImportedPlan): DraftDay[] {
   return plan.days.map((day) => ({
@@ -156,9 +154,13 @@ export default function TemplateEditorPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const location = useLocation()
-  const [pasted] = useState(() => (!id ? (location.state as { pasted?: ImportedPlan } | null)?.pasted ?? null : null))
+  const [pasted, setPasted] = useState(() => (!id ? (location.state as { pasted?: ImportedPlan } | null)?.pasted ?? null : null))
   // A plan started from Train goes back to Train, where its first day is ready to start.
   const [returnTo] = useState(() => (!id && (location.state as { returnTo?: unknown } | null)?.returnTo === '/dashboard' ? '/dashboard' : null))
+  const [reviewedText, setReviewedText] = useState<string | null>(() =>
+    returnTo && typeof location.state?.planText === 'string' ? location.state.planText : null)
+  const [planText, setPlanText] = useState(reviewedText)
+  const [editingText, setEditingText] = useState(!pasted)
   const [addition] = useState(() => (id ? (location.state as { addExercise?: PlanAddition } | null)?.addExercise ?? null : null))
   const [addedRowId, setAddedRowId] = useState<string | null>(null)
   const [initialDraft] = useState(() => (
@@ -271,7 +273,7 @@ export default function TemplateEditorPage() {
   const selectedDayIndex = Math.max(0, days.findIndex((day) => day._id === selectedDayId))
   const selectedDay = days[selectedDayIndex]
   const currentSnapshot = useMemo(() => serializeDraftState(name, days), [name, days])
-  const hasUnsavedChanges = !loading && currentSnapshot !== savedSnapshot
+  const hasUnsavedChanges = !loading && (currentSnapshot !== savedSnapshot || planText !== reviewedText)
   const needsName = totalExercises > 0 && name.trim().length < 2
   const openRows = days.reduce((sum, day) => sum + day.exercises.filter((exercise) => exercise.unmatched).length, 0)
   const canSubmit = name.trim().length >= 2
@@ -370,7 +372,7 @@ export default function TemplateEditorPage() {
       exercises: day.exercises.map((exercise) => {
         if (exercise._id !== rowId || !exercise.unmatched) return exercise
         const { unmatched, ...rest } = exercise
-        return { ...rest, exerciseId, exerciseSource: source, name: exerciseName, detail: unmatched.line }
+        return { ...rest, exerciseId, exerciseSource: source, name: exerciseName, detail: planText === null ? unmatched.line : null }
       }),
     })))
     setResolving(null)
@@ -498,6 +500,37 @@ export default function TemplateEditorPage() {
 
   return (
     <>
+      {planText !== null ? (
+        editingText || !pasted ? <PlanText text={planText} setText={setPlanText}
+          onRetry={userExercisesState.status === 'error' ? retryUserExercises : undefined} units={units}
+          exercises={userExercisesState.status === 'success' ? userExercisesState.data : []}
+          loading={userExercisesState.status === 'loading'} onBack={handleBackToTemplates}
+          onReview={(text, plan) => {
+            if (text !== reviewedText || !pasted) {
+              const nextDays = pastedDays(plan)
+              setReviewedText(text)
+              setPasted(plan)
+              setName(plan.name)
+              setDays(nextDays)
+              setSelectedDayId(nextDays[0]!._id)
+              setSaveError(null)
+            }
+            setEditingText(false)
+          }} />
+          : <PlanReview days={days} selected={selectedDayIndex} units={units} name={name} skipped={pasted.skipped}
+            onBack={() => setEditingText(true)} onDay={index => setSelectedDayId(days[index]!._id)}
+            onMatch={(index, row) => {
+              setSelectedDayId(days[index]!._id)
+              setResolving({ dayIndex: index, rowId: row._id!, mode: 'choose' })
+            }}
+            onRename={(title, day) => {
+              setName(title)
+              updateDay(selectedDayIndex, { ...days[selectedDayIndex]!, name: day })
+            }}
+            onEdit={(index, exercise) => updateExercise(selectedDayIndex, index, () => exercise)}
+            onRemove={index => removeExercise(selectedDayIndex, index)}
+            onSave={() => void saveTemplate()} saving={saving} error={saveError} />
+      ) : <>
       <section className="planner-header template-editor-header">
         <button
           type="button"
@@ -809,10 +842,24 @@ export default function TemplateEditorPage() {
           onDismissError={() => setSaveError(null)}
         />
       </form>
+      </>}
 
       <ExercisePicker
         open={resolving?.mode === 'choose' && Boolean(resolvingRow)}
-        title={resolvingRow ? `Choose for “${resolvingRow.name}”` : undefined}
+        matchLine={planText !== null ? resolvingRow?.unmatched?.line : undefined}
+        matchActions={planText !== null && resolving && resolvingRow && (
+          <div className="match-actions">
+            {resolvingRow.unmatched?.reason !== 'duplicate' && (
+              <button type="button" onClick={() => setResolving({ ...resolving, mode: 'create' })}>Create “{resolvingRow.name}”</button>
+            )}
+            <button type="button" onClick={() => {
+              const index = days[resolving.dayIndex]!.exercises.indexOf(resolvingRow)
+              removeExercise(resolving.dayIndex, index)
+              setResolving(null)
+            }}>Remove line</button>
+          </div>
+        )}
+        title={planText !== null ? 'Which exercise?' : resolvingRow ? `Choose for “${resolvingRow.name}”` : undefined}
         suggestions={resolvingRow?.unmatched?.suggestions}
         userExercisesState={userExercisesState}
         onRetryUserExercises={retryUserExercises}

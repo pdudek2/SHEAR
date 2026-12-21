@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, Search, X } from 'lucide-react'
+import { CalendarDays, ChevronRight, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AnimatePresence } from 'framer-motion'
 import { Bone, PageSkeleton } from '../components/ui'
@@ -228,15 +228,38 @@ export default function HistoryPage() {
               ? 'You have no saved workouts yet.'
               : `${filtered.length} ${pluralize(filtered.length, 'session', 'sessions')} · ${formatCompactVolume(totalVolumeInRange, units)}${historyTruncated ? ' · latest 2,000' : ''}`}
           </p>
-          {workouts.length > 0 && (
-            <button type="button" className="history-calendar-link" onClick={() => setCalendarOpen(true)}>
-              Calendar
-              <ChevronRight size={14} aria-hidden="true" />
-            </button>
-          )}
+
         </div>
       </header>
 
+      <div className="history-nav">
+          <div className="history-search relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--muted-soft)' }} />
+            <input
+              type="search"
+              aria-label="Search workout history"
+              placeholder="Workout or exercise"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              className="history-search-input w-full pl-9 pr-9 py-1.5 text-xs font-medium outline-none"
+            />
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => setSearchText('')}
+                className="puls-icon-button mobile-touch-target absolute right-2 top-1/2 -translate-y-1/2 p-1"
+                aria-label="Clear search"
+              >
+                <X size={12} style={{ color: 'var(--muted)' }} />
+              </button>
+            )}
+          </div>
+          {workouts.length > 0 && (
+            <button type="button" className="history-calendar-link" aria-label="Calendar" onClick={() => setCalendarOpen(true)}>
+              <CalendarDays size={19} aria-hidden="true" />
+            </button>
+          )}
+      </div>
       <section className="history-control-panel" aria-label="History filters">
         {deleteRecovery && (
           <div className="history-limit-notice">
@@ -282,27 +305,7 @@ export default function HistoryPage() {
             ))}
           </div>
 
-          <div className="history-search relative">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--muted-soft)' }} />
-            <input
-              type="search"
-              aria-label="Search workout history"
-              placeholder="Search workouts or exercises..."
-              value={searchText}
-              onChange={(e) => setSearchText(e.target.value)}
-              className="history-search-input w-full pl-9 pr-9 py-1.5 text-xs font-medium outline-none"
-            />
-            {searchText && (
-              <button
-                type="button"
-                onClick={() => setSearchText('')}
-                className="puls-icon-button mobile-touch-target absolute right-2 top-1/2 -translate-y-1/2 p-1"
-                aria-label="Clear search"
-              >
-                <X size={12} style={{ color: 'var(--muted)' }} />
-              </button>
-            )}
-          </div>
+
         </div>
 
         {availableCategories.length > 0 && (

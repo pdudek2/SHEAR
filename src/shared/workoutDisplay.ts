@@ -208,6 +208,10 @@ export const EQUIPMENT_LABELS: Record<string, string> = {
   kettlebell: 'KB',
 }
 
+export function restLeftMs(rest: { startedAt: number; totalSec: number } | null, now: number): number {
+  return rest ? Math.min(rest.totalSec * 1000, Math.max(0, rest.startedAt + rest.totalSec * 1000 - now)) : 0
+}
+
 export function formatElapsedTime(startedAt: number, now = Date.now()): string {
   const total = Math.max(0, Math.floor((now - startedAt) / 1000))
   const hours = Math.floor(total / 3600)

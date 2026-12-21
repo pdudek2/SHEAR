@@ -163,13 +163,15 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await expect(page).toHaveURL(`/workout/${historyId}`)
     await expect(returnBar).toBeVisible()
 
+    await page.getByRole('button', { name: 'History', exact: true }).click()
+    await expect(page).toHaveURL('/history')
     await page.getByRole('button', { name: 'Profile' }).click()
     await expect(page).toHaveURL('/profile')
     await expect(returnBar).toBeVisible()
 
     await page.getByRole('navigation', { name: 'Bottom navigation' }).getByRole('button', { name: 'Coach' }).click()
     await expect(page).toHaveURL('/chat')
-    await returnBar.getByRole('button', { name: 'Return to workout' }).click()
+    await returnBar.getByRole('button', { name: /^Resume/ }).click()
     await expect(page).toHaveURL('/workout/new')
     await selectSet(page, 1)
     await expect(reps).toHaveValue('6')
