@@ -1,101 +1,27 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertCircle, ChevronRight } from 'lucide-react'
-import {
-  CartesianGrid, Cell,
-  Bar, BarChart, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts'
-
+import { AlertCircle, ArrowLeft } from 'lucide-react'
 import { Button } from '../components/ui'
-import { WeekTiles } from '../components/WeekTiles'
+import { ResultsOverview } from '../components/ResultsOverview'
+import { LiftList, LiftDetail } from '../components/LiftResults'
+import { ResultPicker } from '../components/ResultPicker'
+import { initialView, sections, type ResultsView } from '../shared/results'
+import { periods } from '../shared/workoutHistory'
+import { summarizeAllExercises, PROGRESS_MUSCLE_LABELS as MUSCLE_LABELS, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
+import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
 import { calcVolume, type WorkoutSummary } from '../lib/workoutService'
 import { weekMeasure } from '../shared/week'
-import {
-  formatBestSet,
-  formatCountChange,
-  formatPercentChange,
-  formatSetChange,
-  previousPeriodLabel,
-  summarizeAllExercises,
-  formatAverageBasis,
-  PROGRESS_MUSCLE_LABELS as MUSCLE_LABELS,
-  type ProgressSessionLite,
-  type RecordSummary,
-  type SummaryWeek,
-} from '../lib/progressService'
-import { pluralize } from '../lib/pluralize'
-import { useProfileStore } from '../store/profileStore'
-import { formatCompactVolume as formatVolume, formatRoundedVolume, formatShortVolume, kgToDisplayWeight } from '../lib/weightUnits'
-import type { Units } from '../lib/userProfile'
-
-const RANGE_OPTIONS = [
-  { label: '30 days', days: 30 },
-  { label: '90 days', days: 90 },
-  { label: 'Year', days: 365 },
-]
 
 const EMPTY_SESSIONS: ProgressSessionLite[] = []
 const EMPTY_RECORDS: RecordSummary[] = []
-
-function summarizeWeeklyVolume(weeks: SummaryWeek[], trainingWeeks: number, average: number | null, units: Units): string {
-  const current = weeks.at(-1)
-  const full = weeks.filter((week) => !week.current)
-  const averageText = average === null ? 'No average yet.' : `Average ${formatVolume(average, units)} per training week.`
-  return `Weekly volume, ${full.length} full ${pluralize(full.length, 'week', 'weeks')}, ${trainingWeeks} with training. ${averageText} This week so far ${formatVolume(current?.volume ?? 0, units)}.`
-}
-
-interface DarkTooltipProps {
-  active?: boolean
-  payload?: Array<{ name?: string; dataKey?: string | number; value?: number | string; color?: string }>
-  label?: string
-  units?: Units
-}
-
-export function DarkTooltip({ active, payload, label, units = 'kg' }: DarkTooltipProps) {
-  if (!active || !payload?.length) return null
-
-  function formatTooltipValue(item: NonNullable<DarkTooltipProps['payload']>[number]) {
-    const key = String(item.dataKey ?? item.name ?? '')
-    const value = item.value
-    if (typeof value !== 'number') return value
-
-    if (key === 'volume') {
-      return formatVolume(value, units)
-    }
-
-    return `${kgToDisplayWeight(value, units)} ${units}`
-  }
-
-  return (
-    <div
-      style={{
-        background: 'var(--card)',
-        border: '1px solid var(--border)',
-        borderRadius: '10px',
-        padding: '10px 14px',
-        fontSize: '12px',
-      }}
-    >
-      <p style={{ color: 'var(--muted)', marginBottom: 4 }}>{label}</p>
-      {payload.map((p, index) => (
-        <p
-          key={p.dataKey == null ? `${p.name ?? 'tooltip'}-${index}` : String(p.dataKey)}
-          style={{ color: p.color ?? 'var(--accent)', fontWeight: 600 }}
-        >
-          {formatTooltipValue(p)}
-        </p>
-      ))}
-    </div>
-  )
-}
 
 interface ProgressSnapshot {
   rangeDays: number
   sessions: ProgressSessionLite[]
   sessionsTruncated: boolean
+  recordsTruncated: boolean
   firstWorkoutAt: number | null
   // Read only to tell an account without workouts from a range without them.
   records: RecordSummary[]
@@ -134,8 +60,10 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const weeklyGoal = useProfileStore((state) => state.profile?.weeklyGoal ?? 3)
   // Null until the latest workouts are read, and again when that read fails: no tiles then, not an empty week.
   const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number } | null>(null)
-  const [rangeDays, setRangeDays] = useState(90)
-  const [requestedRangeDays, setRequestedRangeDays] = useState(90)
+  const saved = window.history.state?.results
+  const returning = saved?.uid === userId ? saved : null
+  const [rangeDays, setRangeDays] = useState<number>(returning?.rangeDays ?? 90)
+  const [requestedRangeDays, setRequestedRangeDays] = useState(rangeDays)
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -144,11 +72,32 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const [freshnessUncertain, setFreshnessUncertain] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const navigate = useNavigate()
-  const [section, setSection] = useState('Overview')
+  const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
+  const scroll = useRef<{ parent: number; top: number | null }>({ parent: returning?.parent ?? 0, top: returning?.top ?? null })
+  function update(patch: Partial<ResultsView>) {
+    setView(current => ({ ...current, ...patch }))
+  }
+  function open(row: ExerciseSummaryRow) {
+    scroll.current.parent = window.scrollY
+    scroll.current.top = 0
+    update({ exercise: row.key, metric: 'load', open: null })
+  }
+  function workout(id: string) {
+    const results = { uid: userId, rangeDays, view, parent: scroll.current.parent, top: window.scrollY }
+    window.history.replaceState({ ...window.history.state, results }, '')
+    navigate('/workout/' + id, { state: { from: 'progress' } })
+  }
+  useEffect(() => {
+    if (loading || refreshing || scroll.current.top === null) return
+    window.scrollTo(0, scroll.current.top)
+    scroll.current.top = null
+  }, [loading, refreshing, view])
+
 
   function handleRangeChange(days: number) {
     if (days === rangeDays) return
     setRangeDays(days)
+    update({ filter: null, week: null, open: null })
     if (days > (snapshot?.rangeDays ?? 0)) {
       setRequestedRangeDays(days)
       setRefreshing(true)
@@ -184,6 +133,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             next = {
               rangeDays: requestedRangeDays,
               sessions: result.sessions.value.sessions,
+              recordsTruncated: next?.recordsTruncated ?? false,
               sessionsTruncated: result.sessions.value.truncated,
               firstWorkoutAt: result.firstWorkoutAt ?? previous?.firstWorkoutAt ?? null,
               records: next?.records ?? [],
@@ -198,6 +148,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
               sessionsTruncated: next?.sessionsTruncated ?? false,
               firstWorkoutAt: next?.firstWorkoutAt ?? null,
               records: result.records.value.records,
+              recordsTruncated: result.records.value.truncated,
               fetchedAt: next?.fetchedAt ?? 0,
             }
           }
@@ -242,7 +193,9 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null),
     [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt],
   )
-  const compared = summary.exercisesCompared
+  const selected = summary.exercises.find(row => row.key === view.exercise)
+  const range = <div role="group" aria-label="Date range"><ResultPicker title="Date range" options={periods} value={String(rangeDays)}
+    onChange={value => handleRangeChange(Number(value))} /></div>
 
   const hasUsableData = snapshot !== null
   const hasSessionSnapshot = hasRangeCoverage && fetchedAt > 0
@@ -265,46 +218,30 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   if (hasRangeCoverage && snapshot?.sessionsTruncated) {
     limitNotices.push('Workout analytics include the 5,000 most recent entries.')
   }
+  if (snapshot?.recordsTruncated) limitNotices.push('1,000 records · partial')
   const issues = [...retryableIssues, ...limitNotices]
   const topMuscleSets = summary.muscles[0]?.sets || 1
 
   return (
     <div
-      className="progress-page"
+      className="results"
       data-testid="progress-page"
       aria-busy={loading || refreshing}
     >
-      {loading && !snapshot ? (
-        <ProgressLoadingSkeleton />
-      ) : (
-        <>
-        {hasUsableData && (
-        <section className="progress-board">
-          <div className="progress-board-head">
-            <div>
-              <h1>Progress</h1>
-              {!hasSessionSnapshot && (
-                <p>{refreshing ? 'Loading progress' : 'Workout data is temporarily unavailable.'}</p>
-              )}
-            </div>
-
-            <div className="progress-range-toggle" aria-label="Date range">
-              {RANGE_OPTIONS.map(({ label, days }) => (
-                <button
-                  key={days}
-                  type="button"
-                  onClick={() => handleRangeChange(days)}
-                  aria-pressed={rangeDays === days}
-                  className="progress-range-button mobile-touch-target"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-        </section>
-        )}
+      {loading && !snapshot ? <ProgressLoadingSkeleton /> : <>
+        <nav className="progress-nav" data-detail={!!view.exercise} aria-label="Progress sections">
+          {view.exercise ? <button className="results-back" onClick={() => {
+            scroll.current.top = scroll.current.parent
+            update({ exercise: null })
+          }}><ArrowLeft size={20} />{view.section}</button> : sections.map(section =>
+            <button key={section} aria-current={section === view.section ? 'location' : undefined}
+              onClick={() => { scroll.current.top = 0; update({ section }) }}>{section}</button>)}
+        </nav>
+        {!selected && <header className="result-hero" data-section={view.section}>
+          <h1>{view.section === 'Overview' ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</h1>
+          {range}
+          {hasUsableData && !hasSessionSnapshot && <p>{refreshing ? 'Loading progress' : 'Workout data is temporarily unavailable.'}</p>}
+        </header>}
 
         {issues.length > 0 && (
           <div className="progress-data-notice" role={hasUsableData ? 'status' : 'alert'}>
@@ -326,47 +263,14 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         )}
 
         {hasSessionSnapshot && currentSessions.length > 0 && (
-          <div className="progress-analysis-grid">
-            <nav className="progress-nav" aria-label="Progress sections">
-              {['Overview', 'Exercises', ...(summary.muscles.length ? ['Muscles'] : [])].map(label => (
-                <button key={label} type="button" aria-current={section === label ? 'location' : undefined} onClick={() => {
-                  setSection(label)
-                  const target = document.querySelector<HTMLElement>(`.progress-${label.toLowerCase()}`)
-                  target?.focus({ preventScroll: true })
-                  target?.scrollIntoView({ block: 'start' })
-                }}>{label}</button>
-              ))}
-            </nav>
-            <section tabIndex={-1} className="progress-overview" aria-label="All exercises">
-              <div className="progress-hero">
-                <p className="progress-hero-label">
-                  <b>All exercises</b> · {formatAverageBasis(summary)}
-                </p>
-                <p className="progress-hero-value">
-                  {summary.headlineVolume === null ? '—' : (
-                    <>
-                      {formatRoundedVolume(summary.headlineVolume, units)}
-                      <small>{units}{summary.averageVolume === null ? '' : ' / week'}</small>
-                    </>
-                  )}
-                </p>
-                {(summary.comparable || summary.averageDelta !== null) && (
-                  <p className="progress-hero-delta">
-                    {summary.averageDelta !== null && <><b>{formatPercentChange(summary.averageDelta)}</b> vs {previousPeriodLabel(rangeDays)}</>}
-                  </p>
-                )}
-                <p className="progress-hero-label progress-hero-end">Workouts</p>
-                <p className="progress-hero-count progress-hero-end">{summary.workouts}</p>
-                {summary.comparable && (
-                  <p className="progress-hero-delta progress-hero-end">
-                    <b>{formatCountChange(summary.workouts - summary.previousWorkouts)}</b>
-                  </p>
-                )}
-              </div>
-              <WeeklyVolumeChart weeks={summary.weeks} trainingWeeks={summary.trainingWeeks} average={summary.averageVolume} units={units} />
-              {recent && <WeekTiles week={weekMeasure(recent.workouts, new Date(recent.at), calcVolume)} goal={weeklyGoal} units={units} />}
-            </section>
-
+          <div className="result-body">
+            {selected ? <LiftDetail row={selected} units={units} range={range} view={view} update={update} workout={workout} />
+              : view.exercise ? <p role="status">No workouts in this date range</p>
+              : view.section === 'Overview' ? <ResultsOverview summary={summary} units={units} days={rangeDays} goal={weeklyGoal} open={open}
+                week={recent && weekMeasure(recent.workouts, new Date(recent.at), calcVolume)}
+                exercises={filter => { scroll.current.top = 0; update({ section: 'Exercises', filter, search: '' }) }} />
+              : view.section === 'Exercises' ? <LiftList rows={summary.exercises} units={units} view={view} update={update} open={open} />
+              : <>
             {summary.muscles.length > 0 && (
               <section tabIndex={-1} className="progress-muscles">
                 <div className="progress-section-head">
@@ -386,28 +290,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
               </section>
             )}
 
-            <section tabIndex={-1} className="progress-exercises" data-compared={compared || undefined}>
-              <div className="progress-section-head">
-                <h2>Exercises</h2>
-                <span>best set{compared ? ` · vs ${previousPeriodLabel(rangeDays)}` : ''}</span>
-              </div>
-              {summary.exercises.map((row) => {
-                const cells = (
-                  <>
-                    <span className="progress-exercise-name">{row.exerciseName}</span>
-                    <span className="progress-exercise-best tabular-nums">{formatBestSet(row.best, units)}</span>
-                    {compared && <span className="progress-exercise-change tabular-nums">{formatSetChange(row.change, units)}</span>}
-                  </>
-                )
-                return (
-                  <button key={row.key} type="button" className="progress-exercise-row" onClick={() => navigate(`/exercises/${row.exerciseSource}/${row.exerciseId}`, { state: { from: 'progress' } })}>
-                    {cells}
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </button>
-                )
-              })}
-            </section>
-
+            </>}
           </div>
         )}
 
@@ -430,87 +313,13 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         {showEmptyState && (
           <div className="progress-panel progress-empty-state">
             <div className="progress-empty-copy">
-              <p className="text-lg font-semibold text-white">No data</p>
-              <p className="mt-2 text-sm" style={{ color: 'var(--muted)' }}>
-                Complete a few workouts to see your progress.
-              </p>
+              <p className="text-lg font-semibold text-white">No workouts yet</p>
+              <Button onClick={() => navigate('/dashboard')}>Go to Today</Button>
             </div>
           </div>
         )}
         </>
-      )}
-    </div>
-  )
-}
-
-function WeeklyVolumeChart({ weeks, trainingWeeks, average, units }: { weeks: SummaryWeek[]; trainingWeeks: number; average: number | null; units: Units }) {
-  const data = weeks.map((week) => ({ ...week, axisLabel: week.current ? 'so far' : week.weekLabel }))
-  const currentIndex = weeks.findIndex(({ current }) => current)
-  const noVolume = weeks.every(({ volume }) => !volume)
-  // Axis values next to the average label would collide with it; with no volume the scale is arbitrary.
-  const tickLabel = (value: number) => value === 0 || noVolume || (average !== null && Math.abs(value - average) < average * 0.25)
-    ? ''
-    : formatShortVolume(value, units)
-  return (
-    <div className="progress-chart-frame progress-chart-frame--volume" role="img" aria-label={summarizeWeeklyVolume(weeks, trainingWeeks, average, units)}>
-      <ResponsiveContainer width="100%" aspect={2.6} maxHeight={240} minWidth={1} initialDimension={{ width: 1, height: 1 }}>
-        <BarChart data={data} margin={{ top: 22, right: 0, left: 0, bottom: 0 }} barCategoryGap="30%">
-          <CartesianGrid stroke="rgba(244,238,232,0.1)" vertical={false} />
-          <XAxis
-            dataKey="axisLabel"
-            tick={({ x, y, payload }: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => (
-              <text
-                x={Number(x)}
-                y={Number(y) + 12}
-                textAnchor={payload?.value === 'so far' ? 'end' : 'middle'}
-                dx={payload?.value === 'so far' ? 8 : 0}
-                className={payload?.value === 'so far' ? 'progress-volume-tick progress-volume-tick--now' : 'progress-volume-tick'}
-              >
-                {String(payload?.value ?? '')}
-              </text>
-            )}
-            axisLine={{ stroke: 'rgba(244,238,232,0.22)' }}
-            tickLine={false}
-            interval="preserveStartEnd"
-            minTickGap={28}
-          />
-          <YAxis
-            tickFormatter={(value) => tickLabel(Number(value))}
-            tickCount={3}
-            tick={{ fill: 'var(--muted-soft)', fontSize: 11.5 }}
-            axisLine={false}
-            tickLine={false}
-            width={44}
-          />
-          <Tooltip content={<DarkTooltip units={units} />} cursor={{ fill: 'rgba(244,241,242,0.05)' }} />
-          <Bar
-            dataKey="volume"
-            radius={2}
-            maxBarSize={24}
-            isAnimationActive={false}
-            label={({ x, y, width, index }: { x?: number | string; y?: number | string; width?: number | string; index?: number }) => index === currentIndex
-              ? <text x={Number(x) + Number(width)} y={Number(y) - 6} textAnchor="end" className="progress-volume-tick progress-volume-tick--now">{formatShortVolume(weeks[currentIndex]?.volume ?? 0, units)}</text>
-              : null}
-          >
-            {data.map((week) => (
-              <Cell
-                key={week.weekStart}
-                fill={week.current ? 'none' : 'var(--accent)'}
-                stroke={week.current ? 'var(--accent)' : 'none'}
-                strokeWidth={week.current ? 1.5 : 0}
-              />
-            ))}
-          </Bar>
-          {average !== null && (
-            <ReferenceLine
-              y={average}
-              stroke="var(--muted)"
-              strokeDasharray="2 4"
-              label={{ value: formatShortVolume(average, units), position: 'left', className: 'progress-volume-tick progress-volume-tick--now' }}
-            />
-          )}
-        </BarChart>
-      </ResponsiveContainer>
+      }
     </div>
   )
 }

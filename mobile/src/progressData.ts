@@ -1,4 +1,4 @@
-import { progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../../src/shared/progress'
+import { sessionDetails, progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../../src/shared/progress'
 import { recallRead, rememberRead } from './scopedRead'
 
 function object(value: unknown): Record<string, unknown> {
@@ -31,6 +31,7 @@ export function parseProgressSession(id: string, uid: string, raw: unknown): Pro
     id, workoutId: text(data.workoutId), exerciseId, exerciseSource,
     finishedAt: number(data.finishedAt), totalVolume: number(data.totalVolume), totalSets: number(data.totalSets),
     bestSetWeight: number(data.bestSetWeight), exerciseName: text(data.exerciseName), muscleGroups: data.muscleGroups,
+    ...sessionDetails(data),
     ...progressExtras(data, exerciseId, exerciseSource),
   }
 }

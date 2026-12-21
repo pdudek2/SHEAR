@@ -1,31 +1,33 @@
 import { FlatTabs } from '../src/TrainSubNav'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 
 import { pluralize } from '../../src/lib/pluralize'
-import { formatCompactVolume, formatRoundedVolume } from '../../src/shared/weightUnits'
+import { formatCompactVolume } from '../../src/shared/weightUnits'
 import { weekCountLabel } from '../../src/lib/workoutCopy'
 import { weekMeasure } from '../../src/shared/week'
-import {
-  formatBestSet, formatCountChange, formatPercentChange, formatSetChange,
-  previousPeriodLabel, formatAverageBasis, summarizeAllExercises, workoutVolume, type ProgressSessionLite,
-} from '../../src/shared/progress'
+import { formatCountChange, summarizeAllExercises, workoutVolume, type ExerciseSummaryRow, type ProgressSessionLite } from '../../src/shared/progress'
+import { initialView, sections, type ResultsView } from '../../src/shared/results'
+import { periods } from '../../src/shared/workoutHistory'
+import stairs from '../../src/assets/session/stairs.png'
+import { ResultPicker } from '../src/ResultPicker'
+import { LiftList, LiftDetail } from '../src/LiftResults'
+import { ResultsOverview } from '../src/ResultsOverview'
 import type { SavedWorkout } from '../src/history'
 import HistoryHeader from '../src/HistoryHeader'
-import { MuscleBars, WeeklyVolumeChart } from '../src/ProgressCharts'
+import { MuscleBars } from '../src/ProgressCharts'
 import { readFirstWorkoutAt, readProgressRecords, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
 import { loadProgressData, mergeProgressSnapshot, recallProgress, rememberProgress, startProgressRead, type ProgressSnapshot } from '../src/progressData'
 import { readGeneration } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
-import { colors, pageTitle } from '../src/theme'
+import { colors } from '../src/theme'
 import { Icon } from '../src/icons'
 
 const noSessions: ProgressSessionLite[] = []
-const ranges = [{ label: '30 days', days: 30 }, { label: '90 days', days: 90 }, { label: 'Year', days: 365 }]
 
 export default function ProgressScreen() {
   const { user } = useAuthRuntime()
@@ -38,8 +40,24 @@ function ProgressContent({ uid }: { uid: string }) {
   const units = active.state.units
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollView>(null)
-  const offsets = useRef({ top: 0, Overview: 0, Muscles: 0, Exercises: 0 })
-  const [section, setSection] = useState<'Overview' | 'Exercises' | 'Muscles'>('Overview')
+  const position = useRef({ y: 0, parent: 0, target: null as number | null })
+  const [view, setView] = useState<ResultsView>(initialView)
+  function update(patch: Partial<ResultsView>) { setView(current => ({ ...current, ...patch })) }
+  function open(row: ExerciseSummaryRow) {
+    position.current.parent = position.current.y
+    position.current.target = 0
+    update({ exercise: row.key, metric: 'load', open: null })
+  }
+  const back = useCallback(() => {
+    if (!view.exercise) return false
+    position.current.target = position.current.parent
+    setView(current => ({ ...current, exercise: null }))
+    return true
+  }, [view.exercise])
+  useFocusEffect(useCallback(() => {
+    const listener = BackHandler.addEventListener('hardwareBackPress', back)
+    return () => listener.remove()
+  }, [back]))
   const [rangeDays, setRangeDays] = useState(90)
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -76,7 +94,7 @@ function ProgressContent({ uid }: { uid: string }) {
   const currentSessions = useMemo(() => sessions.filter((session) => session.finishedAt >= fetchedAt - rangeDays * 86_400_000), [sessions, fetchedAt, rangeDays])
   const firstWorkoutAt = coverage ? snapshot?.sessions?.firstWorkoutAt ?? null : null
   const summary = useMemo(() => summarizeAllExercises(sessions, rangeDays, fetchedAt, firstWorkoutAt), [sessions, rangeDays, fetchedAt, firstWorkoutAt])
-  const compared = summary.exercisesCompared
+  const selected = summary.exercises.find(row => row.key === view.exercise)
   const rangeEmpty = coverage && currentSessions.length === 0 && !(sessions.length === 0 && records.length === 0 && !!snapshot?.records && !snapshot.sessionsError && !snapshot.recordsError)
   const empty = coverage && !rangeEmpty && sessions.length === 0 && records.length === 0 && !!snapshot?.records && !snapshot.sessionsError && !snapshot.recordsError
   // Records only decide whether an empty range means an empty account.
@@ -87,66 +105,55 @@ function ProgressContent({ uid }: { uid: string }) {
   const notices = retryable && nothingLoaded ? ['Check your connection and try again.'] : [
     ...(snapshot?.freshnessUncertain ? ['Could not confirm data freshness. Recent workouts may not be visible yet.'] : []),
     ...(sessionsStale ? ['Could not refresh workout data.'] : []),
+    ...(snapshot?.records?.truncated ? ['1,000 records · partial'] : []),
     ...(coverage && snapshot?.sessions?.truncated ? ['Workout analytics include the 5,000 most recent entries.'] : []),
   ]
-  const chartWidth = Math.max(280, width - 58)
-
+  const overview = view.section === 'Overview'
+  const height = overview ? Math.min(180, Math.max(132, width * 0.36)) : 125
+  const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)}
+    onChange={value => { setRangeDays(Number(value)); update({ filter: null, week: null, open: null }) }} />
+  const week = recent && weekMeasure(recent.workouts, new Date(recent.at), w => workoutVolume(w.exercises))
+  const restore = () => {
+    if (position.current.target === null) return
+    scroll.current?.scrollTo({ y: position.current.target, animated: false })
+    position.current.target = null
+  }
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <StatusBar style="light" />
-    <HistoryHeader>
-      {coverage && currentSessions.length > 0 && <View style={{ flex: 1, alignItems: 'center' }}>
-        <FlatTabs label="Progress sections" current={section === 'Muscles' && !summary.muscles.length ? 'Overview' : section}
-          items={summary.muscles.length ? [['Overview', 'Overview'], ['Exercises', 'Exercises'], ['Muscles', 'Muscles']] : [['Overview', 'Overview'], ['Exercises', 'Exercises']]}
-          onPress={value => { setSection(value); scroll.current?.scrollTo({ y: offsets.current.top + offsets.current[value], animated: false }) }} />
-      </View>}
+    <HistoryHeader hideBrand={!!view.exercise}>
+      {view.exercise ? <Pressable accessibilityRole="button" onPress={back} style={styles.back}><Icon name="arrow-left" size={20} color={colors.text} /><Text style={styles.backText}>{view.section}</Text></Pressable>
+        : <View style={{ flex: 1, alignItems: 'center' }}>
+          <FlatTabs label="Progress sections" current={view.section} items={sections.map(label => [label, label] as const)}
+            onPress={section => { scroll.current?.scrollTo({ y: 0, animated: false }); update({ section }) }} />
+        </View>}
     </HistoryHeader>
-    <ScrollView ref={scroll} contentContainerStyle={[styles.content, { paddingBottom: 44 }]} keyboardShouldPersistTaps="handled">
-      <View style={styles.heading}>
-        <Text accessibilityRole="header" style={styles.title}>Progress</Text>
-        {/* Loading shows below the range switch, so the switch does not move when it ends. */}
+    <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+      onScroll={event => { position.current.y = event.nativeEvent.contentOffset.y }} scrollEventThrottle={32}>
+      {!selected && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
+        {overview && <Image source={stairs} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height }]} />}
+        <View style={[StyleSheet.absoluteFill, overview ? styles.shade : styles.fade]} />
+        <Text accessibilityRole="header" style={[styles.title, width < 380 && { fontSize: 35 }]}>{overview ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</Text>
+        {range}
         {!coverage && !notices.length && !loading && <Text style={styles.subtitle}>Workout data is temporarily unavailable.</Text>}
-        <View accessibilityRole="radiogroup" accessibilityLabel="Date range" style={styles.ranges}>{ranges.map(({ label, days }) => <Pressable key={days} accessibilityRole="radio" accessibilityState={{ selected: rangeDays === days }} onPress={() => { setRangeDays(days); setSection('Overview') }} style={[styles.rangeButton, rangeDays === days && styles.rangeActive]}><Text style={[styles.rangeText, rangeDays === days && styles.rangeTextActive]}>{label}</Text></Pressable>)}</View>
-      </View>
+      </View>}
 
       {loading && !coverage && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading progress…</Text></View>}
       {notices.length > 0 && <View accessibilityRole="alert" style={styles.notice}><View style={styles.noticeText}><Text style={styles.noticeTitle}>{retryable ? (nothingLoaded ? 'Could not load data' : 'Data needs refreshing') : 'Data range has been limited'}</Text>{notices.map((notice) => <Text key={notice} style={styles.noticeCopy}>{notice}</Text>)}</View>{retryable && <Pressable accessibilityRole="button" disabled={loading} onPress={() => setAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.link}>{loading ? 'Refreshing…' : 'Try again'}</Text></Pressable>}</View>}
 
 
-      {coverage && currentSessions.length > 0 && <View style={styles.analysis} onLayout={e => { offsets.current.top = e.nativeEvent.layout.y }}>
-        <View accessibilityLabel="All exercises" onLayout={e => { offsets.current.Overview = e.nativeEvent.layout.y }}>
-          <View style={styles.heroRow}>
-            <Text accessibilityRole="header" style={styles.heroLabel}><Text style={styles.heroStrong}>All exercises</Text> · {formatAverageBasis(summary)}</Text>
-            <Text style={[styles.heroLabel, styles.heroEnd]}>Workouts</Text>
-          </View>
-          <View style={styles.heroRow}>
-            <Text numberOfLines={1} style={styles.heroValue}>{summary.headlineVolume === null ? '—' : <>{formatRoundedVolume(summary.headlineVolume, units)}<Text style={styles.heroUnit}> {units}{summary.averageVolume === null ? '' : ' / week'}</Text></>}</Text>
-            <Text style={styles.heroCount}>{summary.workouts}</Text>
-          </View>
-          {(summary.comparable || summary.averageDelta !== null) && <View style={[styles.heroRow, styles.heroDeltaRow]}>
-            <Text style={styles.heroLabel}>{summary.averageDelta !== null && <><Text style={styles.heroStrong}>{formatPercentChange(summary.averageDelta)}</Text> vs {previousPeriodLabel(rangeDays)}</>}</Text>
-            {summary.comparable && <Text style={[styles.heroLabel, styles.heroStrong]}>{formatCountChange(summary.workouts - summary.previousWorkouts)}</Text>}
-          </View>}
-          <View style={styles.weekly}><WeeklyVolumeChart key={rangeDays} weeks={summary.weeks} trainingWeeks={summary.trainingWeeks} average={summary.averageVolume} units={units} width={chartWidth} /></View>
-          {recent && <WeekTiles workouts={recent.workouts} goal={recent.goal} at={recent.at} units={units} />}
-        </View>
-        {summary.muscles.length > 0 && <View onLayout={e => { offsets.current.Muscles = e.nativeEvent.layout.y }}>
-          <View style={styles.panelHead}><Text accessibilityRole="header" style={styles.panelTitle}>Sets per muscle group</Text><Text style={styles.panelBadge}>{summary.muscleBasis === 'average' ? 'avg / training week' : 'this week'}</Text></View>
-          <MuscleBars points={summary.muscles} />
-          <Text style={styles.note}>Assisting muscles count half.</Text>
-        </View>}
-        <View onLayout={e => { offsets.current.Exercises = e.nativeEvent.layout.y }}>
-          <View style={styles.panelHead}><Text accessibilityRole="header" style={styles.panelTitle}>Exercises</Text><Text style={styles.panelBadge}>best set{compared ? ` · vs ${previousPeriodLabel(rangeDays)}` : ''}</Text></View>
-          {summary.exercises.map((row) => {
-            const change = formatSetChange(row.change, units)
-            const label = `${row.exerciseName}, best set ${formatBestSet(row.best, units)}${change ? `, ${change}` : ''}`
-            const cells = <><Text numberOfLines={1} style={styles.exerciseName}>{row.exerciseName}</Text><Text style={styles.exerciseBest}>{formatBestSet(row.best, units)}</Text>{compared && <Text numberOfLines={1} style={styles.exerciseChange}>{change}</Text>}</>
-            return <Pressable key={row.key} accessibilityRole="button" accessibilityLabel={label} onPress={() => router.push({ pathname: '/exercises/[source]/[id]', params: { source: row.exerciseSource, id: row.exerciseId, from: 'progress' } })} style={styles.exerciseRow}>{cells}<Icon name="chevron-right" size={16} color={colors.mutedSoft} /></Pressable>
-          })}
-        </View>
+      {coverage && currentSessions.length > 0 && <View key={view.exercise ?? view.section} onLayout={restore}>
+        {selected ? <LiftDetail row={selected} units={units} range={range} view={view} update={update}
+          workout={workoutId => router.push({ pathname: '/workout/[workoutId]', params: { workoutId, from: 'progress' } })} />
+          : view.exercise ? <Text style={styles.muted}>No workouts in this date range</Text>
+          : overview ? <ResultsOverview summary={summary} units={units} days={rangeDays} open={open}
+            week={week && recent && { done: week.done, goal: recent.goal, content: <WeekTiles {...recent} units={units} /> }}
+            exercises={filter => { position.current.target = 0; update({ section: 'Exercises', filter, search: '' }) }} />
+          : view.section === 'Exercises' ? <LiftList rows={summary.exercises} units={units} view={view} update={update} open={open} />
+          : <MuscleBars points={summary.muscles} />}
       </View>}
 
       {rangeEmpty && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts in this date range</Text><Text style={styles.muted}>Earlier workouts are still saved.</Text>{rangeDays < 365 && <Pressable accessibilityRole="button" onPress={() => setRangeDays(365)} style={styles.emptyAction}><Text style={styles.link}>Show year</Text></Pressable>}</View>}
-      {empty && <View style={styles.empty}><Text style={styles.emptyTitle}>No data</Text><Text style={styles.muted}>Complete a few workouts to see your progress.</Text></View>}
+      {empty && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts yet</Text><Pressable accessibilityRole="button" onPress={() => router.navigate('/dashboard')} style={styles.emptyAction}><Text style={styles.link}>Go to Today</Text></Pressable></View>}
     </ScrollView>
   <BottomNavigation />
   </SafeAreaView>
@@ -167,7 +174,6 @@ function WeekTiles({ workouts, goal, at, units }: { workouts: SavedWorkout[]; go
     },
   ].filter((tile) => !!tile)
   return <View style={styles.week}>
-    <Text accessibilityRole="header" style={styles.panelTitle}>This week</Text>
     <View style={styles.weekTiles}>{tiles.map((tile) => <View key={tile.label} accessible style={styles.weekTile}>
       <Text style={styles.weekLabel}>{tile.label}</Text><Text style={styles.weekValue}>{tile.value}</Text>{tile.copy && <Text style={styles.weekCopy}>{tile.copy}</Text>}
     </View>)}</View>
@@ -177,14 +183,17 @@ function WeekTiles({ workouts, goal, at, units }: { workouts: SavedWorkout[]; go
 const styles = StyleSheet.create({
   week: { marginTop: 24 }, weekTiles: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 16, marginTop: 8 }, weekTile: { flexBasis: '45%', flexGrow: 1 },
   weekLabel: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 }, weekValue: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18, fontVariant: ['tabular-nums'] }, weekCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 16 },
-  screen: { flex: 1, backgroundColor: colors.background }, content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 44 },
-  heading: { gap: 12, paddingBottom: 20 }, title: pageTitle, link: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, subtitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21 }, muted: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20 },
-  ranges: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)' }, rangeButton: { flex: 1, minHeight: 44, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 9 }, rangeActive: { backgroundColor: colors.choiceSelected }, rangeText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 }, rangeTextActive: { color: colors.text },
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 44 },
+  heading: { marginHorizontal: -20, paddingHorizontal: 20, alignItems: 'flex-start' },
+  shade: { experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}, ${colors.surface}00 14%, ${colors.background}00 76%, ${colors.background})` },
+  fade: { experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}, ${colors.background})` },
+  title: { color: colors.text, fontSize: 38, lineHeight: 45, letterSpacing: -1.9, fontFamily: 'InstrumentSans_700Bold' },
+  link: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 15 },
+  subtitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
+  back: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, paddingLeft: 10 },
+  backText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 16 },
   loading: { paddingVertical: 50, alignItems: 'center', gap: 12 }, notice: { flexDirection: 'row', alignItems: 'center', gap: 8, borderColor: 'rgba(244, 238, 232, 0.15)', borderWidth: 1, borderRadius: 8, padding: 12, backgroundColor: 'rgba(244, 238, 232, 0.036)', marginBottom: 14 }, noticeText: { flex: 1 }, noticeTitle: { color: colors.text, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, noticeCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 11, lineHeight: 16, marginTop: 4 }, retry: { minHeight: 44, justifyContent: 'center' },
-  analysis: { gap: 24, marginBottom: 24 }, panelHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', minHeight: 28, marginBottom: 4, gap: 12 }, panelTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 17, letterSpacing: -0.2 }, panelBadge: { flexShrink: 1, color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, textAlign: 'right' },
-  heroRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 16 }, heroDeltaRow: { marginTop: 4 }, heroLabel: { flexShrink: 1, color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20 }, heroStrong: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold' },
-  heroEnd: { flexShrink: 0 }, heroValue: { flexShrink: 1, color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 40, lineHeight: 44, letterSpacing: -1.3, fontVariant: ['tabular-nums'] }, heroUnit: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 18, letterSpacing: 0 }, heroCount: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 26, lineHeight: 44, letterSpacing: -0.4, fontVariant: ['tabular-nums'] }, weekly: { marginTop: 4 },
-  note: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 22, marginTop: 4 },
-  exerciseRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }, exerciseName: { flex: 1, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 }, exerciseBest: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15, textAlign: 'right', fontVariant: ['tabular-nums'] }, exerciseChange: { width: 68, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, textAlign: 'right', fontVariant: ['tabular-nums'] }, 
+  muted: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
   empty: { gap: 8, paddingVertical: 22, marginBottom: 15 }, emptyTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 }, emptyAction: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' },
 })

@@ -13,7 +13,7 @@ import { TrainSubNav } from './TrainSubNav'
 export type HeaderAction = 'home' | 'progress' | 'profile'
 
 // `section`: Train's Today · Plans · Exercises, which sit in the bar after the mark on those three screens.
-export default function HistoryHeader({ onRequestAction, section, children, expanded }: { children?: ReactNode; expanded?: boolean; onRequestAction?: (action: HeaderAction, proceed: () => void | Promise<boolean>) => void; section?: 'Today' | 'Plans' | 'Exercises' } = {}) {
+export default function HistoryHeader({ onRequestAction, section, children, expanded, hideBrand }: { hideBrand?: boolean; children?: ReactNode; expanded?: boolean; onRequestAction?: (action: HeaderAction, proceed: () => void | Promise<boolean>) => void; section?: 'Today' | 'Plans' | 'Exercises' } = {}) {
   const router = useRouter()
   // A phone's bar has no room for the streak beside the sections; Progress still shows it.
   const narrow = useWindowDimensions().width < 480
@@ -23,7 +23,7 @@ export default function HistoryHeader({ onRequestAction, section, children, expa
 
   return <View style={styles.header}>
     <View style={styles.lead}>
-      {!expanded && <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => onRequestAction ? onRequestAction('home', () => router.replace('/dashboard')) : router.navigate('/dashboard')} style={styles.brand}>
+      {!expanded && !hideBrand && <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => onRequestAction ? onRequestAction('home', () => router.replace('/dashboard')) : router.navigate('/dashboard')} style={styles.brand}>
         <BrandMark width={23} />
       </Pressable>}
       {children}

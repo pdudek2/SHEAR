@@ -1,7 +1,7 @@
 import { type DocumentData, type QueryDocumentSnapshot, type QuerySnapshot, collection, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore'
 import { db } from './firebase'
 
-import { progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../shared/progress'
+import { sessionDetails, progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../shared/progress'
 import { confirmedQuery } from './confirmedQuery'
 export * from '../shared/progress'
 
@@ -19,6 +19,7 @@ function normalizeProgressSession(id: string, data: DocumentData): ProgressSessi
   const exerciseSource = (data.exerciseSource === 'user' ? 'user' : 'global') as 'user' | 'global'
   return {
     id,
+    ...sessionDetails(data),
     ...progressExtras(data, exerciseId, exerciseSource),
     workoutId: typeof data.workoutId === 'string' ? data.workoutId : '',
     exerciseId,
@@ -92,6 +93,7 @@ export async function getProgressSessions(
       ))
     }
 
+    if (snap.metadata?.fromCache) throw new Error('Only cached sessions were available.')
     sessions.push(...snap.docs.map((document) => normalizeProgressSession(document.id, document.data())))
 
     if (snap.docs.length < currentLimit) break
@@ -133,6 +135,7 @@ export async function getRecords(uid: string): Promise<ProgressRecordsResult> {
       ))
     }
 
+    if (snap.metadata?.fromCache) throw new Error('Only cached records were available.')
     records.push(...snap.docs.map((document) => normalizeRecord(document.id, document.data())))
 
     if (snap.docs.length < currentLimit) break

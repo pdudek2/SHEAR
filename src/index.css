@@ -2728,78 +2728,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   min-width: 0;
 }
 
-.progress-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 1rem;
-  align-items: baseline;
-}
-
-.progress-hero p {
-  margin: 0;
-}
-
-.progress-hero-label,
-.progress-hero-delta {
-  color: var(--muted);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-}
-
-.progress-hero b {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.progress-hero-label { grid-row: 1; }
-.progress-hero-value,
-.progress-hero-count { grid-row: 2; }
-.progress-hero .progress-hero-delta { grid-row: 3; margin-top: 0.25rem; }
-.progress-hero-end { grid-column: 2; text-align: right; }
-
-.progress-hero-value {
-  color: var(--text-strong);
-  font-size: 2.5rem;
-  font-weight: 600;
-  letter-spacing: -0.033em;
-  line-height: 2.75rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.progress-hero-value small {
-  margin-left: 0.375rem;
-  color: var(--muted);
-  font-size: 1.125rem;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.progress-hero-count {
-  color: var(--text-strong);
-  font-size: 1.625rem;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 2.75rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-overview .progress-chart-frame--volume {
-  min-height: 0;
-  margin-top: 0.25rem;
-}
-
-.progress-volume-tick {
-  fill: var(--muted-soft);
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.progress-volume-tick--now {
-  fill: var(--text);
-  font-weight: 600;
-}
-
 .progress-section-head {
   display: flex;
   align-items: baseline;
@@ -2896,58 +2824,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.375rem;
-}
-
-.progress-exercise-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 1rem;
-  column-gap: 0.625rem;
-  align-items: center;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.9375rem;
-  text-align: left;
-}
-
-.progress-exercises[data-compared] .progress-exercise-row {
-  grid-template-columns: minmax(0, 1fr) auto 4.25rem 1rem;
-}
-
-button.progress-exercise-row {
-  cursor: pointer;
-}
-
-button.progress-exercise-row:hover .progress-exercise-name {
-  color: var(--text-strong);
-}
-
-.progress-exercise-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.progress-exercise-best {
-  color: var(--text-strong);
-  font-weight: 600;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.progress-exercise-change {
-  color: var(--text);
-  font-size: 0.875rem;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.progress-exercise-row > svg {
-  color: var(--muted-soft);
 }
 
 .flat-tabs {

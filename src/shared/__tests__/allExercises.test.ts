@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatAverageBasis, formatBestSet, formatCountChange, formatPercentChange, formatSetChange, progressExtras, summarizeAllExercises, workoutVolume, type ProgressSessionLite } from '../progress'
+import { changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
 import { getWeekDates } from '../week'
 
 const at = (date: string) => new Date(`${date}T18:00:00`).getTime()
@@ -68,30 +69,54 @@ describe('summarizeAllExercises', () => {
     expect(summary.exercisesCompared).toBe(true)
     const rows = Object.fromEntries(summary.exercises.map((row) => [row.key, [row.sessions, row.best, row.change]]))
     expect(summary.exercises[0]!.key).toBe('global:squat')
-    expect(rows['global:squat']).toEqual([3, { weight: 105, reps: 3 }, { unit: 'kg', value: 5 }])
+    expect(rows['global:squat']).toEqual([3, { weight: 105, reps: 3 }, { unit: 'kg', value: 5, reps: -2 }])
     expect(rows['global:pull-up']).toEqual([1, { weight: 0, reps: 10 }, null])
     // Less assistance is the better set.
-    expect(rows['global:assisted-pull-up']).toEqual([1, { weight: 25, reps: 8 }, { unit: 'kg', value: -5 }])
+    expect(rows['global:assisted-pull-up']).toEqual([1, { weight: 25, reps: 8 }, null])
     expect(rows['user:my-thrust']).toEqual([1, { weight: 50, reps: 4 }, null])
 
-    const reps = summarizeAllExercises([...sessions, session({ workoutId: 'w5', exerciseId: 'squat', finishedAt: at('2026-10-10'), bestSetWeight: 105, bestSetReps: 1 })], 30, anchor)
+    const reps = summarizeAllExercises([...sessions, session({ workoutId: 'w5', exerciseId: 'squat', finishedAt: at('2026-10-23'), bestSetWeight: 105, bestSetReps: 1 })], 30, anchor)
     expect(reps.exercises.find(({ key }) => key === 'global:squat')!.change).toEqual({ unit: 'reps', value: 2 })
 
+    const assisted = summarizeAllExercises(sessions, 90, anchor).exercises.find(row => row.assisted)!
+    expect(classify(assisted)).toBe('Improved')
+    expect(liftDetail(assisted, 'load', 'lbs').value).toBe('55.1 lbs assist × 8')
+    for (const { label, count } of changeCounts(summary.exercises)) {
+      expect(visibleLifts(summary.exercises, { ...initialView, filter: label })).toHaveLength(count)
+    }
+    expect(assisted.change).toEqual({ unit: 'kg', value: -5 })
+    expect(assisted.history.every(point => point.totalVolume === 0)).toBe(true)
     const shown = (key: string, units: 'kg' | 'lbs') => {
       const row = summary.exercises.find((entry) => entry.key === key)!
       return [formatBestSet(row.best, units), formatSetChange(row.change, units)]
     }
-    expect(shown('global:squat', 'kg')).toEqual(['105 × 3', '+5 kg'])
-    expect(shown('global:squat', 'lbs')).toEqual(['231.5 × 3', '+11 lbs'])
+    expect(shown('global:squat', 'kg')).toEqual(['105 × 3', '+5 kg · −2 reps'])
+    expect(shown('global:squat', 'lbs')).toEqual(['231.5 × 3', '+11 lbs · −2 reps'])
     expect(shown('global:pull-up', 'kg')).toEqual(['10 reps', ''])
-    expect(shown('global:assisted-pull-up', 'kg')).toEqual(['25 × 8', '−5 kg'])
+    expect(shown('global:assisted-pull-up', 'kg')).toEqual(['25 × 8', ''])
     expect([formatSetChange({ unit: 'reps', value: 2 }, 'kg'), formatSetChange({ unit: 'reps', value: -1 }, 'kg'), formatSetChange({ unit: 'kg', value: 0 }, 'kg')]).toEqual(['+2 reps', '−1 rep', 'same'])
     expect([formatCountChange(2), formatCountChange(-3), formatCountChange(0)]).toEqual(['+2', '−3', 'same'])
     expect([formatPercentChange(6.4), formatPercentChange(-12.6), formatPercentChange(-0.3)]).toEqual(['+6%', '−13%', '0%'])
   })
 
+  it('compares the endpoints within the range and merges repeated lifts only within their workout', () => {
+    const lift = (id: string, day: number, weight: number, reps: number) => session({
+      workoutId: id, exerciseId: 'bench-press', finishedAt: anchor - day * 86400000, bestSetWeight: weight, bestSetReps: reps,
+    })
+    const log = [lift('last', 0, 85, 6), lift('old', 38, 40, 4), lift('middle', 4, 90, 8), lift('first', 10, 70, 10), lift('first', 10, 80, 8)]
+    const row = summarizeAllExercises(log, 30, anchor).exercises[0]!
+    expect(classify(row)).toBe('Improved')
+    const detail = liftDetail(row, 'load', 'kg')
+    expect(detail.sessions[0]?.difference).toBe('−5 kg · −2 reps')
+    expect(detail.sessions[2]?.totalSets).toBe(6)
+    expect(row.sessions).toBe(3)
+    expect(row.best).toEqual({ weight: 85, reps: 6 })
+    expect(formatSetChange(row.change, 'kg')).toBe('+5 kg · −2 reps')
+    expect(summarizeAllExercises(log, 3, anchor).exercises[0]?.change).toBeNull()
+  })
+
   it('does not invent reps for old documents without them', () => {
-    const old = session({ workoutId: 'old', exerciseId: 'squat', finishedAt: at('2026-10-10'), bestSetWeight: 105, bestSetReps: undefined })
+    const old = session({ workoutId: 'old', exerciseId: 'squat', finishedAt: at('2026-10-23'), bestSetWeight: 105, bestSetReps: undefined })
     const withOld = summarizeAllExercises([...sessions, old], 30, anchor)
     expect(withOld.exercises.find(({ key }) => key === 'global:squat')!.change).toBeNull()
     expect(formatBestSet({ weight: 100, reps: null }, 'kg')).toBe('100 kg')

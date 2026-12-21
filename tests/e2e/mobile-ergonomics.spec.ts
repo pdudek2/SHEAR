@@ -171,7 +171,7 @@ test.describe('Phase 4 mobile ergonomics', () => {
 
     await page.goto('/progress')
     await expectAppReady(page, '/progress')
-    await expectMinHitArea(page.getByRole('button', { name: '30 days', exact: true }), 'progress range')
+    await expectMinHitArea(page.getByRole('button', { name: '90 days', exact: true }), 'progress range')
 
     await page.goto('/chat')
     await expectAppReady(page, '/chat')

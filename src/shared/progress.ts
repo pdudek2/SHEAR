@@ -17,12 +17,30 @@ export interface ProgressSessionLite {
   totalSets: number
   bestSetWeight: number
   exerciseName: string
+  label?: string
+  orderIndex?: number
+  equipment?: string
+  sets?: { weight: number; reps: number }[]
   muscleGroups: string[]
   // Older documents may lack these: unknown reps stay absent and the category of a global exercise comes from the catalogue.
   bestSetReps?: number
   category?: string | null
   // Assisted exercises only: the set with the least assistance, since the stored best set has the most.
   leastAssisted?: { weight: number; reps: number }
+}
+
+export function sessionDetails(data: Record<string, unknown>) {
+  const sets = Array.isArray(data.sets) ? data.sets.flatMap(raw => {
+    const { weight, reps } = raw ?? {}
+    return Number.isFinite(weight) && weight >= 0 && Number.isFinite(reps) && reps > 0
+      ? [{ weight: Number(weight), reps: Number(reps) }] : []
+  }) : []
+  return {
+    ...(typeof data.label === 'string' && { label: data.label }),
+    ...(typeof data.equipment === 'string' && { equipment: data.equipment }),
+    ...(typeof data.orderIndex === 'number' && { orderIndex: data.orderIndex }),
+    ...(sets.length && { sets }),
+  }
 }
 
 export interface RecordSummary {
@@ -124,8 +142,17 @@ export interface ExerciseSummaryRow {
   sessions: number
   best: BestSet
   assisted: boolean
-  // kg when the best weight moved, otherwise reps; null without sessions in the previous period or with unknown reps.
-  change: { unit: 'kg' | 'reps'; value: number } | null
+  history: LiftSession[]
+  change: { unit: 'kg' | 'reps'; value: number; reps?: number } | null
+}
+
+export type LiftSession = ProgressSessionLite & { best: BestSet }
+
+export function setChange(first: BestSet, last: BestSet): ExerciseSummaryRow['change'] {
+  const reps = first.reps === null || last.reps === null ? null : last.reps - first.reps
+  const weight = Math.round((last.weight - first.weight) * 10000) / 10000
+  if (weight) return { unit: 'kg', value: weight, ...(reps ? { reps } : {}) }
+  return reps === null ? null : { unit: 'reps', value: reps }
 }
 
 export interface AllExercisesSummary {
@@ -139,7 +166,6 @@ export interface AllExercisesSummary {
   comparable: boolean
   // Percent against the same mean in the period before; null under 2 training weeks on either side or over a mean of 0. Shown on its own.
   averageDelta: number | null
-  // Some exercise in the range was also done in the period before, so best sets have something to compare with.
   exercisesCompared: boolean
   workouts: number
   previousWorkouts: number
@@ -226,37 +252,43 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   // A muscle that rounds to 0 sets would show 0 beside a visible bar.
   const muscles = [...muscleSets].map(([muscle, sets]) => ({ muscle, sets: sets / divisor })).filter(({ sets }) => Math.round(sets) > 0).sort((a, b) => b.sets - a.sets || a.muscle.localeCompare(b.muscle))
 
-  const rows = new Map<string, ExerciseSummaryRow & { previous: BestSet | null; workouts: Set<string> }>()
-  for (const session of [...sessions].sort((a, b) => a.finishedAt - b.finishedAt)) {
-    const key = `${session.exerciseSource}:${session.exerciseId}`
-    const assisted = isAssistedExercise(session.exerciseId, session.exerciseSource)
-    const set = bestOf(session, assisted)
-    const row = rows.get(key) ?? { key, exerciseId: session.exerciseId, exerciseSource: session.exerciseSource, exerciseName: session.exerciseName, sessions: 0, best: { weight: 0, reps: 0 }, assisted, change: null, previous: null, workouts: new Set<string>() }
-    if (session.finishedAt < rangeStart) {
-      if (!row.previous || better(set, row.previous, assisted)) row.previous = set
-    } else {
-      if (!row.workouts.size || better(set, row.best, assisted)) row.best = set
-      row.workouts.add(session.workoutId)
-      row.exerciseName = session.exerciseName
-    }
-    rows.set(key, row)
-  }
-  const exercisesInRange = [...rows.values()].filter(({ workouts }) => workouts.size > 0).map(({ previous, workouts, ...row }) => ({
-    ...row,
-    sessions: workouts.size,
-    change: !previous ? null : row.best.weight !== previous.weight
-      ? { unit: 'kg' as const, value: Math.round((row.best.weight - previous.weight) * 1000) / 1000 }
-      : row.best.reps === null || previous.reps === null ? null
-        : { unit: 'reps' as const, value: row.best.reps - previous.reps },
-  }))
-  const exercisesCompared = [...rows.values()].some(({ workouts, previous }) => workouts.size > 0 && previous !== null)
-  exercisesInRange.sort((a, b) => b.sessions - a.sessions || a.exerciseName.localeCompare(b.exerciseName, 'en-US') || a.key.localeCompare(b.key))
-
+  const exercisesInRange = summarizeLifts(sessions.filter(s => s.finishedAt >= rangeStart))
+  const exercisesCompared = exercisesInRange.some(row => row.change !== null)
   return {
     weeks, trainingWeeks: training.length, averageVolume, headlineVolume, comparable, averageDelta,
     workouts: workoutsIn(rangeStart, Infinity), previousWorkouts: workoutsIn(previousStart, rangeStart),
     muscles, muscleBasis, exercises: exercisesInRange, exercisesCompared,
   }
+}
+
+function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummaryRow[] {
+  const lifts = new Map<string, Map<string, LiftSession>>()
+  for (const session of sessions.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))) {
+    const key = `${session.exerciseSource}:${session.exerciseId}`
+    const workouts = lifts.get(key) ?? new Map<string, LiftSession>()
+    const assisted = isAssistedExercise(session.exerciseId, session.exerciseSource)
+    const best = bestOf(session, assisted)
+    const existing = workouts.get(session.workoutId)
+    if (existing) {
+      if (better(best, existing.best, assisted)) existing.best = best
+      existing.totalSets += session.totalSets
+      if (!assisted) existing.totalVolume += session.totalVolume
+      existing.sets = [...existing.sets ?? [], ...session.sets ?? []]
+    } else {
+      workouts.set(session.workoutId, { ...session, best, totalVolume: assisted ? 0 : session.totalVolume })
+    }
+    lifts.set(key, workouts)
+  }
+  return Array.from(lifts, ([key, workouts]) => {
+    const history = [...workouts.values()].sort((a, b) => a.finishedAt - b.finishedAt || a.workoutId.localeCompare(b.workoutId))
+    const { exerciseId, exerciseSource, exerciseName, best } = history.at(-1)!
+    return {
+      key, exerciseId, exerciseSource, exerciseName, best, history, sessions: history.length,
+      assisted: isAssistedExercise(exerciseId, exerciseSource),
+      change: history.length > 1 ? setChange(history[0]!.best, best) : null,
+    }
+  }).sort((a, b) => b.history.at(-1)!.finishedAt - a.history.at(-1)!.finishedAt
+    || (a.history.at(-1)!.orderIndex ?? 0) - (b.history.at(-1)!.orderIndex ?? 0) || a.key.localeCompare(b.key))
 }
 
 export function formatAverageBasis({ trainingWeeks, headlineVolume }: Pick<AllExercisesSummary, 'trainingWeeks' | 'headlineVolume'>): string {
@@ -301,6 +333,7 @@ export function formatSetChange(change: ExerciseSummaryRow['change'], units: Wei
   if (!change) return ''
   if (!change.value) return 'same'
   const size = Math.abs(change.value)
+  if (change.reps) return `${signed(change.value, `${kgToDisplayWeight(size, units)} ${units}`)} · ${formatSetChange({ unit: 'reps', value: change.reps }, units)}`
   return change.unit === 'kg'
     ? signed(change.value, `${kgToDisplayWeight(size, units)} ${units}`)
     : signed(change.value, `${size} ${size === 1 ? 'rep' : 'reps'}`)
