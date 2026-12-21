@@ -20,8 +20,8 @@ export function Switch({ label, checked, onChange }: { label: string; checked: b
   </Pressable>
 }
 
-function Choice({ label, checked, first, onPress }: { label: string; checked: boolean; first: boolean; onPress: () => void }) {
-  return <Pressable accessibilityRole="radio" accessibilityState={{ checked }} onPress={onPress} style={[styles.timeButton, first && styles.timeFirst, checked && styles.timeChecked]}>
+function Choice({ label, checked, onPress }: { label: string; checked: boolean; onPress: () => void }) {
+  return <Pressable accessibilityRole="radio" accessibilityState={{ checked }} onPress={onPress} style={[styles.timeButton, checked && styles.timeChecked]}>
     <Text style={[styles.timeText, checked && styles.timeTextChecked]}>{label}</Text>
   </Pressable>
 }
@@ -128,12 +128,21 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
       : plan ? <Text accessibilityLiveRegion="polite" style={styles.line}><Text style={styles.strong}>~{minutes(plan.result.estimateSec)} min</Text> · {plan.openAfter} of {plan.openBefore} sets left · Same weights</Text>
       : null}
 
+    {!plan && !passed && <Preview switches={0}>
+      {session.exercises.map(({ clientId, name, sets }) => (
+        <View key={clientId} style={styles.scopeRow}>
+          <Text style={styles.scopeName}>{name}</Text>
+          <Text style={styles.scopeCount}>{sets.length} {pluralize(sets.length, 'set', 'sets')}</Text>
+        </View>
+      ))}
+      <Text style={styles.scopeNote}>Counts include logged sets. Weights stay the same.</Text>
+    </Preview>}
     {plan?.changed && plan.openAfter > 0 && <Preview switches={Number(canMerge)}><CutList session={session} plan={plan} /></Preview>}
 
     {canMerge && <Switch label="Supersets" checked={!straight} onChange={(grouped) => setStraight(!grouped)} />}
 
     {shorter.length > 0 && <View accessibilityRole="radiogroup" accessibilityLabel="Time left" style={styles.time}>
-      {shorter.map((left) => <Choice key={left} first={false} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
+      {[...shorter].reverse().map((left) => <Choice key={left} label={`${left} min`} checked={pick?.kind === 'left' && pick.min === left} onPress={() => setPick({ kind: 'left', min: left })} />)}
     </View>}
     <FinishBy pick={pick} clockAt={clockAt} onPick={setPick} />
 
@@ -143,7 +152,7 @@ export function SessionCut({ uid, session, disabled, onCut, onFinish, close }: {
         <Text style={[styles.actionText, styles.actionQuietText]}>Finish</Text>
       </Pressable>}
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: disabled || !plan?.changed }} disabled={disabled || !plan?.changed} onPress={apply} style={({ pressed }) => [styles.action, styles.actionPrimary, (disabled || !plan?.changed) && styles.disabled, pressed && styles.pressed]}>
-        <Text style={styles.actionText}>{plan?.changed && plan.openAfter === 0 ? 'End here' : 'Shorten the rest'}</Text>
+        <Text style={styles.actionText}>{!pick ? 'Choose a time' : plan?.changed && plan.openAfter === 0 ? 'End here' : 'Shorten the rest'}</Text>
       </Pressable>
     </View>
   </View>
@@ -153,9 +162,12 @@ const styles = StyleSheet.create({
   custom: { minHeight: 64, color: colors.text, fontSize: 30, textAlign: 'center', fontFamily: 'InstrumentSans_600SemiBold', backgroundColor: colors.background, borderRadius: 12 },
   body: { gap: 8, paddingBottom: 4 },
   lead: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, fontVariant: ['tabular-nums'], marginTop: -4 },
+  scopeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  scopeName: { flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, color: colors.text },
+  scopeCount: { fontFamily: 'InstrumentSans_400Regular', fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] },
+  scopeNote: { fontFamily: 'InstrumentSans_400Regular', fontSize: 13, color: colors.muted, marginTop: 9, marginBottom: 12 },
   time: { flexDirection: 'row', gap: 4 },
   timeButton: { flexGrow: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, borderRadius: 12, backgroundColor: 'rgba(255, 255, 255, 0.07)', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.05)' },
-  timeFirst: { flexGrow: 1.6 },
   timeChecked: { backgroundColor: colors.accent, boxShadow: '0 2px 6px rgba(0, 0, 0, 0.35)' },
   timeText: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 14, fontVariant: ['tabular-nums'] }, timeTextChecked: { color: colors.onPrimary },
   clock: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingLeft: 4 },
