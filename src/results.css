@@ -87,7 +87,7 @@
 }
 .result-hero h1, .lift-detail h1 { font-size: clamp(33px, 9.7vw, 38px); line-height: 1.18; font-weight: 700; letter-spacing: -.05em; overflow-wrap: anywhere; }
 .result-hero .result-picker, .lift-controls .result-picker { font-size: 15px; color: var(--puls-bone); }
-.result-overview, .lift-list, .results .progress-muscles { padding-inline: var(--edge); }
+.result-overview, .lift-list { padding-inline: var(--edge); }
 .result-stats { display: flex; justify-content: space-between; padding: 12px 0 30px; gap: 12px; color: var(--dim); font-size: 15px; }
 .result-stats > :last-child { text-align: right; }
 .result-stats button { display: flex; align-items: center; gap: 6px; min-height: 44px; margin-block: -11px; }
@@ -142,12 +142,12 @@
 .result-switch button[aria-pressed=true] { color: var(--text); background: var(--surface-3); font-weight: 600; }
 .lift-value { align-items: baseline; padding-block: 22px 24px; }
 .lift-value h2 { font-size: 33px; line-height: 1.2; font-weight: 700; }
-.lift-value h2 small { margin: 0; }
+.lift-value h2 small { margin-left: 4px; }
 .lift-value > small { max-width: 47%; padding-right: 0; }
 .lift-graph { padding-bottom: 25px; font-size: 13px; color: var(--dim); }
 .lift-graph > div { padding-left: 44px; }
 .lift-line { width: 100%; max-height: 210px; overflow: visible; }
-.lift-detail .result-heading:not(.lift-value) { border-top: 1px solid var(--border-strong); padding-top: 15px; }
+.lift-detail:not(.muscle-board) .result-heading:not(.lift-value) { border-top: 1px solid var(--border-strong); padding-top: 15px; }
 .lift-row[aria-expanded=true] svg { transform: rotate(180deg); }
 .lift-session p { min-height: 36px; font-size: 15px; color: var(--dim); padding-right: 22px; }
 .lift-session p span { color: var(--text); }
@@ -158,3 +158,30 @@
   .lift-row small { font-size: 13px; }
   .lift-tools { gap: 10px; }
 }
+
+.muscle-board { padding-inline: var(--edge); }
+.muscle-board .result-switch { max-width: none; }
+.muscle-board .lift-value { padding: 14px 0 0; align-items: center; }
+.muscle-board .lift-value h2 { font-size: 37px; letter-spacing: -.05em; }
+.muscle-board .lift-value button, .muscle-board .result-heading > span { color: var(--dim); font-size: 15px; }
+.muscle-board .result-heading:not(:first-child, .lift-value) { border-top: 1px solid var(--border-strong); padding-top: 16px; margin-top: 10px; padding-bottom: 6px; }
+.muscle-legend { display: flex; gap: 20px; font-size: 15px; color: var(--dim); line-height: 1.2; align-items: center; margin: 4px 0; }
+.muscle-legend button { min-width: 44px; height: 44px; display: grid; place-items: center end; margin-left: auto; }
+.muscle-legend span::before, .role::before { content: ''; display: inline-block; transform: skew(-18deg); background: var(--puls-bone); margin-right: 8px; width: 14px; height: 9px; vertical-align: 1px; }
+.lift-row .role::before { width: 10px; height: 7px; }
+.muscle-board .weekly-bars { margin-top: 15px; grid-template-columns: 32px 1fr; padding-bottom: 10px; }
+.muscle-board .week-plot { height: 116px; }
+.muscle-row { width: 100%; display: grid; grid-template-columns: min(28%, 120px) 1fr minmax(43px,auto) 16px; align-items: center; text-align: left; min-height: 48px; font-size: 17px; font-weight: 500; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.muscle-row svg { color: var(--muted); margin-left: 4px; }
+.muscle-row b { text-align: right; font-weight: 600; font-size: 19px; }
+.muscle-row i { transform: skew(-18deg); display: flex; height: 11px; margin-inline: 5px; }
+.muscle-row i span { background: var(--puls-bone); }
+.muscle-board em { display: block; background: var(--muted-soft); border-radius: inherit; }
+.muscle-legend .assist::before, .role.assist::before { background: var(--muted-soft); }
+.muscle-board .lift-row { min-height: 62px; padding-block: 7px; }
+.muscle-board .lift-row > span:nth-last-child(2) { font-size: 19px; font-weight: 600; }
+.set-formula p { color: var(--muted); padding-block: 15px; }
+.set-formula > b { display: block; padding-block: 12px; border-top: 1px solid var(--border); }
+.set-formula > div { display: grid; grid-template-columns: 1fr 54px 25px; align-items: center; min-height: 34px; }
+.set-formula small { color: var(--muted); font-size: 15px; }
+.set-formula button { width: 100%; background: var(--puls-bone); color: var(--bg); border-radius: 12px; margin-top: 14px; height: 54px; font-weight: 600; }

@@ -19,7 +19,8 @@ import { LiftList, LiftDetail } from '../src/LiftResults'
 import { ResultsOverview } from '../src/ResultsOverview'
 import type { SavedWorkout } from '../src/history'
 import HistoryHeader from '../src/HistoryHeader'
-import { MuscleBars } from '../src/ProgressCharts'
+import { MuscleResults } from '../src/MuscleResults'
+import { getMuscleLabel } from '../../src/lib/exerciseLabels'
 import { readFirstWorkoutAt, readProgressRecords, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
 import { loadProgressData, mergeProgressSnapshot, recallProgress, rememberProgress, startProgressRead, type ProgressSnapshot } from '../src/progressData'
 import { readGeneration } from '../src/scopedRead'
@@ -40,20 +41,20 @@ function ProgressContent({ uid }: { uid: string }) {
   const units = active.state.units
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollView>(null)
-  const position = useRef({ y: 0, parent: 0, target: null as number | null })
+  const position = useRef({ y: 0, parent: 0, list: 0, target: null as number | null })
   const [view, setView] = useState<ResultsView>(initialView)
   function update(patch: Partial<ResultsView>) { setView(current => ({ ...current, ...patch })) }
-  function open(row: ExerciseSummaryRow) {
+  function open(row: ExerciseSummaryRow, ids?: string[]) {
     position.current.parent = position.current.y
     position.current.target = 0
-    update({ exercise: row.key, metric: 'load', open: null })
+    update({ exercise: row.key, metric: 'load', open: ids ?? null })
   }
   const back = useCallback(() => {
-    if (!view.exercise) return false
-    position.current.target = position.current.parent
-    setView(current => ({ ...current, exercise: null }))
+    if (!view.exercise && !view.muscle) return false
+    position.current.target = view.exercise ? position.current.parent : position.current.list
+    setView(current => view.exercise ? { ...current, exercise: null } : { ...current, muscle: null })
     return true
-  }, [view.exercise])
+  }, [view.exercise, view.muscle])
   useFocusEffect(useCallback(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', back)
     return () => listener.remove()
@@ -71,7 +72,7 @@ function ProgressContent({ uid }: { uid: string }) {
     const since = readGeneration()
     return startProgressRead(() => loadProgressData(uid, rangeDays, {
       recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
-      sessions: readProgressSessions, records: readProgressRecords, firstWorkout: readFirstWorkoutAt, weeklyGoal: readWeeklyGoal,
+      sessions: readProgressSessions, records: readProgressRecords, firstWorkout: id => readFirstWorkoutAt(id, 'finishedAt'), weeklyGoal: readWeeklyGoal,
     }), (result) => {
       setRecent(result.recentWorkouts && result.weeklyGoal !== null ? { workouts: result.recentWorkouts, goal: result.weeklyGoal, at: result.fetchedAt } : null)
       setSnapshot((previous) => {
@@ -108,6 +109,8 @@ function ProgressContent({ uid }: { uid: string }) {
     ...(snapshot?.records?.truncated ? ['1,000 records · partial'] : []),
     ...(coverage && snapshot?.sessions?.truncated ? ['Workout analytics include the 5,000 most recent entries.'] : []),
   ]
+  const detail = !!(view.exercise || view.muscle)
+  const workout = (workoutId: string) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId, from: 'progress' } })
   const overview = view.section === 'Overview'
   const height = overview ? Math.min(180, Math.max(132, width * 0.36)) : 125
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)}
@@ -120,8 +123,8 @@ function ProgressContent({ uid }: { uid: string }) {
   }
   return <SafeAreaView edges={['top']} style={styles.screen}>
     <StatusBar style="light" />
-    <HistoryHeader hideBrand={!!view.exercise}>
-      {view.exercise ? <Pressable accessibilityRole="button" onPress={back} style={styles.back}><Icon name="arrow-left" size={20} color={colors.text} /><Text style={styles.backText}>{view.section}</Text></Pressable>
+    <HistoryHeader hideBrand={detail}>
+      {detail ? <Pressable accessibilityRole="button" onPress={back} style={styles.back}><Icon name="arrow-left" size={20} color={colors.text} /><Text style={styles.backText}>{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</Text></Pressable>
         : <View style={{ flex: 1, alignItems: 'center' }}>
           <FlatTabs label="Progress sections" current={view.section} items={sections.map(label => [label, label] as const)}
             onPress={section => { scroll.current?.scrollTo({ y: 0, animated: false }); update({ section }) }} />
@@ -129,7 +132,7 @@ function ProgressContent({ uid }: { uid: string }) {
     </HistoryHeader>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
       onScroll={event => { position.current.y = event.nativeEvent.contentOffset.y }} scrollEventThrottle={32}>
-      {!selected && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
+      {!selected && !(view.muscle && !view.exercise && currentSessions.length) && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
         {overview && <Image source={stairs} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height }]} />}
         <View style={[StyleSheet.absoluteFill, overview ? styles.shade : styles.fade]} />
         <Text accessibilityRole="header" style={[styles.title, width < 380 && { fontSize: 35 }]}>{overview ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</Text>
@@ -141,15 +144,16 @@ function ProgressContent({ uid }: { uid: string }) {
       {notices.length > 0 && <View accessibilityRole="alert" style={styles.notice}><View style={styles.noticeText}><Text style={styles.noticeTitle}>{retryable ? (nothingLoaded ? 'Could not load data' : 'Data needs refreshing') : 'Data range has been limited'}</Text>{notices.map((notice) => <Text key={notice} style={styles.noticeCopy}>{notice}</Text>)}</View>{retryable && <Pressable accessibilityRole="button" disabled={loading} onPress={() => setAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.link}>{loading ? 'Refreshing…' : 'Try again'}</Text></Pressable>}</View>}
 
 
-      {coverage && currentSessions.length > 0 && <View key={view.exercise ?? view.section} onLayout={restore}>
+      {coverage && currentSessions.length > 0 && <View key={view.exercise ?? view.muscle ?? view.section} onLayout={restore}>
         {selected ? <LiftDetail row={selected} units={units} range={range} view={view} update={update}
-          workout={workoutId => router.push({ pathname: '/workout/[workoutId]', params: { workoutId, from: 'progress' } })} />
+          workout={workout} />
           : view.exercise ? <Text style={styles.muted}>No workouts in this date range</Text>
           : overview ? <ResultsOverview summary={summary} units={units} days={rangeDays} open={open}
             week={week && recent && { done: week.done, goal: recent.goal, content: <WeekTiles {...recent} units={units} /> }}
             exercises={filter => { position.current.target = 0; update({ section: 'Exercises', filter, search: '' }) }} />
           : view.section === 'Exercises' ? <LiftList rows={summary.exercises} units={units} view={view} update={update} open={open} />
-          : <MuscleBars points={summary.muscles} />}
+          : <MuscleResults summary={summary} range={range} view={view} update={update} open={open} workout={workout}
+            select={muscle => { position.current.list = position.current.y; position.current.target = 0; update({ muscle }) }} />}
       </View>}
 
       {rangeEmpty && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts in this date range</Text><Text style={styles.muted}>Earlier workouts are still saved.</Text>{rangeDays < 365 && <Pressable accessibilityRole="button" onPress={() => setRangeDays(365)} style={styles.emptyAction}><Text style={styles.link}>Show year</Text></Pressable>}</View>}

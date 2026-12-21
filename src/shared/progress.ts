@@ -2,11 +2,6 @@ import { exercises, type Category } from '../../data/exercises'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { addLocalDays, startOfWeek } from './week'
 
-export const PROGRESS_MUSCLE_LABELS: Record<string, string> = {
-  chest: 'Chest', back: 'Back', shoulders: 'Shoulders', biceps: 'Biceps', triceps: 'Triceps', quads: 'Quads',
-  hamstrings: 'Hamstrings', glutes: 'Glutes', adductors: 'Adductors', core: 'Core', calves: 'Calves', forearms: 'Forearms',
-}
-
 export interface ProgressSessionLite {
   id: string
   workoutId: string
@@ -169,9 +164,7 @@ export interface AllExercisesSummary {
   exercisesCompared: boolean
   workouts: number
   previousWorkouts: number
-  // Per training week, or for the current week alone while the range has no training week.
-  muscles: { muscle: string; sets: number }[]
-  muscleBasis: 'average' | 'thisWeek'
+  trainingStarts: number[]
   exercises: ExerciseSummaryRow[]
 }
 
@@ -238,26 +231,12 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
 
   const workoutsIn = (from: number, to: number) => new Set(sessions.filter(({ finishedAt }) => finishedAt >= from && finishedAt < to).map(({ workoutId }) => workoutId)).size
 
-  const muscleBasis = training.length ? 'average' : 'thisWeek'
-  const muscleFrom = muscleBasis === 'average' ? firstFullWeek : currentMonday
-  const muscleTo = muscleBasis === 'average' ? currentMonday : Infinity
-  const muscleSets = new Map<string, number>()
-  for (const session of sessions) {
-    if (session.finishedAt < muscleFrom || session.finishedAt >= muscleTo || session.category === 'cardio') continue
-    if (muscleBasis === 'average' && mondayOf(session.finishedAt) === partialWeek) continue
-    const muscles = (session.exerciseSource === 'global' ? catalogue.get(session.exerciseId)?.muscles : undefined) ?? session.muscleGroups
-    muscles.forEach((muscle, index) => muscleSets.set(muscle, (muscleSets.get(muscle) ?? 0) + session.totalSets * (index === 0 ? 1 : 0.5)))
-  }
-  const divisor = Math.max(training.length, 1)
-  // A muscle that rounds to 0 sets would show 0 beside a visible bar.
-  const muscles = [...muscleSets].map(([muscle, sets]) => ({ muscle, sets: sets / divisor })).filter(({ sets }) => Math.round(sets) > 0).sort((a, b) => b.sets - a.sets || a.muscle.localeCompare(b.muscle))
-
   const exercisesInRange = summarizeLifts(sessions.filter(s => s.finishedAt >= rangeStart))
   const exercisesCompared = exercisesInRange.some(row => row.change !== null)
   return {
     weeks, trainingWeeks: training.length, averageVolume, headlineVolume, comparable, averageDelta,
     workouts: workoutsIn(rangeStart, Infinity), previousWorkouts: workoutsIn(previousStart, rangeStart),
-    muscles, muscleBasis, exercises: exercisesInRange, exercisesCompared,
+    trainingStarts: training.map(w => w.weekStart), exercises: exercisesInRange, exercisesCompared,
   }
 }
 

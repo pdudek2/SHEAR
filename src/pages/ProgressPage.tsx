@@ -1,3 +1,5 @@
+import { MuscleResults } from '../components/MuscleResults'
+import { getMuscleLabel } from '../lib/exerciseLabels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowLeft } from 'lucide-react'
@@ -7,7 +9,7 @@ import { LiftList, LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
 import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
-import { summarizeAllExercises, PROGRESS_MUSCLE_LABELS as MUSCLE_LABELS, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
+import { summarizeAllExercises, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
@@ -73,17 +75,17 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const navigate = useNavigate()
   const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
-  const scroll = useRef<{ parent: number; top: number | null }>({ parent: returning?.parent ?? 0, top: returning?.top ?? null })
+  const scroll = useRef<{ parent: number; list: number; top: number | null }>({ list: returning?.list ?? 0, parent: returning?.parent ?? 0, top: returning?.top ?? null })
   function update(patch: Partial<ResultsView>) {
     setView(current => ({ ...current, ...patch }))
   }
-  function open(row: ExerciseSummaryRow) {
+  function open(row: ExerciseSummaryRow, ids?: string[]) {
     scroll.current.parent = window.scrollY
     scroll.current.top = 0
-    update({ exercise: row.key, metric: 'load', open: null })
+    update({ exercise: row.key, metric: 'load', open: ids ?? null })
   }
   function workout(id: string) {
-    const results = { uid: userId, rangeDays, view, parent: scroll.current.parent, top: window.scrollY }
+    const results = { uid: userId, rangeDays, view, list: scroll.current.list, parent: scroll.current.parent, top: window.scrollY }
     window.history.replaceState({ ...window.history.state, results }, '')
     navigate('/workout/' + id, { state: { from: 'progress' } })
   }
@@ -220,7 +222,11 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   }
   if (snapshot?.recordsTruncated) limitNotices.push('1,000 records · partial')
   const issues = [...retryableIssues, ...limitNotices]
-  const topMuscleSets = summary.muscles[0]?.sets || 1
+  const detail = !!(view.exercise || view.muscle)
+  function back() {
+    scroll.current.top = view.exercise ? scroll.current.parent : scroll.current.list
+    update(view.exercise ? { exercise: null } : { muscle: null })
+  }
 
   return (
     <div
@@ -229,15 +235,12 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
       aria-busy={loading || refreshing}
     >
       {loading && !snapshot ? <ProgressLoadingSkeleton /> : <>
-        <nav className="progress-nav" data-detail={!!view.exercise} aria-label="Progress sections">
-          {view.exercise ? <button className="results-back" onClick={() => {
-            scroll.current.top = scroll.current.parent
-            update({ exercise: null })
-          }}><ArrowLeft size={20} />{view.section}</button> : sections.map(section =>
+        <nav className="progress-nav" data-detail={detail} aria-label="Progress sections">
+          {detail ? <button className="results-back" onClick={back}><ArrowLeft size={20} />{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</button> : sections.map(section =>
             <button key={section} aria-current={section === view.section ? 'location' : undefined}
               onClick={() => { scroll.current.top = 0; update({ section }) }}>{section}</button>)}
         </nav>
-        {!selected && <header className="result-hero" data-section={view.section}>
+        {!selected && !(view.muscle && !view.exercise && currentSessions.length) && <header className="result-hero" data-section={view.section}>
           <h1>{view.section === 'Overview' ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</h1>
           {range}
           {hasUsableData && !hasSessionSnapshot && <p>{refreshing ? 'Loading progress' : 'Workout data is temporarily unavailable.'}</p>}
@@ -270,27 +273,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
                 week={recent && weekMeasure(recent.workouts, new Date(recent.at), calcVolume)}
                 exercises={filter => { scroll.current.top = 0; update({ section: 'Exercises', filter, search: '' }) }} />
               : view.section === 'Exercises' ? <LiftList rows={summary.exercises} units={units} view={view} update={update} open={open} />
-              : <>
-            {summary.muscles.length > 0 && (
-              <section tabIndex={-1} className="progress-muscles">
-                <div className="progress-section-head">
-                  <h2>Sets per muscle group</h2>
-                  <span>{summary.muscleBasis === 'average' ? 'avg / training week' : 'this week'}</span>
-                </div>
-                <div className="progress-muscle-list">
-                  {summary.muscles.map(({ muscle, sets }) => (
-                    <div key={muscle} className="progress-muscle-row">
-                      <span>{MUSCLE_LABELS[muscle] ?? muscle}</span>
-                      <i aria-hidden="true"><b style={{ width: `${(sets / topMuscleSets) * 100}%` }} /></i>
-                      <strong className="tabular-nums">{Math.round(sets)}</strong>
-                    </div>
-                  ))}
-                </div>
-                <p className="progress-section-note">Assisting muscles count half.</p>
-              </section>
-            )}
-
-            </>}
+              : <MuscleResults summary={summary} range={range} view={view} update={update} open={open} workout={workout}
+                select={muscle => { scroll.current.list = window.scrollY; scroll.current.top = 0; update({ muscle }) }} />}
           </div>
         )}
 

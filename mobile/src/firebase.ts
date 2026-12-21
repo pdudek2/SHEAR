@@ -328,12 +328,12 @@ export async function readRecentWorkouts(uid: string, count: number): Promise<Re
   return { data: snapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())), fromCache: snapshot.metadata.fromCache }
 }
 
-export async function readFirstWorkoutAt(uid: string): Promise<number | null> {
+export async function readFirstWorkoutAt(uid: string, field: 'startedAt' | 'finishedAt' = 'startedAt'): Promise<number | null> {
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'asc'), limit(1)))
   // Offline, the earliest cached workout need not be the first one.
   if (snapshot.metadata.fromCache) throw new Error('The first workout could not be confirmed.')
-  return snapshot.docs[0] ? parseSavedWorkout(snapshot.docs[0].id, uid, snapshot.docs[0].data()).startedAt : null
+  return snapshot.docs[0] ? parseSavedWorkout(snapshot.docs[0].id, uid, snapshot.docs[0].data())[field] : null
 }
 
 export async function readReadiness(uid: string, date: string, server = false): Promise<ReadResult<ReadinessEntry | null>> {

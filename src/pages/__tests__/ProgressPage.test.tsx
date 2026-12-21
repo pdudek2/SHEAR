@@ -572,7 +572,7 @@ describe('ProgressPage', () => {
     expect(screen.queryByText('No workouts in this date range.')).not.toBeInTheDocument()
   })
 
-  it('counts sets per muscle as whole numbers for this week until a full week exists', async () => {
+  it('counts primary and assisting sets for this week until a full week exists', async () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [
         session('chest', 2, { exerciseSource: 'user', muscleGroups: ['chest', 'triceps'], totalSets: 3 }),
@@ -583,11 +583,11 @@ describe('ProgressPage', () => {
     render(<ProgressPage />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Muscles' }))
-    const block = (await screen.findByRole('heading', { name: 'Sets per muscle group' })).closest('section')!
-    expect(within(block).getByText('this week')).toBeInTheDocument()
-    const rows = Array.from(block.querySelectorAll('.progress-muscle-row'), (row) => row.textContent)
-    expect(rows).toEqual(['Back4', 'Chest3', 'Triceps2'])
-    expect(within(block).getByText('Assisting muscles count half.')).toBeInTheDocument()
+    const block = await screen.findByRole('region', { name: 'Sets per muscle group' })
+    const rows = Array.from(block.querySelectorAll('.muscle-row'), row => row.textContent)
+    expect(rows).toEqual(['Back4', 'Chest3', 'Triceps1.5'])
+    fireEvent.click(within(block).getByRole('button', { name: /Triceps/ }))
+    expect(screen.getByText('Assisting · 3 sets × ½')).toBeInTheDocument()
   })
 
   it('lists each exercise best set and opens its exercise page from the row', async () => {

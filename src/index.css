@@ -2781,44 +2781,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   font-variant-numeric: tabular-nums;
 }
 
-.progress-muscle-list {
-  display: grid;
-}
-
-.progress-muscle-row {
-  display: grid;
-  grid-template-columns: 6rem minmax(0, 1fr) 2.75rem;
-  align-items: center;
-  min-height: 1.625rem;
-  font-size: 0.90625rem;
-}
-
-.progress-muscle-row > span {
-  overflow: hidden;
-  color: var(--text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.progress-muscle-row > i {
-  height: 3px;
-  border-radius: 2px;
-  background: rgba(244, 238, 232, 0.1);
-}
-
-.progress-muscle-row > i > b {
-  display: block;
-  height: 100%;
-  border-radius: 2px;
-  background: var(--accent);
-}
-
-.progress-muscle-row > strong {
-  color: var(--text-strong);
-  font-weight: 600;
-  text-align: right;
-}
-
 .progress-section-note {
   margin: 0.25rem 0 0;
   color: var(--muted);
@@ -3048,7 +3010,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   }
 
   .progress-overview { grid-area: overview; }
-  .progress-muscles { grid-area: muscles; }
   .progress-exercises { grid-area: exercises; }
 
 }

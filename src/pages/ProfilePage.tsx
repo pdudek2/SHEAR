@@ -14,7 +14,7 @@ import { useProfileStore } from '../store/profileStore'
 import { useAuthStore } from '../store/authStore'
 import { Button, Input } from '../components/ui'
 import { pluralize } from '../lib/pluralize'
-import { getFirstWorkoutStartedAt, getRecentWorkouts, getWorkoutHistory } from '../lib/workoutService'
+import { getFirstWorkoutAt, getRecentWorkouts, getWorkoutHistory } from '../lib/workoutService'
 import { historyCsv } from '../shared/historyCsv'
 import { getRecords } from '../lib/progressService'
 import { trainingSinceLabel } from '../shared/workoutDisplay'
@@ -82,7 +82,7 @@ export default function ProfilePage() {
         setStats({ workouts: workouts.length, records: records.length })
       })
       .catch(() => {})
-    getFirstWorkoutStartedAt(uid).then((at) => { if (live) setFirstWorkoutAt(at) }).catch(() => {})
+    getFirstWorkoutAt(uid, 'startedAt').then((at) => { if (live) setFirstWorkoutAt(at) }).catch(() => {})
     return () => { live = false }
   }, [uid])
 

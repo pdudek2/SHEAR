@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
-  getFirstWorkoutStartedAt,
+  getFirstWorkoutAt,
   getRecentWorkouts,
   retryPendingMaterializations,
   getProgressSessions,
   getRecords,
 } = vi.hoisted(() => ({
-  getFirstWorkoutStartedAt: vi.fn(),
+  getFirstWorkoutAt: vi.fn(),
   getRecentWorkouts: vi.fn(),
   retryPendingMaterializations: vi.fn(),
   getProgressSessions: vi.fn(),
@@ -15,7 +15,7 @@ const {
 }))
 
 vi.mock('../workoutService', () => ({
-  getFirstWorkoutStartedAt,
+  getFirstWorkoutAt,
   getRecentWorkouts,
   retryPendingMaterializations,
 }))
@@ -40,7 +40,7 @@ beforeEach(() => {
   retryPendingMaterializations.mockResolvedValue({ attempted: 0, failed: 0 })
   getProgressSessions.mockResolvedValue(sessions)
   getRecords.mockResolvedValue(records)
-  getFirstWorkoutStartedAt.mockResolvedValue(NOW - 400 * 86_400_000)
+  getFirstWorkoutAt.mockResolvedValue(NOW - 400 * 86_400_000)
 })
 
 describe('loadProgressData', () => {
@@ -60,7 +60,7 @@ describe('loadProgressData', () => {
   })
 
   it('treats an unreadable first workout as unknown and keeps the periods', async () => {
-    getFirstWorkoutStartedAt.mockRejectedValue(new Error('offline'))
+    getFirstWorkoutAt.mockRejectedValue(new Error('offline'))
 
     const result = await loadProgressData()
 

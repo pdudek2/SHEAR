@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 
-import { PROGRESS_MUSCLE_LABELS, strengthChartScale, type SummaryWeek } from '../../src/shared/progress'
+import { strengthChartScale, type SummaryWeek } from '../../src/shared/progress'
 import type { ExerciseSession } from './exerciseCatalogue'
 import { FlatTabs } from './TrainSubNav'
 import { formatCompactVolume, formatShortVolume, kgToDisplayWeight, type WeightUnits } from '../../src/shared/weightUnits'
@@ -137,18 +137,6 @@ export function ExerciseTrendChart({ sessions, units, width }: { sessions: Exerc
   </View>
 }
 
-export function MuscleBars({ points }: { points: { muscle: string; sets: number }[] }) {
-  const maximum = points[0]?.sets || 1
-  return <View>
-    {points.map((point) => <View key={point.muscle} accessible accessibilityLabel={`${PROGRESS_MUSCLE_LABELS[point.muscle] ?? point.muscle}: ${Math.round(point.sets)} sets`} style={styles.barRow}>
-      <Text numberOfLines={1} style={styles.barLabel}>{PROGRESS_MUSCLE_LABELS[point.muscle] ?? point.muscle}</Text>
-      <View style={styles.barTrack}><View style={[styles.bar, { width: `${point.sets / maximum * 100}%` }]} /></View>
-      <Text style={styles.barCount}>{Math.round(point.sets)}</Text>
-    </View>)}
-  </View>
-}
-
-
 const styles = StyleSheet.create({
   chartRow: { flexDirection: 'row', alignItems: 'stretch' }, yLabels: { position: 'relative' }, axis: { color: muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 11 }, yTick: { position: 'absolute', right: 7, width: 45, textAlign: 'right' },
   xLabels: { position: 'absolute', height: 18 }, xTick: { position: 'absolute', width: 40, textAlign: 'center' }, inspection: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 12, marginTop: 10 },
@@ -157,5 +145,4 @@ const styles = StyleSheet.create({
   trendEmpty: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20 }, trendHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 },
   trendLatest: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 17, fontVariant: ['tabular-nums'] }, trendDelta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, fontVariant: ['tabular-nums'] },
   now: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold' }, barValue: { position: 'absolute', width: 60, textAlign: 'right' },
-  barRow: { flexDirection: 'row', alignItems: 'center', minHeight: 26 }, barLabel: { width: 96, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14.5 }, barTrack: { flex: 1, height: 3, borderRadius: 2, backgroundColor: 'rgba(244, 238, 232, 0.1)' }, bar: { height: 3, borderRadius: 2, backgroundColor: accent }, barCount: { width: 44, color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14.5, textAlign: 'right', fontVariant: ['tabular-nums'] },
 })
