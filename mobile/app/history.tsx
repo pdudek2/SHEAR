@@ -2,10 +2,10 @@ import historyArt from '../../src/assets/session/history.webp'
 import WorkoutDraftRecovery from '../src/WorkoutDraftRecovery'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
-import { ActivityIndicator, Image, Pressable, useWindowDimensions, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Image, Pressable, useWindowDimensions, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import Svg, { Circle, Path } from 'react-native-svg'
 
 import { exercises as exerciseCatalog } from '../../data/exercises'
@@ -48,6 +48,17 @@ export default function HistoryScreen() {
   const heroHeight = Math.min(190, Math.max(132, width * 0.3535))
   const [expanded, setExpanded] = useState(false)
   const input = useRef<TextInput>(null)
+  const closeSearch = useCallback(() => {
+    input.current?.blur()
+    setSearch('')
+    setExpanded(false)
+    return true
+  }, [])
+  useFocusEffect(useCallback(() => {
+    if (!expanded) return
+    const listener = BackHandler.addEventListener('hardwareBackPress', closeSearch)
+    return () => listener.remove()
+  }, [expanded, closeSearch]))
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [category, setCategory] = useState<string | null>(null)
   const historyStatus = history.state.status
@@ -92,7 +103,7 @@ export default function HistoryScreen() {
       <HistoryHeader expanded={expanded}>
         {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
           <View style={styles.searchWrap}>
-            {expanded ? <Pressable accessibilityRole="button" accessibilityLabel="Close search" style={styles.calendarLink} onPress={() => { input.current?.blur(); setSearch(''); setExpanded(false) }}><Icon name="arrow-left" size={20} /></Pressable>
+            {expanded ? <Pressable accessibilityRole="button" accessibilityLabel="Close search" style={styles.calendarLink} onPress={closeSearch}><Icon name="arrow-left" size={20} /></Pressable>
               : <Svg accessibilityElementsHidden height={18} width={18} style={styles.searchIcon} viewBox="0 0 24 24"><Circle cx={10.8} cy={10.8} r={6.3} fill="none" stroke={colors.secondary} strokeWidth={2} /><Path d="m16 16 4.3 4.3" fill="none" stroke={colors.secondary} strokeLinecap="round" strokeWidth={2} /></Svg>}
             <TextInput ref={input} onFocus={() => setExpanded(true)} accessibilityLabel="Search workout history" {...fieldColors} onChangeText={setSearch} placeholder="Workout or exercise" placeholderTextColor={colors.secondary} returnKeyType="search" style={[styles.searchInput, expanded && { fontSize: 18 }]} value={search} />
             {expanded && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clearSearch}><Icon name="close" size={18} /></Pressable>}
