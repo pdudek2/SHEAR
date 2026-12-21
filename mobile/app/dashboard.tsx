@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
   summary: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
   count: { color: colors.secondary, fontSize: 15, fontFamily: 'InstrumentSans_400Regular' },
   kept: { fontSize: 19, color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold' },
-  longTitle: { fontSize: 26, lineHeight: 30 },
+  longTitle: { fontSize: 26, lineHeight: 30, letterSpacing: -0.7 },
   title: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_700Bold', fontSize: 36, lineHeight: 44, letterSpacing: -1.6 },
   meta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, fontVariant: ['tabular-nums'] }, state: { color: colors.text, marginTop: 2 },
   done: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 4 }, doneText: { color: colors.textStrong, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22.5 },
