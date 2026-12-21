@@ -409,8 +409,8 @@ export default function WorkoutPage() {
   useEffect(() => {
     if (!ready || (!shouldStartFromRoute && !justLaunched && !cutFromRoute)) return
     navigate(location.pathname, { replace: true, state: null })
-    if (shouldStartFromRoute && !active) void startNewSession()
-  }, [active, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
+    if (shouldStartFromRoute && !active && closureState === 'idle') void startNewSession()
+  }, [active, closureState, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
     flushSync(() => {
@@ -948,6 +948,127 @@ export default function WorkoutPage() {
     return <WorkoutLoadingSkeleton />
   }
 
+  const closureFeedback = (
+    <>
+      {closureState === 'active_session_changed' && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">The session changed on another device.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            Could not load current data. Editing is locked until the session is synced with the server.
+          </p>
+          <button
+            type="button"
+            onClick={() => { void reloadCurrentSession() }}
+            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
+            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+          >
+            Load current session
+          </button>
+        </div>
+      )}
+      {closureState === 'closure_unconfirmed' && !recoveryPending && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">Could not confirm session closure.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            Your workout data is preserved. Editing is locked until the server confirms the outcome.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => { void retryClosure() }}
+              className="rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
+              style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+
+      {closureState === 'session_mismatch' && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">This session is no longer active on the server.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            Could not automatically sync the session opened on another device.
+          </p>
+          <button
+            type="button"
+            onClick={() => { void reloadCurrentSession() }}
+            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
+            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {closureState === 'closure_conflict' && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">The server rejected closing this session.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            This session was already closed with a different outcome, and automatic reconciliation failed.
+          </p>
+          <button
+            type="button"
+            onClick={() => { void reloadCurrentSession() }}
+            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
+            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {closureState === 'auth_required' && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">Your sign-in session needs refreshing.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            Your workout data is preserved. Sign in again, then retry closing the session.
+          </p>
+          <button
+            type="button"
+            onClick={reloadAuthentication}
+            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
+            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+          >
+            Sign in again
+          </button>
+        </div>
+      )}
+
+      {closureState === 'closure_rejected' && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">The server did not accept this workout.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            {closureRejection ?? 'Some of its data is invalid.'} Correct it and try again.
+          </p>
+        </div>
+      )}
+
+      {closureState === 'closure_failed' && (
+        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
+          <p className="text-sm font-semibold text-white">This session cannot be closed.</p>
+          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+            The server refused this request. Try again, or reload the page to see the latest state.
+          </p>
+          <button
+            type="button"
+            onClick={() => { void retryClosure() }}
+            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
+            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {(recoveryPending || (saving && (!active || closureIntent?.action === 'finish'))) && (
+        <div className="session-saving" role="status">{recoveryPending ? 'Checking saved workout…' : closureIntent?.action === 'discard' ? 'Discarding workout…' : 'Saving workout…'}</div>
+      )}
+    </>
+  )
+  if (!active && closureLocked) return closureFeedback
+
   if (staleSession && !confirming) {
     return (
       <div className="mx-auto max-w-lg">
@@ -1232,121 +1353,7 @@ export default function WorkoutPage() {
           onReload={() => { void reloadCurrentSession() }}
         />
       )}
-      {closureState === 'active_session_changed' && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">The session changed on another device.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            Could not load current data. Editing is locked until the session is synced with the server.
-          </p>
-          <button
-            type="button"
-            onClick={() => { void reloadCurrentSession() }}
-            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
-            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-          >
-            Load current session
-          </button>
-        </div>
-      )}
-      {closureState === 'closure_unconfirmed' && !recoveryPending && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">Could not confirm session closure.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            Your workout data is preserved. Editing is locked until the server confirms the outcome.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => { void retryClosure() }}
-              className="rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
-              style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-            >
-              Try again
-            </button>
-          </div>
-        </div>
-      )}
-
-      {closureState === 'session_mismatch' && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">This session is no longer active on the server.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            Could not automatically sync the session opened on another device.
-          </p>
-          <button
-            type="button"
-            onClick={() => { void reloadCurrentSession() }}
-            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
-            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {closureState === 'closure_conflict' && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">The server rejected closing this session.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            This session was already closed with a different outcome, and automatic reconciliation failed.
-          </p>
-          <button
-            type="button"
-            onClick={() => { void reloadCurrentSession() }}
-            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
-            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {closureState === 'auth_required' && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">Your sign-in session needs refreshing.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            Your workout data is preserved. Sign in again, then retry closing the session.
-          </p>
-          <button
-            type="button"
-            onClick={reloadAuthentication}
-            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
-            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-          >
-            Sign in again
-          </button>
-        </div>
-      )}
-
-      {closureState === 'closure_rejected' && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">The server did not accept this workout.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            {closureRejection ?? 'Some of its data is invalid.'} Correct it and try again.
-          </p>
-        </div>
-      )}
-
-      {closureState === 'closure_failed' && (
-        <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
-          <p className="text-sm font-semibold text-white">This session cannot be closed.</p>
-          <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-            The server refused this request. Try again, or reload the page to see the latest state.
-          </p>
-          <button
-            type="button"
-            onClick={() => { void retryClosure() }}
-            className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold"
-            style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {(recoveryPending || (saving && closureIntent?.action === 'finish')) && (
-        <div className="session-saving" role="status">{recoveryPending ? 'Checking saved workout…' : 'Saving workout…'}</div>
-      )}
+      {closureFeedback}
       <div className="contents" inert={closureLocked || confirming ? true : undefined}>
 
       <div className="workout-session-top">

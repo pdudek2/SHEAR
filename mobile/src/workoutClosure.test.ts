@@ -6,6 +6,7 @@ import {
   ClosureRequestError,
   WorkoutClosureController,
   closureFailure,
+  emptySessionView,
   requestClosure,
   type ClosureIntent,
   type ClosureIntentStorage,
@@ -248,16 +249,20 @@ test('a recovered ambiguous intent stays locked when retry persistence fails', a
   const slots = new MemorySlots()
   const h = harness('user-a', slots)
   await h.controller.start()
+  assert.equal(emptySessionView(lastState(h.states)), 'empty')
   const sending = h.controller.startClosure('finish', session())
   await wait()
+  assert.equal(emptySessionView(lastState(h.states)), 'saving')
   h.requests[0]!.reject(new Error('API may have finished the workout'))
   await sending
   assert.equal(lastState(h.states).status, 'closure_unconfirmed')
+  assert.equal(emptySessionView(lastState(h.states)), 'notice')
   assert.equal(h.controller.canEdit(), false)
 
   slots.failWrite = true
   await h.controller.retry()
   assert.equal(lastState(h.states).status, 'retry_storage_failed')
+  assert.equal(emptySessionView(lastState(h.states)), 'notice')
   assert.equal(h.controller.canEdit(), false)
   assert.equal(h.calls.length, 1)
   const recovered = await new ClosureIntentJournal(slots).load('user-a')

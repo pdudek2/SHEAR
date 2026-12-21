@@ -45,7 +45,7 @@ import {
   type WorkoutExercise,
 } from '../src/session'
 import { useSessionRead } from '../src/useSessionRead'
-import type { ClosureState } from '../src/useWorkoutClosure'
+import { emptySessionView, type ClosureState } from '../src/workoutClosure'
 import type { ExerciseHistory, ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
 import {
@@ -1183,7 +1183,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const cutOpen = cutFor !== null && cutFor === liveSession?.sessionId
   // The saved workout replaces this screen; it stays blank under the summary's entering animation too.
   const hideSaved = handingOff || (!isFocused && completed?.action === 'finish')
-  const closingEmptied = state.status === 'empty' && closure?.status === 'submitting'
+  const emptyView = state.status === 'empty' ? emptySessionView(closure) : null
   const selectSet = (setId: string) => { if (currentId) setSelectedSet({ exerciseId: currentId, setId }) }
 
   return (
@@ -1241,17 +1241,16 @@ function SessionScreen({ user }: { user: AuthUser }) {
         </View>
       )}
 
-      {closure && <ClosureNotice closure={closure} savingInButton={state.status === 'ready' || closingEmptied} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />}
+      {closure && <ClosureNotice closure={closure} savingInButton={state.status === 'ready' || emptyView === 'saving'} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />}
 
-      {/* The server deletes the session inside the closing transaction, so its snapshot lands before the answer. */}
-      {closingEmptied && closure?.status === 'submitting' && (
+      {emptyView === 'saving' && closure.status === 'submitting' && (
         <View accessibilityLiveRegion="polite" style={styles.centerState}>
           <ActivityIndicator color={colors.accent} />
           <Text accessibilityRole="header" style={styles.stateTitle}>{closure.intent.action === 'finish' ? 'Saving workout…' : 'Discarding workout…'}</Text>
         </View>
       )}
 
-      {state.status === 'empty' && !hideSaved && !closingEmptied && (
+      {emptyView === 'empty' && !hideSaved && (
         <View style={styles.centerState}>
           <Text accessibilityRole="header" style={styles.stateTitle}>{completed?.action === 'finish' ? 'Workout saved' : completed ? 'Workout discarded' : 'No workout in progress'}</Text>
           <Text style={styles.stateCopy}>{completed?.action === 'finish' ? 'Your saved workout is ready in History.' : 'Start a workout from Train whenever you are ready.'}</Text>
