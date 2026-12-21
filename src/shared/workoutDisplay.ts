@@ -1,5 +1,5 @@
 import { formatCompactVolume, kgToDisplayWeight, type WeightUnits } from './weightUnits'
-import { groupRestSec, restSec, type Role } from './compression'
+import { exerciseKey, type DayExercise, groupRestSec, restSec, type Role } from './compression'
 
 export type DisplaySet = { weight: string; reps: string; done: boolean }
 export function parseWeight(value: string): number {
@@ -267,3 +267,30 @@ export function exerciseSummary(names: string[]): string {
 
 // Only a logged set is worth a warning; an open one just carries its planned or typed numbers.
 export const removeSetMessage = (done: boolean): string => (done ? 'This set is marked complete.' : 'Its weight and reps go with it.')
+
+type ExerciseRef = Pick<DayExercise, 'exerciseId' | 'exerciseSource'>
+
+// There is no per-slot ID after launch. A cut can leave two prescriptions for one remaining movement.
+export function planPositions(day: ExerciseRef[], session: ExerciseRef[]): number[] {
+  return session.map((entry, index) => {
+    const matches = (item: ExerciseRef) => exerciseKey(item) === exerciseKey(entry)
+    const slots = day.flatMap((item, at) => matches(item) ? [at] : [])
+    if (slots.length !== session.filter(matches).length) return -1
+    return slots[session.slice(0, index).filter(matches).length] ?? -1
+  })
+}
+
+// Only a confirmed empty history can switch the reference column to the plan.
+export function setReference(
+  previous: { startedAt: number; sets: { weight: number; reps: number }[] } | null | undefined,
+  target: { targetWeight: number; targetReps: number; sets: number } | undefined,
+  units: WeightUnits,
+) {
+  if (previous === null && target) {
+    const weight = target.targetWeight ? kgToDisplayWeight(target.targetWeight, units) : null
+    const reps = target.targetReps || '—'
+    const text = weight ? `${weight} × ${reps}` : target.targetReps ? `${reps} ${reps === 1 ? 'rep' : 'reps'}` : '—'
+    return { label: 'Target', value: (index: number) => index < target.sets ? text : '—' }
+  }
+  return { label: lastColumnLabel([previous?.startedAt]), value: (index: number) => formatPreviousSet(previous?.sets[index], units) }
+}

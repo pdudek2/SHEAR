@@ -4,6 +4,7 @@ import { MotionConfig } from 'framer-motion'
 import { Toaster } from 'sonner'
 import './index.css'
 import './gallery.css'
+import './session.css'
 import AppRouter from './router'
 import { initAuthListener } from './lib/auth'
 

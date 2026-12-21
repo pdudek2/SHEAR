@@ -2,19 +2,20 @@ import type { WorkoutMutationGuard } from '../shared/workoutMutation'
 import { ApiRejectedError } from '../lib/authedApi'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
-import { exerciseSummaryLabel } from '../shared/workoutDisplay'
+import { mainExercise } from '../shared/workoutMoments'
+import { bestSet } from '../shared/workoutDisplay'
 import { countsTowardVolume } from '../shared/progress'
 import { acceptSetInput, weightSlip } from '../shared/setInput'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  ArrowLeft,
-  Check,
   ChevronDown,
   ChevronLeft,
   Ellipsis,
   Trash2,
   X,
 } from 'lucide-react'
+import BrandMark from '../components/BrandMark'
+import SetProgress from '../components/workout/SetProgress'
 import BottomSheet from '../components/BottomSheet'
 import {
   getWorkout,
@@ -563,6 +564,7 @@ export default function WorkoutDetailPage() {
     ? { ...workout, label: editedLabel || null, exercises: editedExercises }
     : workout
   const exerciseCatalog = new Map([...exerciseDb, ...userExercises].map((exercise) => [exercise.id, exercise]))
+  const progressExercise = !isEditing && workout.materialized ? mainExercise(workout) : null
   const volume = calcVolume(displayedWorkout)
   const totalSets = displayedWorkout.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
   const totalReps = displayedWorkout.exercises.reduce((sum, exercise) => (
@@ -630,38 +632,44 @@ export default function WorkoutDetailPage() {
   const heroLabel = workoutTitle(displayedWorkout)
   // A labelled session already names its focus; the top muscle only helps an unlabelled one.
   const focusLabel = topFocus && !displayedWorkout.label?.trim() ? EXERCISE_CATEGORY_LABELS[topFocus[0]] : undefined
+  const date = new Date(displayedWorkout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const duration = hasRecordedDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt)
+    ? formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) : null
+  const backLabel = (location.state as { from?: string } | null)?.from === 'train' ? 'Train' : 'History'
+  const volumeValue = kgToDisplayWeight(volume, units).toLocaleString('en-US')
+  const actions = (
+    <div className="workout-detail-desktop-actions" data-editing={isEditing || undefined} role="group" aria-label="Workout actions">
+      {actionButtons}
+    </div>
+  )
   return (
     <>
-      <div className="workout-detail-page workout-detail-content">
-        <motion.button
-          onClick={handleBack}
-          className="workout-detail-back"
-          initial={false}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.18 }}
-          whileTap={{ scale: 0.97 }}
-        >
-          {workoutResult ? <ArrowLeft size={16} aria-hidden="true" /> : <ChevronLeft size={16} aria-hidden="true" />}
-          {workoutResult ? 'Back to Train' : (location.state as { from?: string } | null)?.from === 'train' ? 'Train' : 'History'}
-        </motion.button>
+      <div className="workout-detail-page workout-detail-content" data-recap={!isEditing || undefined}>
+        <div className="recap-bar">
+          <motion.button
+            onClick={handleBack}
+            className="workout-detail-back"
+            aria-label={workoutResult ? 'Back to Train' : undefined}
+            whileTap={{ scale: 0.97 }}
+          >
+            {workoutResult ? <BrandMark slip /> : <><ChevronLeft size={17} aria-hidden="true" />{backLabel}</>}
+          </motion.button>
+          {workoutResult ? <time>{date}</time> : !isEditing && actions}
+        </div>
 
-        {workoutResult && !isEditing && (
-          <h2 className="workout-result-saved">
-            <Check size={14} aria-hidden="true" />
-            Workout saved
-          </h2>
-        )}
-
-        <header className="workout-detail-session-head">
+        <header className={isEditing ? 'workout-detail-session-head' : 'recap-hero'}>
+          {!isEditing && (workoutResult
+            ? <h2 aria-label="Workout saved">Workout complete</h2>
+            : <p>{date}{focusLabel && ` · ${focusLabel}`}</p>)}
           <div className="min-w-0">
             <h1>{heroLabel}</h1>
-            <p className="workout-detail-session-kicker">
-              {formatDate(displayedWorkout.startedAt)}{focusLabel ? ` · ${focusLabel}` : ''}
-            </p>
+            {isEditing ? (
+              <p className="workout-detail-session-kicker">
+                {formatDate(displayedWorkout.startedAt)}{focusLabel ? ` · ${focusLabel}` : ''}
+              </p>
+            ) : duration && <strong>{duration}</strong>}
           </div>
-          <div className="workout-detail-desktop-actions" data-editing={isEditing || undefined} role="group" aria-label="Workout actions">
-            {actionButtons}
-          </div>
+          {isEditing && actions}
         </header>
 
         {/* A refresh over data already on screen is announced, not inserted above it. */}
@@ -718,13 +726,11 @@ export default function WorkoutDetailPage() {
           </motion.div>
         </WorkoutDetailMobileActions>}
 
-        {user && !isEditing && <WorkoutSteps uid={user.uid} workout={displayedWorkout} units={units} />}
-
         <dl className="workout-summary-panel workout-detail-session-facts" aria-label="Workout summary">
-          {hasRecordedDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) && (
+          {isEditing && duration && (
             <div>
               <dt>Time</dt>
-              <dd>{formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt)}</dd>
+              <dd>{duration}</dd>
             </div>
           )}
           <div>
@@ -736,10 +742,13 @@ export default function WorkoutDetailPage() {
             <dd>{totalReps}</dd>
           </div>
           <div>
-            <dt>Volume</dt>
-            <dd>{formatCompactVolume(volume, units)}</dd>
+            <dt>Volume{!isEditing && <span aria-hidden="true"> · {units}</span>}</dt>
+            <dd>{isEditing ? formatCompactVolume(volume, units) : (
+              <><span className="sr-only">{volumeValue} {units}</span><span aria-hidden="true">{volumeValue}</span></>
+            )}</dd>
           </div>
         </dl>
+        {!isEditing && <SetProgress segments={displayedWorkout.exercises.map(({ sets }) => ({ total: sets.length, done: sets.length }))} />}
 
         {!displayedWorkout.materialized && !isWorkoutUnavailable && (
           <WorkoutProjectionStatus
@@ -778,6 +787,7 @@ export default function WorkoutDetailPage() {
               ? getEquipmentLabel(exerciseData.equipment)
               : null
             const exerciseHeadingId = `workout-exercise-${exerciseIndex}`
+            const best = bestSet(exercise.sets)
             const exerciseOpen = openExercises.includes(exerciseIndex)
             const taxonomy = [categoryLabel, equipmentLabel].filter(Boolean).join(' · ')
 
@@ -816,13 +826,18 @@ export default function WorkoutDetailPage() {
                   >
                     <span>
                       <strong id={exerciseHeadingId}>{exercise.name}</strong>
-                      {taxonomy && <small>{taxonomy}</small>}
+                      <small>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}{exerciseOpen && taxonomy && ` · ${taxonomy}`}</small>
                     </span>
-                    <span className="workout-exercise-row-value tabular-nums">{exerciseSummaryLabel(exercise.sets, units)}</span>
+                    {best && <span className="workout-exercise-row-value tabular-nums">
+                      {best.weight > 0 ? `${kgToDisplayWeight(best.weight, units)} ${units} × ${best.reps}` : `${best.reps} reps`}
+                    </span>}
                     <ChevronDown size={16} aria-hidden="true" />
                   </button>
                 )}
 
+                {user && exercise === progressExercise && (
+                  <WorkoutSteps uid={user.uid} workout={workout} units={units} expanded={exerciseOpen} />
+                )}
                 <div className="workout-exercise-body">
                   {!isEditing ? exerciseOpen && (
                     <table className="workout-detail-set-table" aria-label={`Sets: ${exercise.name}`}>

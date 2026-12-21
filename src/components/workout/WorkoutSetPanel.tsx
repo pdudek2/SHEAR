@@ -20,6 +20,7 @@ interface WorkoutSetPanelProps {
   setIndex: number
   units: Units
   rest: ReactNode
+  hint?: ReactNode
   // "Back to …" from a logged set, or null when nothing is open.
   backTo: string | null
   nextExercise: { index: number; name: string } | null
@@ -35,7 +36,8 @@ interface WorkoutSetPanelProps {
 function Stepper({ label, step, onStep }: { label: string; step: number; onStep: (delta: number) => void }) {
   return (
     <button type="button" className="workout-set-step" onClick={() => onStep(step)} aria-label={`Adjust ${label} by ${step}`}>
-      {step > 0 ? `+${step}` : `−${-step}`}
+      <span className="step-symbol" aria-hidden="true">{step > 0 ? '+' : '−'}</span>
+      <span className="step-delta">{step > 0 ? `+${step}` : `−${-step}`}</span>
     </button>
   )
 }
@@ -48,6 +50,7 @@ export default function WorkoutSetPanel({
   setIndex,
   units,
   rest,
+  hint,
   backTo,
   nextExercise,
   finishing,
@@ -70,6 +73,7 @@ export default function WorkoutSetPanel({
         </div>
       ))}
 
+      {hint}
       {set ? (
         <div className="workout-set-panel-row">
           <div className="workout-set-panel-nums">
@@ -78,7 +82,7 @@ export default function WorkoutSetPanel({
               <label>
                 <WeightInput
                   key={`${setKey}:weight`}
-                  placeholder="–"
+                  placeholder="—"
                   units={units}
                   value={kgStringToDisplayWeight(set.weight, units)}
                   onValueChange={(value) => onUpdateSet(exerciseIndex, setIndex, 'weight', displayWeightStringToKg(value, units))}

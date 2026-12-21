@@ -106,7 +106,9 @@ test.describe('Shorten mid-session', () => {
       const workout = (await db.doc(`workouts/cut-${uid}`).get()).data()!
       expect(workout.exercises.map((exercise: { exerciseId: string }) => exercise.exerciseId)).not.toContain('seated-cable-row')
       // The summary loads its chart; ending the test before it would abort that request.
-      await expect(page.getByText('Workout saved')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Workout saved' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible()
+      expect(workout.exercises.flatMap((exercise: { sets: unknown[] }) => exercise.sets)).toHaveLength(10)
     } finally {
       await deleteApp(app)
     }

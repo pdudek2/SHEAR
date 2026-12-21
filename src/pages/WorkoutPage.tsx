@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useWorkoutStore, type WorkoutExercise } from '../store/workoutStore'
 import { useAuthStore } from '../store/authStore'
@@ -22,20 +22,20 @@ import { ActionFeedback } from '../components/ActionFeedback'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import WorkoutExerciseLedgerItem from '../components/workout/WorkoutExerciseLedgerItem'
 import { CollapsedExercise, CollapsedGroup, GroupBlock, SessionTimeLine } from '../components/workout/SessionList'
-import { MEMBER_LETTERS } from '../components/workout/sessionHelpers'
+import { MEMBER_LETTERS, planPositions } from '../components/workout/sessionHelpers'
 import ExercisePicker from '../components/ExercisePicker'
 import BottomSheet from '../components/BottomSheet'
-import { TodayList } from '../components/TrainList'
 import { useDayHistory } from '../hooks/useDayHistory'
 import { planDayIndex, planDayName } from '../shared/planDay'
 import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
 import RollingNumber from '../components/RollingNumber'
-import { SPRING } from '../shared/motion'
+import SetProgress from '../components/workout/SetProgress'
+import OverloadHint from '../components/OverloadHint'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
 import { readProgressionSessions } from '../lib/overloadService'
-import { getTemplate, type WorkoutTemplate } from '../lib/templateService'
+import { getTemplate, templateExerciseKey, type WorkoutTemplate } from '../lib/templateService'
 import { getReadiness } from '../lib/readinessService'
 import { computeReadinessScore, todayKey } from '../shared/readiness'
 import { buildProgression, planTarget, sessionHint, type ProgressionSession } from '../shared/progression'
@@ -52,7 +52,7 @@ import {
 import { useMobileInteraction } from '../components/MobileInteractionProvider'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, parseWeight, parseReps, backLabel, backTarget, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
+import { WORKOUT_LABELS, parseWeight, parseReps, backLabel, backTarget, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, restLeftMs, sessionBlocks, templateStartWeight, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
@@ -80,8 +80,7 @@ function RestTimerBar({ rest, onAddTime, onSkip, variant = 'full', label }: Rest
     return () => window.clearInterval(interval)
   }, [rest.startedAt, rest.totalSec])
 
-  const restEndsAt = rest.startedAt + rest.totalSec * 1000
-  const restRemainingMs = Math.max(0, restEndsAt - now)
+  const restRemainingMs = restLeftMs(rest, now)
   const restRemainingSec = Math.ceil(restRemainingMs / 1000)
   const restProgress = restRemainingMs / (rest.totalSec * 1000)
 
@@ -177,8 +176,55 @@ function getExerciseClientId(exercise: WorkoutExercise, exerciseIndex: number): 
 }
 
 // The plan's day as written, whatever Shorten did to the session, with the weights Train starts from.
-function PlanDay({ uid, plan, dayIndex, units }: { uid: string | undefined; plan: WorkoutTemplate; dayIndex: number; units: Units }) {
-  return <TodayList template={plan} dayIndex={dayIndex} today={null} best={useDayHistory(uid, plan, dayIndex)} units={units} />
+function PlanDay({ uid, plan, dayIndex, units, exercises, positions, current, rest }: {
+  uid?: string
+  plan: WorkoutTemplate
+  dayIndex: number
+  units: Units
+  exercises: WorkoutExercise[]
+  positions: number[]
+  current: number
+  rest: RestTimerBarProps['rest'] | null
+}) {
+  const best = useDayHistory(uid, plan, dayIndex)
+  const day = plan.days[dayIndex]!
+  return (
+    <div className="session-plan">
+      {rest && <PlanRest rest={rest} />}
+      {day.exercises.map((target, index) => {
+        const key = templateExerciseKey(target.exerciseId, target.exerciseSource)
+        const weight = best && templateStartWeight(target, best.get(key))
+        const at = positions.indexOf(index)
+        const sets = exercises[at]?.sets ?? []
+        const now = current === at && at >= 0
+        const next = sets.findIndex(set => !set.done)
+        const complete = sets.length > 0 && next < 0
+        return (
+          <div className="session-plan-item" key={index} aria-current={now || undefined} data-complete={complete || undefined}>
+            <span className="plan-track" aria-hidden="true">
+              {Array.from({ length: target.sets }, (_, i) => <i key={i} data-logged={sets[i]?.done || undefined} data-next={now && next === i || undefined} />)}
+            </span>
+            <div className="train-fill-row">
+              <strong>{target.name}</strong>
+              <span>{target.sets} × {target.targetReps || '—'}</span>
+              {!!weight && <span className="plan-weight">{kgToDisplayWeight(weight, units)} {units}</span>}
+            </div>
+            {complete ? <Check size={18} aria-label="Done" /> : now && <b>Now</b>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function PlanRest({ rest }: { rest: RestTimerBarProps['rest'] }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
+  const seconds = Math.ceil(restLeftMs(rest, now) / 1000)
+  return seconds > 0 && <span className="plan-rest">Rest <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong></span>
 }
 
 function WorkoutLoadingSkeleton() {
@@ -208,6 +254,9 @@ function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; block
       if (!row) return
       const top = header?.getBoundingClientRect().height ?? 0
       const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
+      const shell = header?.closest<HTMLElement>('.workout-focus-shell')
+      shell?.style.setProperty('--session-top', `${top}px`)
+      shell?.style.setProperty('--session-bottom', `${bottom}px`)
       observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
       observer.observe(row)
     }
@@ -410,12 +459,14 @@ export default function WorkoutPage() {
       if (unweighted) toast('No weight entered. Log this set without weight?', {
         id: 'log-without-weight',
         duration: Infinity,
+        className: 'session-question',
         action: { label: 'Log without weight', onClick: logAnyway },
         cancel: { label: 'Enter weight', onClick: enterWeight },
       })
       else if (slip) toast(`${slip.title} ${slip.message}`, {
         id: 'log-weight-slip',
         duration: Infinity,
+        className: 'session-question',
         action: { label: 'Log anyway', onClick: logAnyway },
         cancel: { label: 'Fix', onClick: enterWeight },
       })
@@ -663,6 +714,7 @@ export default function WorkoutPage() {
       toast('No weight entered. Log this set without weight?', {
         id: LOG_ALL_QUESTION,
         duration: Infinity,
+        className: 'session-question',
         action: { label: 'Log without weight', onClick: () => handleLogAllAndFinish(true) },
         cancel: { label: 'Enter weight', onClick: () => focusSetWeight(exerciseKey, setKey) },
       })
@@ -998,7 +1050,10 @@ export default function WorkoutPage() {
     if (!node || scrolledBlockRef.current === currentBlockKey) return
     const first = scrolledBlockRef.current === null
     scrolledBlockRef.current = currentBlockKey
-    if (!first || blocks[0] !== currentBlock) node.scrollIntoView?.({ block: 'start', behavior: first ? 'auto' : 'smooth' })
+    if (!first || blocks[0] !== currentBlock) {
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      node.scrollIntoView?.({ block: 'start', behavior: first || reduce ? 'auto' : 'smooth' })
+    }
   }
   const goToExercise = (index: number) => {
     const exercise = active.exercises[index]
@@ -1022,36 +1077,8 @@ export default function WorkoutPage() {
     currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
     !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
   const back = panelExercise ? backTarget(active.exercises, panelIndex) : null
-  const setPanel = panelExercise && (
-    <WorkoutSetPanel
-      exerciseIndex={panelIndex}
-      exerciseName={panelExercise.name}
-      title={panelTitle}
-      set={panelSet}
-      setIndex={currentSetIndex}
-      units={units}
-      backTo={back && backLabel(back.setIndex, currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(back.exerciseIndex)] ?? '?' : null)}
-      nextExercise={nextExerciseIndex >= 0
-        ? { index: nextExerciseIndex, name: active.exercises[nextExerciseIndex]?.name ?? '' }
-        : null}
-      finishing={saving}
-      rest={rest !== null ? (
-        <RestTimerBar
-          rest={rest}
-          onAddTime={handleAddRestTime}
-          onSkip={handleSkipRest}
-          variant={isDesktop ? 'full' : mobileRestVariant}
-          label={setPanelRestLabel(panelSet, currentSetIndex)}
-        />
-      ) : null}
-      onAdjustSet={handleAdjustSet}
-      onUpdateSet={handleUpdateSet}
-      onToggleSet={handleToggleSet}
-      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelectedSet(null))}
-      onGoToExercise={goToExercise}
-      onFinish={handleFinish}
-    />
-  )
+  const sessionPlan = templateId && sessionTemplate?.id === templateId ? sessionTemplate.template : null
+  const planDayAt = sessionPlan ? planDayIndex(sessionPlan, active.planDayId) : -1
   const progressionHint = (exercise: WorkoutExercise) => {
     const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
     const historyKey = `${exercise.exerciseSource}:${exercise.exerciseId}`
@@ -1072,9 +1099,59 @@ export default function WorkoutPage() {
     // The hint can change after the first set; dismissing one must not hide the next.
     return { hint, hintKey: `${historyKey}|${hint?.label ?? ''}` }
   }
+  const targets = sessionPlan?.days[planDayAt]?.exercises
+  const plannedSets = targets?.reduce((sum, item) => sum + item.sets, 0) ?? 0
+  const positions = targets ? planPositions(targets, active.exercises) : []
+  const sessionTargets = positions.map(index => targets?.[index])
+  const panelTarget = sessionTargets[panelIndex]
+  const firstTime = panelExercise && histories[`${panelExercise.exerciseSource}:${panelExercise.exerciseId}`]?.length === 0
+  const { hint, hintKey } = panelExercise ? progressionHint(panelExercise) : { hint: null, hintKey: '' }
+  const visibleHint = hint && !dismissedHints.has(hintKey) ? {
+    suggestion: hint,
+    onApply: () => handleApplySuggestion(panelIndex, hintKey, { weight: hint.weight, reps: hint.reps }),
+    onDismiss: () => handleDismissSuggestion(hintKey),
+  } : null
+  const setPanel = panelExercise && (
+    <WorkoutSetPanel
+      exerciseIndex={panelIndex}
+      exerciseName={panelExercise.name}
+      title={panelTitle}
+      set={panelSet}
+      setIndex={currentSetIndex}
+      units={units}
+      backTo={back && backLabel(back.setIndex, currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(back.exerciseIndex)] ?? '?' : null)}
+      nextExercise={nextExerciseIndex >= 0
+        ? { index: nextExerciseIndex, name: active.exercises[nextExerciseIndex]?.name ?? '' }
+        : null}
+      finishing={saving}
+      hint={!isDesktop && visibleHint && (
+        <OverloadHint
+          hint={visibleHint.suggestion}
+          onApply={visibleHint.onApply}
+          onDismiss={visibleHint.onDismiss}
+          trial={firstTime && panelTarget?.targetReps && !panelTarget.targetWeight && exerciseCatalog.get(panelExercise.exerciseId)?.equipment !== 'dumbbell'
+            ? { reps: panelTarget.targetReps, units } : undefined}
+        />
+      )}
+      rest={rest !== null ? (
+        <RestTimerBar
+          rest={rest}
+          onAddTime={handleAddRestTime}
+          onSkip={handleSkipRest}
+          variant={isDesktop ? 'full' : mobileRestVariant}
+          label={setPanelRestLabel(panelSet, currentSetIndex)}
+        />
+      ) : null}
+      onAdjustSet={handleAdjustSet}
+      onUpdateSet={handleUpdateSet}
+      onToggleSet={handleToggleSet}
+      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelectedSet(null))}
+      onGoToExercise={goToExercise}
+      onFinish={handleFinish}
+    />
+  )
   const ledgerItem = (exercise: WorkoutExercise, index: number) => {
     const clientId = getExerciseClientId(exercise, index)
-    const { hint, hintKey } = progressionHint(exercise)
     return (
       <WorkoutExerciseLedgerItem
         key={clientId}
@@ -1085,7 +1162,8 @@ export default function WorkoutPage() {
         inlinePanel={isDesktop ? setPanel : undefined}
         hintDismissed={dismissedHints.has(hintKey)}
         hintKey={hintKey}
-        suggestion={hint}
+        target={panelTarget}
+        suggestion={isDesktop ? hint : null}
         units={units}
         userId={user?.uid}
         onAddSet={handleAddSet}
@@ -1102,8 +1180,9 @@ export default function WorkoutPage() {
       />
     )
   }
-  const sessionPlan = templateId && sessionTemplate?.id === templateId ? sessionTemplate.template : null
-  const planDayAt = sessionPlan ? planDayIndex(sessionPlan, active.planDayId) : -1
+  const position = currentBlock?.kind === 'group'
+    ? `${currentBlock.indices.length === 2 ? 'Superset' : 'Circuit'} · Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
+    : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
   const sessionHeader = (
     <div className="workout-session-header">
       <button
@@ -1121,23 +1200,9 @@ export default function WorkoutPage() {
         <strong>{activeLabel}</strong>
         <small className="tabular-nums">
           <ElapsedSessionTimer startedAt={active.startedAt} minutes />
-          {totalSets > 0 && <> · <RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}
+          {panelExercise && <> <span className="session-slash">/</span> {panelSet ? position : 'All sets done'}</>}
         </small>
       </span>
-      {planDayAt >= 0 && (
-        <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
-          Plan
-        </button>
-      )}
-      <button
-        type="button"
-        className="workout-mobile-options-trigger"
-        onClick={() => setSessionSheet('options')}
-        aria-label="More workout options"
-        aria-haspopup="dialog"
-      >
-        <Ellipsis size={20} aria-hidden="true" />
-      </button>
       <motion.button
         type="button"
         className="workout-desktop-finish"
@@ -1152,7 +1217,10 @@ export default function WorkoutPage() {
 
   return (
     <div
-      className="workout-focus-shell"
+      className="workout-focus-shell session"
+      data-first={firstTime && panelTarget ? true : undefined}
+      data-rest={rest !== null || undefined}
+      data-compact={compactFixedUi || undefined}
       role="region"
       aria-label={`Active session: ${activeLabel}`}
       data-panel={setPanel && !isDesktop ? true : undefined}
@@ -1276,18 +1344,40 @@ export default function WorkoutPage() {
         </div>
       )}
 
+      {(recoveryPending || (saving && closureIntent?.action === 'finish')) && (
+        <div className="session-saving" role="status">{recoveryPending ? 'Checking saved workout…' : 'Saving workout…'}</div>
+      )}
       <div className="contents" inert={closureLocked || confirming ? true : undefined}>
 
       <div className="workout-session-top">
         {sessionHeader}
-        {active.exercises.length > 0 && (
-          <>
-            <div className="workout-progress" aria-hidden="true">
-              <motion.i style={{ originX: 0 }} initial={false} animate={{ scaleX: totalSets ? completedSets / totalSets : 0 }} transition={{ type: 'spring', ...SPRING.layout }} />
-            </div>
-            <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />
-          </>
+        {!isDesktop && panelExercise && (
+          <div className="session-focus">
+            <h1>{panelExercise.name}</h1>
+            <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
+              <Ellipsis size={21} aria-hidden="true" />
+            </button>
+          </div>
         )}
+        <div className="session-info">
+          {planDayAt >= 0 && (
+            <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
+              Plan
+            </button>
+          )}
+          <span className="session-count">{totalSets > 0 && <><RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}</span>
+          {active.exercises.length > 0 && <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />}
+          <button
+            type="button"
+            className="workout-mobile-options-trigger"
+            onClick={() => setSessionSheet('options')}
+            aria-label="More workout options"
+            aria-haspopup="dialog"
+          >
+            <SlidersHorizontal size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {totalSets > 0 && <SetProgress segments={active.exercises.map(({ sets }) => ({ total: sets.length, done: sets.filter(set => set.done).length }))} />}
       </div>
 
       <div className="workout-session-grid">
@@ -1341,11 +1431,10 @@ export default function WorkoutPage() {
             <div className="workout-exercise-stack">
               {blocks.map((block) => {
                 if (block.kind === 'group' && !block.indices.includes(panelIndex)) {
-                  return <CollapsedGroup key={`group:${block.group}`} session={active} indices={block.indices} onOpen={goToExercise} />
+                  return <CollapsedGroup key={`group:${block.group}`} session={active} indices={block.indices} upNext={block.indices.includes(nextExerciseIndex)} onOpen={goToExercise} />
                 }
                 if (block.kind === 'group') {
                   const key = `group:${block.group}`
-                  const { hint, hintKey } = panelExercise ? progressionHint(panelExercise) : { hint: null, hintKey: '' }
                   return (
                     <div key={key} className="workout-block" ref={key === currentBlockKey ? currentBlockRef : undefined}>
                       <GroupBlock
@@ -1357,11 +1446,8 @@ export default function WorkoutPage() {
                         userId={user?.uid}
                         userExercises={userExerciseMeta}
                         inlinePanel={isDesktop ? setPanel : undefined}
-                        hint={hint && !dismissedHints.has(hintKey) ? {
-                          suggestion: hint,
-                          onApply: () => handleApplySuggestion(panelIndex, hintKey, { weight: hint.weight, reps: hint.reps }),
-                          onDismiss: () => handleDismissSuggestion(hintKey),
-                        } : null}
+                        targets={sessionTargets}
+                        hint={isDesktop ? visibleHint : null}
                         drawnSetId={lastLogged?.draw ? active.exercises.find((exercise, index) => getExerciseClientId(exercise, index) === lastLogged.exerciseId)?.sets[lastLogged.setIndex]?.clientId ?? null : null}
                         onSelect={selectMemberSet}
                         onToggle={handleToggleSet}
@@ -1380,12 +1466,13 @@ export default function WorkoutPage() {
                 return block.index === panelIndex ? (
                   <div key={clientId} className="workout-block" ref={currentBlockRef}>{ledgerItem(exercise, block.index)}</div>
                 ) : (
-                  <CollapsedExercise key={clientId} exercise={exercise} units={units} onOpen={() => goToExercise(block.index)} />
+                  <CollapsedExercise key={clientId} exercise={exercise} units={units} upNext={block.index === nextExerciseIndex && !firstTime} onOpen={() => goToExercise(block.index)} />
                 )
               })}
               <button ref={addExerciseRef} type="button" className="workout-list-add" onClick={() => setShowPicker(true)}>
-                <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+                {isDesktop && <Plus size={15} strokeWidth={2.4} aria-hidden="true" />}
                 Add exercise
+                {!isDesktop && <ChevronRight size={18} aria-hidden="true" />}
               </button>
             </div>
           )}
@@ -1400,10 +1487,13 @@ export default function WorkoutPage() {
           <BottomSheet
             key="plan-sheet"
             title={planDayName(sessionPlan, planDayAt)}
-            description={sessionPlan.days.length > 1 ? `${sessionPlan.name} · Day ${planDayAt + 1} of ${sessionPlan.days.length}` : undefined}
+            description={<>
+              Original plan <span className="session-slash">/</span> {plannedSets} {pluralize(plannedSets, 'set', 'sets')}
+              {sessionPlan.days.length > 1 && <span className="session-plan-day">{sessionPlan.name} · Day {planDayAt + 1} of {sessionPlan.days.length}</span>}
+            </>}
             onClose={() => setSessionSheet(null)}
           >
-            <PlanDay uid={user?.uid} plan={sessionPlan} dayIndex={planDayAt} units={units} />
+            <PlanDay exercises={active.exercises} positions={positions} current={panelIndex} rest={rest} uid={user?.uid} plan={sessionPlan} dayIndex={planDayAt} units={units} />
           </BottomSheet>
         )}
         {sessionSheet && sessionSheet !== 'plan' && (

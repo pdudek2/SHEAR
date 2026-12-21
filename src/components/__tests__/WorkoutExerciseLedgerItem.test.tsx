@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useWorkoutStore } from '../../store/workoutStore'
+import { planPositions } from '../workout/sessionHelpers'
 import WorkoutExerciseLedgerItem from '../workout/WorkoutExerciseLedgerItem'
 
 const mocks = vi.hoisted(() => ({
@@ -22,6 +23,14 @@ const callbacks = {
   onSelectSet: vi.fn(),
   onToggleSet: vi.fn(),
 }
+
+it('matches repeated plan movements in order and leaves an ambiguous cut without a target', () => {
+  const bench = { exerciseId: 'bench', exerciseSource: 'global' } as const
+  const custom = { exerciseId: 'bench', exerciseSource: 'user' } as const
+  const day = [bench, custom, bench]
+  expect(planPositions(day, [bench, bench, custom])).toEqual([0, 2, 1])
+  expect(planPositions(day, [custom, bench])).toEqual([1, -1])
+})
 
 describe('WorkoutExerciseLedgerItem weight units', () => {
   beforeEach(() => {
@@ -67,6 +76,29 @@ describe('WorkoutExerciseLedgerItem weight units', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Edit set 1/ }))
     expect(callbacks.onSelectSet).toHaveBeenCalledWith(0)
+  })
+
+  it('only uses plan targets after confirming an empty history for the current account', async () => {
+    const ledger = (userId: string) => (
+      <WorkoutExerciseLedgerItem
+        exerciseClientId="exercise-1"
+        exerciseIndex={0}
+        fallbackExercise={null}
+        panelSetIndex={0}
+        hintDismissed
+        hintKey="global:bench-press"
+        suggestion={null}
+        units="lbs"
+        userId={userId}
+        target={{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: 1, targetWeight: 60, targetReps: 6 }}
+        {...callbacks}
+      />
+    )
+    const { rerender } = render(ledger('first'))
+    expect(await screen.findByRole('button', { name: /^Edit set 1: target 132.3 × 6/ })).toBeInTheDocument()
+    mocks.getExerciseSessions.mockRejectedValueOnce(new Error('offline'))
+    await act(async () => rerender(ledger('second')))
+    expect(screen.getByRole('button', { name: /^Edit set 1: last —/ })).toBeInTheDocument()
   })
 
   it('aligns previous results with their set rows and leaves missing history neutral', async () => {

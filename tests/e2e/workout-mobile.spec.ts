@@ -224,7 +224,7 @@ test.describe('Active workout shell reduction', () => {
     const exerciseCard = page.locator('.workout-exercise-card').first()
     const exerciseIndicatorLayout = await exerciseCard.evaluate((card) => {
       const cardBox = card.getBoundingClientRect()
-      const headerBox = card.querySelector<HTMLElement>('.workout-exercise-head')?.getBoundingClientRect()
+      const headerBox = document.querySelector<HTMLElement>('.session-focus')?.getBoundingClientRect()
       return {
         sideIndicator: window.getComputedStyle(card, '::before').content,
         headerInset: headerBox ? headerBox.left - cardBox.left : undefined,
@@ -237,7 +237,7 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.getByTestId('elapsed-session-timer')).toHaveCount(1)
     await expect(page.locator('.workout-session-top')).toHaveCSS(
       'background-color',
-      'rgb(13, 11, 10)',
+      'rgb(20, 17, 16)',
     )
     const readyLayout = await page.evaluate(() => {
       const sessionGrid = document.querySelector<HTMLElement>('.workout-session-grid')
@@ -674,7 +674,7 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.locator('.workout-set-row').nth(1)).toHaveAttribute('data-current', 'true')
     await expect(inlinePanel).toBeVisible()
     await expect(page.getByRole('button', { name: 'Log set 2 for Squat' })).toBeFocused()
-    await expect(page.locator('.workout-session-header')).toContainText('1 of 3 sets')
+    await expect(page.locator('.session-count')).toContainText('1 of 3 sets')
 
     const restTimerBar = page.locator('.rest-timer-bar')
     await expect(restTimerBar).toHaveCount(1)
