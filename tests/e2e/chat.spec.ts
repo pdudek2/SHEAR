@@ -50,7 +50,9 @@ test.describe('Chat UI', () => {
     await installMockAiRuntime(page, [{ frames: [{ delayMs: 0, frame: { type: 'chunk', text: 'Tak, progresujesz.' } }, { delayMs: 0, frame: { type: 'done' } }] }], { sharedKey: true })
     await page.goto('/chat')
     await expectAppReady(page, '/chat')
+    await page.getByRole('button', { name: 'Data shared with AI' }).click()
     await expect(page.getByText(/sends your question, profile, check-ins, workouts and records to OpenRouter/)).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(page.getByText('20 of 20 left today')).toBeVisible()
     await sendQuestion(page)
     await expect(page.getByText('Tak, progresujesz.')).toBeVisible()
@@ -70,7 +72,7 @@ test.describe('Chat UI', () => {
     await page.goto('/chat')
     await expectAppReady(page, '/chat')
     await expect(page.getByText('3 of 20 left today')).toBeVisible()
-    await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: /^Plan/ }).click()
+    await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: /^New plan/ }).click()
     await expect(page.getByRole('button', { name: 'Generate plan' })).toBeDisabled()
     await page.getByRole('button', { name: /^Chat/ }).click()
 
@@ -248,7 +250,7 @@ test.describe('Chat UI', () => {
     await expect(page.getByRole('button', { name: 'Reset' })).toHaveCount(0)
 
     const modeSwitch = page.locator('.coach-mode-switch')
-    const planBtn = modeSwitch.getByRole('button', { name: /^Plan/i })
+    const planBtn = modeSwitch.getByRole('button', { name: /^New plan/i })
     await expect(planBtn).toBeVisible({ timeout: 5_000 })
     await planBtn.click()
 
@@ -367,7 +369,7 @@ test.describe('Chat UI', () => {
     await page.goto('/chat')
     await expectAppReady(page, '/chat')
     await page.getByRole('group', { name: 'AI Coach mode' })
-      .getByRole('button', { name: /^Plan/ }).click()
+      .getByRole('button', { name: /^New plan/ }).click()
     await page.getByRole('textbox', { name: 'Plan goal' }).fill('Budowa siły')
     await page.getByRole('button', { name: 'Generate plan' }).click()
 
@@ -436,7 +438,7 @@ test.describe('Chat UI', () => {
     await expect(page.getByText('Częściowa response', { exact: true })).toBeVisible()
 
     const modeSwitch = page.getByRole('group', { name: 'AI Coach mode' })
-    await modeSwitch.getByRole('button', { name: /^Plan/i }).click()
+    await modeSwitch.getByRole('button', { name: /^New plan/i }).click()
     await expectAbortCount(page, 1)
     await expect(page.getByRole('heading', { name: 'Workout brief' })).toBeVisible()
 

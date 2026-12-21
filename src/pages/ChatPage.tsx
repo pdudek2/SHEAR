@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type * as React from 'react'
-import { ArrowUp, ChevronRight, Ellipsis, KeyRound, LoaderCircle, RotateCcw } from 'lucide-react'
+import { ArrowUpRight, Info, ChevronDown, Check, Square, ArrowUp, ChevronRight, Ellipsis, KeyRound, LoaderCircle, RotateCcw } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
-import { useNavigate } from 'react-router-dom'
-import { toast } from 'sonner'
+import CoachPreview from '../components/CoachPreview'
 import AiKeyPanel from '../components/AiKeyPanel'
 import BottomSheet from '../components/BottomSheet'
 import ChatMarkdown from '../components/ChatMarkdown'
 import { Button } from '../components/ui'
 import { getOpenRouterApiKey, hasOpenRouterApiKey } from '../lib/aiKeyStorage'
-import { createTemplate } from '../lib/templateService'
-import { saveTemplateDraft } from '../lib/templateDraftStorage'
+import { prompts, levels, equipmentOptions, privacyCopy, planPrivacy } from '../shared/coachPreview'
 import {
   AiApiError,
   fetchCoachQuota,
@@ -24,14 +22,8 @@ import {
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { getRecentWorkouts, type WorkoutSummary } from '../lib/workoutService'
-import { lastWorkoutRead } from '../shared/lastWorkoutRead'
+import { coachRead } from '../shared/lastWorkoutRead'
 import { COACH_PLAN_COST, nextUtcMidnight, resetTimeLabel, type CoachQuotaUsage } from '../shared/coachQuota'
-
-const STARTER_PROMPTS = [
-  'Analyze my last week of training.',
-  'What should I focus on in my next upper body workout?',
-  'Does my readiness suggest a harder or lighter session today?',
-]
 
 const UNAVAILABLE_MESSAGE = 'Coach is not available right now. You can still use your own OpenRouter key.'
 
@@ -101,21 +93,6 @@ Check back after a week and let me know how it goes.`,
   },
 ]
 
-const EXPERIENCE_OPTIONS = [
-  { value: 'beginner', label: 'Beginner' },
-  { value: 'intermediate', label: 'Intermediate' },
-  { value: 'advanced', label: 'Advanced' },
-]
-
-const EQUIPMENT_OPTIONS = [
-  { value: 'barbell', label: 'Barbell' },
-  { value: 'dumbbell', label: 'Dumbbells' },
-  { value: 'cable', label: 'Cable' },
-  { value: 'machine', label: 'Machines' },
-  { value: 'bodyweight', label: 'Bodyweight' },
-  { value: 'kettlebell', label: 'Kettlebell' },
-]
-
 const CONTEXT_SOURCE_LABELS: Record<AiContextSource, string> = {
   profile: 'profile',
   readiness: 'readiness',
@@ -180,29 +157,35 @@ function ContextAvailabilityNotice({
 }
 
 export default function ChatPage() {
+  const { user } = useAuthStore()
+  return <Workspace key={user?.uid} />
+}
+
+function Workspace() {
   const { user, loading } = useAuthStore()
   const units = useProfileStore((state) => state.profile?.units) ?? 'kg'
-  const [lastWorkout, setLastWorkout] = useState<WorkoutSummary | null>(null)
+  const [recent, setRecent] = useState<WorkoutSummary[]>([])
+  const [chosen, choose] = useState(0)
+  const [sheet, show] = useState<'privacy' | 'workouts' | 'experience' | 'equipment' | 'cost' | null>(null)
   const coachUid = user?.uid
 
   useEffect(() => {
     if (!coachUid) return
     let live = true
-    getRecentWorkouts(coachUid, 1)
-      .then(([workout]) => { if (live) setLastWorkout(workout ?? null) })
+    getRecentWorkouts(coachUid, 12)
+      .then(workouts => { if (live) setRecent(workouts) })
       .catch(() => {})
     return () => { live = false }
   }, [coachUid])
 
-  const read = lastWorkout ? lastWorkoutRead(lastWorkout, units) : null
+  const read = coachRead(recent, chosen, units)
   const keyOwnerUid = !loading && !user?.isAnonymous ? user?.uid ?? null : null
-  const navigate = useNavigate()
   const isDemoUser = user?.email === DEMO_EMAIL
   const [activeTab, setActiveTab] = useState<AiWorkspaceTab>('chat')
   // Leaving Coach or the plan tab stops generation, so nobody pays for an answer nobody reads.
   const planAbort = useRef<AbortController | null>(null)
   useEffect(() => () => planAbort.current?.abort(), [])
-  useEffect(() => { if (activeTab !== 'plan') planAbort.current?.abort() }, [activeTab])
+
   const [keyConfiguration, setKeyConfiguration] = useState(() => ({
     uid: keyOwnerUid,
     configured: hasOpenRouterApiKey(),
@@ -284,8 +267,6 @@ export default function ChatPage() {
   const [planNotes, setPlanNotes] = useState('')
   const [planEquipment, setPlanEquipment] = useState<string[]>(['barbell', 'dumbbell', 'bodyweight'])
   const [planPreview, setPlanPreview] = useState<GeneratedTrainingPlan | null>(null)
-  // Saving the same preview again reuses its operation, so a lost response cannot create the plan twice.
-  const planSaveOperation = useRef<{ plan: GeneratedTrainingPlan; operationId: string } | null>(null)
   const [planUnavailableSources, setPlanUnavailableSources] = useState<AiContextSource[]>([])
   const [planError, setPlanError] = useState<PlanErrorState | null>(null)
   const planGoalRef = useRef<HTMLInputElement>(null)
@@ -294,15 +275,27 @@ export default function ChatPage() {
   const keyPanelId = useId()
   const [generatingPlan, setGeneratingPlan] = useState(false)
   const [savingPlan, setSavingPlan] = useState(false)
-  const [selectedPreviewDay, setSelectedPreviewDay] = useState(0)
   const chatContainerRef = useRef<HTMLDivElement | null>(null)
   const shouldStickToBottomRef = useRef(true)
 
-  const previewDay = planPreview?.days[selectedPreviewDay] ?? null
-  const totalPlanExercises = planPreview?.days.reduce((sum, day) => sum + day.exercises.length, 0) ?? 0
   const sending = generationState.status === 'streaming'
   const hasConversation = messages.length > 0 || streamText.length > 0
-  const experienceLabel = EXPERIENCE_OPTIONS.find((option) => option.value === planExperience)?.label ?? planExperience
+  const experienceLabel = levels.find(([key]) => key === planExperience)?.[1]
+  function stopPlan() {
+    if (!planAbort.current) return
+    planAbort.current.abort()
+    setPlanError({ message: 'Generation stopped.', field: null })
+  }
+
+  useEffect(() => {
+    function hide() {
+      if (!document.hidden) return
+      if (activeGenerationRef.current) cancelActiveGeneration('mode-change')
+      stopPlan()
+    }
+    document.addEventListener('visibilitychange', hide)
+    return () => document.removeEventListener('visibilitychange', hide)
+  }, [])
 
   function cancelActiveGeneration(reason: ChatCancelReason, updateUi = true) {
     const active = activeGenerationRef.current
@@ -487,7 +480,10 @@ export default function ChatPage() {
     if (activeTab === 'chat' && nextTab !== 'chat' && generationState.status === 'streaming') {
       cancelActiveGeneration('mode-change')
     }
+    if (savingPlan || activeTab === nextTab) return
+    if (activeTab === 'plan') stopPlan()
     setActiveTab(nextTab)
+    document.documentElement.scrollTop = 0
   }
 
   function handleReset() {
@@ -517,6 +513,7 @@ export default function ChatPage() {
   }
 
   async function handleGeneratePlan() {
+    if (planAbort.current || sending || planPreview) return
     const ownKey = getOpenRouterApiKey()
     if (configured && !ownKey) setConfigured(false)
     const apiKey = configured && ownKey ? ownKey : ''
@@ -535,7 +532,6 @@ export default function ChatPage() {
     setPlanPreview(null)
     setPlanUnavailableSources([])
     setGeneratingPlan(true)
-    planAbort.current?.abort()
     const controller = new AbortController()
     planAbort.current = controller
 
@@ -553,11 +549,11 @@ export default function ChatPage() {
         },
       })
 
+      if (controller.signal.aborted) { afterSharedFailure(null); return }
       if (usage) noteUsage(usage)
-      setSelectedPreviewDay(0)
+      document.documentElement.scrollTop = 0
       setPlanPreview(plan)
       setPlanUnavailableSources(context.unavailableSources)
-      toast.success('Plan generated. You can save it to your plans.')
     } catch (nextError) {
       afterSharedFailure(nextError)
       if (controller.signal.aborted) return
@@ -572,44 +568,6 @@ export default function ChatPage() {
         setGeneratingPlan(false)
       }
     }
-  }
-
-  async function handleSaveGeneratedPlan() {
-    if (!user || !planPreview) return
-
-    setSavingPlan(true)
-    if (planSaveOperation.current?.plan !== planPreview) {
-      planSaveOperation.current = { plan: planPreview, operationId: crypto.randomUUID() }
-    }
-
-    try {
-      await createTemplate(user.uid, {
-        name: planPreview.name,
-        days: planPreview.days,
-      }, planSaveOperation.current.operationId)
-      toast.success('Plan saved to your plans.')
-      setPlanPreview(null)
-      setPlanUnavailableSources([])
-      setPlanGoal('')
-      setPlanFocus('')
-      setPlanNotes('')
-      setPlanError(null)
-    } catch {
-      setPlanError({ message: 'Could not save the generated plan.', field: null })
-    } finally {
-      setSavingPlan(false)
-    }
-  }
-
-  function handleEditGeneratedPlan() {
-    if (!planPreview) return
-
-    saveTemplateDraft({
-      name: planPreview.name,
-      days: planPreview.days,
-    })
-
-    navigate('/templates/new?draft=ai')
   }
 
   const handleGateConfiguredChange = useCallback((nextConfigured: boolean) => {
@@ -634,7 +592,6 @@ export default function ChatPage() {
   return (
     <>
       <section className="coach-header">
-        <h1>Coach</h1>
         <div className="coach-header-actions">
         <section className="coach-mode-switch" role="group" aria-label="AI Coach mode">
             {[
@@ -645,7 +602,7 @@ export default function ChatPage() {
               },
               {
                 key: 'plan' as const,
-                title: 'Plan',
+                title: 'New plan',
                 desc: 'Build a plan and save it in the app.',
               },
             ].map((tab) => {
@@ -655,6 +612,7 @@ export default function ChatPage() {
                 <button
                   key={tab.key}
                   type="button"
+                  disabled={savingPlan}
                   aria-pressed={active}
                   onClick={() => handleModeChange(tab.key)}
                   className="coach-mode-button"
@@ -702,11 +660,22 @@ export default function ChatPage() {
         )}
       </AnimatePresence>
 
+      {sheet && <BottomSheet title={{ privacy: 'Data shared with AI', workouts: 'Recent workouts', experience: 'Experience', equipment: 'Equipment', cost: 'New plan' }[sheet]} onClose={() => show(null)}>
+        {sheet === 'privacy' && <><p>{privacyCopy}</p><a className="bottom-sheet-row" href="/privacy">Privacy policy <ArrowUpRight size={16}/></a></>}
+        {sheet === 'cost' && <><p>{planPrivacy}</p><a className="bottom-sheet-row" href="/privacy">Privacy policy <ArrowUpRight size={16}/></a></>}
+        {sheet === 'workouts' && recent.map((workout, i) => {
+          const item = coachRead(recent, i, units)!
+          return <button key={workout.id} className="bottom-sheet-row" aria-pressed={i===chosen} onClick={() => { choose(i); show(null) }}>{item.title} · {item.date} · {new Date(workout.startedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}{chosen === i && <Check size={18}/>}</button>
+        })}
+        {sheet === 'experience' && levels.map(([value,label]) => <button key={value} className="bottom-sheet-row" aria-pressed={planExperience === value} onClick={() => { setPlanExperience(value); show(null) }}>{label}{planExperience === value && <Check size={18}/>}</button>)}
+        {sheet === 'equipment' && <>{equipmentOptions.map(([value,label]) => <button key={value} className="bottom-sheet-row" aria-pressed={planEquipment.includes(value)} onClick={() => toggleEquipment(value)}>{label}{planEquipment.includes(value) && <Check size={18}/>}</button>)}<button className="cp-primary" onClick={() => show(null)}>Done</button></>}
+      </BottomSheet>}
       <div className="ai-workspace coach-workspace">
+        {!planPreview || activeTab === 'chat' ? <header className="cp-art" data-brief={activeTab === 'plan'}><h1>{activeTab === 'chat' ? 'Coach' : 'Workout brief'}</h1></header> : null}
 
         <div
           className="coach-workspace-grid"
-          data-has-rail={configured || Boolean(planPreview)}
+          data-has-rail={configured}
         >
           <div className="coach-main-flow">
             {!configured && !showConfigPanel && sharedOff && (
@@ -747,11 +716,11 @@ export default function ChatPage() {
               </>
             )}
 
-            {read && activeTab === 'chat' && !hasConversation && (
+            {read && activeTab === 'chat' && !hasConversation && ready && (
               <section className="coach-read">
-                <h2>{read.title}</h2>
-                <p>{read.eyebrow}</p>
-                <p>{read.body}</p>
+                <button onClick={() => show('workouts')}><b>{read.title}</b> · {read.date} <ChevronDown size={16}/></button>
+                <p>{read.changes.length ? <>You lifted {read.changes.map((item, i) => <span key={i}>{i ? ' and ' : ''}<b>{item.change}</b> on {item.name}</span>)}.</> : <><b>{read.summary.title}</b><br/>{read.summary.body}</>}</p>
+                <button disabled={!!limit} onClick={() => void handleSend(read.question)}>{read.changes.length ? 'Ask about these changes' : 'Ask about this workout'} <ArrowUpRight size={16}/></button>
               </section>
             )}
 
@@ -766,27 +735,10 @@ export default function ChatPage() {
                   >
                     {messages.length === 0 && !streamText ? (
                       <div className="coach-empty-thread">
-                        {!read && (
-                          <div>
-                            <p>{ready ? 'Ask a question or choose a shortcut.' : 'No conversation history'}</p>
-                            <span>
-                              {ready
-                                ? 'Ask about your week, next workout, readiness or an exercise plateau.'
-                                : 'Your analysis and follow-up questions will appear here.'}
-                            </span>
-                          </div>
-                        )}
-
-                        {!configured && !sharedOff && (
-                          <p className="coach-data-note">
-                            Coach sends your question, profile, check-ins, workouts and records to OpenRouter and the AI model provider. <a href="/privacy">Privacy policy</a>
-                          </p>
-                        )}
-
+                        {!read && <p>{ready ? 'Ask a question or choose a shortcut.' : 'No conversation history'}</p>}
                         {ready && (
                           <div className="coach-empty-prompts">
-                            <h2>Try asking</h2>
-                            {STARTER_PROMPTS.map((prompt) => (
+                            {prompts.map((prompt) => (
                               <button
                                 key={prompt}
                                 type="button"
@@ -796,7 +748,7 @@ export default function ChatPage() {
                                 aria-label={prompt}
                               >
                                 {prompt}
-                                <ChevronRight size={16} aria-hidden="true" />
+                                <ArrowUpRight size={16} aria-hidden="true" />
                               </button>
                             ))}
                           </div>
@@ -893,9 +845,13 @@ export default function ChatPage() {
 
                   {ready && (
                     <form onSubmit={handleSubmit} className="coach-composer">
+                      <div className="cp-meta">
+                        <button type="button" onClick={() => show('privacy')}><Info size={16}/>Data shared with AI</button>
+                        <span aria-live="polite">{configured ? 'Responses are billed to your OpenRouter API key.' : limit ? coachLimitMessage(limit) : remaining !== null ? `${remaining} of ${quota?.limit} left today` : ''}</span>
+                      </div>
                       <div className="coach-composer-field">
                         <textarea
-                          aria-label="Message AI Coach"
+                          aria-label="Message AI Coach" maxLength={4000}
                           value={input}
                           onChange={(event) => {
                             setInput(event.target.value)
@@ -909,282 +865,45 @@ export default function ChatPage() {
                           rows={1}
                           className="coach-composer-input"
                         />
-                        <button
-                          type="submit"
-                          aria-label="Send"
-                          disabled={!input.trim() || sending || limit !== null}
-                          onPointerDown={(event) => event.preventDefault()}
-                          className="coach-send"
-                        >
-                          {sending ? <LoaderCircle size={18} className="animate-spin" aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}
-                        </button>
+                        {sending ? <button type="button" className="coach-send" aria-label="Stop response" onClick={() => cancelActiveGeneration('mode-change')}><Square size={16}/></button>
+                          : <button type="submit" aria-label="Send" disabled={!input.trim() || limit !== null} onPointerDown={event => event.preventDefault()} className="coach-send"><ArrowUp size={20}/></button>}
                       </div>
-                      <p className={configured ? 'coach-composer-note' : 'coach-composer-note coach-allowance'} aria-live="polite">
-                        {configured
-                          ? 'Responses are billed to your OpenRouter API key.'
-                          : limit
-                            ? coachLimitMessage(limit)
-                            : remaining !== null ? `${remaining} of ${quota?.limit} left today` : ''}
-                      </p>
                     </form>
                   )}
                 </section>
               </>
             ) : (
-              <>
-                <section className="coach-plan-panel">
-                  <div className="coach-panel-head">
-                    <h2>Workout brief</h2>
+              !planPreview && <section className="cp-brief">
+                <fieldset disabled={generatingPlan}>
+                  <label htmlFor={planGoalId}>Goal <span>Required</span></label>
+                  <input aria-label="Plan goal" id={planGoalId} ref={planGoalRef} value={planGoal} maxLength={400}
+                    aria-invalid={planError?.field === 'goal' || undefined} aria-describedby={planError?.field === 'goal' ? planErrorId : undefined}
+                    placeholder="e.g. Build full-body strength" onChange={event => { setPlanGoal(event.target.value); if (planError?.field === 'goal') setPlanError(null) }} />
+                  {planError?.field === 'goal' && <p role="alert" id={planErrorId}>{planError.message}</p>}
+                  <p>Days per week</p>
+                  <div className="cp-intervals" role="group" aria-label="Training days per week">{[2,3,4,5,6].map(n => <button key={n} aria-pressed={planDays === n} onClick={() => setPlanDays(n)}>{n}</button>)}</div>
+                  <button className="cp-select" onClick={() => show('experience')}>Experience <span>{experienceLabel}</span><ChevronDown size={16}/></button>
+                  <button className="cp-select" onClick={() => show('equipment')}>Equipment <span>{equipmentOptions.filter(([v]) => planEquipment.includes(v)).map(([,label]) => label).join(', ') || 'None'}</span><ChevronDown size={16}/></button>
+                  <p className="cp-optional">Optional</p>
+                  <div className="cp-details">
+                    <label>Focus<input value={planFocus} maxLength={160} onChange={e => setPlanFocus(e.target.value)} placeholder="Muscles or exercises"/></label>
+                    <label>Notes<textarea value={planNotes} rows={1} maxLength={400} onChange={e => setPlanNotes(e.target.value)} placeholder="Time, preferences, limits"/></label>
                   </div>
-
-                  <div className="coach-plan-form">
-                    <div className="coach-field md:col-span-2">
-                      <label htmlFor={planGoalId} className="stat-meta">Plan goal</label>
-                      <input
-                        id={planGoalId}
-                        ref={planGoalRef}
-                        type="text"
-                        value={planGoal}
-                        onChange={(event) => {
-                          setPlanGoal(event.target.value)
-                          if (planError?.field === 'goal') setPlanError(null)
-                        }}
-                        aria-invalid={planError?.field === 'goal' ? true : undefined}
-                        aria-describedby={planError?.field === 'goal' ? planErrorId : undefined}
-                        placeholder="E.g. upper/lower strength plan"
-                      />
-                      {planError?.field === 'goal' && (
-                        <p id={planErrorId} role="alert" className="text-xs" style={{ color: 'var(--danger)' }}>
-                          {planError.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="coach-field">
-                      <span className="stat-meta">Days per week</span>
-                      <div className="coach-chip-row" role="group" aria-label="Training days per week">
-                        {[2, 3, 4, 5, 6].map((days) => (
-                          <button
-                            key={days}
-                            type="button"
-                            aria-pressed={planDays === days}
-                            onClick={() => setPlanDays(days)}
-                            className="coach-chip mobile-touch-target"
-                          >
-                            {days} days
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="coach-field">
-                      <span className="stat-meta">Level</span>
-                      <div className="coach-choice-stack" role="group" aria-label="Experience level">
-                        {EXPERIENCE_OPTIONS.map((option) => (
-                          <button
-                            key={option.value}
-                            type="button"
-                            aria-pressed={planExperience === option.value}
-                            onClick={() => setPlanExperience(option.value)}
-                            className="coach-choice-option mobile-touch-target"
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="coach-field md:col-span-2">
-                      <span className="stat-meta">Available equipment</span>
-                      <div className="coach-chip-row" role="group" aria-label="Available equipment">
-                        {EQUIPMENT_OPTIONS.map((option) => {
-                          const active = planEquipment.includes(option.value)
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              aria-pressed={active}
-                              onClick={() => toggleEquipment(option.value)}
-                              className="coach-chip mobile-touch-target"
-                            >
-                              {option.label}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-
-                    <label className="coach-field md:col-span-2">
-                      <span className="stat-meta">Focus</span>
-                      <input
-                        type="text"
-                        value={planFocus}
-                        onChange={(event) => setPlanFocus(event.target.value)}
-                        placeholder="E.g. bench press and back"
-                      />
-                    </label>
-
-                    <label className="coach-field md:col-span-2">
-                      <span className="stat-meta">Additional notes</span>
-                      <textarea
-                        value={planNotes}
-                        onChange={(event) => setPlanNotes(event.target.value)}
-                        rows={4}
-                        placeholder="E.g. 60 min, no deadlifts"
-                      />
-                    </label>
+                </fieldset>
+                <div className="cp-dock cp-generate">
+                  {planError && !planError.field && <SectionError id={planErrorId} message={planError.message}/>}
+                  <div className="cp-meta">
+                    <button onClick={() => show('cost')}>{configured ? 'Your OpenRouter key' : `Uses ${COACH_PLAN_COST} messages`} <Info size={15}/></button>
+                    {!configured && <span>{limit ? coachLimitMessage(limit) : planBlocked ? `A plan uses ${COACH_PLAN_COST} of today's ${quota?.limit} Coach messages; ${remaining} left.` : remaining !== null ? `${remaining} available today` : ''}</span>}
                   </div>
-
-                  {planError && planError.field === null && (
-                    <div className="mt-4">
-                      <SectionError id={planErrorId} message={planError.message} />
-                    </div>
-                  )}
-
-                  <div className="coach-plan-actions">
-                    <p>
-                      {planBlocked && !limit
-                        ? `A plan uses ${COACH_PLAN_COST} of today's ${quota?.limit ?? ''} Coach messages; ${remaining} left.`
-                        : 'Coach adds your profile, history and exercise library to the brief.'}
-                    </p>
-
-                    <Button
-                      type="button"
-                      onClick={() => void handleGeneratePlan()}
-                      disabled={!ready || generatingPlan || planBlocked}
-                      className="inline-flex items-center gap-2"
-                    >
-                      {generatingPlan && <LoaderCircle size={15} className="animate-spin" />}
-                      {generatingPlan ? 'Generating plan...' : 'Generate plan'}
-                    </Button>
-                  </div>
-                </section>
-
-                {planPreview && (
-                  <section className="coach-plan-preview">
-                    <div className="coach-plan-preview-head">
-                      <div>
-                        <p>Plan preview</p>
-                        <h2>{planPreview.name}</h2>
-                        <p className="mt-2 max-w-2xl text-sm leading-6" style={{ color: 'var(--muted)' }}>
-                          {planPreview.summary}
-                        </p>
-                      </div>
-
-                      <div className="coach-preview-stats">
-                        {[
-                          { label: 'Days', value: String(planPreview.days.length) },
-                          { label: 'Exercises', value: String(totalPlanExercises) },
-                          { label: 'Level', value: experienceLabel },
-                        ].map((metric) => (
-                          <div
-                            key={metric.label}
-                            className="coach-preview-stat"
-                          >
-                            <p className="stat-meta">{metric.label}</p>
-                            <p className="mt-2 text-xl font-semibold text-white">{metric.value}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <ContextAvailabilityNotice
-                      subject="Plan"
-                      unavailableSources={planUnavailableSources}
-                    />
-
-                    {planPreview.days.length > 1 && <div className="coach-chip-row mt-5" role="group" aria-label="Plan preview day">
-                      {planPreview.days.map((day, index) => (
-                        <button
-                          key={`${day.name}-${index}`}
-                          type="button"
-                          aria-pressed={selectedPreviewDay === index}
-                          onClick={() => setSelectedPreviewDay(index)}
-                          className="coach-chip mobile-touch-target"
-                        >
-                          {day.name}
-                        </button>
-                      ))}
-                    </div>}
-
-                    {previewDay && (
-                      <div className="coach-preview-day">
-                        <div className="flex items-center justify-between gap-3 border-b px-4 py-4" style={{ borderColor: 'var(--border)' }}>
-                          <div>
-                            {planPreview.days.length > 1 && <p className="text-sm font-semibold text-white">{previewDay.name}</p>}
-                            <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
-                              Exercises in this session: {previewDay.exercises.length}
-                            </p>
-                          </div>
-                          {planPreview.days.length > 1 && <div className="coach-preview-sequence">
-                            Day {selectedPreviewDay + 1}
-                          </div>}
-                        </div>
-
-                        <div className="px-4 py-3">
-                          <div className="coach-preview-columns grid grid-cols-[minmax(0,1.4fr)_6rem_7rem] gap-3 px-1 pb-2">
-                            <p className="stat-meta">Exercise</p>
-                            <p className="stat-meta text-right">Sets × reps</p>
-                            <p className="stat-meta text-right">Start</p>
-                          </div>
-
-                          <div>
-                            {previewDay.exercises.map((exercise, exerciseIndex) => (
-                              <div
-                                key={`${exerciseIndex}:${exercise.exerciseSource}:${exercise.exerciseId}`}
-                                className="coach-preview-exercise grid grid-cols-[minmax(0,1.4fr)_6rem_7rem] gap-3 px-1 py-3 text-sm"
-                              >
-                                <div className="min-w-0">
-                                  <p className="min-w-0 break-words font-semibold text-white">{exercise.name}</p>
-                                  <p className="mt-1 text-xs" style={{ color: 'var(--muted)' }}>
-                                    {exercise.exerciseSource === 'user' ? 'My exercise' : 'Shared library'}
-                                  </p>
-                                </div>
-                                <p className="text-right font-semibold text-white">{exercise.sets} x {exercise.targetReps}</p>
-                                <p className="text-right" style={{ color: 'var(--muted)' }}>
-                                  {exercise.targetWeight > 0 ? `${exercise.targetWeight} kg` : 'Auto'}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="mt-5 flex flex-wrap gap-3">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={handleEditGeneratedPlan}
-                      >
-                        Edit before saving
-                      </Button>
-
-                      <Button
-                        type="button"
-                        onClick={() => void handleSaveGeneratedPlan()}
-                        disabled={!user || savingPlan}
-                        className="inline-flex items-center gap-2"
-                      >
-                        {savingPlan && <LoaderCircle size={15} className="animate-spin" />}
-                        {savingPlan ? 'Saving...' : 'Save plan'}
-                      </Button>
-
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          setPlanPreview(null)
-                          setPlanUnavailableSources([])
-                        }}
-                      >
-                        Close preview
-                      </Button>
-                    </div>
-                  </section>
-                )}
-              </>
+                  {generatingPlan ? <button className="cp-primary" onClick={stopPlan}><LoaderCircle size={16} className="animate-spin"/> Stop generation</button> :
+                    <button className="cp-primary" disabled={!ready || planBlocked} onClick={() => void handleGeneratePlan()}>Generate plan</button>}
+                </div>
+              </section>
             )}
+            {planPreview && user && <div hidden={activeTab !== 'plan'}><CoachPreview initial={planPreview} uid={user.uid} units={units} onBusy={setSavingPlan}
+              close={() => { setPlanPreview(null); setPlanUnavailableSources([]) }}
+              context={<ContextAvailabilityNotice subject="Plan" unavailableSources={planUnavailableSources}/>}/></div>}
           </div>
 
           <div className="ai-side-rail coach-rail">
@@ -1197,25 +916,6 @@ export default function ChatPage() {
               />
             )}
 
-            {activeTab === 'plan' && planPreview && (
-              <section className="coach-context-panel">
-                <div className="coach-context-head">
-                  <p>Plan context</p>
-                </div>
-                <div className="coach-context-list">
-                  {[
-                    { label: 'Goal', value: planGoal.trim() || 'not entered yet' },
-                    { label: 'Schedule', value: `${planPreview?.days.length ?? planDays} days per week` },
-                    { label: 'Equipment', value: `${planEquipment.length} selected` },
-                  ].map((item) => (
-                    <div key={item.label}>
-                      <span>{item.label}</span>
-                      <strong>{item.value}</strong>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
           </div>
         </div>
       </div>

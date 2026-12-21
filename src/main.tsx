@@ -6,6 +6,7 @@ import './index.css'
 import './gallery.css'
 import './session.css'
 import './results.css'
+import './coach.css'
 import AppRouter from './router'
 import { initAuthListener } from './lib/auth'
 

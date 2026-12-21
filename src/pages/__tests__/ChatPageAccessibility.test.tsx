@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   generateTrainingPlan: vi.fn(),
   streamChatReply: vi.fn(),
   navigate: vi.fn(),
+  createTemplate: vi.fn(),
   apiKey: 'sk-ant-test-key-longer-than-twenty-characters',
 }))
 
@@ -44,7 +45,7 @@ vi.mock('../../lib/chatService', () => ({
   generateTrainingPlan: mocks.generateTrainingPlan,
   streamChatReply: mocks.streamChatReply,
 }))
-vi.mock('../../lib/templateService', () => ({ createTemplate: vi.fn() }))
+vi.mock('../../lib/templateService', () => ({ createTemplate: mocks.createTemplate }))
 vi.mock('../../lib/templateDraftStorage', () => ({ saveTemplateDraft: vi.fn() }))
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
@@ -112,7 +113,7 @@ describe('ChatPage accessibility', () => {
     expect(screen.getByRole('button', { name: 'Use your own OpenRouter key' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByText('Ask Coach about your training')).toBeVisible()
 
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
 
     expect(screen.getByRole('heading', { name: 'Workout brief' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Generate plan' })).toBeDisabled()
@@ -156,7 +157,7 @@ describe('ChatPage accessibility', () => {
 
     const modeGroup = screen.getByRole('group', { name: 'AI Coach mode' })
     const chatMode = within(modeGroup).getByRole('button', { name: /Chat/ })
-    const planMode = within(modeGroup).getByRole('button', { name: /^Plan/ })
+    const planMode = within(modeGroup).getByRole('button', { name: /^New plan/ })
     expect(chatMode).toHaveAttribute('aria-pressed', 'true')
     expect(planMode).toHaveAttribute('aria-pressed', 'false')
 
@@ -192,7 +193,7 @@ describe('ChatPage accessibility', () => {
     render(<ChatPage />)
 
     await openModelSelect()
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     const goal = screen.getByRole('textbox', { name: 'Plan goal' })
     fireEvent.change(goal, { target: { value: 'Budowa siły' } })
     const generatePlan = screen.getByRole('button', { name: 'Generate plan' })
@@ -216,20 +217,20 @@ describe('ChatPage accessibility', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('retains the selected conversation workspace when a delayed plan completes', async () => {
+  it('ignores late plan results after switching back to chat', async () => {
     let finish!: (value: unknown) => void
     mocks.generateTrainingPlan.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
     render(<ChatPage />)
     await openModelSelect()
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Plan goal' }), { target: { value: 'Strength' } })
     fireEvent.click(screen.getByRole('button', { name: 'Generate plan' }))
     fireEvent.click(screen.getByRole('button', { name: /^Chat/ }))
     await act(async () => finish({ plan: { name: 'Opóźniony plan', summary: 'Ready', days: [] }, context: { status: 'full', unavailableSources: [] } }))
     expect(screen.getByRole('textbox', { name: 'Message AI Coach' })).toBeVisible()
     expect(screen.queryByRole('heading', { name: 'Opóźniony plan' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
-    expect(screen.getByRole('heading', { name: 'Opóźniony plan' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
+    expect(screen.queryByRole('heading', { name: 'Opóźniony plan' })).not.toBeInTheDocument()
   })
 
   it('exposes the selected generated-plan day without relying on color', async () => {
@@ -247,7 +248,7 @@ describe('ChatPage accessibility', () => {
     render(<ChatPage />)
 
     await openModelSelect()
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Plan goal' }), {
       target: { value: 'Strength' },
     })
@@ -264,6 +265,28 @@ describe('ChatPage accessibility', () => {
     expect(upper).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('keeps the proposal locked and retries the same creation until acknowledged', async () => {
+    const lift = { exerciseId: 'squat', exerciseSource: 'global', name: 'Squat', sets: 3, targetReps: 8, targetWeight: 60 }
+    mocks.generateTrainingPlan.mockResolvedValueOnce({
+      plan: { name: 'Strength', summary: 'Squats', days: [{ name: 'Legs', exercises: [lift] }] },
+      context: { status: 'full', unavailableSources: [] },
+    })
+    mocks.createTemplate.mockRejectedValueOnce(new Error('Lost response')).mockResolvedValueOnce('created')
+    render(<ChatPage />)
+    await openModelSelect()
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Plan goal' }), { target: { value: 'Strength' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Generate plan' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Save plan' }))
+    const retry = await screen.findByRole('button', { name: 'Try again' })
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Edit plan' })).toBeDisabled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/dashboard', { replace: true }))
+    expect(mocks.createTemplate.mock.calls[0][2]).toBeTruthy()
+    expect(mocks.createTemplate.mock.calls[1]).toEqual(mocks.createTemplate.mock.calls[0])
+  })
+
   it('announces limited context on the generated plan without marking the form invalid', async () => {
     mocks.generateTrainingPlan.mockResolvedValueOnce({
       plan: { name: 'Plan testowy', summary: 'Dwa days', days: [] },
@@ -272,7 +295,7 @@ describe('ChatPage accessibility', () => {
     render(<ChatPage />)
 
     await openModelSelect()
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     const goal = screen.getByRole('textbox', { name: 'Plan goal' })
     fireEvent.change(goal, { target: { value: 'Strength' } })
     fireEvent.click(screen.getByRole('button', { name: 'Generate plan' }))
@@ -330,7 +353,7 @@ describe('ChatPage accessibility', () => {
     render(<ChatPage />)
 
     await openModelSelect()
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     mocks.apiKey = ''
     fireEvent.click(screen.getByRole('button', { name: 'Generate plan' }))
 
