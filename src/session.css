@@ -328,6 +328,8 @@
   mask-image: linear-gradient(black 58%, transparent);
 }
 [data-recap="archive"] .workout-exercise-panel + .workout-exercise-panel { border: 0; }
+[data-recap="archive"] .workout-steps { min-height: 94px; }
+[data-recap="archive"] .workout-steps-head { display: none; }
 [data-recap="archive"] .workout-exercise-row { min-height: 73px; }
 [data-recap="archive"] .workout-exercise-row strong { font-size: 19px; }
 [data-recap="archive"] .workout-exercise-row-value { font-size: 16px; }

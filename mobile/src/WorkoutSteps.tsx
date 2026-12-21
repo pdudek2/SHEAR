@@ -7,7 +7,7 @@ import type { SavedWorkout } from './history'
 import { colors } from './theme'
 import { useSessionRead } from './useSessionRead'
 
-export function WorkoutSteps({ uid, workout, units, expanded = true }: { expanded?: boolean; uid: string, workout: SavedWorkout, units: WeightUnits }) {
+export function WorkoutSteps({ uid, workout, units, archiveExpanded }: { archiveExpanded?: boolean; uid: string, workout: SavedWorkout, units: WeightUnits }) {
   const exercise = mainExercise(workout)
   const exerciseId = exercise?.exerciseId
   const source = exercise?.exerciseSource ?? 'global'
@@ -15,18 +15,19 @@ export function WorkoutSteps({ uid, workout, units, expanded = true }: { expande
   const read = useSessionRead(`exercise-steps:${uid}:${source}:${exerciseId}`, loader, Boolean(exerciseId))
 
   if (!exerciseId) return null
-  if (read.state.status === 'loading' && expanded) return <View accessibilityElementsHidden style={styles.steps} />
+  const container = [styles.steps, archiveExpanded && { minHeight: 94 }]
+  if (read.state.status === 'loading' && archiveExpanded !== false) return <View accessibilityElementsHidden style={container} />
   // The steps only add to the result, so a failed read leaves the rest of the screen as it is.
   const steps = read.state.status === 'ready' ? workoutSteps(workout, read.state.data) : null
   if (!steps) return null
 
   const formatWeight = (kg: number) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`
-  if (!expanded) return steps.best ? <Text style={styles.note}>New best +{formatWeight(steps.delta)}</Text> : null
-  return <View style={styles.steps}>
-    <View style={styles.head}>
+  if (archiveExpanded === false) return steps.best ? <Text style={styles.note}>New best +{formatWeight(steps.delta)}</Text> : null
+  return <View style={container}>
+    {archiveExpanded === undefined && <View style={styles.head}>
       <Text numberOfLines={1} style={styles.name}>{steps.exerciseName}</Text>
       <Text style={styles.top}>{formatWeight(steps.top.weight)} × {steps.top.reps}</Text>
-    </View>
+    </View>}
     <View
       accessible
       accessibilityRole="image"

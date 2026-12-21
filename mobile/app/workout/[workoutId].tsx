@@ -163,7 +163,7 @@ export default function SavedWorkoutScreen() {
                   <Text style={resultIsValid ? styles.resultBest : styles.archiveBest}>{summary}</Text>
                   <View style={open ? styles.chevronOpen : undefined}><Icon name="chevron-down" size={16} /></View>
                 </Pressable>
-                {!resultIsValid && volumeCounts && exercise === progressExercise && uid && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} expanded={open} />}
+                {!resultIsValid && volumeCounts && exercise === progressExercise && uid && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} archiveExpanded={open} />}
                 {open && <View accessibilityLabel={`Sets: ${exercise.name}`} style={styles.table}>
                   <View style={styles.tableHeader}>
                     <Text style={[styles.cell, styles.indexCell, styles.headerCell]}>Set</Text>
