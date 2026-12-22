@@ -76,7 +76,7 @@ test.describe('History and list workbenches', () => {
     for (const route of routes) {
       await page.goto(route)
       await expectAppReady(page, route)
-      const workbench = page.locator('.workbench-page')
+      const workbench = page.locator(route === '/history' ? '.archive' : '.pl-page')
       await expect(workbench).toBeVisible()
       const geometry = await workbench.evaluate((element) => {
         const box = element.getBoundingClientRect()
