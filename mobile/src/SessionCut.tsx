@@ -62,7 +62,7 @@ export function TrainTimeSheet({ pick, minimum, full, grouped, canMerge, onApply
   }
   return <View style={styles.body}>
     <TextInput accessibilityLabel={clock ? 'Finish by' : 'Available minutes'} value={value} onChangeText={setValue} selectTextOnFocus
-      keyboardType={clock ? 'default' : 'number-pad'} placeholder={clock ? 'HH:MM' : 'Minutes'} maxLength={clock ? 5 : 3}
+      keyboardType={clock ? 'default' : 'number-pad'} placeholder={clock ? 'HH:MM' : 'Minutes'} placeholderTextColor={colors.muted} maxLength={clock ? 5 : 3}
       onSubmitEditing={apply} {...fieldColors} style={styles.custom} />
     <Text accessibilityLiveRegion="polite" style={styles.line}>{!valid ? clock ? 'Use HH:MM within the next four hours.' : 'Enter 1–240 minutes.'
       : (pickBudget(valid, now) ?? 0) < minimum ? `Minimum ${minimum} min` : 'Only for this workout'}</Text>
