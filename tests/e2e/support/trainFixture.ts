@@ -13,7 +13,7 @@ export async function freshAccount(page: Page, request: APIRequestContext, name:
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
   await page.getByLabel('Name').fill('Train E2E')
-  await page.getByRole('button', { name: 'Save profile' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.waitForURL('/dashboard', { timeout: 20_000 })
   return (await signUp.json()).localId as string
 }

@@ -1,4 +1,4 @@
-import { deleteField, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore'
+import { deleteField, doc, getDoc, runTransaction, updateDoc } from 'firebase/firestore'
 import { db } from './firebase'
 import type { ActivePlan } from '../shared/activePlan'
 
@@ -16,14 +16,14 @@ export interface UserProfile {
 
 export async function getProfile(uid: string): Promise<UserProfile | null> {
   const snap = await getDoc(doc(db, 'users', uid))
-  return snap.exists() ? (snap.data() as UserProfile) : null
+  if (snap.exists()) return snap.data() as UserProfile
+  if (snap.metadata.fromCache) throw new Error('Profile absence not confirmed by server')
+  return null
 }
 
-// Firestore keeps an unconfirmed write queued and resolves only when the server answers, so a save without a
-// working connection would spin for good. Past this the write still lands later; the user is told to retry.
+// A timed-out transaction can still finish. Re-reading inside it makes another submission safe.
 export const PROFILE_SAVE_TIMEOUT_MS = 15_000
 
-// The write is still queued and lands once the connection answers; only the confirmation is missing.
 export class ProfileSaveNotConfirmedError extends Error {
   constructor() {
     super('Profile save not confirmed yet.')
@@ -31,10 +31,10 @@ export class ProfileSaveNotConfirmedError extends Error {
   }
 }
 
-async function bounded(write: Promise<void>): Promise<void> {
+async function bounded<T>(write: Promise<T>): Promise<T> {
   let timeout: ReturnType<typeof setTimeout> | undefined
   try {
-    await Promise.race([write, new Promise<never>((_, reject) => {
+    return await Promise.race([write, new Promise<never>((_, reject) => {
       timeout = setTimeout(() => reject(new ProfileSaveNotConfirmedError()), PROFILE_SAVE_TIMEOUT_MS)
     })])
   } finally {
@@ -42,9 +42,14 @@ async function bounded(write: Promise<void>): Promise<void> {
   }
 }
 
-// Merged, so a profile another device already has keeps its active plan.
-export async function saveProfile(uid: string, profile: UserProfile): Promise<void> {
-  await bounded(setDoc(doc(db, 'users', uid), profile, { merge: true }))
+export function saveProfile(uid: string, profile: UserProfile): Promise<UserProfile> {
+  const ref = doc(db, 'users', uid)
+  return bounded(runTransaction(db, async transaction => {
+    const current = await transaction.get(ref)
+    if (current.exists()) return current.data() as UserProfile
+    transaction.set(ref, profile)
+    return profile
+  }))
 }
 
 // A preference, not session data: queued while offline and not awaited by the screen.

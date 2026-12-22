@@ -90,7 +90,7 @@ test.describe('Starter plan', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await page.getByLabel('Name').fill('Starter E2E')
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
 
     await expect(page.getByRole('button', { name: 'Paste a plan' })).toBeVisible({ timeout: 15_000 })
@@ -121,7 +121,7 @@ test.describe('First plan from Train', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await page.getByLabel('Name').fill(name)
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
   }
 

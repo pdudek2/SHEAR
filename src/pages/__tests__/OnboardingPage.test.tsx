@@ -30,18 +30,28 @@ describe('OnboardingPage hierarchy', () => {
     mocks.toastError.mockReset()
   })
 
-  it('groups profile choices and names the save action explicitly', () => {
+  it('starts with defaults and submits the selected preferences', () => {
     render(
       <MemoryRouter>
         <OnboardingPage />
       </MemoryRouter>,
     )
 
-    const goalGroup = screen.getByRole('group', { name: 'Training goal' })
-    expect(within(goalGroup).getByRole('button', { name: /Muscle growth/ })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('group', { name: 'Units' })).toBeInTheDocument()
-    expect(screen.getByRole('slider', { name: 'Workouts per week' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Save profile' })).toBeInTheDocument()
+    mocks.saveProfile.mockReturnValue(new Promise(() => undefined))
+    const goals = screen.getByRole('button', { name: /Primary goal.*Muscle growth/ })
+    const weekly = within(screen.getByRole('group', { name: 'Workouts per week' }))
+    const units = within(screen.getByRole('group', { name: 'Weight units' }))
+    expect(weekly.getByRole('button', { name: '3' })).toHaveAttribute('aria-pressed', 'true')
+    expect(units.getByRole('button', { name: 'kg' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(goals)
+    fireEvent.click(screen.getByRole('button', { name: 'Strength' }))
+    fireEvent.click(weekly.getByRole('button', { name: '7' }))
+    fireEvent.click(units.getByRole('button', { name: 'lbs' }))
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'A' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(mocks.saveProfile).toHaveBeenCalledWith('user-1', expect.objectContaining({
+      displayName: 'A', weeklyGoal: 7, units: 'lbs', primaryGoal: 'strength',
+    }))
   })
 
   it('validates the name and keeps the form usable after a failed save', async () => {
@@ -52,15 +62,15 @@ describe('OnboardingPage hierarchy', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByText('Enter your name')).toBeInTheDocument()
     expect(mocks.saveProfile).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Patryk ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: ' Patryk ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save your profile')
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save profile' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled())
     expect(mocks.saveProfile).toHaveBeenCalledWith('user-1', expect.objectContaining({ displayName: 'Patryk' }))
     expect(mocks.toastError).toHaveBeenCalledTimes(1)
   })

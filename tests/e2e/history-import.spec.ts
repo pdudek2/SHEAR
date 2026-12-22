@@ -30,7 +30,7 @@ async function signUpFresh(page: Page, request: import('@playwright/test').APIRe
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
   await page.getByLabel('Name').fill('History E2E')
-  await page.getByRole('button', { name: 'Save profile' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.waitForURL('/dashboard', { timeout: 20_000 })
   await expectAppReady(page, '/dashboard')
 }

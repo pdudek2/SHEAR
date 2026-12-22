@@ -17,7 +17,7 @@
   background: var(--bg);
 }
 .settings-bar nav { display: flex; gap: 25px; justify-content: center; }
-.settings-bar button, .settings-profile button {
+.settings-bar button, .settings-profile button, :where(.entry-setup) :is(.settings-numbers, .settings-toggle) button {
   display: flex;
   align-items: center;
   justify-content: center;

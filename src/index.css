@@ -680,8 +680,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 }
 
 /* ── Entry: landing and auth ─────────────────────────────── */
-.landing,
-.auth-shell {
+.landing {
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
@@ -746,12 +745,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   color: var(--text-strong);
 }
 
-.auth-seam {
-  display: block;
-  height: 2.5px;
-  background: var(--seam);
-}
-
 .landing {
   /* Panel bottom padding + one cut row + the line's margin: the example's 30-min line lands on the page seam. */
   --overhang: calc(3.75rem + 2px);
@@ -801,8 +794,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   justify-items: start;
 }
 
-.landing-copy h1,
-.auth-head h1 {
+.landing-copy h1 {
   margin: 0;
   color: var(--text-strong);
   font-weight: 650;
@@ -1216,93 +1208,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   text-underline-offset: 0.25em;
 }
 
-.auth-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  width: min(calc(100% - 2rem), 26rem);
-  margin: 0 auto;
-  padding-top: 2.5rem;
-}
-
-.auth-head h1 {
-  font-size: 2.25rem;
-  line-height: 1.1;
-  letter-spacing: -0.028em;
-}
-
-.auth-head p {
-  margin: 0.375rem 0 0;
-  color: var(--muted);
-  font-size: 0.9375rem;
-}
-
-.auth-head .auth-seam {
-  margin-top: 1.25rem;
-}
-
-.auth-panel {
-  flex: 1;
-  margin: 1.5rem -1rem 0;
-  padding: 1.25rem 1rem calc(2rem + env(safe-area-inset-bottom, 0px));
-  border-radius: 1.375rem 1.375rem 0 0;
-  background: var(--surface-2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-}
-
-.auth-panel .ui-input {
-  min-height: 3rem;
-  background: rgba(0, 0, 0, 0.2);
-}
-
-.auth-submit.ui-button--primary {
-  min-height: 3rem;
-  box-shadow: none;
-}
-
-.auth-alt {
-  display: inline-flex;
-  min-height: 3rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 0.875rem;
-  font-weight: 600;
-  touch-action: manipulation;
-  transition: background-color 160ms ease, color 160ms ease;
-}
-
-.auth-panel .auth-alt {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.auth-alt:hover,
-.auth-panel .auth-alt:hover {
-  background: var(--surface-3);
-  color: var(--text-strong);
-}
-
-.auth-password-reset {
-  display: inline-flex;
-  min-height: 2.75rem;
-  align-items: center;
-  color: var(--muted);
-  touch-action: manipulation;
-}
-
-.auth-password-reset:hover {
-  color: var(--accent-text);
-}
-
-@media (max-width: 639px) {
-  .onboarding-form .profile-choice {
-    min-height: 4.5rem;
-    padding: 0.75rem;
-  }
-}
-
 @media (min-width: 640px) {
   .landing-bar,
   .landing-hero,
@@ -1324,18 +1229,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
     font-size: 3rem;
   }
 
-  .auth-main {
-    flex: none;
-    padding: 4rem 0 3rem;
-  }
-
-  .auth-panel {
-    flex: none;
-    margin-inline: 0;
-    padding: 1.5rem;
-    border-radius: 1.375rem;
-    box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  }
 }
 
 @media (min-width: 1024px) {
@@ -1397,9 +1290,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
     padding-top: calc(var(--overhang) + 4rem);
   }
 
-  .auth-head h1 {
-    font-size: 2.625rem;
-  }
 }
 
 /* ── Top navigation ─────────────────────────────── */
@@ -7172,83 +7062,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   padding: 0.5rem 0 0;
 }
 
-.profile-choice-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.55rem;
-}
-
-.profile-choice,
-.profile-unit-choice {
-  min-width: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
-  color: var(--text);
-  text-align: left;
-  transition: background-color 160ms ease, color 160ms ease;
-}
-
-.profile-choice {
-  min-height: 5rem;
-  padding: 0.9rem;
-}
-
-.profile-goal-grid {
-  display: inline-grid;
-  grid-template-columns: repeat(4, auto);
-  justify-self: start;
-  max-width: 100%;
-  gap: 0.125rem;
-  padding: 0.1875rem;
-  border-radius: 0.75rem;
-  background: var(--surface-muted);
-}
-
-.profile-goal-choice {
-  min-height: 2.75rem;
-  border: 0;
-  border-radius: 0.5625rem;
-  background: transparent;
-  padding: 0.4rem 0.625rem;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.profile-goal-choice[aria-pressed="true"] {
-  background: var(--selected-bg);
-  color: var(--text);
-}
-
-.profile-unit-grid {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  justify-self: start;
-  gap: 0.125rem;
-  padding: 0.1875rem;
-  border-radius: 0.75rem;
-  background: var(--surface-muted);
-}
-
-.profile-unit-choice {
-  min-height: 2.75rem;
-  border-radius: 0.5625rem;
-  background: transparent;
-  padding: 0.4rem 1.125rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  text-align: center;
-}
-
-.profile-choice[aria-pressed="true"],
-.profile-unit-choice[aria-pressed="true"] {
-  background: var(--selected-bg);
-  color: var(--text);
-}
-
 /* Active workout */
 .workout-focus-shell .workout-exercise-stack,
 .workout-focus-shell .workout-exercise-card {
@@ -8485,8 +8298,7 @@ button.train-fill-row:focus-visible {
   font-weight: 600;
 }
 
-.privacy-body a,
-.auth-legal a {
+.privacy-body a {
   color: var(--text-strong);
   text-decoration: underline;
   text-underline-offset: 0.2em;
@@ -8499,13 +8311,6 @@ button.train-fill-row:focus-visible {
 
 .privacy-back {
   margin-top: 2.5rem !important;
-}
-
-.auth-legal {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  text-align: center;
 }
 
 .profile-delete-sheet {

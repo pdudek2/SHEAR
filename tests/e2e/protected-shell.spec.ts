@@ -70,7 +70,7 @@ test.describe('Protected application shell', () => {
 
     await page.goto('/definitely-missing')
     await expect(page).toHaveURL('/login', { timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   })
 
   test('provides one main landmark and moves focus after route navigation', async ({ page }, testInfo) => {

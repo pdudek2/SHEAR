@@ -19,7 +19,7 @@ test.describe('Plan pasted on the landing', () => {
     await page.getByRole('button', { name: 'Create account' }).click()
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await page.getByLabel('Name').fill('Carry E2E')
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
 
     await expect(page.getByRole('button', { name: 'Paste a plan' })).toHaveCount(0)

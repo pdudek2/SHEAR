@@ -20,7 +20,7 @@ async function openPair(page: Page, request: APIRequestContext, hipWeight: strin
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
   await page.getByLabel('Name').fill('Pair E2E')
-  await page.getByRole('button', { name: 'Save profile' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.waitForURL('/dashboard', { timeout: 20_000 })
 
   const app = initializeApp({ projectId: 'demo-ironlog' }, `pair-${uid}`)

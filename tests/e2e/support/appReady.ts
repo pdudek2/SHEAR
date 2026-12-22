@@ -49,7 +49,7 @@ export async function expectAppReady(
 
   switch (route) {
     case '/login':
-      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout })
+      await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible({ timeout })
       await expect(page.getByLabel('Email')).toBeVisible({ timeout })
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout })
       return

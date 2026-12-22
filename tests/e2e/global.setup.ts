@@ -42,14 +42,14 @@ setup('authenticate', async ({ page, request }) => {
   await page.waitForURL('/dashboard', { timeout: 20_000 })
 
   if (emulatorMode) {
-    const onboardingHeading = page.getByRole('heading', { name: 'Set up your profile' })
+    const onboardingHeading = page.getByRole('heading', { name: 'Your profile' })
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await expect(onboardingHeading).toBeVisible({ timeout: 20_000 })
     await page.getByLabel('Name').fill('IronLog E2E')
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
   }
 
-  await page.waitForTimeout(1_000)
+  await expect(page.locator('.train-title')).toHaveText(/\S/)
   await page.context().storageState({ path: authFile })
 })

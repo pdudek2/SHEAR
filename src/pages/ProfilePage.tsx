@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ArrowUpRight, Check, ChevronLeft, Download, LogOut, Pencil, Upload } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, Download, LogOut, Pencil, Upload } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import BottomSheet from '../components/BottomSheet'
@@ -19,14 +19,7 @@ import { getFirstWorkoutAt, getRecentWorkouts, getWorkoutHistory } from '../lib/
 import { historyCsv } from '../shared/historyCsv'
 import { getRecords } from '../lib/progressService'
 import { trainingSinceLabel } from '../shared/workoutDisplay'
-import './profile.css'
-
-const GOALS: { value: PrimaryGoal; label: string }[] = [
-  { value: 'strength', label: 'Strength' },
-  { value: 'hypertrophy', label: 'Muscle growth' },
-  { value: 'endurance', label: 'Endurance' },
-  { value: 'weight_loss', label: 'Fat loss' },
-]
+import { TrainingPreferences } from './TrainingPreferences'
 
 const STATS_WORKOUTS = 50
 
@@ -163,30 +156,8 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
             {stats && <span>{stats.workouts >= STATS_WORKOUTS ? `${STATS_WORKOUTS}+` : stats.workouts} {pluralize(stats.workouts, 'workout', 'workouts')} · {stats.records} {pluralize(stats.records, 'record', 'records')}</span>}
           </p>
         </div>
-        <h2 id="profile-goals">Primary goal</h2>
-        <div className="settings-list" role="group" aria-labelledby="profile-goals">
-          {GOALS.map(({ value, label }) => (
-            <button key={value} type="button" disabled={saving} aria-pressed={primaryGoal === value} onClick={() => setDraft({ ...draft, primaryGoal: value })}>
-              {label}{primaryGoal === value && <Check size={21} />}
-            </button>
-          ))}
-        </div>
-        <div className="settings-frequency">
-          <h2 id="profile-frequency">Workouts per week {weeklyGoal > 7 && <output>{weeklyGoal}</output>}</h2>
-          <div className="settings-numbers" role="group" aria-label="Workouts per week">
-            {[1, 2, 3, 4, 5, 6, 7].map(n => (
-              <button key={n} type="button" disabled={saving} aria-pressed={weeklyGoal === n} onClick={() => setDraft({ ...draft, weeklyGoal: n })}>{n}</button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-units">
-          <h2 id="profile-units">Weight units</h2>
-          <div className="settings-toggle" role="group" aria-labelledby="profile-units">
-            {(['kg', 'lbs'] as const).map(unit => (
-              <button key={unit} type="button" disabled={saving} aria-pressed={units === unit} onClick={() => setDraft({ ...draft, units: unit })}>{unit}</button>
-            ))}
-          </div>
-        </div>
+        <TrainingPreferences primaryGoal={primaryGoal} weeklyGoal={weeklyGoal} units={units}
+          disabled={saving} onChange={patch => setDraft({ ...draft, ...patch })} />
       </section> : <section className="settings-account">
         <div className="settings-identity">
           <p>Signed in as</p>

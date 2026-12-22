@@ -56,7 +56,7 @@ test.describe('Privacy and account deletion', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await page.getByLabel('Name').fill('Delete E2E')
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
     await page.getByRole('button', { name: /Try a starter plan/ }).click()
     await page.getByRole('button', { name: 'Use the starter plan' }).click()
