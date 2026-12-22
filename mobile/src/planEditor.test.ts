@@ -397,4 +397,8 @@ test('replacement clears previous load and check while an import keeps its own d
   const imported = importedPlanDraft(plan,'kg',() => 'id').days[0]!.exercises[0]!
   assert.ok(imported.unmatched)
   assert.equal(resolveExercise(imported,'bench','Bench Press','global').weight,'85')
+  const guessed = importedPlanDraft(importPlanText('Upper\nShoulder Pres 3x8 40 kg')!, 'kg', () => 'id').days[0]!.exercises[0]!
+  assert.ok(!guessed.unmatched)
+  assert.equal(resolveExercise(guessed, 'overhead-press', 'Overhead Press', 'global', true).weight, '40')
+  assert.equal(resolveExercise({ ...row, originalWeightDisplay: undefined }, 'raise','Raise','global',true).weight,'')
 })

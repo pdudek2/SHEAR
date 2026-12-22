@@ -11,6 +11,7 @@ export interface EditorExercise extends Omit<TemplateExercise, 'sets' | 'targetR
   sets: string
   targetReps: string
   weight: string
+  fromText?: boolean
   originalWeightKg?: number
   originalWeightDisplay?: string
   // A pasted line that is not an exercise yet; the draft cannot be saved while one remains.
@@ -70,7 +71,7 @@ function numeric(text: string, maximum: number, whole: boolean, label: string): 
 export function importedPlanDraft(plan: ImportedPlan, units: WeightUnits, newId: () => string): PlanDraft {
   const days = plan.days.map((day) => ({ rowId: newId(), dayId: newPlanDayId(), name: day.name, exercises: day.rows.map((row) => {
     const weight = row.targetWeight ? String(kgToDisplayWeight(row.targetWeight, units)) : ''
-    return { rowId: newId(), exerciseId: row.exercise?.exerciseId ?? '', exerciseSource: row.exercise?.exerciseSource ?? 'global' as const, name: row.name,
+    return { rowId: newId(), fromText: true, exerciseId: row.exercise?.exerciseId ?? '', exerciseSource: row.exercise?.exerciseSource ?? 'global' as const, name: row.name,
       sets: String(row.sets), targetReps: String(row.targetReps), weight, originalWeightKg: row.targetWeight, originalWeightDisplay: weight,
       detail: row.detail, check: row.check, ...(row.unmatched ? { unmatched: row.unmatched } : {}) }
   }) }))
@@ -133,7 +134,7 @@ export function addPicksToDay(day: EditorDay, picks: ExercisePick[], newId: () =
   const result = picksForDay(day.exercises, picks, MAX_SESSION_EXERCISES)
   const message = skippedPicksMessage(result, MAX_SESSION_EXERCISES)
   if (!result.added.length) return { day: null, message }
-  const added = result.added.map(({ exerciseId, name, source }) => ({ rowId: newId(), exerciseId, exerciseSource: source, name, sets: '4', targetReps: '8', weight: '' }))
+  const added = result.added.map(({ exerciseId, name, source }) => ({ rowId: newId(), fromText: false, exerciseId, exerciseSource: source, name, sets: '4', targetReps: '8', weight: '' }))
   return { day: { ...day, exercises: [...day.exercises, ...added] }, message }
 }
 
@@ -158,8 +159,9 @@ export function applyPlanAddition(current: PlanDraft, addition: PlanAddition, ne
     rowId: result.day.exercises.at(-1)!.rowId, message: result.message }
 }
 
-export function resolveExercise(row: EditorExercise, exerciseId: string, name: string, source: 'global' | 'user'): EditorExercise {
-  if (row.unmatched) return { ...row, exerciseId, exerciseSource: source, name, unmatched: undefined, detail: row.unmatched.line }
+export function resolveExercise(row: EditorExercise, exerciseId: string, name: string, source: 'global' | 'user', pasted = false): EditorExercise {
+  const fromText = row.fromText ?? (pasted && row.originalWeightDisplay !== undefined)
+  if (row.unmatched || fromText) return { ...row, exerciseId, exerciseSource: source, name, unmatched: undefined, detail: row.unmatched?.line ?? row.detail }
   if (row.exerciseId === exerciseId && row.exerciseSource === source) return row
   return { rowId: row.rowId, exerciseId, exerciseSource: source, name, sets: row.sets, targetReps: row.targetReps, weight: '', check: null }
 }

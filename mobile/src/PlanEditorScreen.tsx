@@ -280,7 +280,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   function resolveRow(rowId: string, exerciseId: string, name: string, source: 'global' | 'user'): boolean {
     if (day.exercises.some((exercise) => exercise.rowId !== rowId && exercise.exerciseId === exerciseId && exercise.exerciseSource === source)) { setMessage('Exercise is already in this day.'); return false }
     changeDay((item) => ({ ...item, exercises: item.exercises.map((row) => row.rowId !== rowId ? row
-      : resolveExercise(row,exerciseId,name,source)) }))
+      : resolveExercise(row,exerciseId,name,source,!!draft?.pastedText)) }))
     setResolving(null)
     return true
   }
