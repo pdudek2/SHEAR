@@ -23,7 +23,9 @@ describe('releaseSteps', () => {
     expect(step(build, 'Web e2e with CSP').env).toMatchObject({ E2E_BACKEND: 'emulator', E2E_CSP: 'true' })
   })
 
-  it('installs the native dependencies in the worktree before the native tests', () => {
+  it('installs both dependency trees in the updated worktree before native tests', () => {
+    const preparation = common.slice(at(common, 'Update the Android worktree') + 1, at(common, 'Native tests'))
+    expect(preparation.filter(s => s.cmd.join(' ') === 'npm ci').map(s => s.cwd)).toEqual(['/wt', '/wt/mobile'])
     expect(step(common, 'Install the native dependencies')).toMatchObject({ cwd: '/wt/mobile', cmd: ['npm', 'ci'] })
     expect(at(common, 'Install the native dependencies')).toBeGreaterThan(at(common, 'Update the Android worktree'))
     expect(at(common, 'Install the native dependencies')).toBeLessThan(at(common, 'Native tests'))
