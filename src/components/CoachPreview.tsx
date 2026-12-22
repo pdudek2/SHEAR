@@ -54,7 +54,7 @@ function Shelf({ editor, uid, close }: { editor: Editor; uid: string; close: () 
 }
 
 function Names({ editor, close }: { editor: Editor; close: () => void }) {
-  const [draft, set] = useState(editor.plan)
+  const [draft, set] = useState(editor.names)
   return <BottomSheet title="Plan and days" onClose={close}>
     <div className="cp-names">
       <label>Plan name<input value={draft.name} maxLength={120} onChange={e => set({ ...draft, name: e.target.value })}/></label>
@@ -64,7 +64,7 @@ function Names({ editor, close }: { editor: Editor; close: () => void }) {
         <button aria-label={'Move down ' + day.name} disabled={i === draft.days.length-1} onClick={() => set({ ...draft, days: move(draft.days,i,i+1) })}><ChevronDown/></button>
         <button aria-label={'Remove ' + day.name} disabled={draft.days.length === 1} onClick={() => set({ ...draft, days: draft.days.filter((_,j) => j !== i) })}><Trash2 size={17}/></button>
       </div>)}
-      {draft.days.length < 14 && <button onClick={() => set({ ...draft, days: [...draft.days, { name: 'Day ' + (draft.days.length+1), exercises: [] }] })}>+ Add day</button>}
+      {draft.days.length < 14 && <button onClick={() => set({ ...draft, days: [...draft.days, { name: 'Day ' + (draft.days.length+1) }] })}>+ Add day</button>}
       <button className="cp-primary" disabled={draft.name.trim().length < 2 || draft.days.some(d => !d.name.trim())} onClick={() => { editor.rename(draft); close() }}>Done</button>
     </div>
   </BottomSheet>
@@ -140,7 +140,7 @@ export default function CoachPreview({ uid, initial, units, context, close, onBu
         {open && (editing ? <>
           <div className="cp-steppers">{fields.map(field => <NumberField key={field} index={i} field={field} editor={editor} units={units}/>)}</div>
           <div className="cp-line"><button aria-label={'Remove ' + row.name} onClick={() => editor.remove(i)}><Trash2 size={17}/></button>
-          <button onClick={() => editor.replace(i, { ...row, targetWeight: 0 })}>Auto weight</button></div>
+          <button onClick={() => editor.replace(i, { targetWeight: 0 })}>Auto weight</button></div>
         </> : <button className="cp-text" disabled={locked} onClick={() => { remember(plan); editor.set({ editing: true }) }}><Pencil size={14}/> Edit exercise</button>)}
       </div>
     })}

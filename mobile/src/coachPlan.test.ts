@@ -192,3 +192,27 @@ test('Done validates pending Coach numbers even when Android blurs after the pre
   assert.equal(state.editing, false)
   assert.equal(editor().rows[0].targetReps, 12)
 })
+
+test('Coach actions finish the focused entry before changing the plan', () => {
+  for (const action of ['add', 'remove', 'move', 'replace', 'rename']) {
+    let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+    const editor = () => planEditor(state, apply => { state = apply(state) })
+    const e = editor()
+    e.number(0, 'targetReps', 'kg').type('12')
+    if (action === 'add') e.add([{ exerciseId: 'other', name: 'Other', source: 'user' }])
+    if (action === 'remove') e.remove(1)
+    if (action === 'move') e.move(0, 1)
+    if (action === 'replace') e.replace(0, { targetWeight: 0 })
+    if (action === 'rename') e.rename({ ...e.names, name: 'New' })
+    assert.equal(editor().rows.find(row => row.name === 'Pull')!.targetReps, 12, action)
+  }
+  for (const action of ['select', 'toggle', 'add']) {
+    let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+    const e = planEditor(state, apply => { state = apply(state) })
+    e.number(0, 'sets', 'kg').type('25')
+    if (action === 'select') e.select(0)
+    if (action === 'toggle') e.toggle(0)
+    if (action === 'add') e.add([])
+    assert.equal(state.issue, 'Check sets for Pull.', action)
+  }
+})

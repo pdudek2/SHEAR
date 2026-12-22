@@ -22,7 +22,7 @@ function Order({ name, index, length, change }: { name: string; index: number; l
 }
 
 export function Names({ editor, close }: Props) {
-  const [draft, set] = useState(editor.plan)
+  const [draft, set] = useState(editor.names)
   const { days } = draft
   return <BottomSheet title="Plan and days" tall onClose={close}>{dismiss => <>
     <KeyboardAwareScrollView keyboardShouldPersistTaps="handled" bottomOffset={84} style={c.grow}>
@@ -34,7 +34,7 @@ export function Names({ editor, close }: Props) {
         <Order name={day.name} index={i} length={days.length} change={to => set({ ...draft, days: move(days,i,to) })}/>
         <Action label={'Remove ' + day.name} disabled={days.length === 1} onPress={() => set({ ...draft, days: days.filter((_,j) => j !== i) })}><Icon name="trash"/></Action>
       </View>)}
-      {days.length < 14 && <Action onPress={() => set({ ...draft, days: [...days, { name: 'Day ' + (days.length+1), exercises: [] }] })}>+ Add day</Action>}
+      {days.length < 14 && <Action onPress={() => set({ ...draft, days: [...days, { name: 'Day ' + (days.length+1) }] })}>+ Add day</Action>}
     </KeyboardAwareScrollView>
     <KeyboardLift rest={34}><View style={c.row}><Action primary disabled={draft.name.trim().length < 2 || days.some(d => !d.name.trim())} onPress={() => dismiss(() => editor.rename(draft))}>Done</Action></View></KeyboardLift>
   </>}</BottomSheet>

@@ -141,7 +141,7 @@ export default function CoachPreview({ uid, units, controller, result, visible, 
             <View style={{ flexDirection: 'row' }}>{fields.map(field => <Stepper key={field} {...{ editor, units, field, index: i }}/> )}</View>
             <View style={[c.row, { marginBottom: 8 }]}>
               <Action label={'Remove ' + row.name} onPress={() => editor.remove(i)}><Icon name="trash" size={18}/></Action>
-              <Action onPress={() => { Keyboard.dismiss(); editor.replace(i, { ...row, targetWeight: 0 }) }}>Auto weight</Action>
+              <Action onPress={() => { Keyboard.dismiss(); editor.replace(i, { targetWeight: 0 }) }}>Auto weight</Action>
             </View>
           </> : <Action disabled={locked} onPress={() => edit(i)}>Edit exercise</Action>)}
         </View>

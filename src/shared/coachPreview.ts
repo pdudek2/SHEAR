@@ -77,7 +77,7 @@ export function coachPlanError(plan: CoachPlan) {
 
 export type Selection = ReturnType<typeof shelfRows>[number]
 type Entry = { index: number; field: Field; text: string; units: WeightUnits }
-export type EditState = { plan: CoachPlan; day: number; expanded: number | null; editing: boolean; issue?: string; entry?: Entry }
+export type EditState = { plan: CoachPlan; day: number; expanded: number | null; editing: boolean; issue?: string; invalidNumber?: boolean; entry?: Entry }
 export const preview = (plan: CoachPlan): EditState => ({ plan, day: 0, expanded: null, editing: false })
 
 function finishEntry(state: EditState, step = 0): EditState {
@@ -86,17 +86,25 @@ function finishEntry(state: EditState, step = 0): EditState {
   const rows = state.plan.days[state.day]!.exercises
   const row = rows[index]!
   const next = adjustLift(row, field, text, units, step)
-  if (!next) return { ...state, entry: undefined, issue: 'Check ' + fieldLabel(field, units).toLowerCase() + ' for ' + row.name + '.' }
-  return { ...state, entry: undefined, issue: undefined, plan: editDay(state.plan, state.day, rows.map((r,i) => i === index ? next : r)) }
+  if (!next) return { ...state, entry: undefined, invalidNumber: true, issue: 'Check ' + fieldLabel(field, units).toLowerCase() + ' for ' + row.name + '.' }
+  return { ...state, entry: undefined, invalidNumber: false, issue: undefined, plan: editDay(state.plan, state.day, rows.map((r,i) => i === index ? next : r)) }
 }
 
+type Names = { name: string; days: { name: string; origin?: number }[] }
 export function planEditor(state: EditState, update: (apply: (current: EditState) => EditState) => void) {
   const { plan, day } = state
   const rows = plan.days[day]?.exercises ?? []
-  function set(next: Partial<EditState>) { update(current => ({ ...finishEntry(current), issue: undefined, ...next })) }
-  function change(exercises: Lift[], expanded = state.expanded) { set({ plan: editDay(plan, day, exercises), expanded }) }
+  const names: Names = { name: plan.name, days: plan.days.map(({ name }, origin) => ({ name, origin })) }
+  function set(next: Partial<EditState>) { update(current => ({ ...finishEntry(current), ...next })) }
+  function change(apply: (rows: Lift[]) => Lift[], collapse = true) {
+    update(current => {
+      const base = finishEntry(current)
+      const exercises = apply(base.plan.days[base.day]!.exercises)
+      return { ...base, plan: editDay(base.plan, base.day, exercises), expanded: collapse ? null : base.expanded }
+    })
+  }
   return {
-    ...state, rows, set,
+    ...state, rows, set, names,
     number(index: number, field: Field, units: WeightUnits) {
       const current = fieldValue(rows[index]!, field, units)
       const same = (e?: Entry) => e?.index === index && e.field === field
@@ -119,17 +127,24 @@ export function planEditor(state: EditState, update: (apply: (current: EditState
     accept() {
       update(current => {
         const next = finishEntry(current)
-        const issue = next.issue || coachPlanError(next.plan)
+        const issue = next.invalidNumber ? next.issue : coachPlanError(next.plan)
         return issue ? { ...next, issue } : { ...next, editing: false, expanded: null }
       })
     },
     select(index: number) { set({ day: index, expanded: null }) },
     toggle(index: number) { set({ expanded: state.expanded === index ? null : index }) },
-    add(picks: ExercisePick[]) { change(addPicks(rows, picks), null) },
-    remove(index: number) { change(rows.filter((_, i) => i !== index), null) },
-    move(from: number, to: number) { change(move(rows, from, to), null) },
-    replace(index: number, lift: Lift) { change(rows.map((item, i) => index === i ? lift : item)) },
-    rename(next: CoachPlan) { set({ plan: next, day: Math.min(day, next.days.length - 1), expanded: null }) },
+    add(picks: ExercisePick[]) { change(items => addPicks(items, picks)) },
+    remove(index: number) { change(items => items.filter((_, i) => i !== index)) },
+    move(from: number, to: number) { change(items => move(items, from, to)) },
+    replace(index: number, patch: Partial<Lift>) { change(items => items.map((item, i) => index === i ? { ...item, ...patch } : item), false) },
+    rename(next: Names) {
+      update(current => {
+        const base = finishEntry(current)
+        const days = next.days.map(({ name, origin }) => ({ name, exercises: origin === undefined ? [] : base.plan.days[origin]!.exercises }))
+        const selected = next.days.findIndex(d => d.origin === base.day)
+        return { ...base, plan: { ...base.plan, name: next.name, days }, day: selected < 0 ? 0 : selected, expanded: null }
+      })
+    },
   }
 }
 export type Editor = ReturnType<typeof planEditor>
