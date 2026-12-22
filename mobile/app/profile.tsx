@@ -15,7 +15,8 @@ import { FEEDBACK_EMAIL, feedbackMailto } from '../../src/shared/feedbackMail'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
 import { pluralize } from '../../src/lib/pluralize'
 import { trainingSinceLabel } from '../../src/shared/workoutDisplay'
-import { ProfileController, profileGoals, type ProfileState } from '../src/profile'
+import { TrainingPreferences, preferenceStyles } from '../src/TrainingPreferences'
+import { ProfileController, type ProfileState } from '../src/profile'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
 import { colors, primaryGradient, fieldColors } from '../src/theme'
 import { showDialog } from '../src/dialog'
@@ -183,41 +184,7 @@ function Profile({ uid, email }: { uid: string; email: string | null }) {
           </Pressable>
           <Text style={[styles.meta, { marginTop: short ? 1 : 5, fontSize: width <= 368 ? 14 : 15 }]}>{summary}</Text>
         </View>
-        <Text style={[styles.label, styles.gap]}>Primary goal</Text>
-        {profileGoals.map(goal => {
-          const selected = input.primaryGoal === goal.value
-          return <Pressable key={goal.value} accessibilityRole="button" accessibilityState={{ selected, disabled: locked }}
-            disabled={locked} onPress={() => controller.change({ primaryGoal: goal.value })} style={[styles.row, row]}>
-            <Text style={[styles.text, selected && styles.selected]}>{goal.label}</Text>
-            {selected && <Icon name="check" size={21} color={colors.textStrong} />}
-          </Pressable>
-        })}
-        <View style={{ marginVertical: short ? 16 : compact ? 22 : Math.min(42, height * .044) }}>
-          <View style={styles.between}>
-            <Text style={styles.label}>Workouts per week</Text>
-            {input.weeklyGoal > 7 && <Text style={styles.text}>{input.weeklyGoal}</Text>}
-          </View>
-          <View style={[styles.numbers, { marginTop: short ? 2 : compact ? 5 : 10 }]}>
-            {[1,2,3,4,5,6,7].map(n => {
-              const selected = input.weeklyGoal === n
-              return <Pressable key={n} accessibilityRole="button" accessibilityState={{ selected, disabled: locked }}
-                disabled={locked} onPress={() => controller.change({ weeklyGoal: n })} style={[styles.number, { height: compact ? 45 : 52 }]}>
-                <Text style={[styles.digit, selected && styles.selected, selected && { fontSize: 27 }]}>{n}</Text>
-                {selected && <View style={styles.seam} />}
-              </Pressable>
-            })}
-          </View>
-        </View>
-        <View style={styles.between}>
-          <Text style={styles.text}>Weight units</Text>
-          <View style={styles.toggle}>
-            {(['kg', 'lbs'] as const).map(units => <Pressable key={units} accessibilityRole="button" disabled={locked}
-              accessibilityState={{ selected: input.units === units, disabled: locked }} onPress={() => controller.change({ units })} style={styles.unit}>
-              {input.units === units && <View style={styles.thumb} />}
-              <Text style={[styles.tabText, input.units === units && styles.selected]}>{units}</Text>
-            </Pressable>)}
-          </View>
-        </View>
+        <TrainingPreferences input={input} locked={locked} onChange={patch => controller.change(patch)} />
       </>}
     </ScrollView>
     {editing && input && <NameSheet initial={input.displayName} onDone={displayName => controller.change({ displayName })} onClose={() => setEditing(false)} />}
@@ -313,31 +280,17 @@ const medium = 'InstrumentSans_500Medium'
 const semibold = 'InstrumentSans_600SemiBold'
 const regular = 'InstrumentSans_400Regular'
 const styles = StyleSheet.create({
+  ...preferenceStyles,
   bar: { paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center' },
   side: { width: 68 },
   back: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
   tabs: { flexDirection: 'row', justifyContent: 'center', flex: 1, gap: 25 },
   tab: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  tabText: { color: colors.secondary, fontSize: 16, fontFamily: medium, letterSpacing: -.4 },
-  selected: { color: colors.textStrong, fontFamily: semibold },
   underline: { position: 'absolute', bottom: 2, width: 18, height: 2, backgroundColor: colors.accent },
   page: { paddingBottom: 24, width: '100%', maxWidth: 580, alignSelf: 'center' },
   name: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingRight: 4 },
   title: { color: colors.text, fontSize: 34, letterSpacing: -1.6, fontFamily: semibold, flexShrink: 1, includeFontPadding: false },
   meta: { color: colors.secondary, fontFamily: regular, fontSize: 15, lineHeight: 22, letterSpacing: -.18 },
-  label: { color: colors.secondary, fontSize: 15, lineHeight: 22, letterSpacing: -.18, fontFamily: medium },
-  gap: { marginBottom: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.line },
-  text: { color: colors.text, fontSize: 17, fontFamily: medium, letterSpacing: -.34 },
-  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  numbers: { flexDirection: 'row', marginHorizontal: -8 },
-  number: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  digit: { color: colors.secondary, fontSize: 19, fontFamily: medium, includeFontPadding: false },
-  seam: { position: 'absolute', bottom: -1, height: 2, width: 25, backgroundColor: colors.seam },
-  toggle: { flexDirection: 'row', paddingHorizontal: 3, borderRadius: 13, backgroundColor: colors.backgroundDeep, gap: 1, borderBottomWidth: 1, borderColor: colors.line },
-  unit: { minHeight: 44, minWidth: 61, alignItems: 'center', justifyContent: 'center' },
-  thumb: { position: 'absolute', inset: 0, marginVertical: 3, borderRadius: 10, borderTopWidth: 1, borderColor: colors.lineStrong,
-    backgroundColor: colors.surfaceHigh, experimental_backgroundImage: `linear-gradient(180deg, ${colors.choiceSelected}, ${colors.surfaceHigh})` },
   email: { marginTop: 8, fontFamily: semibold, color: colors.textStrong, fontSize: 24, lineHeight: 31, letterSpacing: -.77 },
   feedback: { paddingVertical: 11 },
   address: { marginTop: 3, color: colors.secondary, fontSize: 14, fontFamily: regular },
