@@ -10,7 +10,7 @@ import { colors } from './theme'
 type Close = (after?: () => void) => void
 
 // `onBack`, when set, takes Android Back instead of closing the sheet, as a view inside the sheet going back to its list.
-export function BottomSheet({ title, subtitle, onClose, onBack, tall = false, maxHeight, children }: { title: string; subtitle?: string; onClose: () => void; onBack?: () => void; tall?: boolean; maxHeight?: number; children: (close: Close) => ReactNode }) {
+export function BottomSheet({ title, mutedTitle, subtitle, onClose, onBack, tall = false, maxHeight, children }: { title: string; mutedTitle?: boolean; subtitle?: string; onClose: () => void; onBack?: () => void; tall?: boolean; maxHeight?: number; children: (close: Close) => ReactNode }) {
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
   const y = useRef(new Animated.Value(screen)).current
@@ -57,7 +57,7 @@ export function BottomSheet({ title, subtitle, onClose, onBack, tall = false, ma
   }} style={[styles.sheet, tall ? { height: Math.min(screen * 0.82, maxHeight ?? screen) } : { paddingBottom: bottom }, { transform: [{ translateY: y }] }]}>
     <View {...drag.panHandlers} style={styles.grab}>
       <View style={styles.handle} />
-      <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>{title}</Text>
+      <Text accessibilityRole="header" numberOfLines={1} style={mutedTitle ? styles.subtitle : styles.title}>{title}</Text>
       {subtitle && <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>}
     </View>
     <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>

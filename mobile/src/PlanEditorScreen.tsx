@@ -378,17 +378,17 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       </KeyboardAwareScrollView>
     </View>
     </>}
-    {panel === 'day' && <BottomSheet title={draft.days.length > 1 ? 'Day ' + (at+1) + ' of ' + draft.days.length : 'Day options'} onClose={() => panelTo(null)}>{dismiss => <>
+    {panel === 'day' && <BottomSheet mutedTitle={draft.days.length > 1} title={draft.days.length > 1 ? 'Day ' + (at+1) + ' of ' + draft.days.length : 'Day options'} onClose={() => panelTo(null)}>{dismiss => <>
       {(draft.days.length > 1 || day.name.length > 80) && <Pressable accessibilityRole="button" accessibilityLabel="Rename day" style={styles.rename}
         onPress={() => dismiss(() => { setDayName(day.name); panelTo('rename') })}>
         <Text style={styles.dayTitle}>{title}</Text><Icon name="pencil" size={16}/>
       </Pressable>}
       {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,c.line]} onPress={() => dismiss(() => panelTo('move'))}>
-        <Icon name="arrow-up-down"/><Text style={[c.label,c.grow]}>Move</Text><Icon name="chevron-right" size={16}/>
+        <Icon name="arrow-up-down"/><Text style={[styles.dayAction,c.grow]}>Move</Text><Icon name="chevron-right" size={16}/>
       </Pressable>}
       <Pressable accessibilityRole="button" style={[styles.option,!canAddDay && {opacity:.45}]} disabled={!canAddDay}
         onPress={() => dismiss(() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') })}>
-        <Icon name="copy"/><Text style={[c.label,c.grow]}>Duplicate</Text><Icon name="chevron-right" size={16}/>
+        <Icon name="copy"/><Text style={[styles.dayAction,c.grow]}>Duplicate</Text><Icon name="chevron-right" size={16}/>
       </Pressable>
       {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => showDialog('Remove day?', title, [
         { text: 'Cancel', style: 'cancel' },
@@ -396,11 +396,11 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
           const days = current.days.filter(d => d.rowId !== day.rowId)
           return { ...current, days, selectedDayId: days[Math.min(at,days.length-1)]!.rowId }
         }) },
-      ]))}><Icon name="trash"/><Text style={c.label}>Remove day</Text></Pressable>}
+      ]))}><Icon name="trash"/><Text style={styles.dayAction}>Remove day</Text></Pressable>}
     </>}</BottomSheet>}
     {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
-      title={panel === 'rename' ? 'Rename day' : panel === 'new' ? 'New day' : 'Duplicate ' + title} onClose={() => panelTo(null)}>{dismiss =>
-      <View style={c.row}><TextInput autoFocus selectTextOnFocus={panel !== 'new'} accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,c.grow,styles.dayTitle]} value={dayName}
+      mutedTitle title={panel === 'rename' ? 'Rename day' : panel === 'new' ? 'New day' : 'Duplicate ' + title} onClose={() => panelTo(null)}>{dismiss =>
+      <View style={c.row}><TextInput autoFocus selectTextOnFocus={panel !== 'new'} accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,styles.dayTitle,styles.dayField]} value={dayName}
         maxLength={80} onChangeText={setDayName} placeholder={'Day ' + (panel === 'rename' ? at+1 : draft.days.length+1)}/>
         <Pressable style={styles.save} accessibilityRole="button" onPress={() => dismiss(() => {
           if (panel === 'rename') changeDay(d => ({ ...d, name: dayName.trim() }))
@@ -456,7 +456,9 @@ const styles = StyleSheet.create({
   option: { flexDirection:'row', alignItems:'center', gap:14, minHeight:58 },
   last: { borderTopWidth:1, borderColor:colors.line },
   rename: { flexDirection:'row', alignItems:'center', gap:8, minHeight:44, marginBottom:12 },
-  dayTitle: { ...c.label, fontSize:25, flexShrink:1, letterSpacing:-.8 },
+  dayAction: { color:colors.text, fontSize:17, fontFamily:'InstrumentSans_600SemiBold' },
+  dayTitle: { color:colors.text, fontSize:25, fontFamily:'InstrumentSans_600SemiBold', flexShrink:1, letterSpacing:-.8 },
+  dayField: { borderBottomWidth:1, borderBottomColor:colors.text },
   stats: { minHeight:50 },
   add: { flexDirection:'row', alignItems:'center', gap:8, minHeight:55 },
   discard: { minHeight:48, justifyContent:'center', alignItems:'center', marginTop:22 },
