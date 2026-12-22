@@ -111,7 +111,9 @@ export function ProfileRouteOutlet() {
 }
 
 function PublicRouteOutlet() {
+  const { pathname, state } = useLocation()
   const { user, loading } = useAuthStore()
+  if (pathname === '/privacy') return state?.fromRegister && !user ? <Outlet /> : <PrivacyPage />
   if (loading) return <LoadingState message="Checking session..." />
   if (user) return <Navigate to="/dashboard" replace />
   return <Outlet />
@@ -173,11 +175,13 @@ function RootRoute() {
 
 const router = createBrowserRouter(createRoutesFromElements(
   <Route element={<RootRoute />} errorElement={<RouteError framed />}>
-    <Route path="/privacy" element={<PrivacyPage />} />
     <Route element={<PublicRouteOutlet />}>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
+      <Route element={<RegisterPage />}>
+        <Route path="/register" />
+        <Route path="/privacy" element={<PrivacyPage />} />
+      </Route>
     </Route>
     <Route element={<PrivateRouteOutlet />}>
       <Route path="/logout" element={<LogoutRoute />} />

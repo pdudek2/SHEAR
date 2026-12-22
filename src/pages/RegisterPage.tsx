@@ -1,18 +1,23 @@
 import { useState } from 'react'
 import type * as React from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Outlet, useMatch } from 'react-router-dom'
 import { getAuthErrorMessage, registerUser } from '../lib/auth'
+import { PasswordField } from '../components/PasswordField'
 import AuthShell from '../components/AuthShell'
 import { Button, Input } from '../components/ui'
 
 export default function RegisterPage() {
+  const policy = useMatch('/privacy')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
+  if (policy) return <Outlet />
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (loading) return
     setError('')
     setLoading(true)
     try {
@@ -25,18 +30,14 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthShell
-      title="Create account"
-      subtitle="Plans, sessions and progress in one log."
-    >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-describedby={error ? 'register-form-error' : undefined}>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="register-email" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>Email</label>
+    <AuthShell title="Create account">
+      <form onSubmit={handleSubmit} className="entry-auth" aria-describedby={error ? 'register-form-error' : undefined}>
+        <div className="entry-field">
+          <label htmlFor="register-email">Email</label>
           <Input
             id="register-email"
             name="email"
             type="email"
-            placeholder="email@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
@@ -44,31 +45,15 @@ export default function RegisterPage() {
           />
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label htmlFor="register-password" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>Password</label>
-          <Input
-            id="register-password"
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-            aria-describedby="register-password-help"
-            required
-            minLength={6}
-          />
-          <span id="register-password-help" className="text-xs" style={{ color: 'var(--muted)' }}>At least 6 characters</span>
-        </div>
+        <PasswordField value={password} onChange={setPassword} />
+        <p className="entry-legal">See how we use your data in our <Link to="/privacy" state={{ fromRegister: true }}>Privacy policy</Link>.</p>
 
         {error && <p id="register-form-error" role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
 
-        <Button type="submit" loading={loading} className="auth-submit mt-2 w-full">
+        <Button type="submit" loading={loading} className="entry-submit">
           Create account
         </Button>
-        <Link to="/login" className="auth-alt">
-          Back to sign in
-        </Link>
-        <p className="auth-legal">See how we handle your data: <Link to="/privacy">Privacy policy</Link>.</p>
+        <div className="entry-alt">Already have an account? <Link to="/login">Sign in</Link></div>
       </form>
     </AuthShell>
   )

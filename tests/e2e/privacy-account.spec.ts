@@ -11,8 +11,15 @@ test.describe('Privacy and account deletion', () => {
     await expect(page.getByText(/SHEAR is run by Patryk Dudek/)).toBeVisible()
 
     await page.goto('/register')
+    await page.getByLabel('Email').fill('draft@example.com')
+    await page.getByLabel('Password', { exact: true }).fill('draft-only')
     await page.getByRole('link', { name: 'Privacy policy' }).click()
     await expect(page).toHaveURL('/privacy')
+    await page.goBack()
+    await expect(page.getByLabel('Email')).toHaveValue('draft@example.com')
+    const password = page.getByLabel('Password', { exact: true })
+    await expect(password).toHaveValue('draft-only')
+    await expect(password).toHaveAttribute('type', 'password')
   })
 
   test('signing out with changes does not carry a profile into the next account', async ({ page, request }) => {

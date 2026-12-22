@@ -1,0 +1,116 @@
+.entry {
+  --entry-soft: color-mix(in srgb, var(--accent) 38%, var(--muted));
+  background: linear-gradient(var(--surface-1), transparent 58%), var(--bg);
+  color: var(--text);
+  letter-spacing: -.014em;
+}
+.entry main {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  max-width: 470px;
+  margin: auto;
+  padding: calc(clamp(23px,5.6dvh,50px) + env(safe-area-inset-top)) 24px calc(max(25px,4.2dvh) + env(safe-area-inset-bottom));
+}
+.entry-light::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: clamp(190px,33dvh,282px);
+  background: url('../assets/today/full.webp') 0 0 / 128% 100% no-repeat;
+  mask-image: linear-gradient(90deg,transparent 42%,black 82%), linear-gradient(transparent,black 20%,black 50%,transparent 99%);
+  mask-composite: intersect;
+  opacity: .68;
+}
+.entry-brand {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  height: 44px;
+  margin: -7px 0;
+  gap: 11px;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
+.entry-brand svg { height: 26px; width: auto; }
+.entry h1 {
+  margin: clamp(58px,13.4dvh,120px) 0 clamp(24px,5.2dvh,46px);
+  font-size: 37px;
+  line-height: 1.08;
+  letter-spacing: -.045em;
+  font-weight: 625;
+}
+.entry form { flex: 1; display: flex; flex-direction: column; }
+.entry-field { position: relative; }
+.entry-field + .entry-field { margin-top: 23px; }
+.entry-field label, .entry-aside {
+  display: block;
+  color: var(--entry-soft);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -.015em;
+  line-height: 22px;
+  margin-bottom: 9px;
+}
+.entry-field .ui-input {
+  border-radius: 12px;
+  box-shadow: inset 0 1px 2px color-mix(in srgb,var(--puls-black-deep) 21%,transparent);
+  background: color-mix(in srgb, var(--surface-2) 70%,var(--surface-1));
+  border-color: color-mix(in srgb,var(--accent) 8%,transparent);
+  color: var(--text);
+  height: 56px;
+  padding: 0 15px;
+  font-size: 17px;
+  letter-spacing: -.012em;
+  font-weight: 450;
+}
+.entry-field .ui-input:focus { border-color: var(--entry-soft); }
+.entry-field .ui-input[aria-invalid=true] { border-color: var(--danger); }
+.entry-password { position: relative; }
+.entry-password .ui-input { padding-right: 54px; }
+.entry-password [type=password] { letter-spacing: .105em; }
+.entry-eye {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--entry-soft);
+}
+.entry-aside { position: absolute; top: 0; right: 0; color: var(--accent); }
+.entry-aside button { min-height: 44px; margin: -11px 0; font-size: 14px; }
+.entry-aside small, .entry-legal, .entry-hint { font-size: 14px; line-height: 1.45; color: var(--muted); font-weight: 400; letter-spacing: -.005em; }
+.entry-legal { margin: 17px 0 0; max-width: 330px; }
+.entry-legal a { color: var(--text); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.entry [role=alert]:not(.ui-field-error), .entry [role=status] { margin-top: 12px; }
+.entry .entry-submit { min-height: 54px; border-radius: 14px; font-size: 17px; font-weight: 600; letter-spacing: -.017em; box-shadow: none; }
+.entry-auth .entry-submit { margin-top: 32px; }
+.entry-alt { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: auto; padding-top: 24px; color: var(--entry-soft); font-size: 15px; }
+.entry-alt a { display: flex; align-items: center; color: var(--text); min-height: 44px; font-weight: 600; font-size: 16px; }
+@media (max-width: 368px) {
+  .entry main { padding-inline: 19px; }
+  .entry h1 { font-size: 33px; }
+}
+@media (max-height: 760px) {
+  .entry h1 { margin-top: 8.5dvh; }
+}
+@media (max-height: 679px) {
+  .entry main { padding-block: calc(25px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-bottom)); }
+  .entry h1 { margin: 47px 0 27px; }
+  .entry-field label { margin-bottom: 6px; }
+  .entry-field + .entry-field { margin-top: 17px; }
+  .entry-field .ui-input { height: 51px; }
+  .entry-eye { top: 3px; }
+  .entry-auth .entry-submit { margin-top: 24px; }
+  .entry-alt { padding-top: 14px; }
+}
+@media (max-height: 550px) {
+  .entry main { padding-top: calc(14px + env(safe-area-inset-top)); }
+  .entry h1 { margin-top: 20px; }
+}
