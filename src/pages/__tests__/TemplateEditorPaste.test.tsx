@@ -66,17 +66,24 @@ Lower
 Przysiad 4x6 90kg
 3x12118 kg`
 
-function renderPasted() {
+function renderPasted(planText?: string) {
   const pasted = importPlanText(PASTED)
   const router = createMemoryRouter([
     { path: '/templates/new', element: <TemplateEditorPage /> },
     { path: '/templates', element: <p>Plans list</p> },
-  ], { initialEntries: [{ pathname: '/templates/new', state: { pasted } }] })
+  ], { initialEntries: [{ pathname: '/templates/new', state: { pasted, planText } }] })
   render(<RouterProvider router={router} />)
   return router
 }
 
 describe('TemplateEditorPage with a pasted plan', () => {
+  it('reviews a paste from Plans and restores the original text on back', async () => {
+    renderPasted(PASTED)
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan text' }))
+    expect(screen.getByRole('textbox')).toHaveValue(PASTED)
+    expect(screen.getByRole('button', { name: 'Plans' })).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     mocks.createTemplate.mockReset()
     mocks.createTemplate.mockResolvedValue(undefined)

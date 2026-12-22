@@ -17,7 +17,7 @@ function summary(days: number, rows: number) {
   return `${days} ${pluralize(days, 'day', 'days')} · ${rows} ${pluralize(rows, 'exercise', 'exercises')}`
 }
 
-export function PlanText({ text, setText, units, exercises, loading, onRetry, onReview, onBack }: {
+export function PlanText({ backLabel, text, setText, units, exercises, loading, onRetry, onReview, onBack }: {
   text: string
   setText: (value: string) => void
   onRetry?: () => void
@@ -25,6 +25,7 @@ export function PlanText({ text, setText, units, exercises, loading, onRetry, on
   exercises: Exercise[]
   loading: boolean
   onReview: (text: string, plan: ImportedPlan) => void
+  backLabel: string
   onBack: () => void
 }) {
   const plan = useMemo(() => importPlanText(text, exercises.map(ex => ({
@@ -32,7 +33,7 @@ export function PlanText({ text, setText, units, exercises, loading, onRetry, on
   })), units), [text, exercises, units])
   return (
     <div className="plan-import">
-      <header><button onClick={onBack}><ArrowLeft size={20} />Today</button></header>
+      <header><button onClick={onBack}><ArrowLeft size={20} />{backLabel}</button></header>
       <h1>Paste a plan</h1>
       <p>Copy your routine from notes, a spreadsheet or a message.</p>
       {onRetry && <p role="alert">Could not load your exercises. <button onClick={onRetry}>Try again</button></p>}

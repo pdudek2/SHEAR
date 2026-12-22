@@ -158,7 +158,7 @@ export default function TemplateEditorPage() {
   // A plan started from Train goes back to Train, where its first day is ready to start.
   const [returnTo] = useState(() => (!id && (location.state as { returnTo?: unknown } | null)?.returnTo === '/dashboard' ? '/dashboard' : null))
   const [reviewedText, setReviewedText] = useState<string | null>(() =>
-    returnTo && typeof location.state?.planText === 'string' ? location.state.planText : null)
+    !id && typeof location.state?.planText === 'string' ? location.state.planText : null)
   const [planText, setPlanText] = useState(reviewedText)
   const [editingText, setEditingText] = useState(!pasted)
   const [addition] = useState(() => (id ? (location.state as { addExercise?: PlanAddition } | null)?.addExercise ?? null : null))
@@ -501,7 +501,7 @@ export default function TemplateEditorPage() {
   return (
     <>
       {planText !== null ? (
-        editingText || !pasted ? <PlanText text={planText} setText={setPlanText}
+        editingText || !pasted ? <PlanText backLabel={returnTo ? 'Today' : 'Plans'} text={planText} setText={setPlanText}
           onRetry={userExercisesState.status === 'error' ? retryUserExercises : undefined} units={units}
           exercises={userExercisesState.status === 'success' ? userExercisesState.data : []}
           loading={userExercisesState.status === 'loading'} onBack={handleBackToTemplates}
