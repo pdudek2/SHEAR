@@ -261,6 +261,8 @@ export default function TemplatesPage() {
                         {template.name}{!featured && !singleDay && <Chevron size={15}/>}</button></h2>
                       <small>{isTemplateLaunching && singleDay ? 'Starting…' : planCounts(template)}</small>
                     </div>
+                    <button className="pl-edit" aria-label={'Edit plan ' + template.name} disabled={!!deleteOperation}
+                      onClick={() => navigate('/templates/' + template.id + '/edit')}><Pencil size={16}/></button>
                     <button className="pl-more" aria-label={'More actions for plan ' + template.name} disabled={!!deleteOperation}
                       aria-haspopup="dialog" onClick={() => setMoreTarget(template)}><Ellipsis size={21}/></button>
                   </div>

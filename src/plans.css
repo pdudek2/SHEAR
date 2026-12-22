@@ -6,15 +6,17 @@
 .pl-book { position:relative; min-height:79px; padding: 12px 0; }
 .pl-name,.pl-day > span:first-child,.pl-lift b { flex:1; min-width:0; }
 .pl-name button { font:inherit; letter-spacing:inherit; }
-.pl-name button::after { content:''; position:absolute; inset:0 44px 0 0; }
-.pl-more { position:relative; display:grid;place-items:center; width:44px;height:44px; margin-right:-10px; }
+.pl-name button::after { content:''; position:absolute; inset:0 86px 0 0; }
+.pl-edit,.pl-more { position:relative; display:grid; place-items:center; flex:none; width:44px; height:44px; }
+.pl-edit { color:var(--muted); margin-right:-8px; }
+.pl-more { margin-right:-10px; }
 .pl-book h2,.pl-day b { font-size:19px; font-weight:600;letter-spacing:-.035em;line-height:1.25; }
 .pl-name small,.pl-day small,.pl-day em,.pl-lift span:last-child,.pl-sub,.pl-name h2 svg,.pl-day svg { font-size:14px;color:var(--muted);font-style:normal;flex-shrink:0; }
 .pl-name small,.pl-day > span:first-child small { display:block;margin-top:4px; }
 .pl-day em { margin-left:10px; }
 .pl-book.pl-active { margin: 0 -16px 3px; padding:32px 16px 24px; min-height:clamp(145px,40vw,195px); background: url('./assets/plans/book.webp') center / 100% 100% no-repeat; }
 .pl-active h2 { font-size:clamp(28px,8.6vw,36px); letter-spacing:-.052em; font-weight:700; line-height:1.15; margin:7px 0; }
-.pl-active .pl-more { align-self:flex-start; margin-top:-4px; }
+.pl-active :is(.pl-edit,.pl-more) { align-self:flex-start; margin-top:-4px; }
 .pl-name > span,.pl-active small { color:color-mix(in srgb,var(--text) 68%,var(--muted)); font-size:15px; }
 .pl-day { width:100%; min-height:68px; padding:6px 0; }
 .pl-day > span + span { font-size:18px; font-weight:600; }
