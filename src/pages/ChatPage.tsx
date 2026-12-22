@@ -181,7 +181,7 @@ function Workspace() {
   const read = coachRead(recent, chosen, units)
   const keyOwnerUid = !loading && !user?.isAnonymous ? user?.uid ?? null : null
   const isDemoUser = user?.email === DEMO_EMAIL
-  const [activeTab, setActiveTab] = useState<AiWorkspaceTab>('chat')
+  const [activeTab, setActiveTab] = useState<AiWorkspaceTab>(() => new URLSearchParams(window.location.search).get('mode') === 'plan' ? 'plan' : 'chat')
   // Leaving Coach or the plan tab stops generation, so nobody pays for an answer nobody reads.
   const planAbort = useRef<AbortController | null>(null)
   useEffect(() => () => planAbort.current?.abort(), [])

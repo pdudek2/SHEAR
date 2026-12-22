@@ -62,7 +62,7 @@ export function dayMinutes(rows: Lift[], custom: Metadata[]) {
     const meta = (row.exerciseSource === 'user' ? custom : catalogue).find(item => item.id === row.exerciseId)
     return { ...row, muscles: meta?.muscles ?? [], category: meta?.category, equipment: meta?.equipment }
   })
-  return Math.round(compressDay({ exercises: planned, budgetMin: null }).fullEstimateSec / 60)
+  return Math.ceil(compressDay({ exercises: planned, budgetMin: null }).fullEstimateSec / 60)
 }
 
 export function editDay(plan: CoachPlan, index: number, exercises: Lift[]) {

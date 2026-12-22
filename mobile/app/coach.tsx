@@ -5,7 +5,7 @@ import { KeyboardLift } from '../src/KeyboardLift'
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useFocusEffect } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { HeaderScreen } from '../src/HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
@@ -53,7 +53,8 @@ function Coach({ uid }: { uid: string }) {
   const [, redraw] = useState(0)
   const [controller] = useState(() => new CoachController(nativeCoachDependencies(uid), () => redraw(value => value + 1)))
   const state = controller.state
-  const [tab, setTab] = useState<'chat' | 'plan'>('chat')
+  const { mode } = useLocalSearchParams<{ mode?: string }>()
+  const [tab, setTab] = useState<'chat' | 'plan'>(mode === 'plan' ? 'plan' : 'chat')
   const units = useActiveRuntime().state.units
   const load = useCallback(() => readRecentWorkouts(uid, 12), [uid])
   const recent = useSessionRead(uid, load)

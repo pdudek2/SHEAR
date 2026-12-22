@@ -1,4 +1,4 @@
-import { planEditor, preview } from '../../src/shared/coachPreview'
+import { dayMinutes, planEditor, preview } from '../../src/shared/coachPreview'
 import { coachSave } from './coachSave'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -239,4 +239,9 @@ test('Done acknowledges a rejected value once and removing its row dismisses the
     assert.equal(state.editing, false)
     assert.equal(state.issue, undefined)
   }
+})
+
+test('plan duration covers the last partial minute like the full Today scale', () => {
+  const lift = { ...result().plan.days[0]!.exercises[1]!, sets: 4, targetReps: 8, targetWeight: 10 }
+  assert.equal(dayMinutes([lift], []), 23)
 })

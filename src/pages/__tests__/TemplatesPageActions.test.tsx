@@ -47,7 +47,12 @@ const templates: WorkoutTemplate[] = [
   },
 ]
 
+vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
+vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [] }) }))
+vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg' }, refreshActivePlan: mocks.refresh }) }))
+
 const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
   getTemplates: vi.fn(),
   deleteTemplate: vi.fn(),
   navigate: vi.fn(),
@@ -172,7 +177,7 @@ describe('TemplatesPage launch actions', () => {
 
     const planACard = cardFor('Plan A')
     expect(within(planACard).getAllByRole('button', {
-      name: /Start day Day A2? from template Plan A/,
+      name: /Open Day A2? in Plan A/,
     })).toHaveLength(2)
     expect(within(cardFor('Plan B')).queryByRole('button', {
       name: 'Start Plan B',
@@ -191,7 +196,7 @@ describe('TemplatesPage launch actions', () => {
 
     const secondDayRow = within(planACard)
       .getByTestId('template-day-detail-template-a-1')
-      .closest('.planner-day-row')
+
     expect(secondDayRow).toHaveTextContent('Day A2')
     expect(secondDayRow).toHaveTextContent('1 exercise')
   })
@@ -200,9 +205,11 @@ describe('TemplatesPage launch actions', () => {
     await renderPage()
 
     fireEvent.click(within(cardFor('Plan A')).getByRole('button', {
-      name: 'Start day Day A2 from template Plan A',
+      name: 'Open Day A2 in Plan A',
     }))
 
+    expect(mocks.requestTemplateLaunch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Start workout' }))
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledTimes(1)
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(
       templates[0],
@@ -215,11 +222,12 @@ describe('TemplatesPage launch actions', () => {
     const solo: WorkoutTemplate = { ...templates[0]!, id: 'solo', name: 'Solo', days: [templates[0]!.days[0]!] }
     mocks.getTemplates.mockResolvedValue([solo])
     const view = render(<TemplatesPage />)
-    const start = await screen.findByRole('button', { name: 'Start Solo' })
+    const start = await screen.findByRole('button', { name: 'Open Solo' })
     expect(within(cardFor('Solo')).getByText('1 exercise')).toBeInTheDocument()
     expect(screen.queryByTestId('template-day-detail-solo-0')).not.toBeInTheDocument()
 
     fireEvent.click(start)
+    fireEvent.click(screen.getByRole('button', { name: 'Start workout' }))
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(solo, 0, 'templates:solo:detail:0')
 
     mocks.launchState = {
@@ -228,9 +236,9 @@ describe('TemplatesPage launch actions', () => {
       launchingTemplateId: 'solo',
     }
     view.rerender(<TemplatesPage />)
-    const busy = screen.getByRole('button', { name: 'Start Solo' })
+    const busy = screen.getByRole('button', { name: 'Open Solo' })
     expect(busy).toHaveAttribute('aria-busy', 'true')
-    expect(busy).toHaveTextContent(/^Start$/)
+    expect(busy).toHaveTextContent(/^Solo$/)
   })
 
   it('shows pending copy only on the exact day control', async () => {
@@ -283,7 +291,7 @@ describe('TemplatesPage launch actions', () => {
       .toHaveTextContent('Starting…')
     expect(within(card).getByTestId('template-day-detail-template-a-1'))
       .not.toHaveTextContent('Starting…')
-    screen.getAllByRole('button', { name: /Start day/ }).forEach((button) => {
+    screen.getAllByRole('button', { name: /Open Day/ }).forEach((button) => {
       expect(button).toBeDisabled()
     })
   })
@@ -311,13 +319,9 @@ describe('TemplatesPage launch actions', () => {
     expect(alert).toHaveTextContent('Could not start the plan.')
     expect(otherCard).not.toContainElement(alert)
     expect(matchingCard).toHaveAttribute('aria-describedby', alert.id)
-    expect(within(within(matchingCard).getByTestId('template-day-detail-template-a-0')).getByRole('button', {
-      name: 'Start day Day A from template Plan A',
-    }))
+    expect(within(matchingCard).getByTestId('template-day-detail-template-a-0'))
       .toHaveAttribute('aria-describedby', alert.id)
-    expect(within(within(matchingCard).getByTestId('template-day-detail-template-a-1')).getByRole('button', {
-      name: 'Start day Day A2 from template Plan A',
-    }))
+    expect(within(matchingCard).getByTestId('template-day-detail-template-a-1'))
       .toHaveAttribute('aria-describedby', alert.id)
     expect(within(otherCard).getByRole('button', { name: 'Edit Plan B to add exercises' }))
       .not.toHaveAttribute('aria-describedby')
@@ -346,7 +350,7 @@ describe('TemplatesPage launch actions', () => {
     const pending = within(cardFor('Plan A')).getByRole('status')
     expect(pending).toHaveTextContent('Deleting plan…')
     expect(cardFor('Plan A')).toBeInTheDocument()
-    expect(within(cardFor('Plan B')).getByRole('button', { name: 'Edit plan Plan B' }))
+    expect(within(cardFor('Plan B')).getByRole('button', { name: 'Edit Plan B to add exercises' }))
       .toBeEnabled()
     expect(mocks.deleteTemplate).toHaveBeenLastCalledWith('template-a')
 
@@ -394,7 +398,7 @@ describe('TemplatesPage launch actions', () => {
 
     expect(mocks.deleteTemplate).toHaveBeenCalledTimes(1)
     expect(planBDelete).toBeDisabled()
-    expect(within(cardFor('Plan B')).getByRole('button', { name: 'Edit plan Plan B' }))
+    expect(within(cardFor('Plan B')).getByRole('button', { name: 'Edit Plan B to add exercises' }))
       .toBeEnabled()
     expect(within(cardFor('Plan A')).getByRole('status')).toHaveTextContent('Deleting plan…')
     expect(within(cardFor('Plan B')).queryByRole('status')).not.toBeInTheDocument()
@@ -465,10 +469,12 @@ describe('TemplatesPage launch actions', () => {
 
   it('offers the starter plan until a plan of that name exists', async () => {
     await renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'New plan' }))
     expect(screen.getByRole('button', { name: 'Use the starter plan · Full body A/B' })).toBeInTheDocument()
     cleanup()
     mocks.getTemplates.mockResolvedValue([{ ...templates[0]!, id: 'starter', name: 'Full body A/B' }, ...templates])
     await renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New plan' }))
     expect(screen.queryByRole('button', { name: /Use the starter plan/ })).not.toBeInTheDocument()
   })
 
@@ -481,33 +487,17 @@ describe('TemplatesPage launch actions', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('Plan A\n\nDay A\nSquat 3x5 @100 kg\n\nDay A2\nBench Press 3x8 @80 kg'))
   })
 
-  it('shows structure immediately when the library has at most two plans', async () => {
+  it('expands only the active plan by default and lets other plans open independently', async () => {
+    mocks.getTemplates.mockResolvedValue([...templates, { ...templates[0]!, id: 'template-c', name: 'Plan C' }])
     await renderPage()
-
-    expect(within(cardFor('Plan A')).getByText('Day A')).toBeInTheDocument()
-    expect(within(cardFor('Plan A')).queryByRole('button', { name: 'Structure' }))
-      .not.toBeInTheDocument()
-  })
-
-  it('keeps structure collapsible when the library has more than two plans', async () => {
-    mocks.getTemplates.mockResolvedValue([
-      ...templates,
-      {
-        ...templates[1],
-        id: 'template-c',
-        name: 'Plan C',
-      },
-    ])
-    await renderPage()
-
-    const card = cardFor('Plan A')
-    expect(within(card).queryByText('Day A')).not.toBeInTheDocument()
-    fireEvent.click(within(card).getByRole('button', { name: 'Structure' }))
-    await waitFor(() => {
-      const expandedCard = cardFor('Plan A')
-      expect(within(expandedCard).getByText('Day A')).toBeInTheDocument()
-      expect(within(expandedCard).getByRole('button', { name: 'Collapse' }))
-        .toHaveAttribute('aria-expanded', 'true')
-    })
+    const active = within(cardFor('Plan A'))
+    const other = within(cardFor('Plan C'))
+    expect(active.getByText('Day A')).toBeInTheDocument()
+    expect(other.queryByText('Day A')).not.toBeInTheDocument()
+    fireEvent.click(other.getByRole('button', { name: 'Plan C' }))
+    expect(other.getByText('Day A')).toBeInTheDocument()
+    fireEvent.click(active.getByRole('button', { name: 'Plan A' }))
+    expect(active.queryByText('Day A')).not.toBeInTheDocument()
+    expect(other.getByRole('button', { name: 'Plan C' })).toHaveAttribute('aria-expanded', 'true')
   })
 })

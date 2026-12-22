@@ -3,7 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TemplatesPage from '../TemplatesPage'
 
+vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
+vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [] }) }))
+vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg' }, refreshActivePlan: mocks.refresh }) }))
+
 const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
   getTemplates: vi.fn(),
   navigate: vi.fn(),
   toastError: vi.fn(),
