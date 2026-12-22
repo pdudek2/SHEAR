@@ -1,3 +1,4 @@
+import { planEditor, preview } from '../../src/shared/coachPreview'
 import { coachSave } from './coachSave'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -165,4 +166,29 @@ test('Coach retries the journaled operation and clears only a confirmed save it 
   assert.equal(await later.submit({ ...options, save: async () => assert.fail('lost ownership') }), 'newer')
   assert.deepEqual(await journal.load('user', null), recovered)
   assert.equal(opened, false)
+})
+
+test('Done validates pending Coach numbers even when Android blurs after the press', () => {
+  let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+  const editor = () => planEditor(state, apply => { state = apply(state) })
+  const sets = editor().number(0, 'sets', 'kg')
+  sets.type('1')
+  sets.type('25')
+  editor().accept()
+  sets.blur()
+  assert.equal(editor().rows[0].sets, 2)
+  assert.equal(state.editing, true)
+  assert.equal(state.issue, 'Check sets for Pull.')
+  const reps = editor().number(0, 'targetReps', 'kg')
+  reps.type('120')
+  reps.type('1200')
+  reps.blur()
+  editor().accept()
+  assert.equal(editor().rows[0].targetReps, 8)
+  assert.equal(state.issue, 'Check reps for Pull.')
+  reps.type('12')
+  editor().accept()
+  reps.blur()
+  assert.equal(state.editing, false)
+  assert.equal(editor().rows[0].targetReps, 12)
 })

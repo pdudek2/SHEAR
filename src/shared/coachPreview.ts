@@ -76,15 +76,53 @@ export function coachPlanError(plan: CoachPlan) {
 }
 
 export type Selection = ReturnType<typeof shelfRows>[number]
-export type EditState = { plan: CoachPlan; day: number; expanded: number | null; editing: boolean; issue?: string }
+type Entry = { index: number; field: Field; text: string; units: WeightUnits }
+export type EditState = { plan: CoachPlan; day: number; expanded: number | null; editing: boolean; issue?: string; entry?: Entry }
 export const preview = (plan: CoachPlan): EditState => ({ plan, day: 0, expanded: null, editing: false })
-export function planEditor(state: EditState, update: (next: EditState) => void) {
+
+function finishEntry(state: EditState, step = 0): EditState {
+  if (!state.entry) return state
+  const { field, index, units, text } = state.entry
+  const rows = state.plan.days[state.day]!.exercises
+  const row = rows[index]!
+  const next = adjustLift(row, field, text, units, step)
+  if (!next) return { ...state, entry: undefined, issue: 'Check ' + fieldLabel(field, units).toLowerCase() + ' for ' + row.name + '.' }
+  return { ...state, entry: undefined, issue: undefined, plan: editDay(state.plan, state.day, rows.map((r,i) => i === index ? next : r)) }
+}
+
+export function planEditor(state: EditState, update: (apply: (current: EditState) => EditState) => void) {
   const { plan, day } = state
   const rows = plan.days[day]?.exercises ?? []
-  function set(next: Partial<EditState>) { update({ ...state, issue: undefined, ...next }) }
+  function set(next: Partial<EditState>) { update(current => ({ ...finishEntry(current), issue: undefined, ...next })) }
   function change(exercises: Lift[], expanded = state.expanded) { set({ plan: editDay(plan, day, exercises), expanded }) }
   return {
     ...state, rows, set,
+    number(index: number, field: Field, units: WeightUnits) {
+      const current = fieldValue(rows[index]!, field, units)
+      const same = (e?: Entry) => e?.index === index && e.field === field
+      return {
+        label: fieldLabel(field, units),
+        value: same(state.entry) ? state.entry!.text : current,
+        type(text: string) {
+          update(s => ({ ...(same(s.entry) ? s : finishEntry(s)), issue: undefined, entry: { index, field, units, text } }))
+        },
+        blur() { update(s => same(s.entry) ? finishEntry(s) : s) },
+        step(by: number) {
+          update(s => {
+            const base = finishEntry(s)
+            const text = fieldValue(base.plan.days[base.day]!.exercises[index]!, field, units)
+            return finishEntry({ ...base, entry: { index, field, units, text } }, by)
+          })
+        },
+      }
+    },
+    accept() {
+      update(current => {
+        const next = finishEntry(current)
+        const issue = next.issue || coachPlanError(next.plan)
+        return issue ? { ...next, issue } : { ...next, editing: false, expanded: null }
+      })
+    },
     select(index: number) { set({ day: index, expanded: null }) },
     toggle(index: number) { set({ expanded: state.expanded === index ? null : index }) },
     add(picks: ExercisePick[]) { change(addPicks(rows, picks), null) },

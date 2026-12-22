@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
-import { adjustLift, coachPlanError, dayMinutes, fieldLabel, fields, fieldValue, planEditor, preview, type Editor, type Field } from '../../src/shared/coachPreview'
+import { dayMinutes, fields, fieldValue, planEditor, preview, type Editor, type Field } from '../../src/shared/coachPreview'
 import type { WeightUnits } from '../../src/shared/weightUnits'
 import { MAX_SESSION_EXERCISES } from '../../src/shared/workoutLimits'
 import { KeyboardLift } from './KeyboardLift'
@@ -20,22 +20,15 @@ import { colors, fieldColors } from './theme'
 import { Icon } from './icons'
 
 function Stepper({ field, editor, index, units }: { field: Field; editor: Editor; index: number; units: WeightUnits }) {
-  const row = editor.rows[index]!
-  const [typing, set] = useState<string | null>(null)
-  const label = fieldLabel(field, units)
-  const value = fieldValue(row, field, units)
-  function change(text: string, step = 0) {
-    const next = adjustLift(row, field, text, units, step)
-    if (next) editor.replace(index, next)
-    set(step ? null : text)
-  }
+  const number = editor.number(index, field, units)
+  const { label, value } = number
   return <View style={[s.field, field !== 'sets' && s.divide]}>
     <Text style={c.note}>{label}</Text>
-    <TextInput {...fieldColors} style={s.number} value={typing ?? value} placeholder="Auto" placeholderTextColor={colors.muted} maxLength={9}
+    <TextInput {...fieldColors} style={s.number} value={value} placeholder="Auto" placeholderTextColor={colors.muted} maxLength={9}
       accessibilityLabel={label} selectTextOnFocus keyboardType={field === 'targetWeight' ? 'decimal-pad' : 'number-pad'}
-      onChangeText={text => change(text)} onBlur={() => set(null)}/>
+      onChangeText={number.type} onBlur={number.blur}/>
     <View style={c.row}>{[-1,1].map(step => <Action key={step} label={(step > 0 ? 'Increase ' : 'Decrease ') + label}
-      onPress={() => change(value,step)}><Icon name={step > 0 ? 'plus' : 'minus'} size={18} color={colors.text}/></Action>)}</View>
+      onPress={() => number.step(step)}><Icon name={step > 0 ? 'plus' : 'minus'} size={18} color={colors.text}/></Action>)}</View>
   </View>
 }
 
@@ -78,9 +71,7 @@ export default function CoachPreview({ uid, units, controller, result, visible, 
   }
   function accept() {
     Keyboard.dismiss()
-    const issue = coachPlanError(plan)
-    if (issue) { editor.set({ issue }); return }
-    editor.set({ editing: false, expanded: null })
+    editor.accept()
   }
   async function save() {
     if (lock.current || editing) return

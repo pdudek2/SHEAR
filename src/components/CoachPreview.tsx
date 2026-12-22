@@ -8,7 +8,7 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import { type WeightUnits } from '../shared/weightUnits'
 import type { ExercisePick } from '../shared/exercisePicks'
 import { MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
-import { adjustLift, coachPlanError, dayMinutes, equipmentOptions, fieldLabel, fields, fieldValue, move, toggleShelfPick, planEditor, preview, shelfRows, type CoachPlan, type Editor, type Field } from '../shared/coachPreview'
+import { dayMinutes, equipmentOptions, fields, fieldValue, move, toggleShelfPick, planEditor, preview, shelfRows, type CoachPlan, type Editor, type Field } from '../shared/coachPreview'
 import BottomSheet from './BottomSheet'
 import first from '../assets/coach/day1.webp'
 import second from '../assets/coach/day2.webp'
@@ -71,21 +71,12 @@ function Names({ editor, close }: { editor: Editor; close: () => void }) {
 }
 
 function NumberField({ editor, index, field, units }: { editor: Editor; index: number; field: Field; units: WeightUnits }) {
-  const row = editor.rows[index]!
-  const [typing, set] = useState<string | null>(null)
-  const label = fieldLabel(field, units)
-  const current = fieldValue(row, field, units)
-  function change(text: string, step = 0) {
-    const next = adjustLift(row, field, text, units, step)
-    if (next) editor.replace(index, next)
-    else if (!step) editor.set({ issue: 'Check ' + label.toLowerCase() + ' for ' + row.name + '.' })
-    set(null)
-  }
-  return <div><label>{label}<input inputMode={field === 'targetWeight' ? 'decimal' : 'numeric'} value={typing ?? current} placeholder="Auto"
-    onFocus={e => e.target.select()} onChange={e => set(e.target.value)} onBlur={() => { if (typing !== null) change(typing) }}
+  const { label, value, type, blur, step } = editor.number(index, field, units)
+  return <div><label>{label}<input inputMode={field === 'targetWeight' ? 'decimal' : 'numeric'} value={value} placeholder="Auto"
+    onFocus={e => e.target.select()} onChange={e => type(e.target.value)} onBlur={blur}
     onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
-    <div><button aria-label={'Decrease ' + label} onClick={() => change(current,-1)}><Minus size={16}/></button>
-      <button aria-label={'Increase ' + label} onClick={() => change(current,1)}><Plus size={16}/></button></div>
+    <div><button aria-label={'Decrease ' + label} onClick={() => step(-1)}><Minus size={16}/></button>
+      <button aria-label={'Increase ' + label} onClick={() => step(1)}><Plus size={16}/></button></div>
   </div>
 }
 
@@ -107,11 +98,6 @@ export default function CoachPreview({ uid, initial, units, context, close, onBu
   useEffect(() => { active.current = true; return () => { active.current = false } }, [])
   const locked = busy || !!operation
   const dismiss = () => show(null)
-  function accept() {
-    const issue = coachPlanError(plan)
-    if (issue) { editor.set({ issue }); return }
-    editor.set({ editing: false, expanded: null })
-  }
   async function save() {
     if (lock.current || editing) return
     lock.current = true
@@ -162,7 +148,7 @@ export default function CoachPreview({ uid, initial, units, context, close, onBu
     <div className="cp-dock">
       {(failure || state.issue) && <p role="alert">{failure || state.issue}</p>}
       <div className="cp-actions">
-        {editing ? <><button onClick={() => update(preview(original))}>Cancel</button><button className="cp-primary" onClick={accept}>Done</button></>
+        {editing ? <><button onClick={() => update(preview(original))}>Cancel</button><button className="cp-primary" onClick={editor.accept}>Done</button></>
           : <><button disabled={locked} onClick={() => { remember(plan); fail(''); editor.set({ editing: true, expanded: null }) }}><Pencil size={16}/> Edit plan</button>
             <button disabled={busy} className="cp-primary" onClick={() => void save()}>{busy ? 'Saving…' : failure ? 'Try again' : 'Save plan'}</button></>}
       </div>
