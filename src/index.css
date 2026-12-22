@@ -3330,10 +3330,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   padding: clamp(1.1rem, 3vw, 1.65rem);
 }
 
-.planner-empty-copy {
-  padding-left: 0;
-}
-
 .planner-empty-copy h2 {
   margin: 0;
   color: var(--text-strong);

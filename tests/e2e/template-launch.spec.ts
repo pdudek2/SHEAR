@@ -53,12 +53,12 @@ async function createLaunchTemplate(page: Page, templateName: string): Promise<v
   await page.goto('/templates/new')
   await expectAppReady(page, '/templates/new')
 
-  await page.getByPlaceholder('E.g. Upper / Lower 4 days').fill(templateName)
+  await page.getByPlaceholder('Name your plan').fill(templateName)
   await openExercisePicker(page)
 
   const picker = page.getByRole('dialog', { name: 'Add exercises' })
   await expect(picker).toBeVisible({ timeout: 5_000 })
-  await page.getByPlaceholder('Search exercises').fill('Squat')
+  await picker.getByPlaceholder('Search exercises').fill('Squat')
   const squat = picker.locator('button').filter({ hasText: /squat/i }).first()
   await expect(squat).toBeVisible({ timeout: 5_000 })
   await squat.click()
@@ -67,7 +67,7 @@ async function createLaunchTemplate(page: Page, templateName: string): Promise<v
 
   await page.getByRole('button', { name: 'Save plan' }).click()
   await page.waitForURL('/templates', { timeout: 15_000 })
-  await expect(page.getByRole('heading', { name: templateName, exact: true }).first()).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('heading', { name: 'Open ' + templateName, exact: true }).first()).toBeVisible({ timeout: 10_000 })
 }
 
 async function startFreshSessionWithExercise(page: Page, exerciseName: string): Promise<void> {
@@ -85,7 +85,7 @@ async function startFreshSessionWithExercise(page: Page, exerciseName: string): 
 
   const picker = page.getByRole('dialog', { name: 'Add exercise' })
   await expect(picker).toBeVisible({ timeout: 5_000 })
-  await page.getByPlaceholder('Search exercises').fill(exerciseName)
+  await picker.getByPlaceholder('Search exercises').fill(exerciseName)
   const exercise = picker.locator('button').filter({ hasText: new RegExp(exerciseName, 'i') }).first()
   await expect(exercise).toBeVisible({ timeout: 5_000 })
   await exercise.click()
@@ -105,11 +105,12 @@ test.describe('Template launch contract', () => {
     await page.goto('/templates')
 
     const launch = page.getByRole('button', {
-      name: `Start ${REPLACE_TEMPLATE_NAME}`,
+      name: `Open ${REPLACE_TEMPLATE_NAME}`,
       exact: true,
     })
     await expect(launch).toBeVisible({ timeout: 15_000 })
     await launch.click()
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
 
     const dialog = page.getByRole('dialog').filter({ hasText: 'Replace active session?' })
     await expect(dialog).toBeVisible()
@@ -121,6 +122,7 @@ test.describe('Template launch contract', () => {
 
     await page.goto('/templates')
     await launch.click()
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
     await dialog.getByRole('button', { name: 'Start plan' }).click()
 
     await expect(page).toHaveURL('/workout/new', { timeout: 10_000 })
@@ -143,7 +145,7 @@ test.describe('Template launch contract', () => {
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
     const launch = page.getByRole('button', {
-      name: `Start ${OFFLINE_TEMPLATE_NAME}`,
+      name: `Open ${OFFLINE_TEMPLATE_NAME}`,
       exact: true,
     })
     await expect(launch).toHaveCount(1)
@@ -164,13 +166,14 @@ test.describe('Template launch contract', () => {
       async () => {
         try {
           await launch.click()
+          await page.getByRole('button', { name: 'Start workout', exact: true }).click()
           await expect(dialog).toBeVisible({ timeout: 5_000 })
 
           await context.setOffline(true)
           await dialog.getByRole('button', { name: 'Start plan' }).click()
 
           const matchingCard = page.locator('article').filter({
-            has: page.getByRole('heading', { name: OFFLINE_TEMPLATE_NAME, exact: true }),
+            has: page.getByRole('heading', { name: 'Open ' + OFFLINE_TEMPLATE_NAME, exact: true }),
           })
           await expect(matchingCard.getByRole('alert')).toHaveText(
             /Could not start the plan\./,
@@ -185,7 +188,7 @@ test.describe('Template launch contract', () => {
     )
 
     const matchingCard = page.locator('article').filter({
-      has: page.getByRole('heading', { name: OFFLINE_TEMPLATE_NAME, exact: true }),
+      has: page.getByRole('heading', { name: 'Open ' + OFFLINE_TEMPLATE_NAME, exact: true }),
     })
     await matchingCard.getByRole('button', { name: 'Try again' }).click()
 

@@ -14,8 +14,8 @@ Przysiad 4x6 90kg
 Przywodziciele 3x12 50 kg`
 
 async function chooseFor(page: Page, line: string, exercise: string): Promise<void> {
-  await page.getByRole('button', { name: `Choose exercise for ${line}` }).click()
-  const picker = page.getByRole('dialog', { name: `Choose for “${line}”` })
+  await page.locator('.review-row').filter({ hasText: line }).click()
+  const picker = page.getByRole('dialog', { name: 'Which exercise?' })
   await picker.locator('.exercise-picker-result').filter({ hasText: new RegExp(`^${exercise}`) }).first().click()
   await expect(picker).not.toBeVisible()
 }
@@ -44,24 +44,27 @@ test.describe('Plan from text', () => {
 
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
-    await page.getByRole('button', { name: 'Paste a plan' }).click()
+    await page.getByRole('button', { name: 'New plan', exact: true }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Paste a plan' }).click()
     await page.getByRole('textbox', { name: 'Plan text' }).fill(PASTED)
     await page.getByRole('button', { name: 'Continue' }).click()
 
-    await expectAppReady(page, '/templates/new')
-    await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(PASTED_PLAN_NAME)
-    const save = page.locator('button[type="submit"]:visible').filter({ hasText: 'Save plan' })
-    await expect(page.getByText('Choose 2 exercises to save').locator('visible=true')).toHaveCount(1)
-    await expect(save).toBeDisabled()
+    await expect(page.getByRole('heading', { name: PASTED_PLAN_NAME })).toBeVisible()
+    const save = page.getByRole('button', { name: 'Save plan', exact: true })
+    await expect(page.getByRole('button', { name: 'Match 2 exercises' })).toBeVisible()
+    await expect(save).toHaveCount(0)
 
     await chooseFor(page, 'Biceps', 'Barbell Curl')
-    await page.getByRole('tab', { name: /Lower/ }).click()
+    await page.getByRole('button', { name: 'Lower', exact: true }).click()
     await chooseFor(page, 'Przywodziciele', 'Hip Adduction')
     await expect(save).toBeEnabled()
     await save.click()
 
     await page.waitForURL('/templates', { timeout: 15_000 })
-    await page.getByRole('button', { name: `Start day Upper from template ${PASTED_PLAN_NAME}` }).click()
+    const toggle = page.getByRole('button', { name: PASTED_PLAN_NAME, exact: true })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await page.getByRole('button', { name: `Open Upper in ${PASTED_PLAN_NAME}` }).click()
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     await expectFirstSetTest(page, 'T-Bar Row')
   })
@@ -177,7 +180,7 @@ test.describe('First plan from Train', () => {
     await page.getByRole('button', { name: 'Build a plan' }).click()
     await expect(page).toHaveURL('/templates/new')
     // The editor's own back link, not the tab bar's Train.
-    const back = page.locator('.template-editor-back')
+    const back = page.locator('.pe-header').getByRole('button', { name: 'Train' })
     await expect(back).toHaveText('Train')
     await back.click()
     await expect(page).toHaveURL('/dashboard')
