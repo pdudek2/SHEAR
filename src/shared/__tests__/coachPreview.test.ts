@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addPicks, adjustLift, fieldValue, move, shelfRows } from '../coachPreview'
+import { addPicks, adjustLift, fieldValue, move, shelfRows, toggleShelfPick } from '../coachPreview'
 import { coachRead } from '../lastWorkoutRead'
 import { MAX_SESSION_EXERCISES } from '../workoutLimits'
 
@@ -9,6 +9,12 @@ describe('Coach proposal', () => {
   it('preserves pick order, source and the day limit', () => {
     const custom = { id: 'squat', name: 'My squat', category: 'legs', equipment: 'barbell', muscles: [] }
     expect(shelfRows([custom], [row], '', '', '').filter(item => item.id === 'squat')).toEqual([{ ...custom, source: 'user' }])
+    const [first, second] = shelfRows([custom], [row], '', '', '')
+    const lastSlot = toggleShelfPick(first, MAX_SESSION_EXERCISES - 1)
+    const overflow = toggleShelfPick(second, MAX_SESSION_EXERCISES - 1)
+    const selected = lastSlot([])
+    expect(overflow(selected)).toEqual(selected)
+    expect(lastSlot(selected)).toEqual([])
     const picks = move([
       { exerciseId: 'squat', name: 'Squat', source: 'global' as const },
       { exerciseId: 'curl', name: 'Curl', source: 'global' as const },

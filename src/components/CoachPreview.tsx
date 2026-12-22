@@ -6,9 +6,9 @@ import { ApiRejectedError } from '../lib/authedApi'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../lib/exerciseLabels'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { type WeightUnits } from '../shared/weightUnits'
-import { togglePick, type ExercisePick } from '../shared/exercisePicks'
+import type { ExercisePick } from '../shared/exercisePicks'
 import { MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
-import { adjustLift, coachPlanError, dayMinutes, equipmentOptions, fieldLabel, fields, fieldValue, move, pickOf, planEditor, preview, shelfRows, type CoachPlan, type Editor, type Field } from '../shared/coachPreview'
+import { adjustLift, coachPlanError, dayMinutes, equipmentOptions, fieldLabel, fields, fieldValue, move, toggleShelfPick, planEditor, preview, shelfRows, type CoachPlan, type Editor, type Field } from '../shared/coachPreview'
 import BottomSheet from './BottomSheet'
 import first from '../assets/coach/day1.webp'
 import second from '../assets/coach/day2.webp'
@@ -29,8 +29,8 @@ function Shelf({ editor, uid, close }: { editor: Editor; uid: string; close: () 
     <div className="cp-shelf">
       {ordered ? picks.map((pick, i) => <div key={pick.source + pick.exerciseId} className="cp-line">
         <b>{pick.name}</b>
-        <button aria-label={'Move up ' + pick.name} disabled={!i} onClick={() => select(move(picks, i, i - 1))}><ChevronUp /></button>
-        <button aria-label={'Move down ' + pick.name} disabled={i === picks.length - 1} onClick={() => select(move(picks, i, i + 1))}><ChevronDown /></button>
+        <button aria-label={'Move up ' + pick.name} disabled={!i} onClick={() => select(current => move(current, i, i - 1))}><ChevronUp /></button>
+        <button aria-label={'Move down ' + pick.name} disabled={i === picks.length - 1} onClick={() => select(current => move(current, i, i + 1))}><ChevronDown /></button>
       </div>) : <>
         <label className="cp-line"><Search size={19}/><input aria-label="Search exercises" placeholder="Search exercises" value={query} onChange={e => search(e.target.value)}/></label>
         <div className="cp-line">
@@ -41,7 +41,7 @@ function Shelf({ editor, uid, close }: { editor: Editor; uid: string; close: () 
         {!list.length && <p>No matching exercises</p>}
         {list.map(row => {
           const index = picks.findIndex(item => item.source === row.source && row.id === item.exerciseId)
-          return <button key={row.source + row.id} className="cp-option" aria-pressed={index >= 0} disabled={full && index < 0} onClick={() => select(togglePick(picks, pickOf(row)))}>
+          return <button key={row.source + row.id} className="cp-option" aria-pressed={index >= 0} disabled={full && index < 0} onClick={() => select(toggleShelfPick(row, editor.rows.length))}>
             <span>{row.name}<small>{EXERCISE_CATEGORY_LABELS[row.category]} · {getEquipmentLabel(row.equipment)}</small></span>
             {index < 0 ? <Plus size={18}/> : index + 1}
           </button>

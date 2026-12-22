@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../../src/lib/exerciseLabels'
-import { equipmentOptions, move, pickOf, shelfRows, type Editor } from '../../src/shared/coachPreview'
-import { togglePick, type ExercisePick } from '../../src/shared/exercisePicks'
+import { equipmentOptions, move, toggleShelfPick, shelfRows, type Editor } from '../../src/shared/coachPreview'
+import type { ExercisePick } from '../../src/shared/exercisePicks'
 import { MAX_SESSION_EXERCISES } from '../../src/shared/workoutLimits'
 import { BottomSheet } from './BottomSheet'
 import { Action, c } from './CoachUi'
@@ -56,7 +56,7 @@ export function Shelf({ editor, close, custom, retry }: Props & { custom: Exerci
     {ordered ? <FlatList data={picks} keyExtractor={p => p.source + p.exerciseId} renderItem={({ item, index }) =>
       <View style={[c.row, c.line, { minHeight: 56 }]}>
         <Text style={[c.bold, c.grow]}>{item.name}</Text>
-        <Order name={item.name} index={index} length={picks.length} change={to => select(move(picks,index,to))}/>
+        <Order name={item.name} index={index} length={picks.length} change={to => select(current => move(current,index,to))}/>
       </View>}/> : <>
       <View style={[c.row, c.line]}><Icon name="search" size={18}/><TextInput {...fieldColors} style={c.input} accessibilityLabel="Search exercises" placeholder="Search exercises"
         placeholderTextColor={colors.muted} value={query} onChangeText={search}/></View>
@@ -74,7 +74,7 @@ export function Shelf({ editor, close, custom, retry }: Props & { custom: Exerci
             const index = picks.findIndex(pick => item.id === pick.exerciseId && item.source === pick.source)
             const disabled = full && index < 0
             return <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ selected: index >= 0, disabled }}
-              style={[c.row, { minHeight: 65 }, disabled && c.dim]} onPress={() => select(togglePick(picks,pickOf(item)))}>
+              style={[c.row, { minHeight: 65 }, disabled && c.dim]} onPress={() => select(toggleShelfPick(item, editor.rows.length))}>
               <View style={c.grow}><Text style={c.bold}>{item.name}</Text><Text style={c.note}>{EXERCISE_CATEGORY_LABELS[item.category]} · {getEquipmentLabel(item.equipment)}</Text></View>
               {index < 0 ? <Icon name="plus" size={18}/> : <Text style={c.bold}>{index+1}</Text>}
             </Pressable>

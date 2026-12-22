@@ -1,6 +1,6 @@
 import { exercises, rankByQuery } from '../../data/exercises'
 import { compressDay, exerciseKey } from './compression'
-import { picksForDay, type ExercisePick } from './exercisePicks'
+import { picksForDay, togglePick, type ExercisePick } from './exercisePicks'
 import { displayWeightStringToKg, kgToDisplayWeight, type WeightUnits, weightStep } from './weightUnits'
 import { MAX_SESSION_EXERCISES, MAX_SET_WEIGHT_KG } from './workoutLimits'
 
@@ -95,6 +95,9 @@ export function planEditor(state: EditState, update: (next: EditState) => void) 
   }
 }
 export type Editor = ReturnType<typeof planEditor>
-export function pickOf(row: Selection): ExercisePick {
-  return { exerciseId: row.id, name: row.name, source: row.source }
+export function toggleShelfPick(row: Selection, daySize: number) {
+  return (current: ExercisePick[]) => {
+    const next = togglePick(current, { exerciseId: row.id, name: row.name, source: row.source })
+    return daySize + next.length > MAX_SESSION_EXERCISES ? current : next
+  }
 }

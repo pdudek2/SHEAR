@@ -45,6 +45,7 @@ vi.mock('../../lib/chatService', () => ({
   generateTrainingPlan: mocks.generateTrainingPlan,
   streamChatReply: mocks.streamChatReply,
 }))
+vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
 vi.mock('../../lib/templateService', () => ({ createTemplate: mocks.createTemplate }))
 vi.mock('../../lib/templateDraftStorage', () => ({ saveTemplateDraft: vi.fn() }))
 vi.mock('react-router-dom', async () => {
