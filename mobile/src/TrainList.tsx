@@ -72,7 +72,7 @@ function Rows({ kept, cut, quiet, preview, compact = false, space = null }: { co
         </View>}
         <Text style={[styles.sets, quiet && styles.quiet, tone]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
       </View>
-      <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg ?? (quiet ? '—' : '')}</Text>
+      <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
       {!preview && <View style={styles.icon}>{item.state === 'done' ? <Icon name="check" size={16} color={colors.text} /> : item.onOpen && <View style={styles.chevron}><Icon name="chevron-right" size={16} /></View>}</View>}
     </>
     return item.onOpen
