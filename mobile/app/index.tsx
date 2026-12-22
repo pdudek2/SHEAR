@@ -4,8 +4,7 @@ import { useOptionalLaunchRuntime } from '../src/launchRuntime'
 import BottomNavigation from '../src/BottomNavigation'
 import { KeyboardLift } from '../src/KeyboardLift'
 import { getRest, setRest, useRest, type Rest } from '../src/restClock'
-import { KeyboardAwareScrollView, useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
-import Reanimated, { useAnimatedStyle } from 'react-native-reanimated'
+import { KeyboardAwareScrollView, useKeyboardState } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -601,7 +600,6 @@ function PlanDay({ uid, exercises, units }: { uid: string; exercises: TemplateEx
 }
 
 const panelBottom = 14
-const panelGap = 8
 
 function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, bodyHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, targets }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
@@ -611,13 +609,9 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
   replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
   targets: (TemplateExercise | undefined)[]
 }) {
-  // Android clamps the scroll offset before onLayout when the set panel shrinks.
-  const { height } = useReanimatedKeyboardAnimation()
-  const restInset = useSafeAreaInsets().bottom + panelBottom
+  // Android clamps the offset before onLayout, including each frame of keyboard dismissal.
   const shortestPanel = styles.panel.paddingTop + styles.panelStatus.minHeight + styles.panelAction.minHeight
-  const tail = useAnimatedStyle(() => ({
-    minHeight: Math.max(0, bodyHeight - shortestPanel - Math.max(restInset, panelGap - height.value)),
-  }))
+    + useSafeAreaInsets().bottom + panelBottom
   const loadMetadata = useCallback(() => readExerciseMetadata(uid), [uid])
   const hasCustom = session.exercises.some((exercise) => exercise.exerciseSource === 'user')
   const catalog = useSessionRead(JSON.stringify([uid, sessionKey]), loadMetadata, hasCustom || picking || replacing !== null)
@@ -714,12 +708,12 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
   return <View style={styles.exerciseStack} onLayout={onCurrentLayout}>
     {hasCustom && catalog.state.status === 'error' && <Pressable onPress={catalog.retry} accessibilityRole="button" style={styles.lookupAction}><Text style={styles.lookupText}>Exercise details unavailable · Retry</Text></Pressable>}
     {rows.slice(0, open)}
-    <Reanimated.View style={[tail, { paddingBottom: 16 }]}>
+    <View style={{ minHeight: Math.max(0, bodyHeight - shortestPanel), paddingBottom: 16 }}>
       {rows.slice(open)}
       <Pressable accessibilityRole="button" accessibilityLabel="Add exercise" onPress={openPicker} style={({ pressed }) => [styles.listAdd, pressed && styles.headingPressed]}>
         <Text style={styles.listName}>Add exercise</Text><Icon name="chevron-right" />
       </Pressable>
-    </Reanimated.View>
+    </View>
     {picker}
     {replacePicker}
   </View>
@@ -773,7 +767,7 @@ function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, reject
   const adjust = (field: 'weight' | 'reps', delta: number) => set && editing.adjustSet(exercise.clientId, set.clientId, field, delta)
   const action = set?.done ? backTo ?? 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
   const line = setPanelLine(set, setIndex, exercise.name, rowHidden ? letter : null, rowHidden)
-  return <KeyboardLift accessibilityLabel="Current set" rest={inset + panelBottom} gap={panelGap} style={styles.panel}>
+  return <KeyboardLift accessibilityLabel="Current set" rest={inset + panelBottom} gap={8} style={styles.panel}>
     {rest ?? (line && <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{line}</Text></View>)}
     {hint}
     {set && <View style={styles.panelNums}>
