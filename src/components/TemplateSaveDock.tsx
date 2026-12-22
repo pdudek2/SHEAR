@@ -11,6 +11,7 @@ export interface TemplateSaveDockProps {
   state: TemplateSaveState
   canSubmit: boolean
   errorMessage?: string
+  onReload?: () => void
   onRetry?: () => void
   onDismissError?: () => void
   // Why Save is unavailable, shown in place of the status.
@@ -27,6 +28,7 @@ export default function TemplateSaveDock({
   state,
   canSubmit,
   errorMessage,
+  onReload,
   onRetry,
   onDismissError,
   hint,
@@ -39,7 +41,10 @@ export default function TemplateSaveDock({
 
   return (
     <div className="template-save-dock" data-state={state} data-testid="template-save-dock">
-      {hasError && errorMessage && (
+      {hasError && onReload && <div role="alert" className="template-save-dock-feedback">
+        <span>{errorMessage}</span><button type="button" onClick={onReload}>Reload</button>
+      </div>}
+      {hasError && !onReload && errorMessage && (
         <ActionFeedback
           status="error"
           message={errorMessage}

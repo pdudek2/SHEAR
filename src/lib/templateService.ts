@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   query,
   where,
@@ -70,8 +71,9 @@ export async function getTemplates(uid: string): Promise<WorkoutTemplate[]> {
 
 // The server compares this fingerprint of the stored document before an edit is saved, so it is taken from the raw
 // data rather than the normalized template. null when the stored plan is too malformed to fingerprint.
-export async function getTemplate(id: string): Promise<(WorkoutTemplate & { editBaseline: string | null }) | null> {
-  const snap = await getDoc(doc(db, 'templates', id))
+export async function getTemplate(id: string, serverOnly = false): Promise<(WorkoutTemplate & { editBaseline: string | null }) | null> {
+  const ref = doc(db, 'templates', id)
+  const snap = serverOnly ? await getDocFromServer(ref) : await getDoc(ref)
   if (!snap.exists()) return null
   let editBaseline: string | null
   try {

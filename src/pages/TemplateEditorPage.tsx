@@ -29,7 +29,6 @@ import {
   createTemplate,
   getTemplate,
   updateTemplate,
-  type TemplateDay,
   type TemplateExercise,
   type WorkoutTemplate,
 } from '../lib/templateService'
@@ -88,10 +87,6 @@ function serializeDraftState(name: string, days: Array<{ id?: string; name: stri
       })),
     })),
   })
-}
-
-function defaultSerializableDays(): TemplateDay[] {
-  return [{ name: '', exercises: [] }]
 }
 
 function normalizeTemplateExercise(exercise: DraftExercise): TemplateExercise {
@@ -185,20 +180,21 @@ export default function TemplateEditorPage() {
     retry: retryUserExercises,
     updateExercises,
   } = useUserExercises(user?.uid ?? null)
-  const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState(
-    '',
-    defaultSerializableDays(),
-  ))
+  const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState('', pasted || initialDraft ? [] : days))
+  const [conflict, setConflict] = useState(false)
+  const [confirmReload, setConfirmReload] = useState(false)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     if (!isEdit || !id) return
 
     let cancelled = false
 
-    getTemplate(id)
+    getTemplate(id, reload > 0)
       .then((nextTemplate) => {
         if (cancelled) return
         if (!nextTemplate) {
+          if (reload) { setSaveError('Plan not found.'); return }
           toast.error('Plan not found.')
           navigate('/templates', { replace: true })
           return
@@ -213,7 +209,7 @@ export default function TemplateEditorPage() {
 
         let shownDays = loadedDays
         let selected = loadedDays[0]
-        if (addition) {
+        if (addition && !reload) {
           // Cleared without a navigation, which the leave guard would block; reload or Back→Forward then add nothing.
           window.history.replaceState({ ...window.history.state, usr: null }, '')
           const dayIndex = planDayIndex(nextTemplate, addition.dayId)
@@ -231,24 +227,34 @@ export default function TemplateEditorPage() {
           }
         }
 
+        if (reload) {
+          setConflict(false)
+          setSaveError(null)
+          saveAttempt.current = null
+          expand(undefined)
+        }
         setDays(shownDays)
         setSelectedDayId(selected._id)
         setSavedSnapshot(serializeDraftState(nextTemplate.name, loadedDays))
       })
       .catch(() => {
         if (!cancelled) {
+          if (reload) { setSaveError('Could not reload the plan.'); return }
           toast.error('Could not load the plan.')
           navigate('/templates', { replace: true })
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          if (reload) setSaving(false)
+        }
       })
 
     return () => {
       cancelled = true
     }
-  }, [id, isEdit, navigate, addition])
+  }, [id, isEdit, navigate, addition, reload])
 
   useEffect(() => {
     if (isEdit || searchParams.get('draft') !== 'ai') return
@@ -435,7 +441,7 @@ export default function TemplateEditorPage() {
   }
 
   async function saveTemplate() {
-    if (!user || invalid || saving || saveState === 'persisted-clean') return
+    if (!user || invalid || saving || conflict || saveState === 'persisted-clean') return
 
     const trimmedName = name.trim()
     if (trimmedName.length < 2) {
@@ -498,6 +504,7 @@ export default function TemplateEditorPage() {
       // Back must not reopen a pasted plan from its router state and save it again.
       navigate(returnTo ?? '/templates', { replace: Boolean(pasted || returnTo) })
     } catch (error) {
+      setConflict(isEdit && error instanceof ApiRejectedError && error.status === 409)
       setSaveError(error instanceof ApiRejectedError ? error.message : 'Could not save the plan.')
       setSaving(false)
     }
@@ -559,6 +566,7 @@ export default function TemplateEditorPage() {
           canSubmit={canSubmit}
           hint={openRows > 0 ? `Choose ${openRows} ${pluralize(openRows, 'exercise', 'exercises')} to save` : undefined}
           errorMessage={saveError ?? undefined}
+          onReload={conflict ? () => setConfirmReload(true) : undefined}
           onRetry={() => { void saveTemplate() }}
           onDismissError={() => setSaveError(null)}
         />
@@ -772,6 +780,9 @@ export default function TemplateEditorPage() {
         onCreate={createFromPicker}
       />
 
+      {confirmReload && <ConfirmDialog title="Reload plan?" message="Your unsaved changes will be lost."
+        confirmLabel="Reload" cancelLabel="Cancel" danger onCancel={() => setConfirmReload(false)}
+        onConfirm={() => { setConfirmReload(false); setSaving(true); setReload(n => n+1) }}/>}
       {leaveGuard.blocked && (
         <ConfirmDialog
           title={saving ? 'Saving in progress' : 'Leave editor?'}

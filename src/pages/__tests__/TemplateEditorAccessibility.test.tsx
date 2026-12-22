@@ -1,3 +1,4 @@
+import { ApiRejectedError } from '../../lib/authedApi'
 import { createElement, type ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom'
@@ -251,6 +252,7 @@ describe('TemplateEditorPage accessibility', () => {
     renderEditor('/templates/new')
 
     expect(await screen.findByRole('button', { name: 'Save plan' })).toBeDisabled()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
     expect(screen.queryByText('New plan · not saved yet')).not.toBeInTheDocument()
     expect(screen.queryByText('Enter a plan name (at least 2 characters) to save it.')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Plan editor summary')).not.toBeInTheDocument()
@@ -487,6 +489,33 @@ describe('TemplateEditorPage accessibility', () => {
 
     expect(router.state.location.pathname).toBe('/templates')
     expect(mocks.logoutUser).not.toHaveBeenCalled()
+  })
+
+  it('keeps the local changes until a confirmed reload succeeds after an edit conflict', async () => {
+    mocks.getTemplate.mockResolvedValueOnce({ ...multiDayTemplate, editBaseline:'first' })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...multiDayTemplate, name:'Server plan', editBaseline:'second' })
+    mocks.updateTemplate.mockRejectedValueOnce(new ApiRejectedError('Changed',409))
+    renderEditor('/templates/template-tabs/edit')
+    const name = await screen.findByRole('textbox', { name:'Name' })
+    fireEvent.change(name, { target:{ value:'Local changes' } })
+    fireEvent.click(screen.getByRole('button', { name:'Save plan' }))
+    const reload = async () => fireEvent.click(await screen.findByRole('button', { name:'Reload' }))
+    await reload()
+    fireEvent.click(screen.getByRole('button', { name:'Cancel' }))
+    expect(name).toHaveValue('Local changes')
+    await reload()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name:'Reload' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not reload')
+    expect(name).toHaveValue('Local changes')
+    await reload()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name:'Reload' }))
+    expect(await screen.findByDisplayValue('Server plan')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name:'Save plan' })).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name:'Name' }), { target:{ value:'Edited again' } })
+    fireEvent.click(screen.getByRole('button', { name:'Save plan' }))
+    await screen.findByText('Lista plans')
+    expect(mocks.updateTemplate.mock.calls[1]?.[2].baseline).toBe('second')
   })
 
   it('keeps a failed save visible and preserves the dirty leave guard', async () => {
