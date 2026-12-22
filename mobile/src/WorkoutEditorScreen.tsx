@@ -9,8 +9,8 @@ import { ActivityIndicator, BackHandler, Keyboard, Modal, Pressable, ScrollView,
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HeaderScreen } from './HeaderScreen'
-import { createSessionRevision, readExerciseMetadata } from './firebase'
-import { useActiveRuntime, useAuthRuntime } from './runtime'
+import { createSessionRevision, readExerciseMetadata, readUnits } from './firebase'
+import { useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
 import { forgetReads } from './scopedRead'
 import { workoutEditorJournal } from './fileWorkoutEditorJournal'
@@ -36,8 +36,8 @@ export default function WorkoutEditorScreen({ workoutId, deleting }: { workoutId
   return user ? <Editor key={`${user.uid}:${workoutId}`} uid={user.uid} workoutId={workoutId} deleting={deleting} /> : <View style={styles.screen}><Text style={styles.muted}>Restoring sign-in…</Text></View>
 }
 function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; deleting: boolean }) {
-  const active = useActiveRuntime(), router = useRouter(), insets = useSafeAreaInsets()
-  const [controller] = useState(() => new WorkoutEditorController({ uid, workoutId, owner: id(), units: active.state.units, newId: id, journal: workoutEditorJournal,
+  const router = useRouter(), insets = useSafeAreaInsets()
+  const [controller] = useState(() => new WorkoutEditorController({ uid, workoutId, owner: id(), readUnits, newId: id, journal: workoutEditorJournal,
     read: op => readWorkoutMutation(uid, workoutId, op), send: op => sendWorkoutMutation(uid, op).finally(forgetReads) }))
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot)
   const draft = state.draft

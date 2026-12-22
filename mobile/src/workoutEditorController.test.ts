@@ -9,11 +9,26 @@ const snapshot: WorkoutMutationState = { status: 'available', baseline, projecti
 function setup() {
   const data = new Map<string, string>(); let fail = false; let count = 0; let operation: WorkoutPendingOperation | null = null
   const journal = new WorkoutEditorJournal({ read: async (k,s) => data.get(`${k}:${s}`) ?? null, write: async (k,s,v) => { if (fail) throw new Error('disk full'); data.set(`${k}:${s}`,v) } })
-  const deps = { uid: 'u', workoutId: 'w', owner: 'owner', units: 'kg' as const, newId: () => `identity-${++count}`, journal,
+  const deps = { uid: 'u', workoutId: 'w', owner: 'owner', readUnits: async () => 'kg' as const, newId: () => `identity-${++count}`, journal,
     read: async () => structuredClone(operation ? { ...snapshot, operation: { action: operation.action, status: 'complete', revision: 2 } } : snapshot) as WorkoutMutationState,
     send: async (op: WorkoutPendingOperation) => { operation = op; throw new Error('lost acknowledgement') } }
   return { deps, journal, fail: () => { fail = true }, operation: () => operation }
 }
+test('cold entry uses profile units for a fresh edit and keeps the units of a recovered draft', async () => {
+  const { deps } = setup()
+  const editor = new WorkoutEditorController({ ...deps, readUnits: async () => 'lbs' })
+  await editor.open()
+  assert.equal(editor.state.draft?.units, 'lbs')
+  assert.equal(editor.state.draft.exercises[0]!.sets[0]!.weight, '44.1')
+  await editor.change(draft => ({ ...draft, label: 'Resumed' }))
+  editor.dispose()
+  const restored = new WorkoutEditorController({ ...deps, owner: 'new', readUnits: async () => { throw new Error('offline') } })
+  await restored.open()
+  assert.equal(restored.state.draft?.label, 'Resumed')
+  assert.equal(restored.state.draft.units, 'lbs')
+  assert.equal(restored.state.draft.exercises[0]!.sets[0]!.weight, '44.1')
+})
+
 test('no HTTP before a durable intent; no-op is not sent', async () => {
   const s = setup(), c = new WorkoutEditorController(s.deps)
   await c.open(); await c.submit('update'); assert.equal(s.operation(), null); assert.equal(c.state.phase, 'complete')
