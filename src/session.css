@@ -8,7 +8,7 @@
 .set-progress i { display: block; height: 100%; background: var(--text-strong); transform-origin: left; }
 .set-progress [data-complete] i { background: var(--seam); }
 .session-info { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
-.session-info .workout-plan-trigger { padding: 0; min-height: 44px; font-size: 17px; color: var(--text-strong); background: none; }
+.session-info .workout-plan-trigger { min-width: 44px; min-height: 44px; padding: 0 5px; margin-inline: -5px; font-size: 17px; color: var(--text-strong); background: none; }
 .session-count { flex: 1; }
 .session-info .time-control { margin: 0; width: auto; min-height: 44px; padding: 0; color: inherit; background: none; }
 .session-info .time-control-value { color: inherit; font-size: 15px; }

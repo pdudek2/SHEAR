@@ -142,6 +142,10 @@ test.describe('Shorten mid-session', () => {
       const asWritten = ['Bench Press4 × 882.5 kg', 'Lat Pulldown3 × 1065 kg', 'Seated Cable Row3 × 1060 kg', 'Lateral Raise3 × 1210 kg', 'Dumbbell Curl3 × 1014 kg', 'Tricep Pushdown3 × 1230 kg']
       const planButton = page.getByRole('button', { name: 'Plan', exact: true })
       const preview = page.getByRole('dialog', { name: 'Upper Body' })
+      await expect(planButton).toBeVisible()
+      const target = await planButton.boundingBox()
+      expect(target?.width).toBeGreaterThanOrEqual(44)
+      expect(target?.height).toBeGreaterThanOrEqual(44)
       await planButton.click()
       await expect(preview.getByText('Upper Lower · Day 2 of 2')).toBeVisible()
       await expect(preview.locator('.train-fill-row')).toHaveText(asWritten)
