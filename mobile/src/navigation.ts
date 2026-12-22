@@ -29,7 +29,7 @@ const planEditor = (path: string) => path === '/templates/new' || /^\/templates\
 // A plan editor is only ever the top of the stack: leaving it for another tab, Progress or Profile goes through Train,
 // so no screen that can open a plan (Add to plan, Coach's plans) ever sits above an editor.
 export function tabSteps(path: string, tab: NavigationTab): NavigationStep[] {
-  return planEditor(path) ? savedWorkoutTabNavigation(tab) : [tabNavigation(path, tab)]
+  return path === '/profile' || planEditor(path) ? savedWorkoutTabNavigation(tab) : [tabNavigation(path, tab)]
 }
 export function headerNavigation(path: string, action: 'progress' | 'profile'): NavigationStep[] {
   const step = { kind: 'navigate' as const, href: action === 'progress' ? '/progress' : '/profile' }

@@ -89,6 +89,7 @@ export class ProfileController {
 
   // The name is saved trimmed, so a trailing space is not a change.
   get dirty() { return !!this.state.input && !!this.state.baseline && !sameProfile({ ...this.state.input, displayName: this.state.input.displayName.trim() }, this.state.baseline) }
+  get canLeave() { return this.alive && !this.state.busy && !this.state.pending && !this.dirty }
   // An unresolved save keeps the button as "Check save outcome".
   get canSave() { return this.state.status === 'ready' && !this.state.busy && (this.state.pending || this.dirty) }
   private set(patch: Partial<ProfileState>) { this.state = { ...this.state, ...patch }; if (this.alive) this.publish(this.state) }

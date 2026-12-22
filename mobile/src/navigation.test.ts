@@ -15,6 +15,9 @@ test('tabs swap each other and Train pops back, so Back never replays the tab hi
   assert.deepEqual(tabNavigation('/coach', 'History'), { kind: 'replace', href: '/history' })
   assert.deepEqual(tabNavigation('/progress', 'Train'), { kind: 'dismissTo', href: '/dashboard' })
   assert.deepEqual(tabNavigation('/', 'Train'), { kind: 'replace', href: '/dashboard' })
+  assert.deepEqual(tabSteps('/profile', 'Coach'), [
+    { kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/coach' },
+  ])
   // A child screen keeps its place under the next tab, as before.
   assert.deepEqual(tabNavigation('/templates', 'Coach'), { kind: 'navigate', href: '/coach' })
   assert.deepEqual(tabSteps('/templates', 'Coach'), [{ kind: 'navigate', href: '/coach' }])

@@ -1,13 +1,11 @@
-import Slider from '@react-native-community/slider'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Keyboard, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import Constants from 'expo-constants'
 import * as Updates from 'expo-updates'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { HeaderScreen } from '../src/HeaderScreen'
-import HistoryHeader from '../src/HistoryHeader'
+import { Icon } from '../src/icons'
 import BottomNavigation, { type NavigationExit } from '../src/BottomNavigation'
-import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { deleteAccountOnServer, logout, readFirstWorkoutAt, readProfile, readProgressRecords, readRecentWorkouts, saveProfile } from '../src/firebase'
 import { BottomSheet } from '../src/BottomSheet'
 import { markAccountDeleted, ownsJournalKey } from '../src/accountData'
@@ -19,7 +17,7 @@ import { pluralize } from '../../src/lib/pluralize'
 import { trainingSinceLabel } from '../../src/shared/workoutDisplay'
 import { ProfileController, profileGoals, type ProfileState } from '../src/profile'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
-import { colors, pageTitle, primaryGradient, fieldColors } from '../src/theme'
+import { colors, primaryGradient, fieldColors } from '../src/theme'
 import { showDialog } from '../src/dialog'
 
 const STATS_WORKOUTS = 50
@@ -38,10 +36,10 @@ function feedbackUrl(): string {
 export default function ProfileScreen() {
   const { user } = useAuthRuntime()
   if (!user) return null
-  return <Profile key={user.uid} uid={user.uid} />
+  return <Profile key={user.uid} uid={user.uid} email={user.email} />
 }
 
-function Profile({ uid }: { uid: string }) {
+function Profile({ uid, email }: { uid: string; email: string | null }) {
   const router = useRouter()
   const active = useActiveRuntime()
   const runtime = useRef(active)
@@ -53,39 +51,35 @@ function Profile({ uid }: { uid: string }) {
   const [deleting, setDeleting] = useState(false)
   const focused = useRef(false)
   const exiting = useRef(false)
-  const confirming = useRef(false)
-  const inputFocused = useRef(false)
-  const scroll = useRef<KeyboardAwareScrollViewRef>(null)
-  const name = useRef<TextInput>(null)
+  const [account, setAccount] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [destination, setDestination] = useState<(() => void) | null>(null)
+  const { width, height } = useWindowDimensions()
+  const short = height < 680
+  const compact = height < 762
+  const row = { minHeight: short ? 44 : compact ? 47 : Math.min(57, height * .0665) }
+  const identity = { paddingTop: short ? 5 : Math.min(20, height * .021), paddingBottom: short ? 18 : Math.min(36, height * .038) }
+  const scroll = useRef<ScrollView>(null)
   useEffect(() => () => controller.dispose(), [controller])
-  const leave: NavigationExit = proceed => {
-    if (!focused.current || exiting.current || confirming.current) return
-    if (controller.state.busy || controller.state.pending) {
-      showDialog('Save outcome unresolved', 'Check the save outcome before leaving this profile.'); return
-    }
+  const leave = useCallback<NavigationExit>(proceed => {
+    if (!focused.current || exiting.current || controller.state.busy) return
     const go = () => {
-      confirming.current = false
-      if (!focused.current || controller.state.busy || controller.state.pending) return
+      if (!focused.current || exiting.current || !controller.canLeave) return
       exiting.current = true
       Keyboard.dismiss()
-      void Promise.resolve(proceed()).then(result => { if (result === false) exiting.current = false; else controller.discard() })
+      void Promise.resolve(proceed()).then(result => { if (result === false) exiting.current = false })
     }
-    if (!controller.dirty) { go(); return }
-    confirming.current = true
-    showDialog('Discard changes?', 'Your profile changes will be removed.', [
-      { text: 'Keep editing', style: 'cancel', onPress: () => { confirming.current = false } },
-      { text: 'Discard', style: 'destructive', onPress: go },
-    ], { onDismiss: () => { confirming.current = false } })
-  }
+    if (controller.canLeave) go()
+    else setDestination(() => go)
+  }, [controller])
+  const back = useCallback(() => leave(() => router.canGoBack() ? router.back() : router.replace('/dashboard')), [leave, router])
   useFocusEffect(useCallback(() => {
-    focused.current = true; exiting.current = false; confirming.current = false
+    focused.current = true
+    exiting.current = false
     void controller.load()
-    const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (inputFocused.current || Keyboard.isVisible()) { Keyboard.dismiss(); inputFocused.current = false; return true }
-      leave(() => router.canGoBack() ? router.back() : router.replace('/dashboard')); return true
-    })
-    return () => { focused.current = false; controller.suspendRead(); back.remove() }
-  }, [controller]))
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true })
+    return () => { focused.current = false; controller.suspendRead(); subscription.remove() }
+  }, [back, controller]))
   const signOut = async () => {
     if (signingOut) return false
     setSigningOut(true)
@@ -100,13 +94,11 @@ function Profile({ uid }: { uid: string }) {
     }
   }
   const [stats, setStats] = useState<{ workouts: number; records: number } | null>(null)
-  const [createdAt, setCreatedAt] = useState<number | null>(null)
   const [firstWorkoutAt, setFirstWorkoutAt] = useState<number | null>(null)
   useEffect(() => {
     let live = true
-    void Promise.all([readRecentWorkouts(uid, STATS_WORKOUTS), readProgressRecords(uid), readProfile(uid)]).then(([workouts, records, profile]) => {
-      if (!live) return
-      setCreatedAt(profile.data?.createdAt ?? null)
+    void Promise.all([readRecentWorkouts(uid, STATS_WORKOUTS), readProgressRecords(uid)]).then(([workouts, records]) => {
+      if (!live || workouts.fromCache || records.fromCache) return
       setStats({ workouts: workouts.data.length, records: records.data.records.length })
     }).catch(() => undefined)
     readFirstWorkoutAt(uid).then((at) => { if (live) setFirstWorkoutAt(at) }).catch(() => undefined)
@@ -115,41 +107,159 @@ function Profile({ uid }: { uid: string }) {
   const current = state ?? controller.state
   const input = current.input
   const locked = current.status !== 'ready' || current.busy || current.pending
-  const submit = async () => { await controller.save(); if (controller.state.nameError && focused.current) { scroll.current?.scrollTo({ y: 0, animated: true }); name.current?.focus() } }
-  return <HeaderScreen>
-    <HistoryHeader onRequestAction={(action, proceed) => { if (action !== 'profile') leave(proceed) }} />
-    <KeyboardAwareScrollView ref={scroll} bottomOffset={16} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, { paddingBottom: 32 }]}>
-        <View style={styles.head}>
-          <View style={styles.avatar}><Text style={styles.avatarText}>{(input?.displayName || '?').charAt(0).toUpperCase()}</Text></View>
-          <View style={styles.headCopy}>
-            <Text accessibilityRole="header" accessibilityLabel="Profile" numberOfLines={1} style={styles.title}>{input?.displayName || 'Profile'}</Text>
-            {createdAt ? <Text style={styles.since}>{trainingSinceLabel(createdAt, firstWorkoutAt)}</Text> : null}
-            {stats && <Text style={styles.since}>{stats.workouts >= STATS_WORKOUTS ? `${STATS_WORKOUTS}+` : stats.workouts} {pluralize(stats.workouts, 'workout', 'workouts')} · {stats.records} {pluralize(stats.records, 'record', 'records')}</Text>}
+  const note = current.message || current.nameError
+  const summary = [
+    current.baseline && trainingSinceLabel(current.baseline.createdAt, firstWorkoutAt, true),
+    stats && `${stats.workouts >= STATS_WORKOUTS ? '50+' : stats.workouts} ${pluralize(stats.workouts, 'workout', 'workouts')}`,
+    stats && `${stats.records} ${pluralize(stats.records, 'record', 'records')}`,
+  ].filter(Boolean).join(' · ')
+  const check = current.pending && !current.busy
+  const saveLabel = current.busy ? 'Saving…' : check ? 'Check save outcome' : 'Save changes'
+  const changeTab = (next: boolean) => {
+    if (next === account) return
+    scroll.current?.scrollTo({ y: 0, animated: false })
+    setAccount(next)
+  }
+  return <HeaderScreen barColor={colors.background}>
+    <View style={[styles.bar, { minHeight: short ? 55 : 64 }]}>
+      <View style={styles.side}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={back} style={styles.back}>
+          <Icon name="chevron-left" size={24} color={colors.text} />
+        </Pressable>
+      </View>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {['Profile', 'Account'].map((tab, index) => {
+          const selected = account === (index === 1)
+          return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => changeTab(index === 1)} style={styles.tab}>
+            <Text style={[styles.tabText, selected && styles.selected]}>{tab}</Text>
+            {selected && <View style={styles.underline} />}
+          </Pressable>
+        })}
+      </View>
+      <View style={styles.side}>
+        {(controller.dirty || current.pending) && <Pressable accessibilityRole="button" accessibilityLabel={saveLabel}
+          accessibilityState={{ disabled: !controller.canSave, busy: current.busy }} disabled={!controller.canSave}
+          onPress={() => void controller.save()} style={styles.tab}>
+          <Text style={[styles.tabText, styles.selected]}>{current.busy ? 'Saving…' : check ? 'Check' : 'Save'}</Text>
+        </Pressable>}
+      </View>
+    </View>
+    {note && <Text accessibilityLiveRegion="polite" style={[styles.notice, note !== 'Profile saved' && styles.error]}>{note}</Text>}
+    {current.status !== 'ready' && current.status !== 'loading' && <View style={styles.recovery}>
+      {current.status === 'missing' && <Text accessibilityRole="alert" style={styles.error}>Profile setup is missing. Retry or return to Train.</Text>}
+      <Pressable accessibilityRole="button" onPress={() => void controller.load(true)} style={styles.tab}><Text style={styles.selected}>Retry</Text></Pressable>
+    </View>}
+    <ScrollView ref={scroll} contentContainerStyle={[styles.page, { paddingHorizontal: width <= 368 ? 17 : 20 }]}>
+      {account ? <>
+        <View style={identity}>
+          <Text style={styles.meta}>Signed in as</Text>
+          <Text selectable accessibilityRole="header" style={styles.email}>{email}</Text>
+        </View>
+        <Text style={styles.label}>Workout history</Text>
+        <Text style={[styles.meta, { marginTop: 10 }]}>Import and export your training history on the web.</Text>
+        <View style={{ marginVertical: short ? 16 : Math.min(36, height * .038) }}>
+          <Text style={[styles.label, styles.gap]}>Help &amp; privacy</Text>
+          <Pressable accessibilityRole="link" accessibilityLabel="Send feedback" onPress={() => void Linking.openURL(feedbackUrl()).catch(() => undefined)} style={[styles.row, styles.feedback]}>
+            <View><Text style={styles.text}>Send feedback</Text><Text selectable style={styles.address}>{FEEDBACK_EMAIL}</Text></View>
+            <Icon name="arrow-up-right" size={18} />
+          </Pressable>
+          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => undefined)} style={[styles.row, row]}>
+            <Text style={styles.text}>Privacy policy</Text><Icon name="arrow-up-right" size={18} />
+          </Pressable>
+        </View>
+        <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => leave(signOut)} style={[styles.row, row]}>
+          <Text style={styles.text}>Sign out</Text><Icon name="log-out" size={18} />
+        </Pressable>
+        <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => leave(() => setDeleting(true))} style={[row, styles.remove]}>
+          <Text style={styles.meta}>Delete account</Text>
+        </Pressable>
+        <Text selectable style={styles.version}>{APP_VERSION}</Text>
+      </> : current.status === 'loading' ? <ActivityIndicator color={colors.accentText} style={styles.recovery} /> : input && <>
+        <View style={identity}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Edit name" disabled={locked} onPress={() => setEditing(true)} style={styles.name}>
+            <Text numberOfLines={1} style={[styles.title, compact && { fontSize: 30 }]}>{input.displayName}</Text>
+            <Icon name="pencil" size={17} color={colors.secondary} />
+          </Pressable>
+          <Text style={[styles.meta, { marginTop: short ? 1 : 5, fontSize: width <= 368 ? 14 : 15 }]}>{summary}</Text>
+        </View>
+        <Text style={[styles.label, styles.gap]}>Primary goal</Text>
+        {profileGoals.map(goal => {
+          const selected = input.primaryGoal === goal.value
+          return <Pressable key={goal.value} accessibilityRole="button" accessibilityState={{ selected, disabled: locked }}
+            disabled={locked} onPress={() => controller.change({ primaryGoal: goal.value })} style={[styles.row, row]}>
+            <Text style={[styles.text, selected && styles.selected]}>{goal.label}</Text>
+            {selected && <Icon name="check" size={21} color={colors.textStrong} />}
+          </Pressable>
+        })}
+        <View style={{ marginVertical: short ? 16 : compact ? 22 : Math.min(42, height * .044) }}>
+          <View style={styles.between}>
+            <Text style={styles.label}>Workouts per week</Text>
+            {input.weeklyGoal > 7 && <Text style={styles.text}>{input.weeklyGoal}</Text>}
+          </View>
+          <View style={[styles.numbers, { marginTop: short ? 2 : compact ? 5 : 10 }]}>
+            {[1,2,3,4,5,6,7].map(n => {
+              const selected = input.weeklyGoal === n
+              return <Pressable key={n} accessibilityRole="button" accessibilityState={{ selected, disabled: locked }}
+                disabled={locked} onPress={() => controller.change({ weeklyGoal: n })} style={[styles.number, { height: compact ? 45 : 52 }]}>
+                <Text style={[styles.digit, selected && styles.selected, selected && { fontSize: 27 }]}>{n}</Text>
+                {selected && <View style={styles.seam} />}
+              </Pressable>
+            })}
           </View>
         </View>
-        {current.status === 'loading' ? <ActivityIndicator color={colors.accentText} style={styles.loading} />
-          : !input ? <View style={styles.loading}><Text accessibilityRole="alert" style={styles.error}>{current.status === 'missing' ? 'Profile setup is missing. Retry or return to Train.' : current.message}</Text><Pressable accessibilityRole="button" onPress={() => void controller.load(true)} style={styles.retry}><Text style={styles.accent}>Retry</Text></Pressable><Pressable accessibilityRole="button" onPress={() => leave(() => router.replace('/dashboard'))} style={styles.retry}><Text style={styles.muted}>Back to Home</Text></Pressable></View>
-          : <View style={styles.form}>
-            <View style={styles.section}><Text style={styles.label}>Name</Text><TextInput ref={name} accessibilityLabel="Name" autoComplete="name" editable={!locked} placeholder="E.g. Alex" placeholderTextColor={colors.muted} {...fieldColors} value={input.displayName} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }} onChangeText={displayName => controller.change({ displayName })} style={[styles.input, current.nameError && styles.invalidInput]} />{current.nameError && <Text accessibilityRole="alert" style={styles.error}>{current.nameError}</Text>}</View>
-            <View style={styles.goalSection}><Text style={styles.goalLabel}>Primary goal</Text><View style={styles.goals}>{profileGoals.map(goal => <Pressable key={goal.value} accessibilityRole="button" accessibilityState={{ selected: input.primaryGoal === goal.value, disabled: locked }} disabled={locked} onPress={() => controller.change({ primaryGoal: goal.value })} style={[styles.goal, input.primaryGoal === goal.value && styles.selectedGoal]}><Text style={[styles.goalText, input.primaryGoal === goal.value && styles.selectedText]}>{goal.label}</Text></Pressable>)}</View></View>
-            <View style={styles.section}><View style={styles.weekHeading}><Text style={styles.label}>Workouts per week</Text><Text accessibilityLiveRegion="polite" style={styles.weekValue}>{input.weeklyGoal} {input.weeklyGoal === 1 ? 'workout' : 'workouts'}</Text></View><Slider accessibilityLabel="Workouts per week" accessibilityValue={{ min: 1, max: 7, now: Math.min(7, input.weeklyGoal), text: `${input.weeklyGoal} saved workouts; choose 1 to 7` }} disabled={locked} minimumValue={1} maximumValue={7} step={1} value={Math.min(7, input.weeklyGoal)} onValueChange={weeklyGoal => controller.change({ weeklyGoal })} minimumTrackTintColor={colors.track} maximumTrackTintColor={colors.track} thumbTintColor={colors.accent} style={styles.slider} /><View style={styles.bounds} accessible={false}><Text style={styles.bound}>1</Text><Text style={styles.bound}>7</Text></View><Text style={styles.unitsLabel}>Units</Text><View style={styles.units}>{(['kg', 'lbs'] as const).map(units => <Pressable key={units} accessibilityRole="button" accessibilityLabel={units} accessibilityState={{ selected: input.units === units, disabled: locked }} disabled={locked} onPress={() => controller.change({ units })} style={[styles.unit, units === 'lbs' && undefined, input.units === units && styles.selectedUnit]}><Text style={[styles.unitText, input.units === units && styles.selectedText]}>{units}</Text></Pressable>)}</View></View>
-            <View style={styles.saveSection}><Pressable accessibilityRole="button" accessibilityLabel={current.busy ? 'Saving' : current.pending ? 'Check save outcome' : 'Save changes'} accessibilityState={{ disabled: !controller.canSave, busy: current.busy }} disabled={!controller.canSave} onPress={() => void submit()} style={[styles.save, !controller.canSave && styles.disabled]}><Text style={styles.saveText}>{current.busy ? 'Saving…' : current.pending ? 'Check save outcome' : 'Save changes'}</Text></Pressable>{current.message && <Text accessibilityRole={current.message === 'Profile saved' ? undefined : 'alert'} accessibilityLiveRegion="polite" style={current.message === 'Profile saved' ? styles.success : styles.error}>{current.message}</Text>}{current.status !== 'ready' && <Pressable accessibilityRole="button" onPress={() => void controller.load(true)} style={styles.retry}><Text style={styles.accent}>Retry</Text></Pressable>}</View>
-          </View>}
-        <View style={styles.links}>
-          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(feedbackUrl()).catch(() => undefined)} style={styles.linkRow}><Text style={styles.linkText}>Send feedback</Text><Text style={styles.linkMeta}>Email</Text></Pressable>
-          {/* Android 11+ does not report a mail app for mailto, so the address is always there to copy. */}
-          <Text selectable style={styles.address}>{FEEDBACK_EMAIL}</Text>
-          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => undefined)} style={styles.linkRow}><Text style={styles.linkText}>Privacy policy</Text><Text style={styles.linkMeta}>Opens the browser</Text></Pressable>
+        <View style={styles.between}>
+          <Text style={styles.text}>Weight units</Text>
+          <View style={styles.toggle}>
+            {(['kg', 'lbs'] as const).map(units => <Pressable key={units} accessibilityRole="button" disabled={locked}
+              accessibilityState={{ selected: input.units === units, disabled: locked }} onPress={() => controller.change({ units })} style={styles.unit}>
+              {input.units === units && <View style={styles.thumb} />}
+              <Text style={[styles.tabText, input.units === units && styles.selected]}>{units}</Text>
+            </Pressable>)}
+          </View>
         </View>
-        <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => leave(signOut)} style={styles.signOut}><Text style={styles.signOutText}>Sign out</Text></Pressable>
-        <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => setDeleting(true)} style={styles.signOut}><Text style={styles.signOutText}>Delete account</Text></Pressable>
-        <Text selectable style={styles.version}>{APP_VERSION}</Text>
-    </KeyboardAwareScrollView>
+      </>}
+    </ScrollView>
+    {editing && input && <NameSheet initial={input.displayName} onDone={displayName => controller.change({ displayName })} onClose={() => setEditing(false)} />}
+    {destination && <BottomSheet title="Save changes?" onClose={() => setDestination(null)}>
+      {close => <View style={styles.choices}>
+        {note && <Text accessibilityRole="alert" style={styles.error}>{note}</Text>}
+        <Pressable accessibilityRole="button" disabled={!controller.canSave} style={styles.save} onPress={async () => {
+          await controller.save()
+          if (controller.canLeave) close(destination)
+        }}><Text style={styles.saveText}>{current.busy ? 'Saving…' : check ? saveLabel : 'Save and continue'}</Text></Pressable>
+        {!current.pending && <Pressable accessibilityRole="button" style={styles.tab} onPress={() => { controller.discard(); close(destination) }}>
+          <Text style={styles.text}>Discard changes</Text>
+        </Pressable>}
+        <Pressable accessibilityRole="button" style={styles.tab} onPress={() => close()}><Text style={styles.text}>Keep editing</Text></Pressable>
+      </View>}
+    </BottomSheet>}
     <BottomNavigation onRequestExit={leave} />
-    {deleting && <BottomSheet title="Delete account" onClose={() => setDeleting(false)}>
+    {deleting && <BottomSheet title="Delete account" onClose={() => { exiting.current = false; setDeleting(false) }}>
       {(close) => <DeleteAccount uid={uid} working={active.state.status === 'ready'} close={close} onDeleted={() => router.replace('/')} />}
     </BottomSheet>}
   </HeaderScreen>
+}
+
+function NameSheet({ initial, onDone, onClose }: { initial: string; onDone: (name: string) => void; onClose: () => void }) {
+  const input = useRef<TextInput>(null)
+  const [name, setName] = useState(initial)
+  const [invalid, setInvalid] = useState(false)
+  return <BottomSheet title="Your name" onShow={() => input.current?.focus()} onClose={onClose}>
+    {close => {
+      const submit = () => {
+        if (!name.trim()) { setInvalid(true); return }
+        onDone(name.trim())
+        close()
+      }
+      return <View style={styles.choices}>
+        <TextInput ref={input} accessibilityLabel="Name" {...fieldColors} selectTextOnFocus maxLength={80}
+          autoComplete="name" returnKeyType="done" onSubmitEditing={submit} value={name}
+          onChangeText={value => { setName(value); setInvalid(false) }} style={styles.input} />
+        {invalid && <Text accessibilityRole="alert" style={styles.error}>Enter your name</Text>}
+        <Pressable accessibilityRole="button" onPress={submit} style={styles.save}><Text style={styles.saveText}>Done</Text></Pressable>
+      </View>
+    }}
+  </BottomSheet>
 }
 
 // Password again, then the server deletes everything; the device forgets the account's journals and Coach key.
@@ -192,28 +302,48 @@ function DeleteAccount({ uid, working, close, onDeleted }: { uid: string; workin
   </View>
 }
 
+const medium = 'InstrumentSans_500Medium'
+const semibold = 'InstrumentSans_600SemiBold'
+const regular = 'InstrumentSans_400Regular'
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: 16, paddingTop: 16 },
-  head: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingBottom: 4 }, headCopy: { flex: 1, minWidth: 0 }, title: pageTitle,
-  avatar: { alignItems: 'center', backgroundColor: colors.choiceSelected, borderRadius: 24, height: 48, justifyContent: 'center', width: 48 },
-  avatarText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18 },
-  since: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
-  form: { paddingTop: 8 }, goalSection: { paddingVertical: 8 }, section: { paddingVertical: 12, gap: 0 },
-  label: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 20 },
-  input: { height: 46, marginTop: 8, borderColor: 'transparent', borderWidth: 1, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)', color: colors.textStrong, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, paddingHorizontal: 16 }, invalidInput: { borderColor: colors.warning },
-  goalLabel: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 20, marginBottom: 10 }, goals: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)' },
-  goal: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9, paddingHorizontal: 4 }, selectedGoal: { backgroundColor: colors.choiceSelected }, goalText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, lineHeight: 16, textAlign: 'center' }, selectedText: { color: colors.text },
-  weekHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 16 }, weekValue: { color: colors.accentText, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 20 }, slider: { height: 44, marginVertical: -10, marginHorizontal: -8 }, bounds: { flexDirection: 'row', justifyContent: 'space-between' }, bound: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 16 }, unitsLabel: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 20, marginTop: 20, marginBottom: 8 },
-  units: { alignSelf: 'flex-start', flexDirection: 'row', gap: 2, padding: 3, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)' }, unit: { minHeight: 44, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', borderRadius: 9 }, selectedUnit: { backgroundColor: colors.choiceSelected }, unitText: { color: colors.text, fontFamily: 'InstrumentSans_700Bold', fontSize: 14.4 },
-  saveSection: { paddingTop: 20, gap: 12 }, save: { minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient }, saveText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 }, disabled: { opacity: 0.55 },
-  links: { marginTop: 20 },
-  linkRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  linkText: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 15 },
-  linkMeta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 },
-  address: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, marginTop: -8, marginBottom: 4 },
-  version: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, marginTop: 16 },
+  bar: { paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center' },
+  side: { width: 68 },
+  back: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
+  tabs: { flexDirection: 'row', justifyContent: 'center', flex: 1, gap: 25 },
+  tab: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  tabText: { color: colors.secondary, fontSize: 16, fontFamily: medium, letterSpacing: -.4 },
+  selected: { color: colors.textStrong, fontFamily: semibold },
+  underline: { position: 'absolute', bottom: 2, width: 18, height: 2, backgroundColor: colors.accent },
+  page: { paddingBottom: 24, width: '100%', maxWidth: 580, alignSelf: 'center' },
+  name: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingRight: 4 },
+  title: { color: colors.text, fontSize: 34, letterSpacing: -1.6, fontFamily: semibold, flexShrink: 1, includeFontPadding: false },
+  meta: { color: colors.secondary, fontFamily: regular, fontSize: 15, lineHeight: 22, letterSpacing: -.18 },
+  label: { color: colors.secondary, fontSize: 15, lineHeight: 22, letterSpacing: -.18, fontFamily: medium },
+  gap: { marginBottom: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: colors.line },
+  text: { color: colors.text, fontSize: 17, fontFamily: medium, letterSpacing: -.34 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  numbers: { flexDirection: 'row', marginHorizontal: -8 },
+  number: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  digit: { color: colors.secondary, fontSize: 19, fontFamily: medium, includeFontPadding: false },
+  seam: { position: 'absolute', bottom: -1, height: 2, width: 25, backgroundColor: colors.seam },
+  toggle: { flexDirection: 'row', paddingHorizontal: 3, borderRadius: 13, backgroundColor: colors.backgroundDeep, gap: 1, borderBottomWidth: 1, borderColor: colors.line },
+  unit: { minHeight: 44, minWidth: 61, alignItems: 'center', justifyContent: 'center' },
+  thumb: { position: 'absolute', inset: 0, marginVertical: 3, borderRadius: 10, borderTopWidth: 1, borderColor: colors.lineStrong,
+    backgroundColor: colors.surfaceHigh, experimental_backgroundImage: `linear-gradient(180deg, ${colors.choiceSelected}, ${colors.surfaceHigh})` },
+  email: { marginTop: 8, fontFamily: semibold, color: colors.textStrong, fontSize: 24, lineHeight: 31, letterSpacing: -.77 },
+  feedback: { paddingVertical: 11 },
+  address: { marginTop: 3, color: colors.secondary, fontSize: 14, fontFamily: regular },
+  remove: { justifyContent: 'center' },
+  version: { color: colors.muted, fontFamily: regular, fontSize: 13, marginTop: 17 },
+  choices: { gap: 12, paddingBottom: 8 },
+  input: { minHeight: 52, borderColor: colors.lineStrong, borderWidth: 1, borderRadius: 11, color: colors.text, fontFamily: regular, fontSize: 18, paddingHorizontal: 14 },
+  save: { minHeight: 51, alignItems: 'center', justifyContent: 'center', borderRadius: 11, backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient },
+  saveText: { color: colors.onPrimary, fontFamily: semibold, fontSize: 16 },
+  disabled: { opacity: 0.55 },
   deleteSheet: { gap: 10, paddingBottom: 8 },
-  deleteCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20 },
-  signOut: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', marginTop: 12 }, signOutText: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
-  loading: { marginTop: 32, gap: 12 }, error: { color: colors.warning, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, lineHeight: 18 }, success: { color: colors.recovery, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 }, retry: { minHeight: 44, justifyContent: 'center' }, accent: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 14 }, muted: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 14 },
+  deleteCopy: { color: colors.muted, fontFamily: regular, fontSize: 14, lineHeight: 20 },
+  recovery: { marginHorizontal: 20, marginVertical: 12 },
+  notice: { color: colors.text, fontFamily: medium, textAlign: 'center', marginHorizontal: 20, paddingVertical: 6 },
+  error: { color: colors.warning, fontFamily: medium, fontSize: 14, lineHeight: 20 },
 })

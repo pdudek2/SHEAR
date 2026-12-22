@@ -21,6 +21,7 @@ const paths = {
   plus: 'M12 5v14M5 12h14',
   'arrow-left': 'M21 12H3m8-8-8 8 8 8',
   'arrow-right': 'M3 12h18m-8-8 8 8-8 8',
+  'log-out': 'M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5M8 12h12',
   'arrow-up-right': 'M6 18 18 6M6 6h12v12',
   'arrow-up-down': 'M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4',
   copy: 'M6 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z',
