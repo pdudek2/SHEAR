@@ -321,7 +321,8 @@ test.describe('Train tasks on a phone', () => {
 
     await page.goto('/progress')
     await expectAppReady(page, '/progress')
-    const week = page.locator('.progress-week')
+    await page.getByRole('button', { name: 'This week 1 of 3 workouts' }).click()
+    const week = page.getByRole('dialog', { name: 'This week' }).locator('.progress-week')
     await expect(week.getByRole('heading', { name: 'This week' })).toBeVisible()
     await expect(week.locator('dt').first()).toHaveText('Workouts')
     await expect(week.locator('dd').first()).toHaveText('1 of 3')

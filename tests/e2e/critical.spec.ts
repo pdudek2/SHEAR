@@ -29,7 +29,10 @@ test.describe('Critical application contract', () => {
   test('progress reaches an interactive loaded state', async ({ page }) => {
     await page.goto('/progress')
     await expectAppReady(page, '/progress', 20_000)
-    await expect(page.getByRole('button', { name: '30 days' })).toBeVisible()
+    const range = page.getByRole('group', { name: 'Date range' })
+    await range.getByRole('button', { name: '90 days' }).click()
+    await page.getByRole('dialog', { name: 'Date range' }).getByRole('button', { name: '30 days' }).click()
+    await expect(range.getByRole('button', { name: '30 days' })).toBeVisible()
   })
 
   test('dashboard exposes its primary workout action', async ({ page }) => {
