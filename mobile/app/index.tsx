@@ -4,7 +4,8 @@ import { useOptionalLaunchRuntime } from '../src/launchRuntime'
 import BottomNavigation from '../src/BottomNavigation'
 import { KeyboardLift } from '../src/KeyboardLift'
 import { getRest, setRest, useRest, type Rest } from '../src/restClock'
-import { KeyboardAwareScrollView, useKeyboardState } from 'react-native-keyboard-controller'
+import { KeyboardAwareScrollView, useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
+import Reanimated, { useAnimatedStyle } from 'react-native-reanimated'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -599,14 +600,24 @@ function PlanDay({ uid, exercises, units }: { uid: string; exercises: TemplateEx
   return <TodayList exercises={exercises} today={null} weightOf={weightOf} units={units} />
 }
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, viewportHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, targets }: {
+const panelBottom = 14
+const panelGap = 8
+
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, bodyHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, targets }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
   onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: () => void
-  viewportHeight: number; blockRef: React.Ref<View>; rowRef: React.Ref<View>
+  bodyHeight: number; blockRef: React.Ref<View>; rowRef: React.Ref<View>
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
   replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
   targets: (TemplateExercise | undefined)[]
 }) {
+  // Android clamps the scroll offset before onLayout when the set panel shrinks.
+  const { height } = useReanimatedKeyboardAnimation()
+  const restInset = useSafeAreaInsets().bottom + panelBottom
+  const shortestPanel = styles.panel.paddingTop + styles.panelStatus.minHeight + styles.panelAction.minHeight
+  const tail = useAnimatedStyle(() => ({
+    minHeight: Math.max(0, bodyHeight - shortestPanel - Math.max(restInset, panelGap - height.value)),
+  }))
   const loadMetadata = useCallback(() => readExerciseMetadata(uid), [uid])
   const hasCustom = session.exercises.some((exercise) => exercise.exerciseSource === 'user')
   const catalog = useSessionRead(JSON.stringify([uid, sessionKey]), loadMetadata, hasCustom || picking || replacing !== null)
@@ -703,12 +714,12 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
   return <View style={styles.exerciseStack} onLayout={onCurrentLayout}>
     {hasCustom && catalog.state.status === 'error' && <Pressable onPress={catalog.retry} accessibilityRole="button" style={styles.lookupAction}><Text style={styles.lookupText}>Exercise details unavailable · Retry</Text></Pressable>}
     {rows.slice(0, open)}
-    <View style={{ minHeight: viewportHeight, paddingBottom: 16 }}>
+    <Reanimated.View style={[tail, { paddingBottom: 16 }]}>
       {rows.slice(open)}
       <Pressable accessibilityRole="button" accessibilityLabel="Add exercise" onPress={openPicker} style={({ pressed }) => [styles.listAdd, pressed && styles.headingPressed]}>
         <Text style={styles.listName}>Add exercise</Text><Icon name="chevron-right" />
       </Pressable>
-    </View>
+    </Reanimated.View>
     {picker}
     {replacePicker}
   </View>
@@ -762,7 +773,7 @@ function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, reject
   const adjust = (field: 'weight' | 'reps', delta: number) => set && editing.adjustSet(exercise.clientId, set.clientId, field, delta)
   const action = set?.done ? backTo ?? 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
   const line = setPanelLine(set, setIndex, exercise.name, rowHidden ? letter : null, rowHidden)
-  return <KeyboardLift accessibilityLabel="Current set" rest={inset + 14} gap={8} style={styles.panel}>
+  return <KeyboardLift accessibilityLabel="Current set" rest={inset + panelBottom} gap={panelGap} style={styles.panel}>
     {rest ?? (line && <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{line}</Text></View>)}
     {hint}
     {set && <View style={styles.panelNums}>
@@ -843,6 +854,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const currentBlock = useRef<View>(null)
   const currentRow = useRef<View>(null)
   const content = useRef<View>(null!)
+  const [bodyHeight, setBodyHeight] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(0)
   const keyboardHeight = useKeyboardState(keyboard => keyboard.isVisible ? keyboard.height : 0)
   const freeScrollBlock = useRef<View | null>(null)
@@ -1269,6 +1281,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </View> : syncLine}
         </View>
       </>}
+      <View style={styles.flex} onLayout={({ nativeEvent }) => setBodyHeight(nativeEvent.layout.height)}>
       <ScrollView style={styles.flex}
         ref={scroll} innerViewRef={content}
         contentContainerStyle={[styles.sessionContent, panelVisible ? styles.sessionContentPanel : !liveSession && { paddingBottom: 32 }]}
@@ -1344,7 +1357,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
       {state.status === 'ready' && liveSession && (
         <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
           <WorkoutLedger key={liveSession.sessionId} uid={user.uid} session={liveSession} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
-            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} viewportHeight={viewportHeight} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
+            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} bodyHeight={bodyHeight} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
             targets={targets} replacing={liveSession.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
@@ -1365,6 +1378,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         onClearSelection={() => { if (back && back.exerciseIndex !== panelIndex && liveSession) goToExercise(exerciseIdentity(liveSession.exercises[back.exerciseIndex]!, back.exerciseIndex)); else setSelectedSet(null) }}
         onNext={() => { const next = liveSession?.exercises[nextExerciseIndex]; if (next) goToExercise(exerciseIdentity(next, nextExerciseIndex)) }}
         onFinish={finish} />}
+      </View>
       {sheet === 'plan' && liveSession && sessionPlan && planDayAt >= 0 && <BottomSheet title={planDayName(sessionPlan, planDayAt)}
         subtitle={sessionPlan.days.length > 1 ? `${sessionPlan.name} · Day ${planDayAt + 1} of ${sessionPlan.days.length}` : undefined} onClose={() => setSheet(null)}>
         {() => <>
