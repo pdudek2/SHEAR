@@ -264,6 +264,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const locked = busy || !!draft.pending
   const canAddDay = draft.days.length < 14
   const at = draft.days.indexOf(day)
+  const moveIndex = typeof panel === 'number' ? panel : at
   const title = day.name.trim() || 'Day ' + (at + 1)
   const rows = day.exercises.map(r => ({ ...r, sets: Number(r.sets) || 0, targetReps: Number(r.targetReps) || 0, targetWeight: 0 }))
   const minutes = dayMinutes(rows,catalog.state.status === 'ready' ? catalog.state.data : [])
@@ -407,11 +408,21 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         })}><Text style={[c.label,{color:colors.background}]}>{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</Text></Pressable>
       </View>}</BottomSheet>}
     {(panel === 'move' || typeof panel === 'number') && <BottomSheet title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>{dismiss =>
-      <ScrollView style={{ maxHeight: 420 }}>{(panel === 'move' ? draft.days : day.exercises).map((item,i) => <Pressable key={item.rowId} accessibilityRole="button"
-        style={[styles.add,c.line]} disabled={i === (panel === 'move' ? at : panel)} onPress={() => dismiss(() => {
-          if (panel === 'move') change(current => ({ ...current, days: move(current.days,at,i) }))
-          else changeDay(current => ({ ...current, exercises: move(current.exercises,panel,i) }))
-        })}><Text style={c.body}>{i+1} · {item.name || 'Day ' + (i+1)}</Text></Pressable>)}</ScrollView>}</BottomSheet>}
+      <>
+        <Text style={styles.dayTitle}>{panel === 'move' ? title : day.exercises[panel]?.name}</Text>
+        {(panel === 'move' ? draft.days : day.exercises).map((item,i) => <View key={item.rowId}>
+          {i === 0 && moveIndex > 0 && <Text style={styles.position}>Place before</Text>}
+          {i === moveIndex + 1 && <Text style={styles.position}>Place after</Text>}
+          <Pressable accessibilityRole="button" style={[styles.option,i === moveIndex ? styles.current : c.line]}
+            disabled={i === moveIndex} onPress={() => dismiss(() => {
+              if (panel === 'move') change(current => ({ ...current, days: move(current.days,at,i) }))
+              else changeDay(current => ({ ...current, exercises: move(current.exercises,panel,i) }))
+            })}>
+            <Text style={c.note}>{i+1}</Text><Text style={[c.label,c.grow]}>{i === moveIndex ? 'Current position' : item.name || 'Day ' + (i+1)}</Text>
+            {i === moveIndex && <Icon name="check"/>}
+          </Pressable>
+        </View>)}
+      </>}</BottomSheet>}
     {showText && reviewing && <PastePlanSheet uid={uid} original={draft.pastedText} onClose={() => setShowText(false)}
       onReview={updated => change(current => ({ ...updated, draftId: current.draftId }))} />}
     {resolving?.mode === 'choose' && resolvingRow && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} title={resolvingRow.unmatched ? "Which exercise?" : "Replace exercise"} createFor={resolvingRow.unmatched ? undefined : uid}
@@ -440,6 +451,8 @@ const styles = StyleSheet.create({
   tabName: { ...c.label, fontSize:19, letterSpacing:-.6, fontFamily:'InstrumentSans_600SemiBold' },
   selected: { borderBottomWidth:2, borderColor:colors.text },
   muted: { color:colors.muted },
+  position: { ...c.note, marginTop:20, marginBottom:6 },
+  current: { backgroundColor:colors.surfaceRaised, borderRadius:10, marginHorizontal:-10, paddingHorizontal:10 },
   option: { flexDirection:'row', alignItems:'center', gap:14, minHeight:58 },
   last: { borderTopWidth:1, borderColor:colors.line },
   rename: { flexDirection:'row', alignItems:'center', gap:8, minHeight:44, marginBottom:12 },

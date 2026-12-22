@@ -7,7 +7,7 @@ import '../plans.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2 } from 'lucide-react'
+import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../components/PlanImportReview'
 import ExercisePicker from '../components/ExercisePicker'
@@ -176,6 +176,7 @@ export default function TemplateEditorPage() {
   const [panel, panelTo] = useState<'day' | 'new' | 'copy' | 'rename' | 'move' | 'delete' | number | null>(null)
   const [dayName, setDayName] = useState('')
   const [expanded, expand] = useState<string>()
+  const [customName, setCustomName] = useState<string | null>(null)
   const [pickerDayIndex, setPickerDayIndex] = useState<number | null>(null)
   // The pasted row being resolved through the picker or the create form.
   const [resolving, setResolving] = useState<{ dayIndex: number; rowId: string; mode: 'choose' | 'create' } | null>(null)
@@ -513,6 +514,7 @@ export default function TemplateEditorPage() {
 
   const items = selectedDay.exercises
   const title = selectedDay.name.trim() || 'Day ' + (selectedDayIndex+1)
+  const moveIndex = typeof panel === 'number' ? panel : selectedDayIndex
   const summary = dayCounts(items.length, items.reduce((total,row) => total + row.sets,0))
   const minutes = dayMinutes(items, userExercisesState.status === 'success' ? userExercisesState.data : [])
   return (
@@ -652,7 +654,7 @@ export default function TemplateEditorPage() {
               >
                 {!items.length ? <EmptyDay key={selectedDay._id} custom={userExercisesState.status === 'success' ? userExercisesState.data : []}
                   ready={userExercisesState.status === 'success'} retry={userExercisesState.status === 'error' ? retryUserExercises : undefined}
-                  create={createFromPicker} add={pick => addExercisesToDay(selectedDayIndex,[pick])}/> : <div className="pe-line pe-stats"><span>{summary}</span><span>{minutes} min</span></div>}
+                  create={setCustomName} add={pick => addExercisesToDay(selectedDayIndex,[pick])}/> : <div className="pe-line pe-stats"><span>{summary}</span><span>{minutes} min</span></div>}
                 {items.map((exercise,i) => <PlanLift key={exercise._id} row={exercise} uid={user?.uid} units={units}
                   expanded={expanded === exercise._id || !!exercise.unmatched} day={title} toggle={() => expand(expanded === exercise._id ? undefined : exercise._id)}
                   update={next => updateExercise(selectedDayIndex,i,() => next)}
@@ -705,11 +707,18 @@ export default function TemplateEditorPage() {
       {panel === 'delete' && <ConfirmDialog title="Remove day?" message={title} confirmLabel="Remove" cancelLabel="Cancel" danger
         onConfirm={() => { removeDay(selectedDayIndex); panelTo(null) }} onCancel={() => panelTo('day')}/>}
       {(panel === 'move' || typeof panel === 'number') && <BottomSheet title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>
-        {(panel === 'move' ? days : items).map((item,i) => <button key={item._id} className="bottom-sheet-row" disabled={i === (panel === 'move' ? selectedDayIndex : panel)} onClick={() => {
-          if (panel === 'move') setDays(move(days,selectedDayIndex,i))
-          else updateDay(selectedDayIndex,{ ...selectedDay, exercises: move(items,panel,i) })
-          panelTo(null)
-        }}>{i+1} · {item.name || 'Day ' + (i+1)}</button>)}
+        <h3 className="pe-moving">{panel === 'move' ? title : items[panel]?.name}</h3>
+        {(panel === 'move' ? days : items).map((item,i) => <div key={item._id}>
+          {i === 0 && moveIndex > 0 && <p className="pe-position">Place before</p>}
+          {i === moveIndex + 1 && <p className="pe-position">Place after</p>}
+          <button className="pe-option" disabled={i === moveIndex} aria-label={(i+1) + ' · ' + (item.name || 'Day ' + (i+1))} onClick={() => {
+            if (panel === 'move') setDays(move(days,selectedDayIndex,i))
+            else updateDay(selectedDayIndex,{ ...selectedDay, exercises: move(items,panel,i) })
+            panelTo(null)
+          }}>
+            <small>{i+1}</small>{i === moveIndex ? <>Current position<Check size={18}/></> : item.name || 'Day ' + (i+1)}
+          </button>
+        </div>)}
       </BottomSheet>}
       </>}
 
@@ -737,6 +746,13 @@ export default function TemplateEditorPage() {
         onSelect={(exerciseId, exerciseName, source) => { if (resolving) resolveRow(resolving.dayIndex, resolving.rowId, exerciseId, exerciseName, source) }}
       />
 
+      {customName !== null && <CreateExerciseForm mode="create"
+        initialValue={{ name:customName, category:'chest', equipment:'barbell', muscles:[] }}
+        onClose={() => setCustomName(null)} onSubmit={async input => {
+          const created = await createFromPicker(input)
+          addExercisesToDay(selectedDayIndex,[{ exerciseId:created.id, name:created.name, source:'user' }])
+          setCustomName(null)
+        }}/>}
       {resolving?.mode === 'create' && resolvingRow && (
         <CreateExerciseForm
           mode="create"
