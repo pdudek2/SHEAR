@@ -1,18 +1,23 @@
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
-import { BackHandler, FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { libraryRows, libraryTabs, type LibraryTab } from '../../src/shared/library'
+import { usePlanTarget } from './usePlanTarget'
+import { Action, c } from './CoachUi'
+import { BottomSheet } from './BottomSheet'
+import plates from '../../src/assets/plans/plates.webp'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from './HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { exercises, type Exercise } from '../../data/exercises'
-import { EXERCISE_CATEGORY_COLORS, EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel, ownExercisesNoMatchCopy } from '../../src/lib/exerciseLabels'
+import { EXERCISE_CATEGORY_COLORS, EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
 import { pluralize } from '../../src/lib/pluralize'
 import { formatCompactVolume, kgToDisplayWeight } from '../../src/shared/weightUnits'
 import { estimatedOneRepMax } from '../../src/shared/workoutDisplay'
-import { categories, equipmentOptions, exerciseTaxonomy, filterExercises, type ExerciseSession } from './exerciseCatalogue'
-import { readExerciseMetadata, readProgressRecords } from './firebase'
+import { categories, equipmentOptions, type ExerciseSession } from './exerciseCatalogue'
+import { readExerciseMetadata, readTemplates } from './firebase'
 import { readExerciseDetail } from './nativeExercises'
-import { useActiveRuntime, useAuthRuntime } from './runtime'
+import { useAuthRuntime } from './runtime'
 import { readStateForKey, startRead, type ReadResult, type ReadState } from './scopedRead'
 import type { ExerciseSource } from './session'
 import BottomNavigation from './BottomNavigation'
@@ -49,7 +54,6 @@ export function ExerciseLibraryScreen() {
   const { user } = useAuthRuntime()
   return user ? <Library key={user.uid} uid={user.uid} /> : <SafeAreaView style={styles.screen}><Text style={styles.copy}>Restoring sign-in…</Text></SafeAreaView>
 }
-type LibraryItem = { kind: 'section'; title: string; count: number | string; key: string } | { kind: 'status'; key: string } | { kind: 'exercise'; exercise: Exercise; source: ExerciseSource; key: string }
 function Library({ uid }: { uid: string }) {
   const router = useRouter()
   const load = useCallback(() => readExerciseMetadata(uid), [uid])
@@ -60,46 +64,92 @@ function Library({ uid }: { uid: string }) {
   const [expanded, setExpanded] = useState(false)
   const [form, setForm] = useState<{ exercise: Exercise | null } | null>(null)
   const custom = catalog.state.status === 'ready' ? catalog.state.data as Exercise[] : []
-  const loadRecords = useCallback(() => readProgressRecords(uid), [uid])
-  const recordsRead = useFocusedRead(`${uid}:records`, loadRecords, true, `library-records:${uid}`)
-  const units = useActiveRuntime().state.units
-  const bestSets = useMemo(() => new Map(recordsRead.state.status === 'ready'
-    ? recordsRead.state.data.records.map((record) => [`${record.exerciseSource}:${record.exerciseId}`, record.maxWeight]) : []), [recordsRead.state])
-  const own = filterExercises(custom, search, category, equipment)
-  const global = filterExercises(exercises, search, category, equipment)
-  const activeFilters = search.trim() || category !== 'all' || equipment !== 'all'
-  const clear = () => { setSearch(''); setCategory('all'); setEquipment('all') }
-  const filterCount = Number(category !== 'all') + Number(equipment !== 'all')
-  const noCustom = catalog.state.status === 'ready' && !catalog.state.fromCache && custom.length === 0
-  const items: LibraryItem[] = [
-    ...(noCustom ? [] : [
-      { kind: 'section' as const, key: 'custom-head', title: 'My exercises', count: catalog.state.status === 'ready' && !catalog.state.fromCache ? own.length : '—' },
-      { kind: 'status' as const, key: 'custom-status' },
-    ]),
-    ...own.map(exercise => ({ kind: 'exercise' as const, key: `user:${exercise.id}`, exercise, source: 'user' as const })),
-    { kind: 'section', key: 'shared-head', title: 'Shared library', count: global.length },
-    ...global.map(exercise => ({ kind: 'exercise' as const, key: `global:${exercise.id}`, exercise, source: 'global' as const })),
-  ]
+  const { width,height } = useWindowDimensions()
+  const [tab, select] = useState<LibraryTab>('All')
+  const plans = useFocusedRead(uid, useCallback(() => readTemplates(uid), [uid]), true, 'libplans:' + uid)
+  const templates = plans.state.status === 'ready' ? plans.state.data : []
+  const active = usePlanTarget(uid, templates)
+  const plan = templates.find(p => p.id === active.target?.templateId)
+  const { recent, list, count } = libraryRows(exercises,custom,plan,active.history ?? [],tab,category,equipment,search)
+  const waiting = tab === 'Active plan' && (plans.state.status === 'loading' || active.loading)
+  const missing = tab === 'Active plan' && (plans.state.status === 'error' || (plans.state.status === 'ready' && plans.state.fromCache) || (!plan && active.failed))
+  const hero = Math.min(151,Math.max(112,height*.176))
+  const clear = () => { setCategory('all'); setEquipment('all') }
+  function renderRow({ key, source, ...item }: typeof list[number]) {
+    return <View style={[c.row,c.line]} key={key}>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Open exercise ' + item.name}
+        onPress={() => router.push(`/exercises/${source}/${item.id}`)} style={[c.row,c.grow,lib.row]}>
+        <View style={c.grow}><Text style={lib.name}>{item.name}</Text>
+          <Text style={c.note}>{EXERCISE_CATEGORY_LABELS[item.category]} · {getEquipmentLabel(item.equipment)}</Text></View>
+        <Icon kind="right"/>
+      </Pressable>
+      {source === 'user' && <Action label={'Edit exercise ' + item.name} onPress={() => setForm({ exercise: item })}><Icon kind="edit"/></Action>}
+    </View>
+  }
   return <Frame library>
-    <FlatList data={items} keyExtractor={item => item.key} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, { paddingBottom: 96 }]}
-      ListHeaderComponent={<View style={styles.libraryHeader}><View><Text accessibilityRole="header" style={styles.title}>Exercises</Text></View><View style={styles.commands}>
-        <View style={styles.search}><View style={styles.searchRow}><Icon kind="search" /><TextInput accessibilityLabel="Search exercises" {...fieldColors} placeholder="Search exercises..." placeholderTextColor={colors.mutedSoft} value={search} onChangeText={setSearch} style={styles.searchInput} /></View></View>
-        <View style={styles.commandRow}><Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} style={styles.filterToggle}><Icon kind="filters" /><Text style={styles.commandText}>Filters</Text>{filterCount > 0 && <Text style={styles.filterCount}>{filterCount}</Text>}<View style={styles.chevron}><LineIcon name={expanded ? 'chevron-up' : 'chevron-down'} /></View></Pressable>{activeFilters && <Pressable accessibilityRole="button" accessibilityLabel="Clear filters" onPress={clear} style={styles.clear}><Text style={styles.commandText}>Clear</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityState={{ disabled: catalog.state.status !== 'ready' || catalog.state.fromCache }} disabled={catalog.state.status !== 'ready' || catalog.state.fromCache} onPress={() => setForm({ exercise: null })} style={[styles.add, catalog.state.status !== 'ready' && { opacity: 0.5 }]}><LineIcon name="plus" size={14} color={colors.textStrong} /><Text style={styles.commandText}>Add custom</Text></Pressable></View>
-        {expanded && <View style={styles.filterBoard}><Filter label="Exercise category" options={['all', ...categories]} value={category} getLabel={value => value === 'all' ? 'All' : EXERCISE_CATEGORY_LABELS[value]!} onChange={setCategory} /><Filter label="Equipment" options={['all', ...equipmentOptions]} value={equipment} getLabel={value => value === 'all' ? 'All' : getEquipmentLabel(value)} onChange={setEquipment} /></View>}
-      </View></View>}
-      ListFooterComponent={global.length === 0 && own.length === 0 && catalog.state.status === 'ready' && !catalog.state.fromCache ? <View style={styles.empty}><Text style={styles.emptyTitle}>No results</Text><Text style={styles.copy}>Change filters or enter another name.</Text></View> : null}
-      renderItem={({ item }) => item.kind === 'section' ? <View style={[styles.section, item.key === 'shared-head' && !noCustom && styles.shared]}><Text accessibilityRole="header" style={styles.sectionTitle}>{item.title}</Text><Text style={styles.count}>{item.count}</Text></View>
-        : item.kind === 'status' ? catalog.state.status === 'loading' ? <View style={styles.empty}><Text style={styles.copy}>Loading...</Text></View>
-          : catalog.state.status === 'error' ? <Feedback title="Could not load your exercises" copy="The shared library is still available. Check your connection and try again." retry={catalog.retry} />
-            : catalog.state.fromCache ? <Feedback copy="Showing exercises saved on this device. Reconnect to confirm your library." retry={catalog.retry} />
-              : own.length === 0 && custom.length > 0 ? <View style={styles.empty}><Text style={styles.copy}>{ownExercisesNoMatchCopy(category, equipment)}</Text></View> : null
-        : <View style={styles.row}><Pressable accessibilityRole="button" accessibilityLabel={`Open exercise ${item.exercise.name}`} onPress={() => router.push(`/exercises/${item.source}/${item.exercise.id}`)} style={styles.rowMain}><Text numberOfLines={1} style={styles.rowName}>{item.exercise.name}</Text><Text numberOfLines={1} style={styles.rowMeta}>{exerciseTaxonomy(item.exercise)}</Text></Pressable>{bestSets.get(`${item.source}:${item.exercise.id}`) ? <Text style={styles.rowBest}>{kgToDisplayWeight(bestSets.get(`${item.source}:${item.exercise.id}`)!, units)} {units}</Text> : null}{item.source === 'user' ? <Pressable accessibilityRole="button" accessibilityLabel={`Edit exercise ${item.exercise.name}`} onPress={() => setForm({ exercise: item.exercise })} style={styles.rowAction}><Icon kind="edit" /></Pressable> : <View style={styles.rowAction}><Icon kind="right" /></View>}</View>}
-    />
-    {form && <ExerciseForm uid={uid} exercise={form.exercise} onClose={() => setForm(null)} onSaved={() => { setForm(null); catalog.retry() }} />}
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={lib.content}>
+      <View style={[lib.hero,{ height:hero }]}>
+        <Image accessible={false} source={plates} resizeMode="stretch" style={{ position:'absolute', left:0, top:0,width,height:hero }}/>
+        <Text accessibilityRole="header" style={lib.title}>Library</Text>
+        <Action disabled={catalog.state.status !== 'ready' || catalog.state.fromCache} onPress={() => setForm({ exercise:null })}>
+          <LineIcon name="plus" size={18}/><Text style={c.label}>New exercise</Text>
+        </Action>
+      </View>
+      <View style={[c.row,lib.search]}>
+        <Icon kind="search"/><TextInput accessibilityLabel="Search exercises" {...fieldColors} placeholder="Search exercises" value={search}
+          autoCorrect={false} onChangeText={setSearch} style={[c.body,c.grow]}/>
+        <Action label="Filters" onPress={() => setExpanded(true)}><Icon kind="filters"/>
+          {(category !== 'all' || equipment !== 'all') && <Text style={c.note}>{Number(category !== 'all') + Number(equipment !== 'all')}</Text>}
+        </Action>
+      </View>
+      <View style={[c.row,lib.tabs]}>{libraryTabs.map(t => <Pressable key={t} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}
+        style={[c.grow,lib.tab,t === tab && lib.active]} onPress={() => select(t)}>
+        <Text style={tab === t ? c.label : c.note}>{t}{t === 'All' ? ' ' + (catalog.state.status === 'ready' && !catalog.state.fromCache ? count : '—') : ''}</Text>
+      </Pressable>)}</View>
+      {catalog.state.status === 'error' && <Feedback title="Could not load your exercises" copy="The shared library is still available." retry={catalog.retry}/>}
+      {catalog.state.status === 'ready' && catalog.state.fromCache && <Feedback copy="Showing exercises saved on this device." retry={catalog.retry}/>}
+      {recent.length > 0 && <View><Text accessibilityRole="header" style={lib.heading}>Recently used</Text>{recent.map(renderRow)}</View>}
+      <Text accessibilityRole="header" style={lib.heading}>{tab === 'All' ? 'All exercises' : tab === 'Custom' ? 'Custom exercises' : plan?.name ?? 'Active plan'}</Text>
+      {waiting ? <Text style={c.note}>Loading…</Text> : missing ? <Feedback copy="Could not load the active plan" retry={() => { plans.retry(); active.retry() }}/>
+        : list.length ? list.map(renderRow) : catalog.state.status === 'ready' && !catalog.state.fromCache &&
+          <Text style={c.note}>{tab === 'Active plan' && !plan ? 'No active plan' : tab === 'Custom' && !custom.length ? 'No custom exercises' : 'No results'}</Text>}
+    </ScrollView>
+    {expanded && <BottomSheet title="Filters" onClose={() => setExpanded(false)}>{dismiss => <>
+      <ScrollView style={{ maxHeight: height*.48 }}>
+        <Filter label="Muscle group" options={['all', ...categories]} value={category} getLabel={value => value === 'all' ? 'All' : EXERCISE_CATEGORY_LABELS[value]!} onChange={setCategory}/>
+        <Filter label="Equipment" options={['all', ...equipmentOptions]} value={equipment} getLabel={value => value === 'all' ? 'All' : getEquipmentLabel(value)} onChange={setEquipment}/>
+      </ScrollView>
+      <View style={[c.row, { marginTop:16 }]}><Action primary onPress={() => dismiss()}>{'Show ' + list.length + (list.length === 1 ? ' exercise' : ' exercises')}</Action></View>
+      <Action onPress={clear}>Reset filters</Action>
+    </>}</BottomSheet>}
+    {form && <ExerciseForm uid={uid} exercise={form.exercise} onClose={() => setForm(null)} onSaved={created => {
+      if (created) { clear(); setSearch(''); select('Custom') }
+      setForm(null); catalog.retry()
+    }}/>}
   </Frame>
 }
+
+const lib = StyleSheet.create({
+  content: { paddingHorizontal:20, paddingBottom:96 },
+  hero: { marginHorizontal:-20,paddingHorizontal:20,alignItems:'flex-start',justifyContent:'center',marginBottom:6 },
+  title: { ...c.title, fontSize:39, lineHeight:45, letterSpacing:-2 },
+  search: { backgroundColor:colors.surfaceRaised, minHeight:48, borderRadius:13, paddingLeft:14,paddingRight:6 },
+  tabs: { backgroundColor:colors.background,padding:3,borderRadius:12,marginTop:12,gap:0 },
+  tab: { minHeight:39,alignItems:'center',justifyContent:'center',borderRadius:10 },
+  active: { backgroundColor:colors.surfaceRaised },
+  heading: { ...c.label, fontSize:19, fontFamily:'InstrumentSans_600SemiBold', letterSpacing:-.55,marginTop:26,marginBottom:4 },
+  row: { minHeight:69,paddingVertical:9 },
+  name: { ...c.label,fontSize:17,fontFamily:'InstrumentSans_600SemiBold',letterSpacing:-.4,marginBottom:2 },
+  wrap: { flexDirection:'row',flexWrap:'wrap',gap:6,marginVertical:10 },
+  chip: { backgroundColor:colors.background,paddingHorizontal:12,borderRadius:10,justifyContent:'center',minHeight:42 },
+})
 function Filter({ label, options, value, getLabel, onChange }: { label: string; options: string[]; value: string; getLabel: (value: string) => string; onChange: (value: string) => void }) {
-  return <View style={styles.filterGroup}><Text style={styles.filterLabel}>{label}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterChips}>{options.map(option => <Pressable key={option} accessibilityRole="button" accessibilityLabel={`${label}: ${getLabel(option)}`} accessibilityState={{ selected: value === option }} onPress={() => onChange(option)} style={[styles.filterChip, value === option && styles.filterActive]}><Text style={[styles.filterChipText, value === option && styles.filterChipTextActive]}>{getLabel(option)}</Text></Pressable>)}</ScrollView></View>
+  return <View><Text style={c.note}>{label}</Text><View style={lib.wrap}>
+    {options.map(option => <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected:value === option }}
+      style={[lib.chip,value === option && { backgroundColor:colors.primaryEnd }]} onPress={() => onChange(option)}>
+      <Text style={[c.label,value === option && c.onPrimary]}>{getLabel(option)}</Text>
+    </Pressable>)}
+  </View></View>
 }
 function Feedback({ title, copy, retry }: { title?: string; copy: string; retry: () => void }) {
   return <View accessibilityRole="alert" style={styles.empty}>{title && <Text style={styles.emptyTitle}>{title}</Text>}<Text style={styles.copy}>{copy}</Text><Pressable accessibilityRole="button" onPress={retry} style={[styles.retry, styles.feedbackRetry]}><Text style={[styles.commandText, { fontSize: 13.12 }]}>Try again</Text></Pressable></View>

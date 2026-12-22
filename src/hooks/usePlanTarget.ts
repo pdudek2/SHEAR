@@ -4,7 +4,7 @@ import type { WorkoutTemplate } from '../lib/templateService'
 import { planListTarget } from '../shared/activePlan'
 import { useProfileStore } from '../store/profileStore'
 
-export function usePlanTarget(uid: string | undefined, templates: WorkoutTemplate[]) {
+export function usePlanTarget(uid: string | undefined, templates: WorkoutTemplate[], attempt = 0) {
   const { profile, refreshActivePlan } = useProfileStore()
   const [history, setHistory] = useState<{ uid: string; rows: WorkoutSummary[] | null }>()
   useEffect(() => {
@@ -15,7 +15,7 @@ export function usePlanTarget(uid: string | undefined, templates: WorkoutTemplat
       if (!cancelled) setHistory({ uid, rows })
     }).catch(() => { if (!cancelled) setHistory({ uid, rows: null }) })
     return () => { cancelled = true }
-  }, [uid, refreshActivePlan])
+  }, [uid, refreshActivePlan, attempt])
   const rows = history && history.uid === uid ? history.rows : undefined
-  return planListTarget(templates, rows, profile?.activePlan ?? null)
+  return { target: planListTarget(templates, rows, profile?.activePlan ?? null), history: rows }
 }

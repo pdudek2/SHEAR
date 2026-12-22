@@ -138,7 +138,7 @@ export default function TemplatesPage() {
     setLoadAttempt((value) => value + 1)
   }
 
-  const target = usePlanTarget(user?.uid, templates)
+  const { target } = usePlanTarget(user?.uid, templates)
   const { exercises } = useUserExercises(user?.uid ?? null)
   const { setActivePlan } = useProfileStore()
   const [folded, fold] = useState(false)

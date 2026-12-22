@@ -21,5 +21,7 @@ export function usePlanTarget(uid: string, plans: WorkoutTemplate[]) {
       if (rejectedByRules(error)) withdrawActivePlan(uid, next)
     })
   }
-  return { target, choose, units: data?.units ?? 'kg' }
+  const loading = home.state.status === 'loading' || history.state.status === 'loading'
+  const failed = home.state.status === 'error' || history.state.status === 'error'
+  return { target, history: rows, loading, failed, retry: () => { home.retry(); history.retry() }, choose, units: data?.units ?? 'kg' }
 }
