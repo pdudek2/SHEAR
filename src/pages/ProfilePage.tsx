@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Check, ChevronLeft, ChevronRight, Download, Mail, Pencil } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import BottomSheet from '../components/BottomSheet'
 import { deleteAccount } from '../lib/accountDeletionService'
 import { getAuthErrorMessage } from '../lib/auth'
@@ -29,26 +30,35 @@ const GOALS: { value: PrimaryGoal; label: string }[] = [
 
 const STATS_WORKOUTS = 50
 
+type Settings = { displayName: string; primaryGoal: PrimaryGoal; weeklyGoal: number; units: Units }
+
 export default function ProfilePage() {
+  const { user } = useAuthStore()
+  return user && <ProfileSettings key={user.uid} uid={user.uid} />
+}
+
+function ProfileSettings({ uid }: { uid: string }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [account, setAccount] = useState(false)
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
-  const { user } = useAuthStore()
   const { profile, setProfile } = useProfileStore()
 
-  const [displayName, setDisplayName] = useState(profile?.displayName ?? '')
-  const [deleting, setDeleting] = useState(false)
-  const [primaryGoal, setPrimaryGoal] = useState<PrimaryGoal>(profile?.primaryGoal ?? 'hypertrophy')
-  const [weeklyGoal, setWeeklyGoal] = useState(profile?.weeklyGoal ?? 3)
-  const [units, setUnits] = useState<Units>(profile?.units ?? 'kg')
+  const [draft, setDraft] = useState<Partial<Settings>>({})
+  const [deleting, setDeleting] = useState<'pending' | 'open' | null>(null)
+  const saved: Settings = {
+    displayName: profile?.displayName ?? '',
+    primaryGoal: profile?.primaryGoal ?? 'hypertrophy',
+    weeklyGoal: profile?.weeklyGoal ?? 3,
+    units: profile?.units ?? 'kg',
+  }
+  const { displayName, primaryGoal, weeklyGoal, units } = { ...saved, ...draft }
   const [saving, setSaving] = useState(false)
   const [nameError, setNameError] = useState('')
   const [stats, setStats] = useState<{ workouts: number; records: number } | null>(null)
   const [firstWorkoutAt, setFirstWorkoutAt] = useState<number | null>(null)
   const [exporting, setExporting] = useState(false)
-  const uid = user?.uid
 
   async function exportHistory() {
     if (!uid) return
@@ -71,14 +81,6 @@ export default function ProfilePage() {
   }
 
   useEffect(() => {
-    if (!profile) return
-    setDisplayName(profile.displayName ?? '')
-    setPrimaryGoal(profile.primaryGoal ?? 'hypertrophy')
-    setWeeklyGoal(profile.weeklyGoal ?? 3)
-    setUnits(profile.units ?? 'kg')
-  }, [profile])
-
-  useEffect(() => {
     if (!uid) return
     let live = true
     Promise.all([getRecentWorkouts(uid, STATS_WORKOUTS), getRecords(uid)])
@@ -91,20 +93,40 @@ export default function ProfilePage() {
     return () => { live = false }
   }, [uid])
 
-  const changed = !!profile && (displayName.trim() !== (profile.displayName ?? '') || primaryGoal !== (profile.primaryGoal ?? 'hypertrophy')
-    || weeklyGoal !== (profile.weeklyGoal ?? 3) || units !== (profile.units ?? 'kg'))
+  const changed = displayName !== saved.displayName || primaryGoal !== saved.primaryGoal
+    || weeklyGoal !== saved.weeklyGoal || units !== saved.units
+  const guard = useUnsavedChangesGuard(changed || saving)
+  const leavePending = guard.blocked || deleting === 'pending'
+
+  useEffect(() => {
+    if (guard.blocked && !changed && !saving) guard.proceed()
+  }, [guard, changed, saving])
+
+  function keepEditing() {
+    if (saving) return
+    guard.reset()
+    setDeleting(null)
+  }
+
+  function discard() {
+    setDraft({})
+    if (deleting === 'pending' && !guard.blocked) setDeleting('open')
+  }
 
   async function saveProfile() {
-    if (!user || !profile) return
-    if (saving || !changed || !displayName.trim()) return
+    if (saving || !changed || !displayName.trim() || !profile) return
     setSaving(true)
     const updated = { displayName: displayName.trim(), primaryGoal, weeklyGoal, units }
     try {
-      await updateProfile(user.uid, updated).catch((error: unknown) => {
+      await updateProfile(uid, updated).catch((error: unknown) => {
         // Firestore keeps the queued write and sends it once connected, so this counts as saved
         if (!(error instanceof ProfileSaveNotConfirmedError)) throw error
       })
-      setProfile(user.uid, { ...profile, ...updated })
+      const latest = useProfileStore.getState()
+      if (latest.profileUid !== uid || !latest.profile) return
+      setProfile(uid, { ...latest.profile, ...updated })
+      setDraft({})
+      if (deleting === 'pending') setDeleting('open')
       toast.success('Profile saved')
     } catch {
       toast.error('Could not save. Try again.')
@@ -146,7 +168,7 @@ export default function ProfilePage() {
         <h2 id="profile-goals">Primary goal</h2>
         <div className="settings-list" role="group" aria-labelledby="profile-goals">
           {GOALS.map(({ value, label }) => (
-            <button key={value} type="button" disabled={saving} aria-pressed={primaryGoal === value} onClick={() => setPrimaryGoal(value)}>
+            <button key={value} type="button" disabled={saving} aria-pressed={primaryGoal === value} onClick={() => setDraft({ ...draft, primaryGoal: value })}>
               {label}{primaryGoal === value && <Check size={21} />}
             </button>
           ))}
@@ -155,7 +177,7 @@ export default function ProfilePage() {
           <h2 id="profile-frequency">Workouts per week {weeklyGoal > 7 && <output>{weeklyGoal}</output>}</h2>
           <div className="settings-numbers" role="group" aria-label="Workouts per week">
             {[1, 2, 3, 4, 5, 6, 7].map(n => (
-              <button key={n} type="button" disabled={saving} aria-pressed={weeklyGoal === n} onClick={() => setWeeklyGoal(n)}>{n}</button>
+              <button key={n} type="button" disabled={saving} aria-pressed={weeklyGoal === n} onClick={() => setDraft({ ...draft, weeklyGoal: n })}>{n}</button>
             ))}
           </div>
         </div>
@@ -163,7 +185,7 @@ export default function ProfilePage() {
           <h2 id="profile-units">Weight units</h2>
           <div className="settings-toggle" role="group" aria-labelledby="profile-units">
             {(['kg', 'lbs'] as const).map(unit => (
-              <button key={unit} type="button" disabled={saving} aria-pressed={units === unit} onClick={() => setUnits(unit)}>{unit}</button>
+              <button key={unit} type="button" disabled={saving} aria-pressed={units === unit} onClick={() => setDraft({ ...draft, units: unit })}>{unit}</button>
             ))}
           </div>
         </div>
@@ -188,7 +210,7 @@ export default function ProfilePage() {
           <button type="button" className="profile-sign-out" onClick={() => navigate('/logout')}>
             Sign out
           </button>
-          <button type="button" className="profile-delete" onClick={() => setDeleting(true)}>
+          <button type="button" className="profile-delete" disabled={saving} onClick={() => setDeleting(changed ? 'pending' : 'open')}>
             Delete account
           </button>
       </section>}
@@ -196,7 +218,7 @@ export default function ProfilePage() {
         <form className="settings-name-form" onSubmit={event => {
           event.preventDefault()
           if (!nameDraft.trim()) { setNameError('Enter your name'); return }
-          setDisplayName(nameDraft.trim())
+          setDraft({ ...draft, displayName: nameDraft.trim() })
           setNameDraft(null)
         }}>
           <input ref={nameInput} aria-label="Name" value={nameDraft} autoComplete="name" maxLength={80}
@@ -206,8 +228,15 @@ export default function ProfilePage() {
           <Button type="submit" className="w-full">Done</Button>
         </form>
       </BottomSheet>}
+      {leavePending && changed && <BottomSheet title="Save changes?" onClose={keepEditing}>
+        <div className="grid gap-2">
+          <Button loading={saving} onClick={() => void saveProfile()}>Save and continue</Button>
+          <Button variant="ghost" disabled={saving} onClick={discard}>Discard changes</Button>
+          <Button variant="ghost" disabled={saving} onClick={keepEditing}>Keep editing</Button>
+        </div>
+      </BottomSheet>}
       <AnimatePresence>
-        {deleting && <DeleteAccountSheet onClose={() => setDeleting(false)} />}
+        {deleting === 'open' && <DeleteAccountSheet onClose={() => setDeleting(null)} />}
       </AnimatePresence>
     </div>
   )

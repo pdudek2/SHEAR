@@ -18,7 +18,7 @@
 .archive .history-search svg { flex: none; }
 .archive .history-search-input { width: 100%; min-width: 0; background: transparent; font-size: 16px; }
 .archive .history-search-input::placeholder { color: var(--puls-bone); opacity: .84; }
-.archive .history-nav[data-open=true] { left: 0; right: 0; background: var(--surface-1); }
+.archive .history-nav[data-open=true] { left: 0; background: var(--surface-1); }
 .archive .history-nav[data-open=true] input { font-size: 18px; }
 .archive .history-nav input:focus:not(:focus-visible) { outline: none; }
 .archive-filters, .archive-heading, .archive-info > div, .history-calendar-nav {

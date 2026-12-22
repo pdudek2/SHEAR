@@ -1,3 +1,4 @@
+import type { HistoryRange } from '../shared/workoutHistory'
 import type { CutPick } from '../shared/sessionCut'
 import type { CompressionProposal } from '../shared/compressionRecord'
 import { create } from 'zustand'
@@ -18,7 +19,15 @@ export interface TodayChoice {
   proposals: CompressionProposal[]
 }
 
+export interface HistoryFilters {
+  rangePreset: HistoryRange
+  searchText: string
+  searchOpen: boolean
+  activeCategory: string | null
+}
+
 interface DashboardState extends DashboardSnapshot {
+  historyFilters: { uid: string; visit: string; filters: HistoryFilters } | null
   timeChoice: { uid: string; visit: string; choice: TodayChoice } | null
   uid: string | null
   ready: boolean
@@ -37,6 +46,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   uid: null,
   ready: false,
   plans: null,
+  historyFilters: null,
   timeChoice: null,
   setSnapshot: (uid, snapshot) => {
     if (useAuthStore.getState().user?.uid !== uid) return false
@@ -56,6 +66,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
   }),
   clearSnapshot: () => set({
     plans: null,
+    historyFilters: null,
     timeChoice: null,
     uid: null,
     workouts: [],

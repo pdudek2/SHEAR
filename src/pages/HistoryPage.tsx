@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useDashboardStore, type HistoryFilters } from '../store/dashboardStore'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronRight, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AnimatePresence } from 'framer-motion'
@@ -19,7 +20,7 @@ import {
   EXERCISE_CATEGORY_LABELS,
 } from '../lib/exerciseLabels'
 import { ResultPicker } from '../components/ResultPicker'
-import { deriveWorkout, filterWorkouts, groupWorkoutsByMonth, historyPeriods, savedBest, type HistoryRange } from '../shared/workoutHistory'
+import { deriveWorkout, filterWorkouts, groupWorkoutsByMonth, historyPeriods, savedBest } from '../shared/workoutHistory'
 import { formatWorkoutDuration, hasRecordedDuration } from '../lib/sessionDuration'
 
 function HistoryLoadingSkeleton() {
@@ -35,17 +36,24 @@ export default function HistoryPage() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
   const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
-  const [rangePreset, setRangePreset] = useState<HistoryRange>('90')
-  const [searchText, setSearchText] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
+  const visit = useLocation().key
+  const [filters, setFilters] = useState<HistoryFilters>(() => {
+    const saved = useDashboardStore.getState().historyFilters
+    return saved?.uid === user?.uid && saved?.visit === visit
+      ? saved.filters : { rangePreset: '90', searchOpen: false, searchText: '', activeCategory: null }
+  })
+  const { rangePreset, searchOpen, searchText, activeCategory } = filters
+  function changeFilters(patch: Partial<HistoryFilters>) {
+    const next = { ...filters, ...patch }
+    setFilters(next)
+    if (user) useDashboardStore.setState({ historyFilters: { uid: user.uid, visit, filters: next } })
+  }
   const input = useRef<HTMLInputElement>(null)
   function closeSearch() {
-    setSearchOpen(false)
-    setSearchText('')
+    changeFilters({ searchOpen: false, searchText: '' })
     input.current?.blur()
   }
   const [calendarOpen, setCalendarOpen] = useState(false)
-  const [activeCategory, setActiveCategory] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
   const {
@@ -147,10 +155,10 @@ export default function HistoryPage() {
         <div className="history-search relative">
           {!searchOpen && <Search size={18} />}
           <input type="search" aria-label="Search workout history" ref={input} placeholder="Workout or exercise"
-            value={searchText} onFocus={() => setSearchOpen(true)} onKeyDown={event => { if (event.key === 'Escape') closeSearch() }}
-            onChange={event => setSearchText(event.target.value)} className="history-search-input" />
+            value={searchText} onFocus={() => changeFilters({ searchOpen: true })} onKeyDown={event => { if (event.key === 'Escape') closeSearch() }}
+            onChange={event => changeFilters({ searchText: event.target.value })} className="history-search-input" />
         </div>
-        {searchOpen ? <button aria-label="Clear search" onClick={() => { setSearchText(''); input.current?.focus() }}><X size={20} /></button>
+        {searchOpen ? <button aria-label="Clear search" onClick={() => { changeFilters({ searchText: '' }); input.current?.focus() }}><X size={20} /></button>
           : workouts.length > 0 && <button aria-label="Calendar" onClick={() => setCalendarOpen(true)}><CalendarDays size={19} /></button>}
       </div>
       <header className={searchOpen ? 'sr-only' : 'archive-hero'}>
@@ -187,10 +195,10 @@ export default function HistoryPage() {
         )}
 
         {workouts.length > 0 && <div className="archive-filters">
-          <ResultPicker title="History range" options={historyPeriods} value={rangePreset} onChange={setRangePreset} />
+          <ResultPicker title="History range" options={historyPeriods} value={rangePreset} onChange={rangePreset => changeFilters({ rangePreset })} />
           {availableCategories.length > 0 && <ResultPicker title="Exercise categories"
             options={[{ key: '', label: 'All muscles' }, ...availableCategories.map(key => ({ key, label: EXERCISE_CATEGORY_LABELS[key] ?? key }))]}
-            value={activeCategory ?? ''} onChange={key => setActiveCategory(key || null)} />}
+            value={activeCategory ?? ''} onChange={key => changeFilters({ activeCategory: key || null })} />}
         </div>}
         {searchOpen && filtered.length > 0 && <p className="archive-count">{filtered.length} {pluralize(filtered.length, 'session', 'sessions')}{filtered.some(row => row.matches.length) && ' · Best set per exercise'}</p>}
       </section>
@@ -219,7 +227,7 @@ export default function HistoryPage() {
             </p>
             <button
               type="button"
-              onClick={() => setRangePreset('all')}
+              onClick={() => changeFilters({ rangePreset: 'all' })}
               className="history-state-action mobile-touch-target mt-4"
             >
               Show all
@@ -234,8 +242,7 @@ export default function HistoryPage() {
             <button
               type="button"
               onClick={() => {
-                setSearchText('')
-                setActiveCategory(null)
+                changeFilters({ searchText: '', activeCategory: null })
               }}
               className="history-state-action mobile-touch-target mt-4"
             >

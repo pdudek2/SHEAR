@@ -342,6 +342,10 @@ test.describe('Active workout shell reduction', () => {
 
     const restTimer = currentSetPanel(page).locator('.rest-timer-bar')
     await expect(restTimer).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'Back to Train' }).click()
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByRole('button', { name: 'Return to workout' }).click()
     await expect(restTimer).toHaveAttribute('data-variant', 'full')
     await expect(currentSetPanel(page).getByRole('button', { name: 'Log set 2 for Squat' })).toBeVisible()
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))

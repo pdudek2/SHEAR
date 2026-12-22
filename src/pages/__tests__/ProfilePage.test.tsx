@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ProfilePage from '../ProfilePage'
@@ -13,6 +13,7 @@ const savedProfile = {
 }
 
 const mocks = vi.hoisted(() => ({
+  uid: 'user-1',
   profile: null as unknown as Record<string, unknown>,
   setProfile: vi.fn(),
   updateProfile: vi.fn(),
@@ -26,10 +27,10 @@ vi.mock('../../store/authStore', () => ({
 }))
 
 vi.mock('../../store/profileStore', () => ({
-  useProfileStore: () => ({
+  useProfileStore: Object.assign(() => ({
     profile: mocks.profile,
     setProfile: mocks.setProfile,
-  }),
+  }), { getState: () => ({ profileUid: mocks.uid, profile: mocks.profile }) }),
 }))
 
 vi.mock('../../lib/userProfile', () => ({
@@ -45,12 +46,22 @@ vi.mock('sonner', () => ({
 }))
 
 beforeEach(() => {
+  mocks.uid = 'user-1'
   mocks.profile = savedProfile
   mocks.setProfile.mockReset().mockImplementation((_uid: string, profile: Record<string, unknown>) => { mocks.profile = profile })
   mocks.updateProfile.mockReset().mockResolvedValue(undefined)
   mocks.toastSuccess.mockReset()
   mocks.toastError.mockReset()
 })
+
+function renderProfile() {
+  const router = createMemoryRouter([
+    { path: '/profile', element: <ProfilePage /> },
+    { path: '/dashboard', element: <div>Today</div> },
+    { path: '/logout', element: <div>Signed out</div> },
+  ], { initialEntries: ['/profile'] })
+  render(<RouterProvider router={router} />)
+}
 
 function enterName(name: string) {
   if (!screen.queryByRole('textbox', { name: 'Name' })) fireEvent.click(screen.getByRole('button', { name: 'Edit name' }))
@@ -60,7 +71,7 @@ function enterName(name: string) {
 
 describe('ProfilePage hierarchy and settings', () => {
   it('renders one concise settings hierarchy without duplicated account copy', () => {
-    render(<ProfilePage />, { wrapper: MemoryRouter })
+    renderProfile()
 
     expect(screen.getByRole('heading', { name: 'Profile' })).toBeInTheDocument()
 
@@ -80,7 +91,7 @@ describe('ProfilePage hierarchy and settings', () => {
 
   it('preserves a stored weekly goal above seven when changing units', async () => {
     mocks.profile = { ...savedProfile, weeklyGoal: 12 }
-    render(<ProfilePage />, { wrapper: MemoryRouter })
+    renderProfile()
     expect(screen.getByText('12')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'lbs' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -88,7 +99,7 @@ describe('ProfilePage hierarchy and settings', () => {
   })
 
   it('saves the selected settings and leaves success feedback to the toast', async () => {
-    render(<ProfilePage />, { wrapper: MemoryRouter })
+    renderProfile()
 
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
     enterName('Jan ')
@@ -121,7 +132,7 @@ describe('ProfilePage hierarchy and settings', () => {
   })
 
   it('keeps validation and save failures explicit', async () => {
-    render(<ProfilePage />, { wrapper: MemoryRouter })
+    renderProfile()
 
     enterName('   ')
 
@@ -138,9 +149,39 @@ describe('ProfilePage hierarchy and settings', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
   })
 
+  it('keeps the draft across tabs, cancelled deletion and a failed save before logout', async () => {
+    renderProfile()
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    enterName('Jana')
+    click('Account')
+    click('Delete account')
+    click('Keep editing')
+    click('Profile')
+    expect(screen.getByRole('button', { name: 'Edit name' })).toHaveTextContent('Jana')
+    click('Account')
+    click('Sign out')
+    mocks.updateProfile.mockRejectedValueOnce(new Error('offline'))
+    click('Save and continue')
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
+    expect(screen.queryByText('Signed out')).toBeNull()
+    mocks.updateProfile.mockRejectedValueOnce(new mocks.NotConfirmed())
+    click('Save and continue')
+    expect(await screen.findByText('Signed out')).toBeVisible()
+    expect(mocks.setProfile).toHaveBeenCalledWith('user-1', expect.objectContaining({ displayName: 'Jana' }))
+  })
+
+  it('does not apply a late save to another account', async () => {
+    renderProfile()
+    enterName('Jana')
+    mocks.updateProfile.mockImplementationOnce(async () => { mocks.uid = 'user-2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled())
+    expect(mocks.setProfile).not.toHaveBeenCalled()
+  })
+
   it('counts a save still queued after the timeout as saved', async () => {
     mocks.updateProfile.mockRejectedValueOnce(new mocks.NotConfirmed())
-    render(<ProfilePage />, { wrapper: MemoryRouter })
+    renderProfile()
 
     enterName('Jana')
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))

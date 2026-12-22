@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   toastError: vi.fn(),
   user: { uid: 'user-1' },
+  visit: '',
 }))
 
 vi.mock('../../store/authStore', () => ({
@@ -32,7 +33,7 @@ vi.mock('../../data/exercises', () => ({
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
-  return { ...actual, useNavigate: () => mocks.navigate }
+  return { ...actual, useNavigate: () => mocks.navigate, useLocation: () => ({ key: mocks.visit }) }
 })
 
 vi.mock('sonner', () => ({
@@ -51,6 +52,7 @@ function deferred<T>() {
 
 describe('HistoryPage range state', () => {
   beforeEach(() => {
+    mocks.visit = crypto.randomUUID()
     mocks.getWorkoutHistory.mockReset()
     mocks.getUserExercises.mockReset()
     mocks.navigate.mockReset()

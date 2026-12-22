@@ -75,11 +75,23 @@ test.describe('History import', () => {
     await expect(rows.first()).not.toContainText('min')
     await expect(page.getByRole('heading', { name: 'Upper' }).first()).toBeVisible()
 
+    const search = page.getByRole('searchbox', { name: 'Search workout history' })
+    await search.fill('Upper')
+    await expect(rows).toHaveCount(2)
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await page.getByRole('button', { name: '7', exact: true }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByRole('button', { name: 'Save and continue' }).click()
+    await expect(search).toHaveValue('Upper')
+    await expect(rows).toHaveCount(2)
+    await expect(page.getByRole('button', { name: 'All', exact: true })).toBeVisible()
+
     await page.goto('/exercises/global/squat')
-    const trend = page.locator('.exercise-trend')
-    await trend.getByRole('button', { name: 'Year' }).click({ timeout: 15_000 })
+    const trend = page.locator('.lib-detail .lift-detail')
+    await trend.getByRole('button', { name: '90 days' }).click()
+    await page.getByRole('button', { name: 'Year' }).click()
     await trend.getByRole('group', { name: 'Chart measure' }).getByRole('button', { name: 'Volume' }).click()
-    await expect(trend.getByRole('heading', { name: 'Latest 500 kg' })).toBeVisible()
+    await expect(trend.getByRole('heading', { name: '500 kg' })).toBeVisible()
 
     // The export carries the imported sets, and the same file now meets the days already in SHEAR.
     await page.goto('/profile')
