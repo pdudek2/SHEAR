@@ -77,7 +77,7 @@ export function coachPlanError(plan: CoachPlan) {
 
 export type Selection = ReturnType<typeof shelfRows>[number]
 type Entry = { index: number; field: Field; text: string; units: WeightUnits }
-export type EditState = { plan: CoachPlan; day: number; expanded: number | null; editing: boolean; issue?: string; invalidNumber?: boolean; entry?: Entry }
+export type EditState = { plan: CoachPlan; day: number; expanded: number | null; editing: boolean; issue?: string; invalidRow?: Lift; acknowledged?: boolean; entry?: Entry }
 export const preview = (plan: CoachPlan): EditState => ({ plan, day: 0, expanded: null, editing: false })
 
 function finishEntry(state: EditState, step = 0): EditState {
@@ -86,8 +86,8 @@ function finishEntry(state: EditState, step = 0): EditState {
   const rows = state.plan.days[state.day]!.exercises
   const row = rows[index]!
   const next = adjustLift(row, field, text, units, step)
-  if (!next) return { ...state, entry: undefined, invalidNumber: true, issue: 'Check ' + fieldLabel(field, units).toLowerCase() + ' for ' + row.name + '.' }
-  return { ...state, entry: undefined, invalidNumber: false, issue: undefined, plan: editDay(state.plan, state.day, rows.map((r,i) => i === index ? next : r)) }
+  if (!next) return { ...state, entry: undefined, invalidRow: row, acknowledged: false, issue: 'Check ' + fieldLabel(field, units).toLowerCase() + ' for ' + row.name + '.' }
+  return { ...state, entry: undefined, invalidRow: undefined, issue: undefined, plan: editDay(state.plan, state.day, rows.map((r,i) => i === index ? next : r)) }
 }
 
 type Names = { name: string; days: { name: string; origin?: number }[] }
@@ -96,11 +96,15 @@ export function planEditor(state: EditState, update: (apply: (current: EditState
   const rows = plan.days[day]?.exercises ?? []
   const names: Names = { name: plan.name, days: plan.days.map(({ name }, origin) => ({ name, origin })) }
   function set(next: Partial<EditState>) { update(current => ({ ...finishEntry(current), ...next })) }
+  function withPlan(base: EditState, next: CoachPlan) {
+    const removed = base.invalidRow && !next.days.some(d => d.exercises.includes(base.invalidRow!))
+    return removed ? { ...base, plan: next, invalidRow: undefined, issue: undefined } : { ...base, plan: next }
+  }
   function change(apply: (rows: Lift[]) => Lift[], collapse = true) {
     update(current => {
       const base = finishEntry(current)
       const exercises = apply(base.plan.days[base.day]!.exercises)
-      return { ...base, plan: editDay(base.plan, base.day, exercises), expanded: collapse ? null : base.expanded }
+      return { ...withPlan(base, editDay(base.plan, base.day, exercises)), expanded: collapse ? null : base.expanded }
     })
   }
   return {
@@ -127,8 +131,9 @@ export function planEditor(state: EditState, update: (apply: (current: EditState
     accept() {
       update(current => {
         const next = finishEntry(current)
-        const issue = next.invalidNumber ? next.issue : coachPlanError(next.plan)
-        return issue ? { ...next, issue } : { ...next, editing: false, expanded: null }
+        if (next.invalidRow && !next.acknowledged) return { ...next, acknowledged: true }
+        const issue = coachPlanError(next.plan)
+        return issue ? { ...next, issue } : { ...next, issue: undefined, invalidRow: undefined, editing: false, expanded: null }
       })
     },
     select(index: number) { set({ day: index, expanded: null }) },
@@ -142,7 +147,7 @@ export function planEditor(state: EditState, update: (apply: (current: EditState
         const base = finishEntry(current)
         const days = next.days.map(({ name, origin }) => ({ name, exercises: origin === undefined ? [] : base.plan.days[origin]!.exercises }))
         const selected = next.days.findIndex(d => d.origin === base.day)
-        return { ...base, plan: { ...base.plan, name: next.name, days }, day: selected < 0 ? 0 : selected, expanded: null }
+        return { ...withPlan(base, { ...base.plan, name: next.name, days }), day: selected < 0 ? 0 : selected, expanded: null }
       })
     },
   }

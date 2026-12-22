@@ -216,3 +216,27 @@ test('Coach actions finish the focused entry before changing the plan', () => {
     assert.equal(state.issue, 'Check sets for Pull.', action)
   }
 })
+
+test('Done acknowledges a rejected value once and removing its row dismisses the error', () => {
+  for (const action of ['done', 'blur', 'remove', 'removeAfterDone']) {
+    let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+    const e = planEditor(state, apply => { state = apply(state) })
+    const sets = e.number(0, 'sets', 'kg')
+    sets.type('25')
+    if (action !== 'done') sets.blur()
+    if (action === 'remove') e.remove(0)
+    else {
+      e.accept()
+      assert.equal(state.editing, true)
+      assert.equal(state.issue, 'Check sets for Pull.')
+      assert.equal(state.plan.days[0]!.exercises[0]!.sets, 2)
+    }
+    if (action === 'removeAfterDone') {
+      e.remove(0)
+      assert.equal(state.issue, undefined)
+    }
+    e.accept()
+    assert.equal(state.editing, false)
+    assert.equal(state.issue, undefined)
+  }
+})
