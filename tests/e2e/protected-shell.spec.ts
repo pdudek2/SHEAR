@@ -125,16 +125,9 @@ test.describe('Protected application shell', () => {
   test('keeps exactly one main landmark on nested tool routes', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'shared semantic contract')
 
-    const routes = [
-      { path: '/exercises', ready: '.exercise-library-content' },
-      { path: '/templates/new', ready: '.template-editor-main' },
-      { path: '/workout/new', ready: null },
-    ]
-
-    for (const route of routes) {
-      await page.goto(route.path)
-      if (route.ready) await expect(page.locator(route.ready)).toBeVisible({ timeout: 25_000 })
-      else await expectAppReady(page, '/workout/new', 25_000)
+    for (const route of ['/exercises', '/templates/new', '/workout/new'] as const) {
+      await page.goto(route)
+      await expectAppReady(page, route, 25_000)
       await expect(page.getByRole('main')).toHaveCount(1)
     }
   })

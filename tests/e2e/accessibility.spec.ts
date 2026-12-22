@@ -179,10 +179,12 @@ test('attaches route accessibility snapshots for manual review', async ({ page }
     await page.goto(route)
     await expectAppReady(page, route)
 
+    const navigation = route === '/templates/new'
+      ? page.locator('.pe-header').filter({ has: page.getByRole('button', { name: 'Plans', exact: true }) })
+      : page.getByRole('navigation', { name: testInfo.project.name === 'mobile' ? 'Bottom navigation' : 'Main navigation' })
+    await expect(navigation).toBeVisible()
     const regions = {
-      navigation: testInfo.project.name === 'mobile'
-        ? page.locator('nav.bottom-nav')
-        : page.getByRole('navigation', { name: 'Main navigation' }),
+      navigation,
       main: page.getByRole('main'),
     }
 
