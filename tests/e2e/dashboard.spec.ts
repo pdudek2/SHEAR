@@ -16,7 +16,7 @@ async function openDashboard(page: Page) {
 }
 
 test.describe('Dashboard regressions', () => {
-  test('exposes a 44px streak target at 320px on Progress; Train\'s bar gives its room to the sections', async ({ page, cleanup }, testInfo) => {
+  test('keeps the 44px workout streak on history import and leaves room for sections at 320px', async ({ page, cleanup }, testInfo) => {
     test.skip(!emulatorMode, 'emulator-only deterministic fixture')
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only geometry contract')
     await page.setViewportSize({ width: 320, height: 844 })
@@ -27,18 +27,20 @@ test.describe('Dashboard regressions', () => {
     await openDashboard(page)
     await expect(page.getByRole('navigation', { name: 'Train sections' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Workout streak/ })).toBeHidden()
-    // In-app, as a person goes: the streak the dashboard read stays in the bar.
-    await page.getByRole('button', { name: 'Progress', exact: true }).last().click()
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await expectAppReady(page, '/profile')
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('link', { name: 'Import history' }).click()
+    await expect(page).toHaveURL('/history/import')
+    const streak = page.getByRole('button', { name: /Workout streak/ })
+    await expect(streak).toBeInViewport()
+    const box = await streak.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    await streak.click()
     await expectAppReady(page, '/progress')
-
-    for (const control of [
-      page.getByRole('button', { name: /Workout streak/ }),
-    ]) {
-      const box = await control.boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.width).toBeGreaterThanOrEqual(44)
-      expect(box!.height).toBeGreaterThanOrEqual(44)
-    }
+    await expect(page.getByRole('navigation', { name: 'Progress sections' })).toBeVisible()
+    await expect(streak).toBeHidden()
   })
 
   test('renders one week summary without removed weekly surfaces', async ({ page, cleanup }) => {
