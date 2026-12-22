@@ -49,6 +49,7 @@ import {
 } from '../src/session'
 import { workoutScrollTarget } from '../src/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
+import { entryDestination } from '../src/trainFit'
 import { emptySessionView, type ClosureState } from '../src/workoutClosure'
 import type { ExerciseHistory, ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
@@ -932,7 +933,10 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const restartAfterDiscard = useRef<string | null>(null)
   // App start (cold, or after Android Back destroyed the activity) opens a fresh `/`; web sends `/` to `/dashboard`.
   // Every later entry to `/` arrives with a session or an unfinished closure, so only this instance's first settled state decides.
-  const landing = useRef(true)
+  const [landing, setLanding] = useState(true)
+  const destination = entryDestination(state.status, closure.status, !!completed)
+  if (landing && destination === 'session') setLanding(false)
+  const enteringTrain = landing && destination === 'train'
   // Like web, a discarded workout returns Home; "Discard and start again" from the old-session prompt starts a new one instead.
   useEffect(() => {
     if (state.status !== 'empty' || closure.status !== 'ready' || completed?.action !== 'discard' || handledDiscard.sessionId === completed.sessionId) return
@@ -945,14 +949,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
   }, [state.status, closure.status, completed, isFocused, launch, router])
   // Only a server-confirmed absence with no closure result goes Home; a workout, a closure under recovery or a later visit stays here.
   useEffect(() => {
-    if (!landing.current || state.status === 'loading' || state.status === 'cache-miss' || closure.status === 'loading') return
-    landing.current = false
-    if (isFocused && state.status === 'empty' && closure.status === 'ready' && !completed) router.replace('/dashboard')
-  }, [state.status, closure.status, completed, isFocused, router])
-  // An empty session with nothing to report goes on to Train, which reveals the app itself.
+    if (enteringTrain && isFocused) router.replace('/dashboard')
+  }, [enteringTrain, isFocused, router])
+  // An error must reveal Retry without deciding the landing route.
   const settled = state.status !== 'loading' && state.status !== 'cache-miss' && closure.status !== 'loading'
-  const toTrain = state.status === 'empty' && closure.status === 'ready' && !completed
-  useEffect(() => { if (settled && !toTrain) revealApp() }, [settled, toTrain])
+  useEffect(() => { if (settled && !enteringTrain) revealApp() }, [settled, enteringTrain])
   // Closure is decided against the server's revision, so it waits for local edits to be acknowledged.
   const closable = (action: () => void) => () => {
     if (!isFocused || state.status !== 'ready' || sessionLocked) return
@@ -1314,7 +1315,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         </View>
       )}
 
-      {emptyView === 'empty' && !hideSaved && (
+      {emptyView === 'empty' && !enteringTrain && !hideSaved && (
         <View style={styles.centerState}>
           <Text accessibilityRole="header" style={styles.stateTitle}>{completed?.action === 'finish' ? 'Workout saved' : completed ? 'Workout discarded' : 'No workout in progress'}</Text>
           <Text style={styles.stateCopy}>{completed?.action === 'finish' ? 'Your saved workout is ready in History.' : 'Start a workout from Train whenever you are ready.'}</Text>

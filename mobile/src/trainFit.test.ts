@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { prepareTodayStart } from '../../src/shared/todayScale'
-import { savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { entryDestination, savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 76)
@@ -62,6 +62,16 @@ test('a start that failed offline keeps its notice in the dock, never Start', ()
   assert.equal(trainDock('cache-miss', 'ready', 'corrupt'), 'failed-start')
   assert.equal(trainDock('cache-miss', 'ready', 'starting'), 'failed-start')
   assert.equal(trainDock('cache-miss', 'submitting', 'retry'), null)
+})
+
+test('a failed cold read leaves the entry decision open until Retry resolves it', () => {
+  assert.equal(entryDestination('error', 'ready', false), null)
+  assert.equal(entryDestination('cache-miss', 'ready', false), null)
+  assert.equal(entryDestination('empty', 'loading', false), null)
+  assert.equal(entryDestination('empty', 'ready', false), 'train')
+  assert.equal(entryDestination('ready', 'ready', false), 'session')
+  assert.equal(entryDestination('empty', 'submitting', false), 'session')
+  assert.equal(entryDestination('empty', 'ready', true), 'session')
 })
 
 test('a saved start is the day Train shows, never a fallback to another one', () => {

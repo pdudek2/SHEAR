@@ -1,4 +1,12 @@
+import type { ActiveSessionState } from './activeSessionController'
+import type { ClosureState } from './workoutClosure'
 import { sessionBlocks } from '../../src/shared/compression'
+
+export function entryDestination(active: ActiveSessionState['status'], closure: ClosureState['status'], completed: boolean) {
+  if (active === 'loading' || active === 'cache-miss' || active === 'error' || closure === 'loading') return null
+  return active === 'empty' && closure === 'ready' && !completed ? 'train' : 'session'
+}
+
 export function trainRowHeight(rows: number, kept: number, space: number | null): number {
   const byCount = Math.min(76, Math.max(48, 70 - (rows - 5) * 7))
   if (space === null || kept < 1) return byCount
