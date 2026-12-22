@@ -17,7 +17,7 @@ export function Art({ day, editing, children }: { day?: number; editing?: boolea
   const minHeight = Math.min(width, 480) * (editing ? .31 : day == null ? .35 : .37)
   return <View style={{ marginHorizontal: -20, minHeight, justifyContent: 'center', paddingHorizontal: 20 }}>
     <Image accessible={false} source={day == null ? journal : rooms[day % 3]}
-      resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: '100%', height: minHeight }]} />
+      resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height: minHeight }]} />
     {children}
   </View>
 }

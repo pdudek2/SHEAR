@@ -139,7 +139,7 @@ function Coach({ uid }: { uid: string }) {
               <Pressable accessibilityRole="button" onPress={() => show('workout')} style={s.workout}>
                 <Text style={[c.label, { flexShrink: 1 }]}>{read.title}<Text style={c.note}> · {read.date}</Text></Text><Icon name="chevron-down" size={14}/>
               </Pressable>
-              <Text style={s.summary}>{read.changes.length ? <>You lifted {read.changes.map((item, i) => <Text key={i}>{i ? ' and ' : ''}<Text style={s.emphasis}>{item.change}</Text> on {item.name}</Text>)}.</> : <><Text style={s.emphasis}>{read.summary.title}</Text>{'\n'}{read.summary.body}</>}</Text>
+              <Text style={s.summary} textBreakStrategy="balanced">{read.changes.length ? <>You lifted {read.changes.map((item, i) => <Text key={i}>{i ? ' and ' : ''}<Text style={s.emphasis}>{item.change.replaceAll(' ', '\u00a0')}</Text> on {item.name}</Text>)}.</> : <><Text style={s.emphasis}>{read.summary.title}</Text>{'\n'}{read.summary.body}</>}</Text>
               <Pressable accessibilityRole="button" disabled={!controller.canSend} accessibilityState={{ disabled: !controller.canSend }} onPress={() => send(read.question)} style={s.workout}>
                 <Text style={c.bold}>{read.changes.length ? 'Ask about these changes' : 'Ask about this workout'}</Text><Icon name="arrow-up-right" />
               </Pressable>
@@ -221,7 +221,7 @@ const s = StyleSheet.create({
   feedback: { marginTop: 16, padding: 12, borderWidth: 1, borderColor: colors.line, gap: 8 }, error: { fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20, color: colors.accentText },
   composer: c.dock,
   composerField: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderRadius: 14, padding: 6, paddingLeft: 16, backgroundColor: colors.surfaceRaised },
-  composerInput: { flex: 1, minHeight: 44, maxHeight: 112, paddingVertical: 11, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 20, color: colors.textStrong },
+  composerInput: { flex: 1, minHeight: 44, maxHeight: 112, paddingVertical: 11, fontFamily: 'InstrumentSans_400Regular', fontSize: 17, lineHeight: 20, color: colors.textStrong },
   send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
   sendOn: { backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient },
   sheetRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 50 },

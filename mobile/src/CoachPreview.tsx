@@ -104,9 +104,11 @@ export default function CoachPreview({ uid, units, controller, result, visible, 
       }
     } catch (error) {
       if (error instanceof PlanRequestError) {
-        try { if (await session.reject(error.status) !== 'unknown') setRecover(true) }
-        catch { setRecover(true) }
-        fail(error.message)
+        try {
+          const outcome = await session.reject(error.status)
+          if (outcome !== 'unknown') setRecover(true)
+          fail(outcome === 'unknown' ? 'Could not confirm the save.' : error.message)
+        } catch { setRecover(true); fail('Check the draft on this device.') }
       } else fail('Could not confirm the save.')
     } finally { lock.current = false; setBusy(false) }
   }
@@ -117,13 +119,13 @@ export default function CoachPreview({ uid, units, controller, result, visible, 
           <Icon name={editing ? 'pencil' : 'chevron-left'} size={15}/><Text style={c.note}>{editing ? 'Plan and days' : 'Brief'}</Text>
         </Pressable>
         <Pressable accessibilityRole="button" style={[s.link, { paddingRight: 30, paddingBottom: 8 }]} onPress={() => show('info')}>
-          <Text style={[c.title, { flexShrink: 1 }]}>{plan.name}</Text><Icon name="info"/>
+          <Text style={[c.title, { flexShrink: 1, textShadowColor: colors.background, textShadowRadius: 6 }]}>{plan.name}</Text><Icon name="info"/>
         </Pressable>
       </Art>
       {result.context.status === 'limited' && <Text style={c.note}>Plan was created with some data unavailable: {result.context.unavailableSources.join(', ')}.</Text>}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={c.line} contentContainerStyle={s.days}>
         {plan.days.map((d,i) => <Pressable key={i} accessibilityRole="button" accessibilityState={{ selected: i === day }}
-          onPress={() => editor.select(i)} style={[s.day, { minWidth: (width-40)/Math.min(plan.days.length,3), maxWidth: width-40 }, i === day && s.active]}>
+          onPress={() => editor.select(i)} style={[s.day, { minWidth: (width-40)/Math.min(plan.days.length,3), maxWidth: plan.days.length === 1 ? width-40 : (width-40)*.72 }, i === day && s.active]}>
           <Text style={[s.name, i === day && s.selected]}>{d.name}</Text><Text style={c.note}>{dayMinutes(d.exercises,custom)} min</Text>
         </Pressable>)}
       </ScrollView>
@@ -159,7 +161,7 @@ export default function CoachPreview({ uid, units, controller, result, visible, 
       {!!(failure || state.issue) && <Text accessibilityRole="alert" style={c.error}>{failure || state.issue}</Text>}
       <View style={[c.row, { gap: 18 }]}>
         {editing ? <><View style={s.side}><Action onPress={cancel}>Cancel</Action></View><Action primary onPress={accept}>Done</Action></>
-          : recover ? <><Action onPress={() => session.installed ? controller.clearPlan() : (setRecover(false), fail(''))}>Close</Action>
+          : recover ? <><Action onPress={() => { if (session.installed) controller.clearPlan(); else { setRecover(false); fail('') } }}>Close</Action>
             <Action primary onPress={() => router.push('/templates/new')}>Open existing draft</Action></>
           : <><View style={s.side}><Action disabled={locked} onPress={() => edit(null)}><Icon name="pencil"/><Text style={c.body}>Edit plan</Text></Action></View>
             <Action primary disabled={busy} onPress={() => void save()}>{busy ? 'Saving…' : failure ? 'Try again' : 'Save plan'}</Action></>}
