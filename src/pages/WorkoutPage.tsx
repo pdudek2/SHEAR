@@ -1171,6 +1171,11 @@ export default function WorkoutPage() {
     if (!node || scrolledBlockRef.current === currentBlockKey) return
     const first = scrolledBlockRef.current === null
     scrolledBlockRef.current = currentBlockKey
+    const stack = node.parentElement
+    if (!isDesktop && stack) {
+      const offset = node.getBoundingClientRect().top - stack.getBoundingClientRect().top
+      stack.style.setProperty('--block-offset', `${offset}px`)
+    }
     if (!first || blocks[0] !== currentBlock) {
       const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
       node.scrollIntoView?.({ block: 'start', behavior: first || reduce ? 'auto' : 'smooth' })

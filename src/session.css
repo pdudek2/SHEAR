@@ -98,7 +98,9 @@
   .session .workout-session-grid { margin-inline: calc(var(--edge) - var(--page-gutter)); }
   .page-shell:has(.session[data-panel]) { padding-bottom: 0; }
   .session[data-panel] .workout-session-list { padding-bottom: calc(var(--session-bottom) + 18px); }
-  .session .workout-exercise-stack:has(.workout-list-row + .workout-block:not(:nth-last-child(2))) { padding-bottom: 64px; }
+  .session[data-panel] .workout-exercise-stack:has(.workout-block:not(:first-child)) {
+    min-height: calc(var(--block-offset, 0px) + 100dvh - var(--session-top) - var(--session-bottom) - 18px);
+  }
   .session .workout-group .workout-set-toggle { font-size: 14px; gap: 2px; }
   .session .workout-group .workout-set-row[data-done] .workout-set-toggle { font-size: 13px; }
   .session .workout-group .workout-set-row[data-current] .workout-set-toggle { font-size: 16px; }
