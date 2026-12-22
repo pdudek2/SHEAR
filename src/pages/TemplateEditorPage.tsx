@@ -6,7 +6,7 @@ import '../plans.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronLeft, Plus, ChevronDown, Pencil } from 'lucide-react'
+import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../components/PlanImportReview'
 import ExercisePicker from '../components/ExercisePicker'
@@ -172,7 +172,7 @@ export default function TemplateEditorPage() {
       : [emptyDay()]
   ))
   const [selectedDayId, setSelectedDayId] = useState(() => days[0]._id)
-  const [panel, panelTo] = useState<'day' | 'new' | 'copy' | 'move' | 'delete' | number | null>(null)
+  const [panel, panelTo] = useState<'day' | 'new' | 'copy' | 'rename' | 'move' | 'delete' | number | null>(null)
   const [dayName, setDayName] = useState('')
   const [expanded, expand] = useState<string>()
   const [pickerDayIndex, setPickerDayIndex] = useState<number | null>(null)
@@ -673,20 +673,31 @@ export default function TemplateEditorPage() {
 
         </fieldset>
       </form>
-      {(panel === 'new' || panel === 'copy') && <BottomSheet title={panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
-        <form className="pe-line pe-create" onSubmit={e => { e.preventDefault(); if (panel === 'copy') duplicateDay(); else addDay() }}>
-          <input aria-label="Day name" autoFocus maxLength={80} value={dayName} placeholder={'Day ' + (days.length+1)} onChange={event => setDayName(event.target.value)}/>
-          <button className="today-primary">{panel === 'new' ? 'Add day' : 'Duplicate'}</button>
+      {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
+        title={panel === 'rename' ? 'Rename day' : panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
+        <form className="pe-line pe-create" onSubmit={e => {
+          e.preventDefault()
+          if (panel === 'copy') duplicateDay()
+          else if (panel === 'new') addDay()
+          else {
+            updateDay(selectedDayIndex,{ ...selectedDay, name:dayName.trim() })
+            panelTo(null)
+          }
+        }}>
+          <input aria-label={panel === 'rename' ? 'Day name ' + (selectedDayIndex+1) : 'Day name'} autoFocus onFocus={e => e.target.select()} maxLength={80}
+            value={dayName} placeholder={'Day ' + (panel === 'rename' ? selectedDayIndex+1 : days.length+1)} onChange={event => setDayName(event.target.value)}/>
+          <button className="today-primary">{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</button>
         </form>
       </BottomSheet>}
-      {panel === 'day' && <BottomSheet title={days.length === 1 ? 'Day options' : title} onClose={() => panelTo(null)}>
-        {(days.length > 1 || selectedDay.name.length > 80) && <label className="pe-rename">Day name
-          <input aria-label={'Day name ' + (selectedDayIndex + 1)} maxLength={80} value={selectedDay.name} placeholder={'Day ' + (selectedDayIndex + 1)}
-            onChange={event => updateDay(selectedDayIndex,{ ...selectedDay, name: event.target.value })}/></label>}
-        {days.length > 1 && <button className="bottom-sheet-row" onClick={() => panelTo('move')}>Move</button>}
-        <button className="bottom-sheet-row" disabled={days.length >= 14} onClick={() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') }}>Duplicate</button>
-        {days.length > 1 && <button className="bottom-sheet-row" onClick={() => panelTo('delete')}>Remove day</button>}
-        <button className="today-primary pl-today" onClick={() => panelTo(null)}>Done</button>
+      {panel === 'day' && <BottomSheet title={days.length === 1 ? 'Day options' : 'Day ' + (selectedDayIndex+1) + ' of ' + days.length} onClose={() => panelTo(null)}>
+        {(days.length > 1 || selectedDay.name.length > 80) && <button className="pe-rename" aria-label="Rename day" onClick={() => { setDayName(selectedDay.name); panelTo('rename') }}>
+          {title}<Pencil size={15}/>
+        </button>}
+        {days.length > 1 && <button className="pe-option" onClick={() => panelTo('move')}><ArrowUpDown size={18}/>Move<ChevronRight size={16}/></button>}
+        <button className="pe-option" disabled={days.length >= 14} onClick={() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') }}>
+          <Copy size={18}/>Duplicate<ChevronRight size={16}/>
+        </button>
+        {days.length > 1 && <button className="pe-option" onClick={() => panelTo('delete')}><Trash2 size={18}/>Remove day</button>}
       </BottomSheet>}
       {panel === 'delete' && <ConfirmDialog title="Remove day?" message={title} confirmLabel="Remove" cancelLabel="Cancel" danger
         onConfirm={() => { removeDay(selectedDayIndex); panelTo(null) }} onCancel={() => panelTo('day')}/>}

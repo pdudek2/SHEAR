@@ -22,6 +22,8 @@ const paths = {
   'arrow-left': 'M21 12H3m8-8-8 8 8 8',
   'arrow-right': 'M3 12h18m-8-8 8 8-8 8',
   'arrow-up-right': 'M6 18 18 6M6 6h12v12',
+  'arrow-up-down': 'M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4',
+  copy: 'M6 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v2M11 9h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z',
   pencil: 'm15 5 4 4M4 16 17 3l4 4L8 20l-5 1Z',
   stop: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   grip: 'M9 5h.2M15 5h.2M9 12h.2M15 12h.2M9 19h.2M15 19h.2',

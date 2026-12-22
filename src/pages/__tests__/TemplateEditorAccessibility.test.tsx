@@ -272,6 +272,7 @@ describe('TemplateEditorPage accessibility', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add day' }))
     fireEvent.click(screen.getByRole('tab', { name: /^Day 1: Upper A,/ }))
     fireEvent.click(screen.getByRole('tab', { selected: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename day' }))
     expect(screen.getByRole('textbox', { name: 'Day name 1' })).toHaveValue('Upper A')
   })
 
@@ -296,6 +297,7 @@ describe('TemplateEditorPage accessibility', () => {
     expect(tabs[0]).toHaveAttribute('aria-controls', panels[0].id)
     expect(panels[0]).toHaveAttribute('aria-labelledby', tabs[0].id)
     fireEvent.click(tabs[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Rename day' }))
     expect(screen.getByRole('textbox', { name: 'Day name 1' }))
       .toHaveValue('Upper A')
     expect(screen.queryByRole('textbox', { name: 'Day name 2' })).not.toBeInTheDocument()
@@ -366,6 +368,7 @@ describe('TemplateEditorPage accessibility', () => {
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(tabs[1])
     // Unnamed, with "Day 2" as a placeholder and as the tab's label, so a typed name is not appended to it
+    fireEvent.click(screen.getByRole('button', { name: 'Rename day' }))
     expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveValue('')
     expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveAttribute('placeholder', 'Day 2')
     expect(tabs[1]).toHaveTextContent('Day 2')
@@ -386,6 +389,7 @@ describe('TemplateEditorPage accessibility', () => {
     expect(tabs[1]).toHaveTextContent('Full Body')
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(tabs[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Rename day' }))
     expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveValue('Full Body')
   })
 
@@ -395,6 +399,7 @@ describe('TemplateEditorPage accessibility', () => {
 
     const tablist = await screen.findByRole('tablist', { name: 'Plan days' })
     fireEvent.click(screen.getByRole('tab', { selected: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename day' }))
     const firstDayName = screen.getByRole('textbox', { name: 'Day name 1' })
     fireEvent.change(firstDayName, { target: { value: 'Upper poprawiony' } })
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
@@ -404,6 +409,7 @@ describe('TemplateEditorPage accessibility', () => {
     fireEvent.click(within(tablist).getByRole('tab', { name: /Upper poprawiony/ }))
     fireEvent.click(screen.getByRole('tab', { selected: true }))
 
+    fireEvent.click(screen.getByRole('button', { name: 'Rename day' }))
     expect(screen.getByRole('textbox', { name: 'Day name 1' }))
       .toHaveValue('Upper poprawiony')
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument()

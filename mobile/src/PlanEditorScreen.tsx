@@ -41,7 +41,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const active = useActiveRuntime()
   const router = useRouter()
   const { width } = useWindowDimensions()
-  const [panel, panelTo] = useState<'new' | 'copy' | 'day' | 'move' | number | null>(null)
+  const [panel, panelTo] = useState<'new' | 'copy' | 'rename' | 'day' | 'move' | number | null>(null)
   const [dayName, setDayName] = useState('')
   const [expanded, expand] = useState<string>()
   const strip = useRef<ScrollView>(null)
@@ -314,7 +314,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       <KeyboardAwareScrollView ref={scroll} bottomOffset={22} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.art}>
           <Image accessible={false} resizeMode="stretch" source={compose} style={{ position:'absolute', left:0, top:0, width, height:140 }}/>
-          <TextInput accessibilityLabel="Plan name" {...fieldColors} editable={!locked} maxLength={120} value={draft.name}
+          <TextInput accessibilityLabel="Plan name" {...fieldColors} placeholderTextColor={colors.muted} editable={!locked} maxLength={120} value={draft.name}
             placeholder="Name your plan" style={styles.title} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }}
             onChangeText={value => change(current => ({ ...current, name: value }))}/>
           <Icon name="pencil" size={14}/>
@@ -363,24 +363,34 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       </KeyboardAwareScrollView>
     </View>
     </>}
-    {panel === 'day' && <BottomSheet title={draft.days.length > 1 ? title : 'Day options'} onClose={() => panelTo(null)}>{dismiss => <>
-      {(draft.days.length > 1 || day.name.length > 80) && <TextInput accessibilityLabel="Day name" {...fieldColors} style={c.input}
-        maxLength={80} value={day.name} placeholder={'Day ' + (at+1)} onChangeText={name => changeDay(d => ({ ...d, name }))}/>}
-      {draft.days.length > 1 && <Action onPress={() => dismiss(() => panelTo('move'))}>Move</Action>}
-      <Action disabled={!canAddDay} onPress={() => dismiss(() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') })}>Duplicate</Action>
-      {draft.days.length > 1 && <Action onPress={() => dismiss(() => showDialog('Remove day?', title, [
+    {panel === 'day' && <BottomSheet title={draft.days.length > 1 ? 'Day ' + (at+1) + ' of ' + draft.days.length : 'Day options'} onClose={() => panelTo(null)}>{dismiss => <>
+      {(draft.days.length > 1 || day.name.length > 80) && <Pressable accessibilityRole="button" accessibilityLabel="Rename day" style={styles.rename}
+        onPress={() => dismiss(() => { setDayName(day.name); panelTo('rename') })}>
+        <Text style={styles.dayTitle}>{title}</Text><Icon name="pencil" size={16}/>
+      </Pressable>}
+      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,c.line]} onPress={() => dismiss(() => panelTo('move'))}>
+        <Icon name="arrow-up-down"/><Text style={[c.label,c.grow]}>Move</Text><Icon name="chevron-right" size={16}/>
+      </Pressable>}
+      <Pressable accessibilityRole="button" style={[styles.option,!canAddDay && {opacity:.45}]} disabled={!canAddDay}
+        onPress={() => dismiss(() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') })}>
+        <Icon name="copy"/><Text style={[c.label,c.grow]}>Duplicate</Text><Icon name="chevron-right" size={16}/>
+      </Pressable>
+      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => showDialog('Remove day?', title, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Remove', style: 'destructive', onPress: () => change(current => {
           const days = current.days.filter(d => d.rowId !== day.rowId)
           return { ...current, days, selectedDayId: days[Math.min(at,days.length-1)]!.rowId }
         }) },
-      ]))}>Remove day</Action>}
-      <View style={c.row}><Action primary onPress={() => dismiss()}>Done</Action></View>
+      ]))}><Icon name="trash"/><Text style={c.label}>Remove day</Text></Pressable>}
     </>}</BottomSheet>}
-    {(panel === 'new' || panel === 'copy') && <BottomSheet title={panel === 'new' ? 'New day' : 'Duplicate ' + title} onClose={() => panelTo(null)}>{dismiss =>
-      <View style={c.row}><TextInput autoFocus accessibilityLabel="Day name" {...fieldColors} style={[c.input,c.grow]} value={dayName}
-        maxLength={80} onChangeText={setDayName} placeholder={'Day ' + (draft.days.length+1)}/>
-        <Action onPress={() => dismiss(() => insert(panel === 'copy'))}>{panel === 'new' ? 'Add day' : 'Duplicate'}</Action>
+    {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
+      title={panel === 'rename' ? 'Rename day' : panel === 'new' ? 'New day' : 'Duplicate ' + title} onClose={() => panelTo(null)}>{dismiss =>
+      <View style={c.row}><TextInput autoFocus selectTextOnFocus accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,c.grow,styles.dayTitle]} value={dayName}
+        maxLength={80} onChangeText={setDayName} placeholder={'Day ' + (panel === 'rename' ? at+1 : draft.days.length+1)}/>
+        <Pressable style={styles.save} accessibilityRole="button" onPress={() => dismiss(() => {
+          if (panel === 'rename') changeDay(d => ({ ...d, name: dayName.trim() }))
+          else insert(panel === 'copy')
+        })}><Text style={[c.label,{color:colors.background}]}>{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</Text></Pressable>
       </View>}</BottomSheet>}
     {(panel === 'move' || typeof panel === 'number') && <BottomSheet title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>{dismiss =>
       <ScrollView style={{ maxHeight: 420 }}>{(panel === 'move' ? draft.days : day.exercises).map((item,i) => <Pressable key={item.rowId} accessibilityRole="button"
@@ -422,6 +432,10 @@ const styles = StyleSheet.create({
   tabName: { ...c.label, fontSize:19, letterSpacing:-.6, fontFamily:'InstrumentSans_600SemiBold' },
   selected: { borderBottomWidth:2, borderColor:colors.text },
   muted: { color:colors.muted },
+  option: { flexDirection:'row', alignItems:'center', gap:14, minHeight:58 },
+  last: { borderTopWidth:1, borderColor:colors.line },
+  rename: { flexDirection:'row', alignItems:'center', gap:8, minHeight:44, marginBottom:12 },
+  dayTitle: { ...c.label, fontSize:25, flexShrink:1, letterSpacing:-.8 },
   stats: { minHeight:50 },
   add: { flexDirection:'row', alignItems:'center', gap:8, minHeight:55 },
   discard: { minHeight:48, justifyContent:'center', alignItems:'center', marginTop:22 },

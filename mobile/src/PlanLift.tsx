@@ -56,7 +56,7 @@ export function PlanLift({ uid, row, units, open, locked, toggle, update, move, 
         return <View key={field} style={c.grow}>
           <Text style={[c.note,s.center]}>{label}</Text>
           <TextInput value={row[field]} placeholder="—" accessibilityLabel={label} selectTextOnFocus editable={!locked}
-            {...fieldColors} keyboardType={i === 2 ? 'decimal-pad' : 'number-pad'} onChangeText={patch}
+            {...fieldColors} placeholderTextColor={colors.muted} keyboardType={i === 2 ? 'decimal-pad' : 'number-pad'} onChangeText={patch}
             onFocus={() => focus(true)} onBlur={() => focus(false)} style={s.field}/>
           <View style={[c.row,s.steps]}>{[-1,1].map(by => {
             const next = value + step * by

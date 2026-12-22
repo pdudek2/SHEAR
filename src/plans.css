@@ -70,7 +70,12 @@ body:has(.pe) :is(.app-sticky-header,.bottom-nav) { display:none; }
 .pe-numbers input::-webkit-inner-spin-button { appearance:none; }
 .pe-numbers > div > div { background:var(--surface-2);border-radius:11px;display:flex;margin-bottom:6px; }
 .pe-numbers button { flex:1; }
-.pe-rename input { display:block;background:var(--surface-1);border-radius:12px;padding:12px;width:100%;margin-block:10px; }
+.bottom-sheet:has(.pe-rename) h2 { font-size:14px; color:var(--muted); font-weight:500; margin:0; }
+.pe-rename,.pe-option { display:flex; text-align:left; align-items:center; gap:15px; min-height:58px; width:100%; font-size:17px; font-weight:600; }
+.pe-rename { font-size:26px; letter-spacing:-1px; gap:8px; overflow-wrap:anywhere; min-height:44px; margin-bottom:12px; }
+.pe-rename svg,.pe-option svg { color:var(--muted); flex:none; }
+.pe-option svg:nth-child(2) { margin-left:auto; }
+.pe-option + .pe-option { border-top:1px solid var(--border); }
 
 
 .pe-lift .pl-lift span { font-weight:600; }

@@ -100,7 +100,7 @@ function Library({ uid }: { uid: string }) {
         </Action>
       </View>
       <View style={[c.row,lib.search]}>
-        <Icon kind="search"/><TextInput accessibilityLabel="Search exercises" {...fieldColors} placeholder="Search exercises" value={search}
+        <Icon kind="search"/><TextInput accessibilityLabel="Search exercises" {...fieldColors} placeholderTextColor={colors.muted} placeholder="Search exercises" value={search}
           autoCorrect={false} onChangeText={setSearch} style={[c.body,c.grow]}/>
         <Action label="Filters" onPress={() => setExpanded(true)}><Icon kind="filters"/>
           {(category !== 'all' || equipment !== 'all') && <Text style={c.note}>{Number(category !== 'all') + Number(equipment !== 'all')}</Text>}
