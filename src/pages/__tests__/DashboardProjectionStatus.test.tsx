@@ -694,7 +694,7 @@ describe('Dashboard workout projection status', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Day B' }))
     expect(screen.getByText('Romanian Deadlift')).toBeInTheDocument()
     expect(mocks.createTemplate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Use the starter plan' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use this plan' }))
 
     expect(await screen.findByRole('button', { name: 'Start workout · Day A' })).toBeInTheDocument()
     const input = mocks.createTemplate.mock.calls[0]?.[1] as Pick<WorkoutTemplate, 'name' | 'days'>

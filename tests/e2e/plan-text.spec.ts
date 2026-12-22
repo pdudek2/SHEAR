@@ -97,7 +97,7 @@ test.describe('Starter plan', () => {
     await expect(page.getByRole('button', { name: 'Build a plan' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Start empty workout' })).toBeVisible()
     await page.getByRole('button', { name: /Try a starter plan/ }).click()
-    await page.getByRole('button', { name: 'Use the starter plan' }).click()
+    await page.getByRole('button', { name: 'Use this plan' }).click()
 
     const start = page.getByRole('button', { name: 'Start workout · Day A' })
     await expect(start).toBeVisible({ timeout: 15_000 })

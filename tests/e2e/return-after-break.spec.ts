@@ -41,7 +41,7 @@ test.describe('Return after a break', () => {
 
     await page.goto('/dashboard')
     await page.getByRole('button', { name: /Try a starter plan/ }).click()
-    await page.getByRole('button', { name: 'Use the starter plan' }).click()
+    await page.getByRole('button', { name: 'Use this plan' }).click()
     const main = page.getByRole('main')
     await expect(main.getByText(/^\d+ days since your last workout · fewer sets today$/)).toBeVisible({ timeout: 15_000 })
     await expect(main.getByText(/First set is a test/)).toHaveCount(0)

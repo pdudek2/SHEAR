@@ -25,7 +25,7 @@ test('resume registration and return to the saved starter workout without an emp
   await page.getByLabel('Your name').fill('Patryk')
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: /Try a starter plan/ }).click()
-  await page.getByRole('button', { name: 'Use the starter plan' }).click()
+  await page.getByRole('button', { name: 'Use this plan' }).click()
   await page.getByRole('button', { name: 'Start workout · Day A' }).click()
 
   const panel = page.getByRole('region', { name: 'Current set' })

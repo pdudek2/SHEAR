@@ -108,7 +108,7 @@ describe('TemplatesPage data states', () => {
     fireEvent.click(screen.getByRole('button', { name: /Try a starter plan/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Day B' }))
     expect(screen.getByRole('button', { name: 'Day B' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('button', { name: 'Use the starter plan' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Use this plan' })).toBeInTheDocument()
     expect(screen.getByText('Full body A/B · 2 days')).toBeInTheDocument()
     expect(mocks.getTemplates).toHaveBeenCalledTimes(2)
   })

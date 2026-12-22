@@ -26,7 +26,7 @@ export function StarterChoice({ starter }: { starter: ReturnType<typeof useStart
           </div>
         ))}
         <button className="today-primary" onClick={() => void starter.create()} disabled={starter.saving}>
-          {starter.saving ? 'Adding…' : 'Use the starter plan'}
+          {starter.saving ? 'Adding…' : 'Use this plan'}
         </button>
       </BottomSheet>}
     </>
