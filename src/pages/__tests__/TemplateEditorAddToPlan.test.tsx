@@ -56,7 +56,7 @@ function renderEditor(addExercise: object) {
 }
 
 const tab = (name: RegExp) => screen.getByRole('tab', { name })
-const rowNames = () => Array.from(document.querySelectorAll('.template-exercise-identity p'), (node) => node.textContent)
+const rowNames = () => Array.from(document.querySelectorAll('.pe-lift b'), (node) => node.textContent)
 
 describe('TemplateEditorPage opened by Add to plan', () => {
   let replaceState: ReturnType<typeof vi.spyOn>

@@ -31,7 +31,7 @@ export default function TemplateSaveDock({
   onDismissError,
   hint,
 }: TemplateSaveDockProps) {
-  if (state === 'persisted-clean') return null
+  if (state === 'persisted-clean') return <button type="submit" disabled>Save plan</button>
 
   const saving = state === 'saving'
   const hasError = state === 'error'

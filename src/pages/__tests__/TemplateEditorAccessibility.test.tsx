@@ -99,6 +99,8 @@ vi.mock('../../lib/templateService', () => ({
   getTemplate: mocks.getTemplate,
   updateTemplate: mocks.updateTemplate,
 }))
+vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [{ bestSetWeight: 85 }] }))
+vi.mock('../../components/BottomSheet', () => ({ default: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div> }))
 vi.mock('../../components/ExercisePicker', () => ({ default: () => null }))
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
@@ -176,10 +178,11 @@ describe('TemplateEditorPage accessibility', () => {
       days: [{ ...multiDayTemplate.days[0], exercises: [{ ...multiDayTemplate.days[0].exercises[0], targetWeight: 80 }] }],
     })
     renderEditor('/templates/template-tabs/edit')
+    fireEvent.click(await screen.findByRole('button', { name: /^Bench Press/ }))
     const weight = await screen.findByRole('spinbutton', { name: 'Starting weight (lbs) — Bench Press' })
     expect(weight).toHaveValue(176.4)
     expect(weight).toBeValid()
-    expect(weight.closest('label')).toHaveTextContent(/lbs$/)
+    expect(weight.closest('label')).toHaveTextContent('Weight (lbs)')
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Renamed plan' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
@@ -193,6 +196,7 @@ describe('TemplateEditorPage accessibility', () => {
   ] as const)('converts only an edited %s weight to canonical kg', async (units, displayed, expectedKg) => {
     mocks.units = units
     renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: /^Bench Press/ }))
     const weight = await screen.findByRole('spinbutton', { name: `Starting weight (${units}) — Bench Press` })
     expect(weight).toHaveValue(displayed)
     fireEvent.change(weight, { target: { value: '100' } })
@@ -237,9 +241,7 @@ describe('TemplateEditorPage accessibility', () => {
     expect(screen.queryByText('New plan · not saved yet')).not.toBeInTheDocument()
     expect(screen.queryByText('Enter a plan name (at least 2 characters) to save it.')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Plan editor summary')).not.toBeInTheDocument()
-    expect(document.querySelector('.template-editor-main')).toContainElement(
-      screen.getByRole('button', { name: 'Save plan in form' }),
-    )
+    expect(screen.getByRole('button', { name: 'Save plan' }).closest('form')).not.toBeNull()
   })
 
   it('shows one name for a one-day plan, brings the day name and day tabs back with a second day, and gives delete action full context', async () => {
@@ -248,12 +250,15 @@ describe('TemplateEditorPage accessibility', () => {
     expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('Upper / Lower')
     expect(screen.queryByRole('textbox', { name: 'Day name 1' })).not.toBeInTheDocument()
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Bench Press/ }))
     expect(screen.getByRole('button', {
       name: 'Remove exercise Bench Press from day Upper A',
     })).toBeInTheDocument()
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Add day' })[0])
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add day' }))
     fireEvent.click(screen.getByRole('tab', { name: /^Day 1: Upper A,/ }))
+    fireEvent.click(screen.getByRole('tab', { selected: true }))
     expect(screen.getByRole('textbox', { name: 'Day name 1' })).toHaveValue('Upper A')
   })
 
@@ -277,7 +282,8 @@ describe('TemplateEditorPage accessibility', () => {
     expect(panels).toHaveLength(1)
     expect(tabs[0]).toHaveAttribute('aria-controls', panels[0].id)
     expect(panels[0]).toHaveAttribute('aria-labelledby', tabs[0].id)
-    expect(within(panels[0]).getByRole('textbox', { name: 'Day name 1' }))
+    fireEvent.click(tabs[0])
+    expect(screen.getByRole('textbox', { name: 'Day name 1' }))
       .toHaveValue('Upper A')
     expect(screen.queryByRole('textbox', { name: 'Day name 2' })).not.toBeInTheDocument()
   })
@@ -295,7 +301,7 @@ describe('TemplateEditorPage accessibility', () => {
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
     expect(tabs[0]).toHaveAttribute('tabindex', '-1')
     expect(tabs[1]).toHaveAttribute('tabindex', '0')
-    expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveValue('Lower A')
+    expect(tabs[1]).toHaveTextContent('Lower A')
 
     fireEvent.keyDown(tabs[1], { key: 'End' })
     expect(tabs[2]).toHaveFocus()
@@ -311,16 +317,40 @@ describe('TemplateEditorPage accessibility', () => {
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
   })
 
+  it('keeps the original id through duplication, reordering and removal back to one day', async () => {
+    const original = { ...multiDayTemplate.days[0]!, id: 'upper' }
+    mocks.getTemplate.mockResolvedValue({ ...multiDayTemplate, days: [original] })
+    renderEditor('/templates/template-tabs/edit')
+    fireEvent.click(await screen.findByRole('button', { name: 'Day options' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Upper A copy')
+    fireEvent.click(screen.getByRole('tab', { selected: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    fireEvent.click(screen.getByRole('button', { name: '1 · Upper A' }))
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('Upper A copy')
+    fireEvent.click(screen.getByRole('tab', { selected: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove day' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(screen.queryByRole('tablist')).toBeNull()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Renamed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+    await screen.findByText('Lista plans')
+    expect(mocks.updateTemplate.mock.calls[0]?.[1].days).toEqual([expect.objectContaining({ id: 'upper', name: 'Upper A' })])
+  })
+
   it('selects a newly added day', async () => {
     renderEditor()
 
     await screen.findByRole('textbox', { name: 'Name' })
     fireEvent.click(screen.getAllByRole('button', { name: 'Add day' })[0])
 
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add day' }))
     const tabs = screen.getAllByRole('tab')
     expect(tabs).toHaveLength(2)
     expect(tabs[0]).toHaveAttribute('aria-selected', 'false')
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(tabs[1])
     // Unnamed, with "Day 2" as a placeholder and as the tab's label, so a typed name is not appended to it
     expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveValue('')
     expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveAttribute('placeholder', 'Day 2')
@@ -333,12 +363,15 @@ describe('TemplateEditorPage accessibility', () => {
 
     const tablist = await screen.findByRole('tablist', { name: 'Plan days' })
     fireEvent.click(within(tablist).getByRole('tab', { name: /Lower A/ }))
+    fireEvent.click(screen.getByRole('tab', { selected: true }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove day' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
 
     const tabs = within(tablist).getAllByRole('tab')
     expect(tabs).toHaveLength(2)
     expect(tabs[1]).toHaveTextContent('Full Body')
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(tabs[1])
     expect(screen.getByRole('textbox', { name: 'Day name 2' })).toHaveValue('Full Body')
   })
 
@@ -347,12 +380,15 @@ describe('TemplateEditorPage accessibility', () => {
     renderEditor('/templates/template-tabs/edit')
 
     const tablist = await screen.findByRole('tablist', { name: 'Plan days' })
+    fireEvent.click(screen.getByRole('tab', { selected: true }))
     const firstDayName = screen.getByRole('textbox', { name: 'Day name 1' })
     fireEvent.change(firstDayName, { target: { value: 'Upper poprawiony' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
 
     fireEvent.click(within(tablist).getByRole('tab', { name: /Lower A/ }))
     expect(firstDayName).not.toBeInTheDocument()
     fireEvent.click(within(tablist).getByRole('tab', { name: /Upper poprawiony/ }))
+    fireEvent.click(screen.getByRole('tab', { selected: true }))
 
     expect(screen.getByRole('textbox', { name: 'Day name 1' }))
       .toHaveValue('Upper poprawiony')
@@ -397,7 +433,7 @@ describe('TemplateEditorPage accessibility', () => {
     fireEvent.click(getEditorBackButton())
 
     const dialog = await screen.findByRole('dialog', { name: 'Saving in progress' })
-    expect(screen.getByRole('button', { name: 'Saving… in the form' })).toBeDisabled()
+    expect(within(screen.getByTestId('template-save-dock')).getByRole('button', { name: 'Saving…' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Saving…' })).toBeDisabled()
 
     resolveSave()
