@@ -10,7 +10,7 @@ import { colors } from './theme'
 type Close = (after?: () => void) => void
 
 // `onBack`, when set, takes Android Back instead of closing the sheet, as a view inside the sheet going back to its list.
-export function BottomSheet({ title, mutedTitle, subtitle, onClose, onShow, onBack, tall = false, maxHeight, children }: { title: string; mutedTitle?: boolean; subtitle?: string; onClose: () => void; onShow?: () => void; onBack?: () => void; tall?: boolean; maxHeight?: number; children: (close: Close) => ReactNode }) {
+export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, onBack, tall = false, maxHeight, children }: { title: string; mutedTitle?: boolean; subtitle?: string; onClose: () => void; onOpened?: () => void; onBack?: () => void; tall?: boolean; maxHeight?: number; children: (close: Close) => ReactNode }) {
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
   const y = useRef(new Animated.Value(screen)).current
@@ -52,7 +52,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onShow, onBa
     y.setValue(measured)
     void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
       motion.current.reduced = reduced
-      moveTo(0, 0)
+      moveTo(0, 0, onOpened)
     })
   }} style={[styles.sheet, tall ? { height: Math.min(screen * 0.82, maxHeight ?? screen) } : { paddingBottom: bottom }, { transform: [{ translateY: y }] }]}>
     <View {...drag.panHandlers} style={styles.grab}>
@@ -67,7 +67,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onShow, onBa
       : <ScrollView keyboardShouldPersistTaps="handled" style={[styles.body, { maxHeight: screen * 0.7 }]}>{children((after) => dismiss(0, after))}</ScrollView>}
   </Animated.View>
 
-  return <Modal onShow={onShow} animationType="none" navigationBarTranslucent onRequestClose={() => onBack ? onBack() : dismiss()} statusBarTranslucent transparent visible>
+  return <Modal animationType="none" navigationBarTranslucent onRequestClose={() => onBack ? onBack() : dismiss()} statusBarTranslucent transparent visible>
     <View style={styles.layer}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: height ? y.interpolate({ inputRange: [0, height], outputRange: [1, 0], extrapolate: 'clamp' }) : 0 }]}>
         <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={StyleSheet.absoluteFill} />

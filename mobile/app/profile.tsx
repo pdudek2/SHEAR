@@ -23,7 +23,8 @@ import { showDialog } from '../src/dialog'
 const STATS_WORKOUTS = 50
 const PRIVACY_URL = 'https://getshear.vercel.app/privacy'
 // EXPO_PUBLIC_COMMIT is inlined into the bundle at build or update time; the runtime version leads to the native-* tag of the build.
-const APP_VERSION = `${Constants.expoConfig?.version ?? '?'} · ${process.env.EXPO_PUBLIC_COMMIT ?? 'dev'} · ${Updates.runtimeVersion?.slice(0, 7) ?? '?'}`
+const runtimeLabel = Updates.runtimeVersion?.slice(0, 7) || (Constants.expoConfig?.extra?.firebaseBackend === 'emulator' ? 'Demo runtime' : '?')
+const APP_VERSION = `${Constants.expoConfig?.version ?? '?'} · ${process.env.EXPO_PUBLIC_COMMIT ?? 'dev'} · ${runtimeLabel}`
 
 function feedbackUrl(): string {
   const model = (Platform.constants as { Model?: string }).Model
@@ -244,7 +245,13 @@ function NameSheet({ initial, onDone, onClose }: { initial: string; onDone: (nam
   const input = useRef<TextInput>(null)
   const [name, setName] = useState(initial)
   const [invalid, setInvalid] = useState(false)
-  return <BottomSheet title="Your name" onShow={() => input.current?.focus()} onClose={onClose}>
+  function focusName() {
+    if (!input.current || input.current.isFocused()) return
+    input.current.focus()
+    // Android's selectTextOnFocus selects again on the next layout, including the first typed characters.
+    input.current.setSelection(0, initial.length)
+  }
+  return <BottomSheet title="Your name" onOpened={focusName} onClose={onClose}>
     {close => {
       const submit = () => {
         if (!name.trim()) { setInvalid(true); return }
@@ -252,7 +259,7 @@ function NameSheet({ initial, onDone, onClose }: { initial: string; onDone: (nam
         close()
       }
       return <View style={styles.choices}>
-        <TextInput ref={input} accessibilityLabel="Name" {...fieldColors} selectTextOnFocus maxLength={80}
+        <TextInput ref={input} accessibilityLabel="Name" {...fieldColors} maxLength={80}
           autoComplete="name" returnKeyType="done" onSubmitEditing={submit} value={name}
           onChangeText={value => { setName(value); setInvalid(false) }} style={styles.input} />
         {invalid && <Text accessibilityRole="alert" style={styles.error}>Enter your name</Text>}
