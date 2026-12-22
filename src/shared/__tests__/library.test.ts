@@ -16,7 +16,9 @@ it('keeps global and personal ids distinct across active plans, search and recen
   expect(active('user').map(r => r.name)).toEqual(['My Bench'])
   expect(active('global').map(r => r.name)).toEqual([item.name])
   expect(active()).toEqual([])
-  expect(libraryRows([item],[custom],undefined,history,'All','all','all','').recent.map(r => r.name)).toEqual(['My Bench',item.name])
+  const catalog = libraryRows([item], [custom, { ...custom, id: 'raised', name: 'Élévation' }], undefined, history, 'All', 'all', 'all', '')
+  expect(catalog.list.map(r => r.name)).toEqual([item.name, 'Élévation', 'My Bench'])
+  expect(catalog.recent.map(r => r.name)).toEqual(['My Bench',item.name])
   expect(libraryRows([item],[],undefined,[],'All','chest','barbell','wyciskanie').list).toHaveLength(1)
 })
 

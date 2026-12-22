@@ -21,12 +21,14 @@ type Reference = { exerciseId?: string; exerciseSource?: string }
 const key = (row: Reference) => (row.exerciseSource ?? 'global') + ':' + row.exerciseId
 type Collection = { exercises: Reference[] }
 
+const nameOrder = new Intl.Collator('en')
+
 export function libraryRows(global: Exercise[], custom: Exercise[], plan: { days: Collection[] } | undefined, history: Collection[],
   tab: LibraryTab, category: string, equipment: string, query: string) {
   const active = new Set(plan?.days.flatMap(day => day.exercises.map(key)))
   const all = [...global.map(exercise => ({ exercise,source: 'global' as const })), ...custom.map(exercise => ({ exercise,source: 'user' as const }))]
     .map(({ exercise,source }) => ({ ...exercise,source,key: source + ':' + exercise.id }))
-    .sort((a,b) => a.name.localeCompare(b.name,'en'))
+    .sort((a,b) => nameOrder.compare(a.name, b.name))
   const list = rankByQuery(all.filter(row =>
     (tab === 'All' || (tab === 'Custom' ? row.source === 'user' : active.has(row.key))) &&
     (category === 'all' || row.category === category) && (equipment === 'all' || row.equipment === equipment)), query)
