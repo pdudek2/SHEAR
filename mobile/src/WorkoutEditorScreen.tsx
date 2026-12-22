@@ -1,10 +1,11 @@
+import { SelectOnFocusInput } from './SelectOnFocusInput'
 import { WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { workoutVolume } from '../../src/shared/progress'
 import { formatCompactVolume } from '../../src/shared/weightUnits'
 import { exercises as exerciseCatalog } from '../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, EXERCISE_CATEGORY_COLORS, getEquipmentLabel } from '../../src/lib/exerciseLabels'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ActivityIndicator, BackHandler, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
@@ -132,8 +133,8 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
             <View style={[styles.row, styles.tableHead]}><Text style={[styles.muted, styles.index]}>#</Text><Text style={[styles.muted, styles.cell]}>{draft.units}</Text><Text style={[styles.muted, styles.cell]}>Reps</Text><View style={styles.remove} /></View>
             {ex.sets.map((set, setIndex) => <View key={set.rowId} style={styles.row}>
               <Text style={[styles.index, styles.setNumber]}>{setIndex + 1}</Text>
-              <TextInput accessibilityLabel={`Weight, ${ex.name}, set ${setIndex + 1}, ${draft.units}`} keyboardType="decimal-pad" maxLength={32} editable={!locked} value={set.weight} style={[styles.input, styles.cell]} selectTextOnFocus {...fieldColors} onChangeText={weight => acceptSetInput(weight, set.weight, 'weight', draft.units) && changeExercise(ex.rowId, item => ({ ...item, sets: item.sets.map(s => s.rowId === set.rowId ? { ...s, weight } : s) }))} />
-              <TextInput accessibilityLabel={`Reps, ${ex.name}, set ${setIndex + 1}`} keyboardType="number-pad" maxLength={16} editable={!locked} value={set.reps} style={[styles.input, styles.cell]} selectTextOnFocus {...fieldColors} onChangeText={reps => acceptSetInput(reps, set.reps, 'reps', draft.units) && changeExercise(ex.rowId, item => ({ ...item, sets: item.sets.map(s => s.rowId === set.rowId ? { ...s, reps } : s) }))} />
+              <SelectOnFocusInput accessibilityLabel={`Weight, ${ex.name}, set ${setIndex + 1}, ${draft.units}`} keyboardType="decimal-pad" maxLength={32} editable={!locked} value={set.weight} style={[styles.input, styles.cell]} {...fieldColors} onChangeText={weight => acceptSetInput(weight, set.weight, 'weight', draft.units) && changeExercise(ex.rowId, item => ({ ...item, sets: item.sets.map(s => s.rowId === set.rowId ? { ...s, weight } : s) }))} />
+              <SelectOnFocusInput accessibilityLabel={`Reps, ${ex.name}, set ${setIndex + 1}`} keyboardType="number-pad" maxLength={16} editable={!locked} value={set.reps} style={[styles.input, styles.cell]} {...fieldColors} onChangeText={reps => acceptSetInput(reps, set.reps, 'reps', draft.units) && changeExercise(ex.rowId, item => ({ ...item, sets: item.sets.map(s => s.rowId === set.rowId ? { ...s, reps } : s) }))} />
               <Pressable accessibilityRole="button" accessibilityLabel={`Remove set ${setIndex + 1}, ${ex.name}`} disabled={locked || ex.sets.length <= 1} onPress={() => changeExercise(ex.rowId, item => ({ ...item, sets: item.sets.filter(s => s.rowId !== set.rowId) }))} style={styles.remove}>{ex.sets.length > 1 && <Icon name="close" />}</Pressable>
             </View>)}
             <Action outlined title="+ Set" disabled={locked || ex.sets.length >= 20} onPress={() => changeExercise(ex.rowId, item => ({ ...item, sets: [...item.sets, { rowId: id(), weight: '0', reps: '' }] }))} />

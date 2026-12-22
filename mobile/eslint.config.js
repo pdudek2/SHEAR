@@ -13,6 +13,10 @@ module.exports = defineConfig([
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
+      'no-restricted-syntax': ['error', {
+        selector: 'JSXAttribute[name.name="selectTextOnFocus"]',
+        message: 'Use SelectOnFocusInput. Android can reselect typed characters on the next layout.',
+      }],
     },
     languageOptions: {
       globals: {
