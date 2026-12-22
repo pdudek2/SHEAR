@@ -170,6 +170,7 @@ export default function TemplateEditorPage() {
   const [selectedDayId, setSelectedDayId] = useState(() => days[0]._id)
   const [panel, panelTo] = useState<'day' | 'new' | 'copy' | 'rename' | 'move' | 'delete' | number | null>(null)
   const [dayName, setDayName] = useState('')
+  const dayNameRef = useRef<HTMLInputElement>(null)
   const [expanded, expand] = useState<string>()
   const [customName, setCustomName] = useState<string | null>(null)
   const [pickerDayIndex, setPickerDayIndex] = useState<number | null>(null)
@@ -687,7 +688,7 @@ export default function TemplateEditorPage() {
         </fieldset>
       </form>
       {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
-        title={panel === 'rename' ? 'Rename day' : panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
+        initialFocusRef={dayNameRef} title={panel === 'rename' ? 'Rename day' : panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
         <form className="pe-line pe-create" onSubmit={e => {
           e.preventDefault()
           if (panel === 'copy') duplicateDay()
@@ -697,7 +698,7 @@ export default function TemplateEditorPage() {
             panelTo(null)
           }
         }}>
-          <input aria-label={panel === 'rename' ? 'Day name ' + (selectedDayIndex+1) : 'Day name'} autoFocus onFocus={e => e.target.select()} maxLength={80}
+          <input aria-label={panel === 'rename' ? 'Day name ' + (selectedDayIndex+1) : 'Day name'} ref={dayNameRef} onFocus={e => e.target.select()} maxLength={80}
             value={dayName} placeholder={'Day ' + (panel === 'rename' ? selectedDayIndex+1 : days.length+1)} onChange={event => setDayName(event.target.value)}/>
           <button className="today-primary">{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</button>
         </form>
