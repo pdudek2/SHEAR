@@ -1452,7 +1452,7 @@ export default function IndexScreen() {
 
   if (user && !startupError) return <SessionScreen key={user.uid} user={user} />
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
+    <SafeAreaView edges={['bottom']} style={styles.safeArea}>
       <StatusBar style="light" />
       {startupError ? (
         <View style={styles.centerState}>

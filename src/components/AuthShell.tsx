@@ -7,6 +7,7 @@ import BrandMark from './BrandMark'
 interface AuthShellProps {
   title: string
   login?: boolean
+  action?: ReactNode
   children: ReactNode
 }
 
@@ -21,10 +22,13 @@ export function BrandLink() {
   )
 }
 
-export default function AuthShell({ title, login, children }: AuthShellProps) {
+export default function AuthShell({ title, login, action, children }: AuthShellProps) {
   return <div className="entry">
     <main className={login && showLoginLight ? 'entry-light' : undefined}>
-      <Link to="/" className="entry-brand"><BrandMark />SHEAR</Link>
+      <div className="entry-header">
+        <Link to="/" className="entry-brand"><BrandMark />SHEAR</Link>
+        {action}
+      </div>
       <h1>{title}</h1>
       {children}
     </main>

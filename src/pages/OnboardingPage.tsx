@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type * as React from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { saveProfile, type UserProfile } from '../lib/userProfile'
 import { useProfileStore } from '../store/profileStore'
@@ -45,7 +45,9 @@ export default function OnboardingPage() {
     }
   }
 
-  return <AuthShell title="Your profile">
+  return <AuthShell title="Your profile" action={
+    !loading && <Link className="entry-logout" to="/logout" replace>Sign out</Link>
+  }>
     <form className="entry-setup" onSubmit={handleSubmit}>
       <div className="entry-field">
         <label htmlFor="onboarding-display-name">Your name</label>

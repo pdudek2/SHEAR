@@ -23,7 +23,7 @@ export function EntryScreen({ title, login, action, children }: Props) {
   const gap = h <= 550 ? 20 : short ? 47 : h <= 760 ? h * .085 : Math.min(120, h * .134)
   const bottom = action ? short ? 19 : h <= 760 ? 23 : 32 : short ? 27 : Math.min(46, h * .052)
   return <KeyboardAwareScrollView bottomOffset={action ? 24 : login ? 120 : 165} keyboardShouldPersistTaps="handled"
-    contentContainerStyle={[s.page, { paddingTop: top, paddingBottom: short ? 14 : h * .042, paddingHorizontal: size.width <= 368 ? 19 : 24 }]}>
+    contentContainerStyle={[s.page, { paddingTop: insets.top + top, paddingBottom: short ? 14 : h * .042, paddingHorizontal: size.width <= 368 ? 19 : 24 }]}>
     {login && showLoginLight && <View pointerEvents="none" style={[s.light, { height: Math.max(190, Math.min(282, h * .33)) }]}>
       <Image source={fullLight} resizeMode="stretch" style={s.image} />
       <View style={[StyleSheet.absoluteFill, s.side]} />

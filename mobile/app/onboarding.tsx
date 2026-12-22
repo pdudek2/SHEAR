@@ -50,7 +50,7 @@ export default function OnboardingScreen() {
     }
   }
 
-  return <SafeAreaView edges={['top', 'bottom']} style={styles.screen}>
+  return <SafeAreaView edges={['bottom']} style={styles.screen}>
     <StatusBar style="light" />
     <EntryScreen title="Your profile" action={
       <Pressable accessibilityRole="button" disabled={saving} onPress={() => void logout().catch(() => setSaveError('Could not sign out. Try again.'))} style={entry.tap}>

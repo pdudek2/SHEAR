@@ -25,12 +25,25 @@
   mask-composite: intersect;
   opacity: .68;
 }
+.entry-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -7px 0;
+}
+.entry-logout {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: -.005em;
+}
+.entry-logout:hover { color: var(--text); }
 .entry-brand {
   display: flex;
   align-items: center;
-  align-self: flex-start;
   height: 44px;
-  margin: -7px 0;
   gap: 11px;
   font-size: 23px;
   font-weight: 700;
