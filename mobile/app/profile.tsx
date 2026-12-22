@@ -145,7 +145,7 @@ function Profile({ uid, email }: { uid: string; email: string | null }) {
         </Pressable>}
       </View>
     </View>
-    {note && <Text accessibilityLiveRegion="polite" style={[styles.notice, note !== 'Profile saved' && styles.error]}>{note}</Text>}
+    {!destination && note && <Text accessibilityLiveRegion="polite" style={[styles.notice, note !== 'Profile saved' && styles.error]}>{note}</Text>}
     {current.status !== 'ready' && current.status !== 'loading' && <View style={styles.recovery}>
       {current.status === 'missing' && <Text accessibilityRole="alert" style={styles.error}>Profile setup is missing. Retry or return to Train.</Text>}
       <Pressable accessibilityRole="button" onPress={() => void controller.load(true)} style={styles.tab}><Text style={styles.selected}>Retry</Text></Pressable>
@@ -223,7 +223,7 @@ function Profile({ uid, email }: { uid: string; email: string | null }) {
     {editing && input && <NameSheet initial={input.displayName} onDone={displayName => controller.change({ displayName })} onClose={() => setEditing(false)} />}
     {destination && <BottomSheet title="Save changes?" onClose={() => setDestination(null)}>
       {close => <View style={styles.choices}>
-        {note && <Text accessibilityRole="alert" style={styles.error}>{note}</Text>}
+        {note && note !== 'Profile saved' && <Text accessibilityRole="alert" style={styles.error}>{note}</Text>}
         <Pressable accessibilityRole="button" disabled={!controller.canSave} style={styles.save} onPress={async () => {
           await controller.save()
           if (controller.canLeave) close(destination)
