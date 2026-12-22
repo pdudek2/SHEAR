@@ -1,3 +1,4 @@
+import { freshAccount } from './support/trainFixture'
 import { test, expect } from './fixtures'
 
 test.describe('Privacy and account deletion', () => {
@@ -10,6 +11,26 @@ test.describe('Privacy and account deletion', () => {
     await expect(page.getByText(/SHEAR is run by Patryk Dudek/)).toBeVisible()
 
     await page.goto('/register')
+    await page.getByRole('link', { name: 'Privacy policy' }).click()
+    await expect(page).toHaveURL('/privacy')
+  })
+
+  test('signing out with changes does not carry a profile into the next account', async ({ page, request }) => {
+    test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs fresh emulator accounts')
+    await freshAccount(page, request, 'profile-a')
+    await page.goto('/profile')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await button('7').click()
+    await button('Account').click()
+    await expect(page.getByRole('heading', { name: /^profile-a-.*@ironlog.local$/ })).toBeVisible()
+    await button('Sign out').click()
+    await button('Save and continue').click()
+    await expect(page).toHaveURL(/\/login/)
+    await freshAccount(page, request, 'profile-b')
+    await page.goto('/profile')
+    await expect(button('3')).toHaveAttribute('aria-pressed', 'true')
+    await button('Account').click()
+    await expect(page.getByRole('heading', { name: /^profile-b-.*@ironlog.local$/ })).toBeVisible()
     await page.getByRole('link', { name: 'Privacy policy' }).click()
     await expect(page).toHaveURL('/privacy')
   })
@@ -43,6 +64,13 @@ test.describe('Privacy and account deletion', () => {
     await expect(page.getByRole('link', { name: /Send feedback/ })).toHaveAttribute('href', /^mailto:shear\.app@proton\.me\?subject=SHEAR%20feedback/)
     await page.getByRole('button', { name: 'Delete account' }).click()
     const sheet = page.getByRole('dialog', { name: 'Delete account' })
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toBeHidden()
+    await page.getByRole('button', { name: 'Profile', exact: true }).click()
+    await page.getByRole('button', { name: '7', exact: true }).click()
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete account' }).click()
+    await page.getByRole('button', { name: 'Discard changes' }).click()
     await sheet.getByLabel('Password').fill('wrong-password')
     await expectedBrowserDiagnostics.allowing(
       'the wrong password refused on purpose',

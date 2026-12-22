@@ -8486,8 +8486,7 @@ button.train-fill-row:focus-visible {
 }
 
 .privacy-body a,
-.auth-legal a,
-.profile-feedback-address {
+.auth-legal a {
   color: var(--text-strong);
   text-decoration: underline;
   text-underline-offset: 0.2em;
@@ -8509,25 +8508,6 @@ button.train-fill-row:focus-visible {
   text-align: center;
 }
 
-.profile-feedback-address {
-  display: block;
-  padding: 0 0 0.5rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  user-select: all;
-}
-
-.profile-delete {
-  display: block;
-  min-height: 2.75rem;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
 .profile-delete-sheet {
   display: grid;
   gap: 0.75rem;
@@ -8538,18 +8518,6 @@ button.train-fill-row:focus-visible {
   color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.5;
-}
-
-.profile-sign-out {
-  display: block;
-  min-height: 2.75rem;
-  margin-top: 0.75rem;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
 }
 
 /* Workout: one exercise open, the rest as a list, the current set under the thumb. */
@@ -9563,11 +9531,6 @@ button.train-fill-row:focus-visible {
 
 .history-import-submit .history-import-actions {
   margin-top: 0;
-}
-
-.profile-data-links {
-  margin-top: 1.5rem;
-  border-top: 1px solid var(--border);
 }
 
 /* ── Part 2 (2026-11-19): bottom plate, session as one list ── */

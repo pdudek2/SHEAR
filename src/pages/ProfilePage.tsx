@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Download, Mail, Pencil } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronLeft, Download, LogOut, Pencil, Upload } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import BottomSheet from '../components/BottomSheet'
@@ -34,10 +34,10 @@ type Settings = { displayName: string; primaryGoal: PrimaryGoal; weeklyGoal: num
 
 export default function ProfilePage() {
   const { user } = useAuthStore()
-  return user && <ProfileSettings key={user.uid} uid={user.uid} />
+  return user && <ProfileSettings key={user.uid} uid={user.uid} email={user.email} />
 }
 
-function ProfileSettings({ uid }: { uid: string }) {
+function ProfileSettings({ uid, email }: { uid: string; email: string | null }) {
   const navigate = useNavigate()
   const location = useLocation()
   const [account, setAccount] = useState(false)
@@ -61,7 +61,6 @@ function ProfileSettings({ uid }: { uid: string }) {
   const [exporting, setExporting] = useState(false)
 
   async function exportHistory() {
-    if (!uid) return
     setExporting(true)
     try {
       const { workouts, truncated } = await getWorkoutHistory(uid, 250, 20_000)
@@ -81,7 +80,6 @@ function ProfileSettings({ uid }: { uid: string }) {
   }
 
   useEffect(() => {
-    if (!uid) return
     let live = true
     Promise.all([getRecentWorkouts(uid, STATS_WORKOUTS), getRecords(uid)])
       .then(([workouts, { records }]) => {
@@ -190,29 +188,32 @@ function ProfileSettings({ uid }: { uid: string }) {
           </div>
         </div>
       </section> : <section className="settings-account">
-          <nav className="plans-links profile-data-links" aria-label="Your data">
-            <Link to="/history/import">Import history<ChevronRight size={16} aria-hidden="true" /></Link>
-            <button type="button" disabled={exporting} onClick={() => { void exportHistory() }}>
-              {exporting ? 'Preparing the file…' : 'Export history'}
-              <Download size={16} aria-hidden="true" />
-            </button>
-          </nav>
-
-          <nav className="plans-links profile-data-links" aria-label="Help and privacy">
-            <a href={feedbackMailto({ platform: 'Web', system: navigator.userAgent, version: typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev', date: new Date() })}>
-              Send feedback<Mail size={16} aria-hidden="true" />
-            </a>
-            {/* A missing mail app cannot be detected, so the address is always there to copy. */}
-            <span className="profile-feedback-address">{FEEDBACK_EMAIL}</span>
-            <Link to="/privacy">Privacy policy<ChevronRight size={16} aria-hidden="true" /></Link>
-          </nav>
-
-          <button type="button" className="profile-sign-out" onClick={() => navigate('/logout')}>
-            Sign out
+        <div className="settings-identity">
+          <p>Signed in as</p>
+          <h1>{email}</h1>
+        </div>
+        <h2 id="account-history">Workout history</h2>
+        <nav className="settings-list" aria-labelledby="account-history">
+          <Link to="/history/import">Import history<Upload size={18} /></Link>
+          <button type="button" disabled={exporting} onClick={() => void exportHistory()}>
+            {exporting ? 'Preparing the file…' : 'Export history'}<Download size={18} />
           </button>
-          <button type="button" className="profile-delete" disabled={saving} onClick={() => setDeleting(changed ? 'pending' : 'open')}>
+        </nav>
+        <div className="settings-help">
+          <h2 id="account-help">Help &amp; privacy</h2>
+          <nav className="settings-list" aria-labelledby="account-help">
+            <a href={feedbackMailto({ platform: 'Web', system: navigator.userAgent, version: typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev', date: new Date() })}>
+              <span>Send feedback<small>{FEEDBACK_EMAIL}</small></span><ArrowUpRight size={18} />
+            </a>
+            <Link to="/privacy">Privacy policy<ArrowUpRight size={18} /></Link>
+          </nav>
+        </div>
+        <div className="settings-list">
+          <button type="button" onClick={() => navigate('/logout')}>Sign out<LogOut size={18} /></button>
+          <button type="button" className="settings-delete" disabled={saving} onClick={() => setDeleting(changed ? 'pending' : 'open')}>
             Delete account
           </button>
+        </div>
       </section>}
       {nameDraft !== null && <BottomSheet title="Your name" initialFocusRef={nameInput} onClose={() => setNameDraft(null)}>
         <form className="settings-name-form" onSubmit={event => {
