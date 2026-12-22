@@ -240,30 +240,50 @@ function WorkoutLoadingSkeleton() {
   )
 }
 
-// Reports the current set row while it is hidden under the sticky header (top: 0) or the set panel; both can change size.
-function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; blockKey: string | null; onHidden: (rowKey: string | null) => void }) {
+function scrollWorkoutBlock(block: Element, animate: boolean) {
+  const smooth = animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  block.scrollIntoView?.({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+}
+
+function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | null; blockKey: string; onHidden: (rowKey: string | null) => void }) {
   const { viewportBottomInset } = useMobileInteraction()
+  const previous = useRef<{ key: string; offset: number } | null>(null)
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return
     const header = document.querySelector('.workout-session-top')
     const panel = document.querySelector('.workout-set-panel')
+    const block = document.querySelector('.workout-block')
+    const stack = block?.parentElement
+    const shell = header?.closest<HTMLElement>('.workout-focus-shell')
+    if (!header || !shell || !block || !stack) return
     let observer: IntersectionObserver | null = null
     const watch = () => {
       observer?.disconnect()
-      const row = document.querySelector('.workout-set-row[data-current]')
-      if (!row) return
-      const top = header?.getBoundingClientRect().height ?? 0
+      const top = header.getBoundingClientRect().height
       const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
-      const shell = header?.closest<HTMLElement>('.workout-focus-shell')
-      shell?.style.setProperty('--session-top', `${top}px`)
-      shell?.style.setProperty('--session-bottom', `${bottom}px`)
+      const offset = block.getBoundingClientRect().top - stack.getBoundingClientRect().top
+      shell.style.setProperty('--session-top', `${top}px`)
+      shell.style.setProperty('--session-bottom', `${bottom}px`)
+      stack.style.setProperty('--block-offset', `${offset}px`)
+
+      const last = previous.current
+      previous.current = { key: blockKey, offset }
+      if (last?.key !== blockKey) {
+        if (last || offset > 0) scrollWorkoutBlock(block, !!last)
+      } else if (last.offset !== offset && Math.abs(window.scrollY - last.offset) <= 1) {
+        // History can resize preceding rows. Only follow the block if the user hasn't scrolled away.
+        scrollWorkoutBlock(block, false)
+      }
+
+      const row = block.querySelector('.workout-set-row[data-current]')
+      if (!row || !rowKey || typeof IntersectionObserver === 'undefined') return
       observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
       observer.observe(row)
     }
+    watch()
     // The provider moves the panel by a CSS variable it sets after this effect runs.
     const frame = requestAnimationFrame(watch)
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
-    for (const node of [header, panel]) if (node) resized?.observe(node)
+    for (const node of [header, panel, stack.firstElementChild]) if (node) resized?.observe(node)
     window.addEventListener('resize', watch)
     window.visualViewport?.addEventListener('resize', watch)
     return () => {
@@ -1166,20 +1186,11 @@ export default function WorkoutPage() {
   const blocks = sessionBlocks(active.exercises)
   const currentBlock = blocks.find((block) => block.kind === 'group' ? block.indices.includes(panelIndex) : block.index === panelIndex)
   const currentBlockKey = currentBlock ? currentBlock.kind === 'group' ? `group:${currentBlock.group}` : currentExerciseClientId : null
-  // A newly current exercise or group is brought just under the header; the first one only when it is not at the top.
   const currentBlockRef = (node: HTMLDivElement | null) => {
-    if (!node || scrolledBlockRef.current === currentBlockKey) return
+    if (!isDesktop || !node || scrolledBlockRef.current === currentBlockKey) return
     const first = scrolledBlockRef.current === null
     scrolledBlockRef.current = currentBlockKey
-    const stack = node.parentElement
-    if (!isDesktop && stack) {
-      const offset = node.getBoundingClientRect().top - stack.getBoundingClientRect().top
-      stack.style.setProperty('--block-offset', `${offset}px`)
-    }
-    if (!first || blocks[0] !== currentBlock) {
-      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-      node.scrollIntoView?.({ block: 'start', behavior: first || reduce ? 'auto' : 'smooth' })
-    }
+    if (!first || blocks[0] !== currentBlock) scrollWorkoutBlock(node, !first)
   }
   const goToExercise = (index: number) => {
     const exercise = active.exercises[index]
@@ -1492,7 +1503,7 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
-      {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
+      {!isDesktop && currentBlockKey && <MobileSessionLayout rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
         {sessionSheet === 'plan' && sessionPlan && planDayAt >= 0 && (
