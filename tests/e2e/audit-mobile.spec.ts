@@ -83,7 +83,7 @@ test('coach plan preview and goal validation', async ({ page }, info) => {
   } }])
   await page.goto('/chat')
   await expectAppReady(page, '/chat')
-  await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: /^Plan/ }).click()
+  await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: 'New plan' }).click()
   await page.getByRole('button', { name: 'Generate plan', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Plan goal' })).toBeFocused()
   await page.screenshot({ path: info.outputPath('coach-goal-validation.png') })
@@ -93,13 +93,15 @@ test('coach plan preview and goal validation', async ({ page }, info) => {
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10000 })
   for (const width of [320, 393, 768]) {
     await page.setViewportSize({ width, height: 852 })
-    await page.locator('.coach-plan-preview').scrollIntoViewIfNeeded()
+    await page.locator('.cp-preview').scrollIntoViewIfNeeded()
     await settle(page)
-    for (const stat of await page.locator('.coach-preview-stat').all()) {
+    const stats = page.locator('.cp-preview .cp-days button, .cp-preview .cp-count')
+    await expect(stats).toHaveCount(2)
+    for (const stat of await stats.all()) {
       expect(await stat.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     }
-    expect(await page.locator('.coach-preview-exercise').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await page.locator('.coach-plan-preview').screenshot({ path: info.outputPath(`coach-preview-${width}.png`) })
+    expect(await page.locator('.cp-lift').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await page.locator('.cp-preview').screenshot({ path: info.outputPath(`coach-preview-${width}.png`) })
   }
 })
 
@@ -125,7 +127,7 @@ test('active ledger pending and completed controls', async ({ page, cleanup }, i
 
 async function settle(page: import('@playwright/test').Page) {
   await page.evaluate(() => document.fonts.ready)
-  await expect.poll(() => page.locator('.planner-template-row, .workout-exercise-card, .coach-plan-preview').evaluateAll((nodes) => nodes.every((node) => {
+  await expect.poll(() => page.locator('.pl-book, .workout-exercise-card, .cp-preview').evaluateAll((nodes) => nodes.every((node) => {
     let element: Element | null = node
     while (element) {
       if (Number(getComputedStyle(element).opacity) < 1) return false
@@ -154,7 +156,7 @@ test('progress summary', async ({ page, cleanup }, info) => {
 test('custom exercise validation', async ({ page }, info) => {
   await page.goto('/exercises')
   await expectAppReady(page, '/exercises')
-  await page.getByRole('button', { name: 'Add custom', exact: true }).click()
+  await page.getByRole('button', { name: 'New exercise', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Add exercise', exact: true }).click()
   await expect(page.getByRole('dialog').getByRole('textbox')).toBeFocused()
   await page.getByRole('dialog').screenshot({ path: info.outputPath('custom-validation.png') })
