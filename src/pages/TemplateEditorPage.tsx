@@ -353,7 +353,6 @@ export default function TemplateEditorPage() {
     event.preventDefault()
     const nextDay = days[nextIndex]
     setSelectedDayId(nextDay._id)
-    panelTo('day')
     document.getElementById(`template-day-tab-${nextDay._id}`)?.focus()
   }
 
@@ -380,6 +379,10 @@ export default function TemplateEditorPage() {
       ...day,
       exercises: day.exercises.map((exercise) => {
         if (exercise._id !== rowId) return exercise
+        if (!exercise.unmatched) {
+          if (exercise.exerciseId === exerciseId && exercise.exerciseSource === source) return exercise
+          return { ...exercise, exerciseId, exerciseSource: source, name: exerciseName, targetWeight: 0, check: null, detail: null }
+        }
         const { unmatched, ...rest } = exercise
         return { ...rest, exerciseId, exerciseSource: source, name: exerciseName, detail: planText === null ? unmatched?.line ?? null : null }
       }),

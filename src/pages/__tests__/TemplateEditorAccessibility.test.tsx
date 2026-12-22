@@ -101,7 +101,8 @@ vi.mock('../../lib/templateService', () => ({
 }))
 vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [{ bestSetWeight: 85 }] }))
 vi.mock('../../components/BottomSheet', () => ({ default: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div> }))
-vi.mock('../../components/ExercisePicker', () => ({ default: () => null }))
+vi.mock('../../components/ExercisePicker', () => ({ default: ({ open, onSelect }: { open: boolean; onSelect: (id:string,name:string,source:string) => void }) =>
+  open ? <button onClick={() => onSelect('raise','Lateral Raise','user')}>Choose raise</button> : null }))
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() },
 }))
@@ -169,6 +170,18 @@ describe('TemplateEditorPage accessibility', () => {
     mocks.preloadRouteByPath.mockResolvedValue(undefined)
     mocks.updateTemplate.mockReset()
     mocks.updateTemplate.mockResolvedValue(undefined)
+  })
+
+  it('uses Auto for a replacement without copying a different lift’s load', async () => {
+    renderEditor()
+    fireEvent.click(await screen.findByRole('button', { name: /^Bench Press/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose raise' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+    await screen.findByText('Lista plans')
+    expect(mocks.createTemplate.mock.calls[0]?.[1].days[0].exercises[0]).toMatchObject({
+      exerciseSource: 'user', exerciseId: 'raise', targetWeight: 0, sets: 4, targetReps: 8,
+    })
   })
 
   it('displays 80 kg as 176.4 lbs and preserves untouched canonical weight on save', async () => {
@@ -298,6 +311,7 @@ describe('TemplateEditorPage accessibility', () => {
 
     fireEvent.keyDown(tabs[0], { key: 'ArrowRight' })
     expect(tabs[1]).toHaveFocus()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true')
     expect(tabs[0]).toHaveAttribute('tabindex', '-1')
     expect(tabs[1]).toHaveAttribute('tabindex', '0')

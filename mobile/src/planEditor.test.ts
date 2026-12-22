@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
+import { resolveExercise, addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
 import { importPlanText } from '../../src/shared/planImport'
 import { PlanEditorJournal, type PlanDraftSlots } from './planEditorJournal'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
@@ -387,4 +387,14 @@ test('an addition lands on the dirty draft the new editor opened, as its next re
   assert.equal(stored?.revision, 2)
   assert.deepEqual(stored?.days[0]!.exercises.map((row) => [row.exerciseId, row.targetReps]), [['bench-press', '10'], ['hip-thrust', '8']])
   assert.equal(await journal.saveIfOwned('alice', { ...edited, revision: 3 }, 'first-editor', { draftId: 'draft', revision: 2 }), false, 'the left editor is fenced')
+})
+
+test('replacement clears previous load and check while an import keeps its own dose', () => {
+  const row = { rowId: 'a', exerciseId: 'bench', exerciseSource: 'global' as const, name: 'Bench Press', weight: '85', sets: '4', targetReps: '6', originalWeightKg: 85, originalWeightDisplay: '85', check: 'Check' }
+  const next = resolveExercise(row, 'raise', 'Raise', 'user')
+  assert.deepEqual([next.weight, next.originalWeightKg, next.originalWeightDisplay, next.check, next.sets, next.targetReps], ['', undefined, undefined, null, '4', '6'])
+  const plan = importPlanText('Upper\nMy odd movement 4x6 85 kg')!
+  const imported = importedPlanDraft(plan,'kg',() => 'id').days[0]!.exercises[0]!
+  assert.ok(imported.unmatched)
+  assert.equal(resolveExercise(imported,'bench','Bench Press','global').weight,'85')
 })

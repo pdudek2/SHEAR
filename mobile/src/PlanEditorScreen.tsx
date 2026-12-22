@@ -20,7 +20,7 @@ import ExerciseForm from './ExerciseForm'
 import { createSessionRevision, PlanRequestError, readExerciseMetadata, readTemplateFromServer, readUnits, savePlan } from './firebase'
 import { useActiveRuntime, useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
-import { addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
+import { resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import { planEditorJournal } from './filePlanEditorJournal'
 import { colors, fieldColors } from './theme'
@@ -280,7 +280,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   function resolveRow(rowId: string, exerciseId: string, name: string, source: 'global' | 'user'): boolean {
     if (day.exercises.some((exercise) => exercise.rowId !== rowId && exercise.exerciseId === exerciseId && exercise.exerciseSource === source)) { setMessage('Exercise is already in this day.'); return false }
     changeDay((item) => ({ ...item, exercises: item.exercises.map((row) => row.rowId !== rowId ? row
-      : { ...row, exerciseId, exerciseSource: source, name, unmatched: undefined, detail: row.unmatched?.line ?? null }) }))
+      : resolveExercise(row,exerciseId,name,source)) }))
     setResolving(null)
     return true
   }

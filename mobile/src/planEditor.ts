@@ -157,3 +157,9 @@ export function applyPlanAddition(current: PlanDraft, addition: PlanAddition, ne
   return { draft: { ...current, selectedDayId: day.rowId, days: current.days.map((item) => item.rowId === day.rowId ? result.day! : item) },
     rowId: result.day.exercises.at(-1)!.rowId, message: result.message }
 }
+
+export function resolveExercise(row: EditorExercise, exerciseId: string, name: string, source: 'global' | 'user'): EditorExercise {
+  if (row.unmatched) return { ...row, exerciseId, exerciseSource: source, name, unmatched: undefined, detail: row.unmatched.line }
+  if (row.exerciseId === exerciseId && row.exerciseSource === source) return row
+  return { rowId: row.rowId, exerciseId, exerciseSource: source, name, sets: row.sets, targetReps: row.targetReps, weight: '', check: null }
+}
