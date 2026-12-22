@@ -849,9 +849,7 @@ function Workspace() {
                   {generationState.status === 'interrupted' && (
                     <div className="coach-generation-feedback" role="status" aria-live="polite">
                       <span>Generation stopped.</span>
-                      <Button type="button" variant="ghost" onClick={handleRetry}>
-                        Retry AI response
-                      </Button>
+                      <button type="button" onClick={handleRetry}>Retry AI response</button>
                     </div>
                   )}
 
@@ -859,9 +857,7 @@ function Workspace() {
                     <div className="coach-generation-feedback coach-generation-feedback--error" role="alert">
                       <span>{generationState.message}</span>
                       {limit === null && (
-                        <Button type="button" variant="ghost" onClick={handleRetry}>
-                          Retry AI response
-                        </Button>
+                        <button type="button" onClick={handleRetry}>Retry AI response</button>
                       )}
                     </div>
                   )}

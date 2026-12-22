@@ -151,7 +151,7 @@ function Coach({ uid }: { uid: string }) {
               : <View key={message.id}><Markdown content={message.content} /><ContextNotice context={message.context} /></View>)}
             {state.generation === 'streaming' && <View>{state.partial ? <Markdown content={state.partial} /> : <Text style={s.description}>Analyzing context…</Text>}<ContextNotice context={state.context} /></View>}
           </View>}
-          {['failed', 'interrupted'].includes(state.generation) && <View style={s.feedback}><Text accessibilityRole="alert" style={state.error ? s.error : s.description}>{state.error ?? 'Generation stopped.'}</Text>{!limit && <Button disabled={!controller.canSend} onPress={() => { nearBottom.current = true; controller.retry() }}>Retry AI response</Button>}</View>}
+          {['failed', 'interrupted'].includes(state.generation) && <View style={s.feedback}><Text accessibilityRole="alert" style={state.error ? s.error : s.description}>{state.error ?? 'Generation stopped.'}</Text>{!limit && <Pressable accessibilityRole="button" disabled={!controller.canSend} style={[c.action, !controller.canSend && c.dim]} onPress={() => { nearBottom.current = true; controller.retry() }}><Text style={c.label}>Retry AI response</Text></Pressable>}</View>}
           {configured && keyPanel}
         </KeyboardAwareScrollView>
         {/* The composer stays above the tab bar and rides the keyboard over it. */}
@@ -160,7 +160,7 @@ function Coach({ uid }: { uid: string }) {
           <View style={s.composerField}>
             <TextInput accessibilityLabel="Message to AI Coach" {...fieldColors} multiline maxLength={4000} value={input} onChangeText={setInput} editable={state.generation !== 'streaming' && (configured || !limit)}
               placeholder="Ask about your training" placeholderTextColor={colors.mutedSoft} style={s.composerInput} textAlignVertical="center" />
-            {state.generation === 'streaming' ? <Button onPress={() => controller.cancel()}>Stop</Button> :
+            {state.generation === 'streaming' ? <Pressable accessibilityRole="button" accessibilityLabel="Stop response" style={s.send} onPress={() => controller.cancel()}><Icon name="stop" size={18} color={colors.text}/></Pressable> :
               <Pressable accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !input.trim() || !controller.canSend }} disabled={!input.trim() || !controller.canSend} onPress={() => send(input)}
                 style={({ pressed }) => [s.send, !!input.trim() && controller.canSend && s.sendOn, pressed && s.pressed]}>
                 <Icon name="arrow-up" size={20} color={!input.trim() || !controller.canSend ? colors.muted : colors.onPrimary} />
@@ -218,7 +218,7 @@ const s = StyleSheet.create({
   userText: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, color: colors.textStrong },
   markdownHeading: { fontFamily: 'InstrumentSans_700Bold', fontSize: 16.8, lineHeight: 24 }, bold: { fontFamily: 'InstrumentSans_700Bold' }, italic: { fontStyle: 'italic' }, code: { fontFamily: 'InstrumentSans_600SemiBold', backgroundColor: 'rgba(255,255,255,0.07)', fontSize: 13 },
   context: { fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18, color: colors.muted, marginTop: 8 },
-  feedback: { marginTop: 16, padding: 12, borderWidth: 1, borderColor: colors.line, gap: 8 }, error: { fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20, color: colors.accentText },
+  feedback: { ...c.row, flexWrap: 'wrap', marginTop: 16 }, error: { fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20, color: colors.accentText },
   composer: c.dock,
   composerField: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderRadius: 14, padding: 6, paddingLeft: 16, backgroundColor: colors.surfaceRaised },
   composerInput: { flex: 1, minHeight: 44, maxHeight: 112, paddingVertical: 11, fontFamily: 'InstrumentSans_400Regular', fontSize: 17, lineHeight: 20, color: colors.textStrong },

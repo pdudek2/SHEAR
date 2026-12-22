@@ -23,6 +23,7 @@ const paths = {
   'arrow-right': 'M3 12h18m-8-8 8 8-8 8',
   'arrow-up-right': 'M6 18 18 6M6 6h12v12',
   pencil: 'm15 5 4 4M4 16 17 3l4 4L8 20l-5 1Z',
+  stop: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   grip: 'M9 5h.2M15 5h.2M9 12h.2M15 12h.2M9 19h.2M15 19h.2',
   'arrow-up': 'M12 19V5M5 12l7-7 7 7',
   'arrow-left-right': 'M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4',
