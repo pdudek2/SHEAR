@@ -867,7 +867,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
     updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
   const syncProblem = state.status === 'ready' && ['failed', 'storage-error', 'conflict'].includes(state.syncStatus)
-  const compact = useWindowDimensions().height - keyboardHeight < 460
+  const { width, height, fontScale } = useWindowDimensions()
+  const compact = height - keyboardHeight < 460
     || (keyboardHeight > 0 && state.status === 'ready' && (state.stale || syncProblem))
   const [sheet, setSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
@@ -1224,8 +1225,10 @@ function SessionScreen({ user }: { user: AuthUser }) {
               <Svg accessibilityElementsHidden height={20} width={20} viewBox="0 0 24 24"><Path d="m15 18-6-6 6-6" fill="none" stroke={colors.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="More workout options" onPress={() => setSheet('options')} style={styles.sessionLabel}>
-              <Text numberOfLines={1} style={styles.minimizeText}>{state.session.label?.trim() || 'Workout'}</Text>
-              <Text numberOfLines={1} style={[styles.minimizeHint, { flexShrink: 1 }]}><Elapsed session={state.session} />{panelExercise && currentSetIndex >= 0 ? `   /   ${panelPosition}` : ''}</Text>
+              <View style={[styles.sessionSummary, width <= 370 * fontScale && styles.stackedSummary]}>
+                <Text numberOfLines={1} style={styles.minimizeText}>{state.session.label?.trim() || 'Workout'}</Text>
+                <Text numberOfLines={1} adjustsFontSizeToFit style={styles.minimizeHint}><Elapsed session={state.session} />{panelExercise && currentSetIndex >= 0 ? `   /   ${panelPosition}` : ''}</Text>
+              </View>
               <Icon name="chevron-down" size={14} color={colors.secondary} />
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Finish workout" disabled={locked} onPress={finish}
@@ -1532,6 +1535,8 @@ const styles = StyleSheet.create({
   beam: { position: 'absolute', top: 0, width: '100%', height: '100%' },
   headerFade: { experimental_backgroundImage: `linear-gradient(180deg, transparent 62%, ${colors.background} 100%)` },
   sessionLabel: { flex: 1, minHeight: 44, flexDirection: 'row', gap: 9, alignItems: 'center' },
+  sessionSummary: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  stackedSummary: { flexDirection: 'column', alignItems: 'flex-start', gap: 0 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   longName: { fontSize: 29, lineHeight: 34, letterSpacing: -1.2 },
   lifecycleBar: { backgroundColor: colors.background, zIndex: 4 },
