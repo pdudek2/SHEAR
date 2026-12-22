@@ -5,7 +5,8 @@ import { useOptionalLaunchRuntime } from '../src/launchRuntime'
 import BottomNavigation from '../src/BottomNavigation'
 import { KeyboardLift } from '../src/KeyboardLift'
 import { getRest, setRest, useRest, type Rest } from '../src/restClock'
-import { KeyboardAwareScrollView, useKeyboardState } from 'react-native-keyboard-controller'
+import { EntryScreen, EntryButton, entry } from '../src/EntryScreen'
+import { useKeyboardState } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -83,12 +84,11 @@ import { pluralize } from '../../src/lib/pluralize'
 import { BrandMark, Icon } from '../src/icons'
 import { revealApp } from '../src/splash'
 
-function ActionButton({ label, onPress, secondary = false, disabled = false, flat = false }: {
+function ActionButton({ label, onPress, secondary = false, disabled = false }: {
   label: string
   onPress: () => void
   secondary?: boolean
   disabled?: boolean
-  flat?: boolean
 }) {
   return (
     <Pressable
@@ -99,7 +99,6 @@ function ActionButton({ label, onPress, secondary = false, disabled = false, fla
       style={({ pressed }) => [
         styles.button,
         secondary ? styles.buttonSecondary : styles.buttonPrimary,
-        flat && styles.buttonFlat,
         disabled && styles.buttonDisabled,
         pressed && !disabled && styles.buttonPressed,
       ]}
@@ -121,6 +120,7 @@ function LoginForm() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [notice, setNotice] = useState(() => (takeAccountDeletedNotice() ? 'Your account has been deleted.' : ''))
   const [error, setError] = useState<{ field: 'email' | 'password'; message: string } | null>(null)
@@ -171,88 +171,91 @@ function LoginForm() {
     }
   }
 
-  const switchMode = () => {
+  const switchMode = useCallback(() => {
+    Keyboard.dismiss()
+    setVisible(false)
     setMode((current) => (current === 'signin' ? 'register' : 'signin'))
     setError(null)
     setNotice('')
-  }
+  }, [])
 
-  return (
-    <View style={[styles.flex, styles.loginShell]}>
-      {/* The offset keeps Sign in above the keyboard with the field. */}
-      <KeyboardAwareScrollView
-        bottomOffset={120}
-        contentContainerStyle={styles.loginContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.loginBrand}>
-          <View style={styles.brandMark}>
-            <BrandMark width={21} />
-          </View>
-          <Text style={styles.brandName}>SHEAR</Text>
-        </View>
-        <Text accessibilityRole="header" style={styles.loginTitle}>{mode === 'register' ? 'Create account' : 'Sign in'}</Text>
-        <Text style={styles.loginLead}>{mode === 'register' ? 'Plans, sessions and progress in one log.' : 'Every set builds on the last.'}</Text>
-        <View pointerEvents="none" style={styles.loginSeam} />
-        <View style={styles.loginPanel}>
-          <Text style={styles.label}>Email</Text>
-          <View style={[styles.inputSurface, focusedField === 'email' && styles.inputFocused]}>
-            <TextInput
-              accessibilityLabel="Email"
-              autoCapitalize="none"
-              autoComplete="email"
-              inputMode="email"
-              keyboardType="email-address"
-              onChangeText={(value) => { setEmail(value); setNotice(''); if (error?.field === 'email') setError(null) }}
-              onBlur={() => setFocusedField(null)}
-              onFocus={() => setFocusedField('email')}
-              placeholder="email@example.com"
-              placeholderTextColor={colors.mutedSoft}
-              returnKeyType="next"
-              submitBehavior="submit"
-              onSubmitEditing={() => passwordInput.current?.focus()}
-              {...fieldColors}
-              style={styles.input}
-              value={email}
-            />
-          </View>
-          {error?.field === 'email' && <Text accessibilityLiveRegion="polite" style={styles.loginError}>{error.message}</Text>}
-          <Text style={[styles.label, styles.passwordLabel]}>Password</Text>
-          <View style={[styles.inputSurface, focusedField === 'password' && styles.inputFocused]}>
-            <TextInput
-              accessibilityLabel="Password"
-              ref={passwordInput}
-              autoCapitalize="none"
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              onChangeText={(value) => { setPassword(value); if (error?.field === 'password') setError(null) }}
-              onBlur={() => setFocusedField(null)}
-              onFocus={() => setFocusedField('password')}
-              onSubmitEditing={() => void submit()}
-              placeholderTextColor={colors.mutedSoft}
-              returnKeyType="done"
-              {...fieldColors}
-              secureTextEntry
-              style={styles.input}
-              value={password}
-            />
-          </View>
-          {error?.field === 'password' && <Text accessibilityLiveRegion="polite" style={styles.loginError}>{error.message}</Text>}
-          {mode === 'register' && error?.field !== 'password' && <Text style={styles.loginHelp}>At least 6 characters</Text>}
-          {mode === 'signin'
-            ? <Pressable accessibilityRole="button" disabled={busy || resetting} onPress={() => void reset()} style={({ pressed }) => [styles.loginReset, pressed && styles.headingPressed]}>
-              <Text style={styles.loginResetText}>{resetting ? 'Sending…' : 'Forgot password?'}</Text>
-            </Pressable>
-            : <View style={styles.omittedAuthActionSpace} />}
-          {notice ? <Text accessibilityLiveRegion="polite" style={styles.loginNotice}>{notice}</Text> : null}
-          <ActionButton flat disabled={busy || resetting}
-            label={mode === 'register' ? busy ? 'Creating account…' : 'Create account' : busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} />
-          <ActionButton secondary flat disabled={busy || resetting} label={mode === 'register' ? 'Back to sign in' : 'Create account'} onPress={switchMode} />
-          {mode === 'register' && <Text style={styles.loginLegal}>See how we handle your data:{' '}
-            <Text accessibilityRole="link" onPress={() => void Linking.openURL('https://getshear.vercel.app/privacy').catch(() => undefined)} style={styles.loginLegalLink}>Privacy policy</Text>.</Text>}
-        </View>
-      </KeyboardAwareScrollView>
+  const signup = mode === 'register'
+  const locked = busy || resetting
+  useFocusEffect(useCallback(() => {
+    if (!signup) return
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!locked) switchMode()
+      return true
+    })
+    return () => back.remove()
+  }, [signup, locked, switchMode]))
+
+  return <EntryScreen title={signup ? 'Create account' : 'Welcome back'} login={!signup}>
+    <Text style={entry.label}>Email</Text>
+    <View style={[entry.field, focusedField === 'email' && entry.focus]}>
+      <TextInput
+        accessibilityLabel="Email"
+        autoCapitalize="none"
+        autoComplete="email"
+        inputMode="email"
+        keyboardType="email-address"
+        onChangeText={(value) => { setEmail(value); setNotice(''); if (error?.field === 'email') setError(null) }}
+        onBlur={() => setFocusedField(null)}
+        onFocus={() => setFocusedField('email')}
+        placeholderTextColor={colors.mutedSoft}
+        returnKeyType="next"
+        submitBehavior="submit"
+        onSubmitEditing={() => passwordInput.current?.focus()}
+        {...fieldColors}
+        style={entry.input}
+        value={email}
+      />
     </View>
-  )
+    {error?.field === 'email' && <Text accessibilityLiveRegion="polite" style={entry.error}>{error.message}</Text>}
+    <View style={styles.passwordRow}>
+      <Text style={entry.label}>Password</Text>
+      {signup ? <Text style={entry.hint}>6+ characters</Text> :
+        <Pressable accessibilityRole="button" disabled={locked} onPress={reset} style={[entry.tap, styles.forgot]}>
+          <Text style={[entry.hint, styles.reset]}>{resetting ? 'Sending…' : 'Forgot password?'}</Text>
+        </Pressable>}
+    </View>
+    <View style={[entry.field, focusedField === 'password' && entry.focus]}>
+      <TextInput
+        accessibilityLabel="Password"
+        ref={passwordInput}
+        autoCapitalize="none"
+        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+        onChangeText={(value) => { setPassword(value); if (error?.field === 'password') setError(null) }}
+        onBlur={() => setFocusedField(null)}
+        onFocus={() => setFocusedField('password')}
+        onSubmitEditing={() => void submit()}
+        placeholderTextColor={colors.mutedSoft}
+        returnKeyType="done"
+        {...fieldColors}
+        secureTextEntry={!visible}
+        style={entry.input}
+        value={password}
+      />
+      <Pressable accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+        style={styles.eye} onPress={() => setVisible(!visible)}>
+        <Icon name={visible ? 'eye-off' : 'eye'} size={21} color={colors.secondary} />
+      </Pressable>
+    </View>
+    {error?.field === 'password' && <Text accessibilityLiveRegion="polite" style={entry.error}>{error.message}</Text>}
+    {signup && <Text style={[entry.hint, styles.legal]}>See how we use your data in our{' '}
+      <Text accessibilityRole="link" onPress={() => void Linking.openURL('https://getshear.vercel.app/privacy').catch(() => undefined)} style={styles.policy}>Privacy policy</Text>.</Text>}
+    {!!notice && <Text accessibilityLiveRegion="polite" style={styles.loginNotice}>{notice}</Text>}
+    <View style={styles.submit}>
+      <EntryButton busy={locked} onPress={submit}
+        label={signup ? busy ? 'Creating account…' : 'Create account' : busy ? 'Signing in…' : 'Sign in'} />
+    </View>
+    <View style={styles.authAlt}>
+      <Text style={[entry.label, styles.altText]}>{signup ? 'Already have an account?' : 'New to SHEAR?'}</Text>
+      <Pressable accessibilityRole="button" disabled={locked} onPress={switchMode} style={entry.tap}>
+        <Text style={entry.link}>{signup ? 'Sign in' : 'Create account'}</Text>
+      </Pressable>
+    </View>
+  </EntryScreen>
 }
 
 function Elapsed({ session }: { session: ActiveWorkout }) {
@@ -1484,14 +1487,6 @@ const styles = StyleSheet.create({
   roundRestRule: { backgroundColor: colors.line, flex: 1, height: StyleSheet.hairlineWidth },
   safeArea: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  loginShell: { backgroundColor: colors.background },
-  loginContent: { flexGrow: 1, paddingBottom: 24, paddingHorizontal: 16 },
-  loginBrand: { alignItems: 'center', flexDirection: 'row', marginTop: 16, minHeight: 44 },
-  loginTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 36, lineHeight: 40, letterSpacing: -1, marginTop: 40 },
-  loginLead: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, marginTop: 6 },
-  loginSeam: { backgroundColor: colors.seam, height: 2.5, marginTop: 20 },
-  // Same surface as the set panel under the thumb.
-  loginPanel: { borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: colors.surfaceRaised, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07)', flexGrow: 1, marginBottom: -24, marginHorizontal: -16, marginTop: 24, paddingBottom: 32, paddingHorizontal: 16, paddingTop: 20 },
   brandMark: {
     alignItems: 'center',
     backgroundColor: 'rgba(20, 17, 16, 0.68)',
@@ -1506,33 +1501,16 @@ const styles = StyleSheet.create({
   },
   // Same box as the web loader (.puls-loader).
   loaderMark: { height: 44, width: 44 },
-  brandName: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 15, marginLeft: 12 },
-  label: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 12, lineHeight: 16, marginBottom: 4 },
-  passwordLabel: { marginTop: 16 },
-  inputSurface: {
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
-    borderColor: 'transparent',
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  input: {
-    color: colors.text,
-    fontFamily: 'InstrumentSans_400Regular',
-    fontSize: 14,
-    lineHeight: 20,
-    minHeight: 50,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  inputFocused: { borderColor: colors.accentText, boxShadow: '0 0 0 3px rgba(244, 238, 232, 0.144)' },
-  loginError: { color: colors.warning, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18, marginTop: 4 },
-  omittedAuthActionSpace: { height: 49 },
-  loginHelp: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18, marginTop: 4 },
-  loginReset: { alignItems: 'center', alignSelf: 'flex-end', height: 49, justifyContent: 'center', paddingHorizontal: 4 },
-  loginResetText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 12 },
-  loginLegal: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 19, marginTop: 14, textAlign: 'center' },
-  loginLegalLink: { color: colors.text, textDecorationLine: 'underline' },
-  loginNotice: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 19, marginBottom: 4 },
+  passwordRow: { marginTop: 23, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  forgot: { marginVertical: -11 },
+  reset: { color: colors.accent },
+  eye: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 },
+  legal: { marginTop: 17 },
+  policy: { color: colors.text, textDecorationLine: 'underline', fontFamily: 'InstrumentSans_500Medium' },
+  loginNotice: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20, marginTop: 10 },
+  submit: { marginTop: 32 },
+  authAlt: { marginTop: 'auto', paddingTop: 24, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  altText: { fontFamily: 'InstrumentSans_400Regular' },
   button: { alignItems: 'center', borderRadius: 8, justifyContent: 'center', minHeight: 48, marginTop: 15, paddingHorizontal: 18 },
   buttonPrimary: {
     backgroundColor: colors.primaryEnd,

@@ -7,6 +7,8 @@ import { colors } from './theme'
 
 // Lucide-style strokes for the places that used text glyphs (⌄ ⌃ × ✓ ‹ › ＋).
 const paths = {
+  eye: 'M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  'eye-off': 'm3 3 18 18M10 5q7-1 12 7l-3 4M6 6l-4 6q6 10 15 6M10 10a3 3 0 0 0 4 4',
   search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 12v4M12 8h.01',
   calendar: 'M6 4h12a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM3 10h18M8 2v4m8-4v4',
