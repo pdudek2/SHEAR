@@ -10,19 +10,21 @@ import { HeaderScreen } from '../src/HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
 import { readRecentWorkouts } from '../src/firebase'
-import type { SavedWorkout } from '../src/history'
-import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
+import { useSessionRead } from '../src/useSessionRead'
+import { Art, Privacy, Usage, c } from '../src/CoachUi'
+import { prompts } from '../../src/shared/coachPreview'
+import { workoutTitle } from '../../src/lib/workoutCopy'
+import { coachRead } from '../../src/shared/lastWorkoutRead'
 import HistoryHeader from '../src/HistoryHeader'
 import { CoachController } from '../src/coachController'
 import { nativeCoachDependencies } from '../src/coachNative'
 import { markdownBlocks, markdownInline } from '../src/coachMarkdown'
 import type { AiContextMetadata } from '../../src/lib/aiContext'
-import { colors, pageTitle, primaryGradient, fieldColors } from '../src/theme'
+import { colors, primaryGradient, fieldColors } from '../src/theme'
 import { BottomSheet } from '../src/BottomSheet'
 import { Icon } from '../src/icons'
 import { resetTimeLabel } from '../../src/shared/coachQuota'
 
-const prompts = ['Analyze my last week of training.', 'What should I focus on in my next upper body workout?', 'Does my readiness suggest a harder or lighter session today?']
 export default function CoachScreen() {
   const { user } = useAuthRuntime()
   return user ? <Coach key={user.uid} uid={user.uid} /> : null
@@ -53,13 +55,12 @@ function Coach({ uid }: { uid: string }) {
   const state = controller.state
   const [tab, setTab] = useState<'chat' | 'plan'>('chat')
   const units = useActiveRuntime().state.units
-  const [lastWorkout, setLastWorkout] = useState<SavedWorkout | null>(null)
-  useEffect(() => {
-    let live = true
-    void readRecentWorkouts(uid, 1).then(({ data }) => { if (live) setLastWorkout(data[0] ?? null) }).catch(() => undefined)
-    return () => { live = false }
-  }, [uid])
-  const read = lastWorkout ? lastWorkoutRead(lastWorkout, units) : null
+  const load = useCallback(() => readRecentWorkouts(uid, 12), [uid])
+  const recent = useSessionRead(uid, load)
+  const workouts = recent.state.status === 'ready' ? recent.state.data : []
+  const [selected, select] = useState<number | null>(null)
+  const [sheet, show] = useState<'workout' | 'privacy' | null>(null)
+  const read = coachRead(workouts, Math.max(0, workouts.findIndex(w => w.startedAt === selected)), units)
   const [settings, setSettings] = useState(false)
   const [draft, setDraft] = useState('')
   const [reveal, setReveal] = useState(false)
@@ -114,15 +115,12 @@ function Coach({ uid }: { uid: string }) {
   </View> : null
   const openPrivacy = () => void Linking.openURL('https://getshear.vercel.app/privacy').catch(() => undefined)
   const top = <>
-    <View style={s.heading}>
-      <Text accessibilityRole="header" style={s.title}>Coach</Text>
-    </View>
     {state.keyLoading ? <Text style={s.description}>Loading key settings…</Text> : state.storageError ? <View><Text accessibilityRole="alert" style={s.error}>{state.storageError}</Text><Button onPress={() => void controller.load()}>Retry key loading</Button></View> : !configured && keyPanel}
   </>
   return <HeaderScreen>
     <HistoryHeader>
       <View style={s.headerActions}>
-        <FlatTabs label="Coach mode" items={[['chat', 'Chat'], ['plan', 'Plan']]} current={tab}
+        <FlatTabs label="Coach mode" items={[['chat', 'Chat'], ['plan', 'New plan']]} current={tab}
           onPress={value => { if (value !== tab) { controller.cancel(); setTab(value) } }} />
         <Pressable accessibilityRole="button" accessibilityLabel="More Coach options" onPress={() => setMore(true)} style={({ pressed }) => [s.more, pressed && s.pressed]}><Icon name="more" size={20} /></Pressable>
       </View>
@@ -133,20 +131,21 @@ function Coach({ uid }: { uid: string }) {
         <KeyboardAwareScrollView ref={outer} bottomOffset={80} style={s.grow} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" scrollEventThrottle={16}
           onScroll={event => { const e = event.nativeEvent; nearBottom.current = e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y < 96 }}
           onContentSizeChange={() => { if (conversation && nearBottom.current) outer.current?.scrollToEnd({ animated: false }) }}>
+          {!conversation && <Art><Text accessibilityRole="header" style={[c.title, { fontSize: 36, lineHeight: 42, letterSpacing: -1.6 }]}>Coach</Text></Art>}
           {top}
-          {!conversation ? <View style={s.empty}>
-            {read ? <View style={s.read}>
-              <Text accessibilityRole="header" style={s.readTitle}>{read.title}</Text>
-              <Text style={s.readEyebrow}>{read.eyebrow}</Text>
-              <Text style={s.body}>{read.body}</Text>
-            </View> : <>
-              <Text style={s.emptyTitle}>{ready ? 'Ask a question or choose a shortcut.' : 'No conversation history'}</Text>
-              <Text style={s.small}>{ready ? 'Ask about your week, next workout, readiness or an exercise plateau.' : 'Your analysis and follow-up questions will appear here.'}</Text>
-            </>}
-            {!configured && !sharedOff && <Text style={s.note}>Coach sends your question, profile, check-ins, workouts and records to OpenRouter and the AI model provider.{' '}
-              <Text accessibilityRole="link" onPress={openPrivacy} style={s.link}>Privacy policy</Text></Text>}
-            {ready && <View style={s.prompts}><Text accessibilityRole="header" style={s.nextTitle}>Try asking</Text>{prompts.map(prompt => <Pressable accessibilityRole="button" disabled={!controller.canSend} accessibilityState={{ disabled: !controller.canSend }} key={prompt} onPress={() => send(prompt)} style={[s.prompt, !controller.canSend && s.disabled]}><Text style={s.promptText}>{prompt}</Text><Icon name="chevron-right" /></Pressable>)}</View>}
-          </View> : <View style={s.messages}>
+          {!conversation ? ready && <>
+            {recent.state.status === 'error' && <Button onPress={recent.retry}>Retry workouts</Button>}
+            {read && <View style={s.read}>
+              <Pressable accessibilityRole="button" onPress={() => show('workout')} style={s.workout}>
+                <Text style={[c.label, { flexShrink: 1 }]}>{read.title}<Text style={c.note}> · {read.date}</Text></Text><Icon name="chevron-down" size={14}/>
+              </Pressable>
+              <Text style={s.summary}>{read.changes.length ? <>You lifted {read.changes.map((item, i) => <Text key={i}>{i ? ' and ' : ''}<Text style={s.emphasis}>{item.change}</Text> on {item.name}</Text>)}.</> : <><Text style={s.emphasis}>{read.summary.title}</Text>{'\n'}{read.summary.body}</>}</Text>
+              <Pressable accessibilityRole="button" disabled={!controller.canSend} accessibilityState={{ disabled: !controller.canSend }} onPress={() => send(read.question)} style={s.workout}>
+                <Text style={c.bold}>{read.changes.length ? 'Ask about these changes' : 'Ask about this workout'}</Text><Icon name="arrow-up-right" />
+              </Pressable>
+            </View>}
+            <View style={s.prompts}>{prompts.map(prompt => <Pressable accessibilityRole="button" disabled={!controller.canSend} accessibilityState={{ disabled: !controller.canSend }} key={prompt} onPress={() => send(prompt)} style={[s.prompt, !controller.canSend && c.dim]}><Text style={s.promptText}>{prompt}</Text><Icon name="arrow-up-right" /></Pressable>)}</View>
+          </> : <View style={s.messages}>
             {state.messages.map(message => message.role === 'user'
               ? <View key={message.id} accessible accessibilityLabel={`You: ${message.content}`} style={s.userMessage}><Text selectable style={s.userText}>{message.content}</Text></View>
               : <View key={message.id}><Markdown content={message.content} /><ContextNotice context={message.context} /></View>)}
@@ -157,20 +156,26 @@ function Coach({ uid }: { uid: string }) {
         </KeyboardAwareScrollView>
         {/* The composer stays above the tab bar and rides the keyboard over it. */}
         <KeyboardLift rest={0} gap={-plateHeight} style={ready && plateRow}>{ready && <View style={s.composer}>
+          <Usage own={configured} available={allowance} open={() => show('privacy')}/>
           <View style={s.composerField}>
             <TextInput accessibilityLabel="Message to AI Coach" {...fieldColors} multiline maxLength={4000} value={input} onChangeText={setInput} editable={state.generation !== 'streaming' && (configured || !limit)}
               placeholder="Ask about your training" placeholderTextColor={colors.mutedSoft} style={s.composerInput} textAlignVertical="center" />
-            <Pressable accessibilityRole="button" accessibilityLabel={state.generation === 'streaming' ? 'Sending' : 'Send'} accessibilityState={{ disabled: !input.trim() || !controller.canSend }} disabled={!input.trim() || !controller.canSend} onPress={() => send(input)}
-              style={({ pressed }) => [s.send, !input.trim() || !controller.canSend ? s.sendDisabled : s.sendOn, pressed && s.pressed]}>
-              <Icon name="arrow-up" size={18} color={!input.trim() || !controller.canSend ? colors.mutedSoft : colors.onPrimary} />
-            </Pressable>
+            {state.generation === 'streaming' ? <Button onPress={() => controller.cancel()}>Stop</Button> :
+              <Pressable accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !input.trim() || !controller.canSend }} disabled={!input.trim() || !controller.canSend} onPress={() => send(input)}
+                style={({ pressed }) => [s.send, !!input.trim() && controller.canSend && s.sendOn, pressed && s.pressed]}>
+                <Icon name="arrow-up" size={20} color={!input.trim() || !controller.canSend ? colors.muted : colors.onPrimary} />
+              </Pressable>}
           </View>
-          {!!(configured ? 'Responses are billed to your OpenRouter API key.' : allowance) && <Text style={s.composerNote}>{configured ? 'Responses are billed to your OpenRouter API key.' : allowance}</Text>}
         </View>}</KeyboardLift>
       </View>
-      <View style={[s.grow, tab !== 'plan' && { display: 'none' }]}><CoachPlanPanel uid={uid} controller={controller} top={top} bottom={configured ? keyPanel : null} bottomInset={plateHeight} /></View>
+      <View style={[s.grow, tab !== 'plan' && { display: 'none' }]}><CoachPlanPanel allowance={allowance} visible={tab === 'plan'} units={units} openPrivacy={openPrivacy} uid={uid} controller={controller} top={top} bottom={configured ? keyPanel : null} bottomInset={plateHeight} /></View>
     </View>
     <BottomNavigation />
+    {sheet === 'privacy' && <Privacy open={openPrivacy} close={() => show(null)}/>}
+    {sheet === 'workout' && <BottomSheet title="Workout" onClose={() => show(null)}>{close => workouts.map((w, index) =>
+      <Pressable key={index} accessibilityRole="button" style={s.sheetRow} onPress={() => close(() => select(w.startedAt))}>
+        <Text style={[c.label, c.grow]}>{workoutTitle(w)}</Text><Text style={c.note}>{new Date(w.startedAt).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
+      </Pressable>)}</BottomSheet>}
     {more && <BottomSheet title="Coach" onClose={() => setMore(false)}>{close => <>
       {tab === 'chat' && conversation && <Pressable accessibilityRole="button" onPress={() => close(() => { controller.reset(); nearBottom.current = true })} style={({ pressed }) => [s.sheetRow, pressed && s.pressed]}><Text style={s.sheetRowText}>Reset conversation</Text></Pressable>}
       {!configured && !settings && <Pressable accessibilityRole="button" onPress={() => close(openSettings)} style={({ pressed }) => [s.sheetRow, pressed && s.pressed]}><Text style={s.sheetRowText}>Use your own OpenRouter key</Text></Pressable>}
@@ -179,16 +184,14 @@ function Coach({ uid }: { uid: string }) {
   </HeaderScreen>
 }
 const s = StyleSheet.create({
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 14 },
   headerActions: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginLeft: 10 },
   more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 }, pressed: { opacity: 0.6 },
   grow: { flex: 1 },
-  content: { padding: 16, paddingBottom: 24 },
-  title: pageTitle,
-  nextTitle: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, marginBottom: 4 },
-  read: { gap: 4, paddingBottom: 8 },
-  readEyebrow: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
-  readTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 22, letterSpacing: -0.44, lineHeight: 27 },
+  content: c.content,
+  read: { paddingTop: 10, paddingBottom: 32, gap: 4 },
+  workout: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  summary: { color: colors.secondary, fontSize: 22, lineHeight: 28, letterSpacing: -.55, fontFamily: 'InstrumentSans_500Medium' },
+  emphasis: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
   body: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 24, color: colors.text },
   description: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 24, color: colors.muted },
   small: { fontFamily: 'InstrumentSans_400Regular', fontSize: 12.48, lineHeight: 18.1, color: colors.muted },
@@ -200,8 +203,9 @@ const s = StyleSheet.create({
   buttonContent: { flexDirection: 'row', alignItems: 'center', gap: 8 }, button: { borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(255,255,255,0.032)', minHeight: 44, minWidth: 44, paddingHorizontal: 13, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   buttonText: { fontFamily: 'InstrumentSans_700Bold', fontSize: 13, color: colors.muted }, primaryText: { color: colors.onPrimary },
   primary: { borderColor: 'transparent', backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient }, disabled: { opacity: 0.45 },
-  empty: { paddingTop: 4, gap: 16 }, emptyTitle: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 20, lineHeight: 26, letterSpacing: -0.32, color: colors.text },
-  prompts: {}, prompt: { minHeight: 48, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderBottomWidth: 1, borderColor: colors.line }, promptText: { flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 20, color: colors.text },
+  prompts: { borderTopWidth: 1, borderColor: colors.line },
+  prompt: { minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  promptText: { flex: 1, fontFamily: 'InstrumentSans_500Medium', fontSize: 17, color: colors.text },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   settings: { backgroundColor: 'rgba(38, 33, 30,0.46)', borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(244, 238, 232,0.18)', padding: 14.4, gap: 12, marginBottom: 12 },
   settingsTitle: { fontFamily: 'InstrumentSans_700Bold', fontSize: 20, color: colors.textStrong, flexShrink: 1 },
@@ -209,18 +213,17 @@ const s = StyleSheet.create({
   keyInput: { borderWidth: 1, borderColor: colors.line, minHeight: 44, paddingHorizontal: 12, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.04)', color: colors.textStrong, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
   boldLabel: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 24, color: colors.textStrong }, model: { gap: 8, borderTopWidth: 1, borderColor: colors.line, paddingTop: 12 },
   collapsed: { paddingVertical: 14.4, marginTop: 16, borderTopWidth: 1, borderBottomWidth: 1, borderColor: 'rgba(244, 238, 232,0.18)', flexDirection: 'row', alignItems: 'center', gap: 8 },
-  messages: { gap: 28 },
+  messages: { gap: 28, paddingTop: 20 },
   userMessage: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 14, backgroundColor: colors.surfaceHigh, paddingVertical: 10, paddingHorizontal: 15 },
   userText: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, color: colors.textStrong },
   markdownHeading: { fontFamily: 'InstrumentSans_700Bold', fontSize: 16.8, lineHeight: 24 }, bold: { fontFamily: 'InstrumentSans_700Bold' }, italic: { fontStyle: 'italic' }, code: { fontFamily: 'InstrumentSans_600SemiBold', backgroundColor: 'rgba(255,255,255,0.07)', fontSize: 13 },
   context: { fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18, color: colors.muted, marginTop: 8 },
   feedback: { marginTop: 16, padding: 12, borderWidth: 1, borderColor: colors.line, gap: 8 }, error: { fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 20, color: colors.accentText },
-  composer: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6, gap: 6, backgroundColor: colors.background },
-  composerField: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderRadius: 19.2, padding: 4.8, paddingLeft: 16, backgroundColor: colors.surfaceRaised, experimental_backgroundImage: `linear-gradient(180deg, ${colors.surfaceHigh}, ${colors.surfaceRaised})`, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 30px -12px rgba(0, 0, 0, 0.8)' },
+  composer: c.dock,
+  composerField: { flexDirection: 'row', alignItems: 'flex-end', gap: 6, borderRadius: 14, padding: 6, paddingLeft: 16, backgroundColor: colors.surfaceRaised },
   composerInput: { flex: 1, minHeight: 44, maxHeight: 112, paddingVertical: 11, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 20, color: colors.textStrong },
   send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 14 },
-  sendOn: { backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient }, sendDisabled: { backgroundColor: 'rgba(255,255,255,0.06)' },
-  composerNote: { paddingHorizontal: 16, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 17, color: colors.muted },
+  sendOn: { backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient },
   sheetRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 50 },
   sheetRowText: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 },
 })

@@ -1,3 +1,4 @@
+import { coachSave } from './coachSave'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { consumePlanResponse, defaultPlanBrief, generatedPlanDraft, parseGeneratedPlan, PLAN_RESPONSE_LIMIT, planRequestBody, shouldSaveImportedDraft, type PlanResult } from './coachPlan'
@@ -129,4 +130,39 @@ test('a plan response carries the shared-key allowance header', async () => {
   const response = new Response(body, { headers: { 'content-type': 'application/json', 'X-IronLog-AI-Context': 'full', 'X-IronLog-AI-Quota': 'used=9;limit=20' } })
   const result = await consumePlanResponse(response, new AbortController().signal)
   assert.deepEqual(result.quota, { used: 9, limit: 20 })
+})
+
+test('Coach retries the journaled operation and clears only a confirmed save it owns', async () => {
+  const journal = new PlanEditorJournal(slots())
+  const session = coachSave('user', journal, 'coach')
+  const idsForDraft = ids()
+  const plan = result().plan
+  const saved = { ...plan, id: 'template', userId: 'user', updatedAt: 123 }
+  let opened = false
+  const options = {
+    create: () => generatedPlanDraft(plan, 'lbs', idsForDraft, true),
+    current: () => true,
+    read: async () => saved,
+    save: async () => saved,
+    navigate: () => { opened = true },
+  }
+  await assert.rejects(session.submit({ ...options, save: async () => { throw Error('lost') } }), /lost/)
+  const pending = (await journal.load('user', null))!.pending!
+  assert.ok(pending.operationId)
+  assert.equal(opened, false)
+  assert.equal(await coachSave('user', journal, 'other').submit(options), 'occupied')
+  assert.equal(await session.submit({ ...options, save: async (_, request) => {
+    assert.deepEqual(request, pending)
+    return saved
+  } }), 'saved')
+  assert.equal(opened, true)
+  assert.equal(await journal.load('user', null), null)
+  opened = false
+  const later = coachSave('user', journal, 'second')
+  await assert.rejects(later.submit({ ...options, read: async () => { throw Error('offline') } }), /offline/)
+  const recovered = await journal.open('user', null, 'editor')
+  assert.equal(recovered?.resolvedId, saved.id)
+  assert.equal(await later.submit({ ...options, save: async () => assert.fail('lost ownership') }), 'newer')
+  assert.deepEqual(await journal.load('user', null), recovered)
+  assert.equal(opened, false)
 })
