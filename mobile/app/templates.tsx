@@ -1,6 +1,6 @@
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Image, useWindowDimensions, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
@@ -41,6 +41,7 @@ export default function TemplatesScreen() {
 
 function Plans({ uid }: { uid: string }) {
   const router = useRouter()
+  const { width, height } = useWindowDimensions()
   // Web confirms a saved plan with a toast; here the list shows it for a few seconds.
   const { saved } = useLocalSearchParams<{ saved?: string }>()
   useEffect(() => {
@@ -156,7 +157,7 @@ function Plans({ uid }: { uid: string }) {
         const visit = (index: number) => plan.days[index]!.exercises.length ? show({ id: plan.id, index }) : router.navigate(`/templates/${plan.id}/edit`)
         return <View key={plan.id} style={!main && c.line}>
           <View style={[c.row, main ? styles.hero : styles.book]}>
-            {main && <Image accessible={false} source={book} resizeMode="stretch" style={styles.art}/>}
+            {main && <Image accessible={false} source={book} resizeMode="stretch" style={[styles.art, { width, height: 157 }]}/>}
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: single ? undefined : open }} style={c.grow}
               onPress={() => single ? visit(0) : main ? fold(!folded) : setExpanded({ uid, id: open ? null : plan.id })}>
               {main && <View style={styles.inline}><Text style={c.label}>Active plan</Text>{!single && arrow}</View>}
@@ -187,7 +188,7 @@ function Plans({ uid }: { uid: string }) {
     </>}</BottomSheet>}
     {selected && day && preview && <BottomSheet title={planDayName(selected,preview.index)} onClose={() => show(null)}>{dismiss => <>
       <Text style={c.note}>{selected.days.length > 1 && selected.name + ' · '}{dayMinutes(day.exercises,metadata)} min</Text>
-      <ScrollView style={{ maxHeight: '65%' }}>{day.exercises.map((r,i) => <View key={i} style={[c.row,c.line,styles.lift]}>
+      <ScrollView style={{ maxHeight: Math.max(100, height * .82 - 252) }}>{day.exercises.map((r,i) => <View key={i} style={[c.row,c.line,styles.lift]}>
         <Text style={[c.grow,styles.liftName]}>{r.name}</Text><Text style={c.label}>{r.sets} × {r.targetReps}</Text>
         <Text style={[c.note,styles.load]}>{planWeight(r.targetWeight,units)}</Text>
       </View>)}</ScrollView>
@@ -217,7 +218,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingHorizontal: 16 },
   hero: { marginHorizontal: -16, paddingHorizontal: 16, minHeight: 157, paddingVertical: 24 },
   book: { minHeight: 79, paddingVertical: 12 },
-  art: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
+  art: { position: 'absolute', top: 0, left: 0 },
   inline: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 4 },
   big: { ...c.title, fontSize: 33, lineHeight: 39, letterSpacing: -1.65, paddingVertical: 3, flexShrink: 1 },
   name: { color: colors.textStrong, fontSize: 19, fontFamily: 'InstrumentSans_600SemiBold', letterSpacing: -.55, flexShrink: 1 },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { newPlanDayId, planDayId, planDayName, PLAN_DAY_ID_PATTERN } from '../planDay'
-import { activePlanDay, choiceStamp, createdActivePlan, newerActivePlan, repairedActivePlan } from '../activePlan'
+import { planListTarget, activePlanDay, choiceStamp, createdActivePlan, newerActivePlan, repairedActivePlan } from '../activePlan'
 import { nextPlanWorkout } from '../week'
 
 const day = (id?: string, exercises = 1) => ({ ...(id ? { id } : {}), exercises: Array.from({ length: exercises }, () => ({})) })
@@ -115,4 +115,15 @@ describe('planDayName', () => {
     expect(planDayName({ name: 'Upper / Lower', days: [{ name: 'Upper' }, { name: ' ' }] }, 0)).toBe('Upper')
     expect(planDayName({ name: 'Upper / Lower', days: [{ name: 'Upper' }, { name: ' ' }] }, 1)).toBe('Upper / Lower')
   })
+})
+
+it('labels Today only with a manual choice or confirmed history', () => {
+  const active = { templateId: plan.id, dayId: null, setAt: 1 }
+  for (const history of [undefined, null]) {
+    expect(planListTarget([plan], history, null)).toBeNull()
+    expect(planListTarget([plan], history, active)).toEqual({ templateId: plan.id, dayIndex: -1 })
+    expect(planListTarget([plan], history, { ...active, dayId: 'upper-b' })?.dayIndex).toBe(3)
+  }
+  expect(planListTarget([plan], [], active)?.dayIndex).toBe(0)
+  expect(planListTarget([plan], [done('upper-a', 10)], active)?.dayIndex).toBe(1)
 })

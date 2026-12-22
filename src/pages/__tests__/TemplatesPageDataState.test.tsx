@@ -5,7 +5,7 @@ import TemplatesPage from '../TemplatesPage'
 
 vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
 vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [] }) }))
-vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg' }, refreshActivePlan: mocks.refresh }) }))
+vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg', activePlan: { templateId: 'template-a', dayId: null, setAt: 1 } }, refreshActivePlan: mocks.refresh }) }))
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),

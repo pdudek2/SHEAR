@@ -306,20 +306,16 @@ export async function createProfile(uid: string, input: ProfileFields): Promise<
   })
 }
 
-export async function readHome(uid: string): Promise<ReadResult<{ profile: HomeProfile; workouts: SavedWorkout[] }>> {
+export async function readHomeProfile(uid: string): Promise<ReadResult<HomeProfile>> {
   const { firestore } = await getServices()
-  const [profileSnapshot, workoutsSnapshot] = await Promise.all([
-    getDoc(doc(firestore, 'users', uid)),
-    getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(50))),
-  ])
-  if (!profileSnapshot.exists()) throw profileSnapshot.metadata.fromCache ? new Error('Could not confirm profile') : new ProfileMissingError()
-  return {
-    data: {
-      profile: parseHomeProfile(uid, profileSnapshot.data()),
-      workouts: workoutsSnapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())),
-    },
-    fromCache: profileSnapshot.metadata.fromCache || workoutsSnapshot.metadata.fromCache,
-  }
+  const profile = await getDoc(doc(firestore, 'users', uid))
+  if (!profile.exists()) throw profile.metadata.fromCache ? new Error('Could not confirm profile') : new ProfileMissingError()
+  return { data: parseHomeProfile(uid, profile.data()), fromCache: profile.metadata.fromCache }
+}
+
+export async function readHome(uid: string): Promise<ReadResult<{ profile: HomeProfile; workouts: SavedWorkout[] }>> {
+  const [profile, workouts] = await Promise.all([readHomeProfile(uid), readRecentWorkouts(uid, 50)])
+  return { data: { profile: profile.data, workouts: workouts.data }, fromCache: profile.fromCache || workouts.fromCache }
 }
 
 export async function readRecentWorkouts(uid: string, count: number): Promise<ReadResult<SavedWorkout[]>> {
