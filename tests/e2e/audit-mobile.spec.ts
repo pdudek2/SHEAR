@@ -24,13 +24,14 @@ test('ten exercise sessions chart and list readably', async ({ page, cleanup }, 
   for (const width of [320, 393, 768]) {
     await page.setViewportSize({ width, height: 852 })
     await page.evaluate(() => document.fonts.ready)
-    const chart = page.locator('.exercise-trend .progress-chart-frame')
+    const chart = page.locator('.lift-graph .lift-line')
     await chart.scrollIntoViewIfNeeded()
-    await expect(chart).toHaveAttribute('aria-label', /over 10 sessions/)
+    await expect(chart).toHaveAttribute('aria-label', /^([0-9.]+, ){9}[0-9.]+$/)
+    await expect(chart.locator('circle[fill="transparent"]')).toHaveCount(10)
     const box = await chart.boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
-    await expect(page.locator('.exercise-detail-session-row')).toHaveCount(10)
+    await expect(page.locator('.lift-session')).toHaveCount(10)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
     await page.screenshot({ path: info.outputPath(`volume-${width}.png`), fullPage: true })
   }

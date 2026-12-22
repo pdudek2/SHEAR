@@ -197,7 +197,7 @@ test.describe('training stabilization', () => {
 
     await page.goto(`/exercises/user/${PROGRESS_DETAIL_EXERCISE_ID}`)
     await expect(page.getByRole('heading', { name: 'Phase 7 Volume Detail' })).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator('.exercise-detail-trend .exercise-detail-panel-head')).toContainText('lbs')
+    await expect(page.locator('.lift-value h2')).toContainText('lbs')
 
     await page.goto('/progress')
     await expectAppReady(page, '/progress')
