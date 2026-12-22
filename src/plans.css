@@ -70,6 +70,7 @@ body:has(.pe) :is(.app-sticky-header,.bottom-nav) { display:none; }
 .pe-lift .pl-lift { flex:1;min-width:0;min-height:61px;border:0; }
 .pe-lift b svg {display:inline;}
 .pe-lift button:not(.pl-lift) { font-size:14px;min-width:36px;justify-content:center; }
+.pe-lift .pl-lift + button { min-width:44px; margin-right:-4px; }
 .pe .template-day-actions { display:block;padding:10px 0; }
 .pe .template-day-add-exercise { padding:0;min-width:0;background:none;color:var(--text);font-size:16px;box-shadow:none;border:0; }
 .pe-numbers { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px; text-align:center; }

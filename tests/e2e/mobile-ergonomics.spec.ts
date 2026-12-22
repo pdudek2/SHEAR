@@ -102,7 +102,8 @@ test.describe('Phase 4 mobile ergonomics', () => {
   test('exposes 44px BottomNav, picker and template-editor targets at 320px', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only contract')
     await page.setViewportSize({ width: 320, height: 844 })
-    await openLargeTemplateDraft(page)
+    await page.goto('/templates')
+    await expectAppReady(page, '/templates')
 
     const navBoxes = []
     const navItems = [
@@ -120,6 +121,8 @@ test.describe('Phase 4 mobile ergonomics', () => {
     for (let index = 1; index < navBoxes.length; index += 1) {
       expect(navBoxes[index].x).toBeGreaterThanOrEqual(navBoxes[index - 1].x + navBoxes[index - 1].width)
     }
+    await openLargeTemplateDraft(page)
+    await page.getByRole('button', { name: /^Bench Press/ }).click()
     await expectMinHitArea(page.getByRole('button', { name: /Remove exercise Bench Press/ }).first(), 'template delete')
 
     await page.getByRole('button', { name: 'Add exercise' }).first().click()
