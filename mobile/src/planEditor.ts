@@ -59,6 +59,14 @@ export function newPlanDraft(draftId: string, units: WeightUnits, template: Work
   }
 }
 
+export function renamePlanDay(draft: PlanDraft, name: string): PlanDraft {
+  const current = draft.days.find(day => day.rowId === draft.selectedDayId)
+  const trimmed = name.trim()
+  if (!current || current.name.trim() === trimmed) return draft
+  const days = draft.days.map(day => day === current ? { ...day, name: trimmed } : day)
+  return { ...draft, days }
+}
+
 function numeric(text: string, maximum: number, whole: boolean, label: string): number {
   const clean = whole ? text.trim() : text.trim().replace(',', '.')
   if (!clean || !(whole ? /^\d+$/.test(clean) : /^(?:\d+\.?\d*|\.\d+)$/.test(clean))) throw new Error(`Enter a valid ${label}.`)

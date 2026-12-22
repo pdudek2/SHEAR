@@ -22,7 +22,7 @@ import ExerciseForm from './ExerciseForm'
 import { createSessionRevision, PlanRequestError, readExerciseMetadata, readTemplateFromServer, readUnits, savePlan } from './firebase'
 import { useActiveRuntime, useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
-import { resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
+import { renamePlanDay, resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import { planEditorJournal } from './filePlanEditorJournal'
 import { colors, fieldColors } from './theme'
@@ -111,7 +111,9 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   function change(edit: (current: PlanDraft) => PlanDraft, markDirty = true) {
     const current = draftRef.current
     if (!current || current.pending || busy) return
-    void persist({ ...edit(current), dirty: current.dirty || markDirty })
+    const next = edit(current)
+    if (next === current) return
+    void persist({ ...next, dirty: current.dirty || markDirty })
     setMessage(null); setReloadAvailable(false)
   }
   function changeDay(edit: (day: EditorDay) => EditorDay) {
@@ -403,7 +405,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       <View style={c.row}><TextInput autoFocus selectTextOnFocus={panel !== 'new'} accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,styles.dayTitle,styles.dayField]} value={dayName}
         maxLength={80} onChangeText={setDayName} placeholder={'Day ' + (panel === 'rename' ? at+1 : draft.days.length+1)}/>
         <Pressable style={styles.save} accessibilityRole="button" onPress={() => dismiss(() => {
-          if (panel === 'rename') changeDay(d => ({ ...d, name: dayName.trim() }))
+          if (panel === 'rename') change(current => renamePlanDay(current, dayName))
           else insert(panel === 'copy')
         })}><Text style={[c.label,{color:colors.background}]}>{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</Text></Pressable>
       </View>}</BottomSheet>}

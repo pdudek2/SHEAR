@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolveExercise, addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
+import { renamePlanDay, resolveExercise, addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
 import { importPlanText } from '../../src/shared/planImport'
 import { PlanEditorJournal, type PlanDraftSlots } from './planEditorJournal'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
@@ -136,6 +136,11 @@ test('reopening loads the server plan over an untouched draft but keeps an edite
   })
   const template: WorkoutTemplate = { id: 'plan-a', userId: 'alice', name: 'Before', days: [{ name: 'Day 1', exercises: [exercise('global')] }], updatedAt: 1 }
   const untouched = newPlanDraft('draft-a', 'kg', template, () => 'row')
+  assert.equal(renamePlanDay(untouched, 'Day 1'), untouched)
+  assert.equal(renamePlanDay(untouched, ' Day 1 '), untouched)
+  const renamed = renamePlanDay(untouched, ' Push ')
+  assert.equal(renamed.days[0]!.name, 'Push')
+  assert.equal(renamePlanDay(renamed, 'Push'), renamed)
   assert.equal(await journal.open('alice', 'plan-a', 'editor-a'), null)
   assert.equal(await journal.saveIfOwned('alice', untouched, 'editor-a', null), true)
   assert.equal(await journal.open('alice', 'plan-a', 'editor-b'), null)
