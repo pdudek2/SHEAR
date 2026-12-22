@@ -111,13 +111,17 @@ describe('TemplateEditorPage with a pasted plan', () => {
     fireEvent.click(await screen.findByRole('button', { name:/Create “Banded custom”/ }))
     const form = screen.getByRole('dialog', { name:'Add custom exercise' })
     fireEvent.click(within(form).getByRole('button', { name:'Add exercise' }))
+    const exercise = await screen.findByRole('button', { name: /^Banded custom/ })
+    expect(screen.getByRole('tabpanel')).toContainElement(exercise)
     expect(mocks.createTemplate).not.toHaveBeenCalled()
     expect(mocks.updateTemplate).not.toHaveBeenCalled()
-    expect(await screen.findByText('mine')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name:'Save plan' }))
     await screen.findByText('Plans list')
     expect(mocks.createTemplate).toHaveBeenCalledTimes(1)
-    expect(mocks.createTemplate.mock.calls[0]?.[1].days[1].exercises).toMatchObject([{ exerciseSource:'user', exerciseId:'own-1' }])
+    expect(mocks.createTemplate.mock.calls[0]?.[1].days).toMatchObject([
+      { exercises: [{ exerciseSource: 'global', exerciseId: 'squat' }] },
+      { exercises: [{ exerciseSource: 'user', exerciseId: 'own-1', name: 'Banded custom' }] },
+    ])
   })
 
   it('blocks saving until every line is an exercise, then saves only plan fields', async () => {
