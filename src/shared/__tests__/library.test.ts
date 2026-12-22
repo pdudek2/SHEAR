@@ -1,10 +1,15 @@
 import { expect, it } from 'vitest'
 import { exercises } from '../../../data/exercises'
-import { libraryRows, planAvailability } from '../library'
+import { libraryRows, planAvailability, dayOptions, similarExercises } from '../library'
 
 it('keeps global and personal ids distinct across active plans, search and recent lifts', () => {
   const item = exercises.find(e => e.id === 'bench-press')!
+  expect(similarExercises(item, 'global').some(row => row.id === item.id)).toBe(false)
+  expect(similarExercises(item, 'user')[0]).toBe(item)
   const custom = { ...item, name: 'My Bench', aliases: [] }
+  expect(dayOptions([custom], 'chest','barbell','My Bench')).toMatchObject([{ exerciseId:item.id, source:'user' }])
+  expect(dayOptions([], 'chest','barbell','wyciskanie').some(row => row.exerciseId === item.id)).toBe(true)
+  expect(dayOptions([custom], 'chest','machine','My Bench')).toEqual([])
   const plan = (source: string) => ({ days: [{ exercises: [{ exerciseId:item.id, exerciseSource:source }] }] })
   const history = [...plan('user').days, ...plan('user').days, ...plan('global').days]
   const active = (source?: string) => libraryRows([item], [custom], source ? plan(source) : undefined, history, 'Active plan', 'all','all','').list

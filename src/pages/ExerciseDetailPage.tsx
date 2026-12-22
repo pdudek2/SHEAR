@@ -1,7 +1,8 @@
 import { useLayoutEffect, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { estimatedOneRepMax } from '../shared/workoutDisplay'
-import { ArrowLeft, Pencil, Plus } from 'lucide-react'
+import { similarExercises } from '../shared/library'
+import { ArrowLeft, ChevronRight, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
@@ -54,7 +55,7 @@ function ExerciseDetailLoadingSkeleton() {
 
 export default function ExerciseDetailPage() {
   const { source, id } = useParams<{ source: string; id: string }>()
-  return <ExerciseDetail source={source} id={id} />
+  return <ExerciseDetail key={source + ":" + id} source={source} id={id} />
 }
 
 // The plan editor's picker shows it inside its sheet, under the sheet's own Back.
@@ -219,6 +220,7 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
 
   const name = exercise?.name ?? record?.exerciseName ?? id!
   const row = catalogueLift(id!, exerciseSource!, name, exercise, sessions, rangeDays)
+  const related = !embedded && !hasHistory && exercise ? similarExercises(exercise, exerciseSource!) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
     setRange(Number(value)); setView(current => ({ ...current,open:null }))
   }}/>
@@ -238,7 +240,15 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
         }}/> : <div className="lift-detail">
           <h1>{name}</h1><p>{[...taxonomy,...muscleLabels].join(' · ')}</p>
           {sessions.length > 0 && range}
-          <p>{sessions.length ? 'No sessions in this period' : record ? 'No sessions available' : 'No history yet'}</p>
+          <h2 className="lib-empty">{sessions.length ? 'No sessions in this period' : record ? 'No sessions available' : 'No history yet'}</h2>
+          {related.length > 0 && <>
+            <h2 className="lib-empty">Similar exercises</h2>
+            {related.map(item => <article className="lib-item" key={item.id}>
+              <button onClick={() => navigate('/exercises/global/' + item.id, { replace:true, state:window.history.state?.usr })}>
+                <span><strong>{item.name}</strong><small>{EXERCISE_CATEGORY_LABELS[item.category]} · {getEquipmentLabel(item.equipment)}</small></span><ChevronRight size={16}/>
+              </button>
+            </article>)}
+          </> }
         </div>}
       {hasHistory && <p className="lib-record">{historyLine}</p>}
       {!embedded && exercise && <footer><button className="today-primary" onClick={() => setAddingToPlan(true)}><Plus size={19}/> Add to plan</button></footer>}

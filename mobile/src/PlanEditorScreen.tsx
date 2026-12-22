@@ -1,3 +1,5 @@
+import { EmptyDay } from './EmptyDay'
+import type { ExercisePick } from '../../src/shared/exercisePicks'
 import { Action, c } from './CoachUi'
 import { PlanLift } from './PlanLift'
 import { BottomSheet } from './BottomSheet'
@@ -288,6 +290,16 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const reloadReady = reloadAvailable || !!draft.resolvedId
   const canSubmit = (!!draft.pending || (draft.name.trim().length >= 2 && draft.days.some((item) => item.exercises.length > 0) && openRows === 0))
     && !(draft.resolvedId && !draft.pending) && !busy && !storageError
+  const saveDisabled = !canSubmit || (!!targetId && !draft.dirty && !draft.pending)
+  const addExercises = (picks:ExercisePick[]) => {
+    const result = addPicksToDay(day,picks,newId)
+    if (result.day) {
+      changeDay(() => result.day!)
+      setAddedRowId(result.day.exercises[day.exercises.length]!.rowId)
+    }
+    setMessage(result.message)
+    setPicking(false)
+  }
   const reviewing = !!draft.pastedText && !editingImport && !storageError && !reloadReady
   return <HeaderScreen>
     {reviewing ? <PlanReview draft={draft} day={day} onDay={item => change(current => ({ ...current, selectedDayId: item.rowId }), false)}
@@ -298,9 +310,8 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         <Action onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit(false))}>
           <Icon name="chevron-left"/><Text style={c.body}>{draft.pastedText ? 'Review' : returnTo ? 'Train' : 'Plans'}</Text>
         </Action>
-        <Pressable accessibilityRole="button" disabled={!canSubmit || (!!targetId && !draft.dirty && !draft.pending)}
-          onPress={() => void save()} style={[styles.save, (!canSubmit || (!!targetId && !draft.dirty && !draft.pending)) && styles.quiet]}>
-          <Text style={[c.label, canSubmit && (!targetId || draft.dirty || draft.pending) && c.onPrimary]}>{busy ? 'Saving…' : draft.pending ? 'Retry save' : 'Save plan'}</Text>
+        <Pressable accessibilityRole="button" disabled={saveDisabled} onPress={() => void save()} style={[styles.save,saveDisabled && styles.quiet]}>
+          <Text style={[c.label,saveDisabled ? styles.muted : c.onPrimary]}>{busy ? 'Saving…' : draft.pending ? 'Retry save' : 'Save plan'}</Text>
         </Pressable>
       </View>
       {(!!error || !!draft.pending || reloadReady || !durable || openRows > 0) && <View style={styles.notice}>
@@ -331,7 +342,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
                   if (selected) panelTo('day')
                   else change(current => ({ ...current, selectedDayId:item.rowId }),false)
                 }}>
-                <Text style={[styles.tabName,!selected && styles.muted]}>{draft.days.length === 1 ? 'Day options' : item.name.trim() || 'Day ' + (i+1)}</Text>
+                <Text style={[styles.tabName,!selected && styles.muted]}>{draft.days.length === 1 ? (day.exercises.length ? 'Day options' : 'Day 1') : item.name.trim() || 'Day ' + (i+1)}</Text>
                 {selected && <Icon name="chevron-down" size={14}/>}
               </Pressable>
             })}
@@ -340,7 +351,10 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
             {canAddDay && <Icon name="plus" size={17}/>}<Text style={c.label}>{canAddDay ? 'Add day' : '14 days max'}</Text>
           </Action>
         </View>
-        <View style={[c.row,styles.stats]}><Text style={c.note}>{dayCounts(rows.length,daySets(day))}</Text><Text style={c.label}>{minutes} min</Text></View>
+        {!day.exercises.length ? <EmptyDay key={day.rowId} uid={uid} locked={locked}
+          custom={catalog.state.status === 'ready' ? catalog.state.data : []} ready={catalog.state.status === 'ready' && !catalog.state.fromCache}
+          retry={catalog.state.status === 'error' ? catalog.retry : undefined} refresh={catalog.retry} add={pick => addExercises([pick])}/>
+          : <View style={[c.row,styles.stats]}><Text style={c.note}>{dayCounts(rows.length,daySets(day))}</Text><Text style={c.label}>{minutes} min</Text></View>}
         <View onLayout={event => { dayEditorY.current = event.nativeEvent.layout.y }}>
           {day.exercises.map((r,i) => <View key={r.rowId} onLayout={r.rowId === addedRowId ? event => {
             const y = event.nativeEvent.layout.y
@@ -407,13 +421,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         remove: () => changeDay(item => ({ ...item, exercises: item.exercises.filter(row => row.rowId !== resolvingRow.rowId) })),
       } : undefined} suggestions={resolvingRow.unmatched?.suggestions} onClose={() => setResolving(null)} onSelect={(exerciseId, name, source) => { resolveRow(resolvingRow.rowId, exerciseId, name, source) }} />}
     {resolving?.mode === 'create' && resolvingRow && <ExerciseForm uid={uid} exercise={null} initialName={resolvingRow.name} onClose={() => setResolving(null)} onSaved={(created) => { catalog.retry(); if (created) resolveRow(resolvingRow.rowId, created.id, created.name, 'user'); else setResolving(null) }} />}
-    {picking && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => setPicking(false)} createFor={uid} onSelect={() => undefined} onSelectMany={(picks) => {
-      const result = addPicksToDay(day, picks, newId)
-      // A change clears the message, so it is set after the change.
-      if (result.day) { changeDay(() => result.day!); setAddedRowId(result.day.exercises[day.exercises.length]!.rowId) }
-      setMessage(result.message)
-      setPicking(false)
-    }} />}
+    {picking && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => setPicking(false)} createFor={uid} onSelect={() => undefined} onSelectMany={addExercises} />}
   </HeaderScreen>
 }
 

@@ -1,4 +1,4 @@
-import { planAvailability, libraryRows, libraryTabs, type LibraryTab } from '../../src/shared/library'
+import { planAvailability, similarExercises, libraryRows, libraryTabs, type LibraryTab } from '../../src/shared/library'
 import { usePlanTarget } from './usePlanTarget'
 import { Action, c } from './CoachUi'
 import { BottomSheet } from './BottomSheet'
@@ -216,6 +216,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
   ].filter(Boolean).join(' · ')
   const name = exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id
   const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays)
+  const related = !embedded && !allTime && !record && exercise ? similarExercises(exercise,source as ExerciseSource) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
     setRange(Number(value))
     setView(current => ({ ...current,open:null }))
@@ -239,7 +240,16 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
                 <Text accessibilityRole="header" style={c.title}>{name}</Text>
                 <Text style={c.note}>{[...taxonomy,...muscles].join(' · ')}</Text>
                 {sessions.length > 0 && range}
-                <Text style={c.body}>{sessions.length ? 'No sessions in this period' : record ? 'No sessions available' : 'No history yet'}</Text>
+                <Text style={[c.label,styles.subhead]}>{sessions.length ? 'No sessions in this period' : record ? 'No sessions available' : 'No history yet'}</Text>
+                {related.length > 0 && <View>
+                  <Text style={[c.label,styles.subhead]}>Similar exercises</Text>
+                  {related.map(item => <Pressable key={item.id} accessibilityRole="button" style={[lib.row,c.row,c.line]}
+                    onPress={() => router.replace({ pathname:'/exercises/[source]/[id]', params:{ source:'global',id:item.id,from } })}>
+                    <View style={c.grow}><Text style={lib.name}>{item.name}</Text>
+                      <Text style={c.note}>{EXERCISE_CATEGORY_LABELS[item.category]} · {getEquipmentLabel(item.equipment)}</Text></View>
+                    <Icon kind="right"/>
+                  </Pressable>)}
+                </View>}
               </View>}
             {(allTime > 0 || !!record) && <Text style={[c.note,{marginTop:24}]}>{historyLine}</Text>}
           </>}
@@ -261,6 +271,7 @@ const styles = StyleSheet.create({
   footer: { paddingHorizontal:20, paddingTop:16, paddingBottom:6 },
   detailContent: { paddingHorizontal:20, paddingTop:16, paddingBottom:40 },
   empty: { gap:12, paddingVertical:16 },
+  subhead: { borderTopWidth:1, borderColor:colors.line, paddingTop:23, marginTop:16, fontSize:19 },
   emptyTitle: c.label,
   copy: c.note,
   retry: c.action,

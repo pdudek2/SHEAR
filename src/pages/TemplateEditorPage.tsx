@@ -1,3 +1,4 @@
+import { EmptyDay } from '../components/EmptyDay'
 import { PlanLift } from '../components/PlanLift'
 import BottomSheet from '../components/BottomSheet'
 import { dayMinutes, move } from '../shared/coachPreview'
@@ -575,7 +576,7 @@ export default function TemplateEditorPage() {
                 className="pe-title"
               /><Pencil size={14}/>
               {needsName && (
-                <p id="template-name-hint" className="mt-2 text-sm" style={{ color: 'var(--muted)' }}>
+                <p id="template-name-hint" className="sr-only">
                   Enter a plan name (at least 2 characters) to save it.
                 </p>
               )}
@@ -628,7 +629,7 @@ export default function TemplateEditorPage() {
                 })}
               </div>}
 
-              {days.length === 1 && <button className="pe-tab" type="button" onClick={() => panelTo('day')}>Day options <ChevronDown size={14}/></button>}
+              {days.length === 1 && <button className="pe-tab" type="button" onClick={() => panelTo('day')} aria-label="Day options">{items.length ? 'Day options' : 'Day 1'} <ChevronDown size={14}/></button>}
               <motion.button
                 type="button"
                 disabled={days.length >= 14}
@@ -649,7 +650,9 @@ export default function TemplateEditorPage() {
                 aria-labelledby={days.length > 1 ? `template-day-tab-${selectedDay._id}` : undefined}
                 className="pe-day"
               >
-                <div className="pe-line pe-stats"><span>{summary}</span><span>{minutes} min</span></div>
+                {!items.length ? <EmptyDay key={selectedDay._id} custom={userExercisesState.status === 'success' ? userExercisesState.data : []}
+                  ready={userExercisesState.status === 'success'} retry={userExercisesState.status === 'error' ? retryUserExercises : undefined}
+                  create={createFromPicker} add={pick => addExercisesToDay(selectedDayIndex,[pick])}/> : <div className="pe-line pe-stats"><span>{summary}</span><span>{minutes} min</span></div>}
                 {items.map((exercise,i) => <PlanLift key={exercise._id} row={exercise} uid={user?.uid} units={units}
                   expanded={expanded === exercise._id || !!exercise.unmatched} day={title} toggle={() => expand(expanded === exercise._id ? undefined : exercise._id)}
                   update={next => updateExercise(selectedDayIndex,i,() => next)}
