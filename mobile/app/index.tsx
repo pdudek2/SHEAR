@@ -44,6 +44,7 @@ import {
   type Units,
   type WorkoutExercise,
 } from '../src/session'
+import { workoutScrollTarget } from '../src/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
 import { emptySessionView, type ClosureState } from '../src/workoutClosure'
 import type { ExerciseHistory, ReadState } from '../src/scopedRead'
@@ -597,10 +598,10 @@ function PlanDay({ uid, exercises, units }: { uid: string; exercises: TemplateEx
   return <TodayList exercises={exercises} today={null} weightOf={weightOf} units={units} />
 }
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, onCurrentRow, rowRef, onRowLayout, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, targets }: {
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, targets }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
-  onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: (event: LayoutChangeEvent) => void; onCurrentRow: (event: LayoutChangeEvent) => void
-  rowRef: React.Ref<View>; onRowLayout: () => void
+  onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: () => void
+  blockRef: React.Ref<View>; rowRef: React.Ref<View>
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
   replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
   targets: (TemplateExercise | undefined)[]
@@ -670,14 +671,9 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
     {replacePicker}
   </View>
   const blocks = sessionBlocks(session.exercises)
-  const rank = (block: typeof blocks[number]) => {
-    const indices = block.kind === 'group' ? block.indices : [block.index]
-    if (indices.includes(currentIndex)) return 0
-    return indices.some((index) => session.exercises[index]!.sets.some((set) => !set.done)) ? 1 : 2
-  }
   return <View style={styles.exerciseStack}>
     {hasCustom && catalog.state.status === 'error' && <Pressable onPress={catalog.retry} accessibilityRole="button" style={styles.lookupAction}><Text style={styles.lookupText}>Exercise details unavailable · Retry</Text></Pressable>}
-    {blocks.sort((a, b) => rank(a) - rank(b)).map((block) => {
+    {blocks.map((block) => {
       if (block.kind === 'group' && !block.indices.includes(currentIndex)) {
         const members = block.indices.map((index) => session.exercises[index]!)
         const rounds = Math.max(...members.map((member) => member.sets.length))
@@ -692,16 +688,16 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
           <Icon name="chevron-down" size={16} />
         </Pressable>
       }
-      if (block.kind === 'group') return <View key={block.group} onLayout={onCurrentLayout}>
+      if (block.kind === 'group') return <View key={block.group} ref={blockRef} collapsable={false} onLayout={onCurrentLayout}>
         <GroupBlock uid={uid} session={session} indices={block.indices} currentIndex={currentIndex} panelSet={panelSet} units={units} editing={editing}
-          drawnSetId={drawnSetId} onSelect={onSelectMemberSet} onRemove={onRemoveExercise} sessionKey={sessionKey} onCurrentRow={onCurrentRow} rowRef={rowRef}
+          drawnSetId={drawnSetId} onSelect={onSelectMemberSet} onRemove={onRemoveExercise} sessionKey={sessionKey} onCurrentRow={onCurrentLayout} rowRef={rowRef}
           targets={targets} /></View>
       const exercise = session.exercises[block.index]!
       const id = exerciseIdentity(exercise, block.index)
       return block.index === currentIndex
-        ? <View key={id} onLayout={onCurrentLayout}><FadeIn><ExerciseLedger history={history} exercise={exercise} units={units} panelSet={panelSet} onSelectSet={onSelectSet}
+        ? <View key={id} ref={blockRef} collapsable={false} onLayout={onCurrentLayout}><FadeIn><ExerciseLedger history={history} exercise={exercise} units={units} panelSet={panelSet} onSelectSet={onSelectSet}
           target={targets[block.index]}
-          editing={editing} drawnSetId={drawnSetId} rowRef={rowRef} onRowLayout={onRowLayout} /></FadeIn></View>
+          editing={editing} drawnSetId={drawnSetId} rowRef={rowRef} onRowLayout={onCurrentLayout} /></FadeIn></View>
         : <CollapsedExercise key={id} exercise={exercise} units={units} onPress={() => onGoTo(id)} />
     })}
     <Pressable accessibilityRole="button" accessibilityLabel="Add exercise" onPress={openPicker} style={({ pressed }) => [styles.listAdd, pressed && styles.headingPressed]}>
@@ -838,9 +834,8 @@ function guardClosureInteraction<Args extends unknown[], Result>(canEdit: () => 
 
 function SessionScreen({ user }: { user: AuthUser }) {
   const scroll = useRef<ScrollView>(null)
-  const pendingScroll = useRef(false)
   const scrollY = useRef(0)
-  const viewportHeight = useRef(0)
+  const currentBlock = useRef<View>(null)
   const currentRow = useRef<View>(null)
   const panelTop = useRef(0)
   const headerBottom = useRef(0)
@@ -982,14 +977,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
     if (unweighted) {
       const exercise = session.exercises[unweighted.exerciseIndex]!
       const setId = exercise.sets[unweighted.setIndex]!.clientId
-      // The scroll waits for the block to lay out again, which an exercise already open never does.
-      const openBlock = sessionBlocks(session.exercises).find((block) => block.kind === 'group' ? block.indices.includes(panelIndex) : block.index === panelIndex)
-      const open = openBlock?.kind === 'group' ? openBlock.indices.includes(unweighted.exerciseIndex) : openBlock?.index === unweighted.exerciseIndex
       // As for one set: Back and the backdrop run the cancel button, and onDismiss undoes it.
       showDialog('No weight entered', 'Log this set without weight?', [
-        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); pendingScroll.current = !open; setWeightFocus(Date.now()) } },
+        { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); setWeightFocus(Date.now()) } },
         { text: 'Log without weight', onPress: () => latestLogAll.current(true) },
-      ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0); pendingScroll.current = false } })
+      ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
       return
     }
     const sessionId = session.sessionId
@@ -1032,29 +1024,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
     setManualExercise({ sessionId: liveSession.sessionId, id })
     setSelectedSet(null)
     setLastLogged((logged) => logged && { ...logged, draw: false })
-    pendingScroll.current = true
   }
   const selectMemberSet = (exerciseId: string, setId: string) => {
     if (!liveSession) return
     setManualExercise({ sessionId: liveSession.sessionId, id: exerciseId })
     setSelectedSet({ exerciseId, setId })
-  }
-  // In a pair the highlight walks down the rows; keep the current one between the header and the set panel.
-  const revealRow = (event: LayoutChangeEvent) => {
-    const inner = scroll.current?.getInnerViewNode()
-    if (!inner) return
-    ;(event.currentTarget as unknown as View).measureLayout(inner, (_x, y, _w, height) => {
-      const top = scrollY.current + 130
-      const bottom = scrollY.current + viewportHeight.current - 8
-      if (y < top || y + height > bottom) scroll.current?.scrollTo({ y: Math.max(0, y - 200), animated: true })
-    })
-  }
-  // A newly opened exercise is brought just under the header.
-  const scrollToCurrent = (event: LayoutChangeEvent) => {
-    if (!pendingScroll.current) return
-    pendingScroll.current = false
-    const inner = scroll.current?.getInnerViewNode()
-    if (inner) (event.currentTarget as unknown as View).measureLayout(inner, (_x, y) => scroll.current?.scrollTo({ y: Math.max(0, y - 180), animated: true }))
   }
   const sessionKey = state.status === 'ready' ? `${state.session.sessionId}:${state.stale}` : ''
   const templateId = state.status === 'ready' ? state.session.templateId : null
@@ -1086,15 +1060,22 @@ function SessionScreen({ user }: { user: AuthUser }) {
     : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
   const backTo = back && backLabel(back.setIndex, panelGroup?.kind === 'group' ? MEMBER_LETTERS[panelGroup.indices.indexOf(back.exerciseIndex)] ?? '' : null)
   const rowKey = panelExercise?.sets[currentSetIndex] ? `${panelExercise.clientId}:${panelExercise.sets[currentSetIndex]!.clientId}` : null
-  // The panel says which set only while the current row is wholly under the sticky header or the panel (window coordinates).
-  const checkRow = () => {
-    const row = currentRow.current
-    if (!row || !rowKey || !headerBottom.current || !panelTop.current) return
-    row.measureInWindow((_x, y, _w, height) => {
-      if (height <= 0 || currentRow.current !== row) return
-      setHiddenRow(y + height <= headerBottom.current || y >= panelTop.current ? rowKey : null)
+  const checkRow = useCallback((reveal: boolean) => {
+    const target = currentRow.current ?? currentBlock.current
+    if (!target || !headerBottom.current || !panelTop.current) return
+    target.measureInWindow((_x, y, _w, height) => {
+      if (height <= 0 || target !== (currentRow.current ?? currentBlock.current)) return
+      const top = headerBottom.current
+      const bottom = panelTop.current
+      if (reveal) {
+        const offset = workoutScrollTarget(scrollY.current, top, bottom, y, height)
+        if (offset !== null) scroll.current?.scrollTo({ y: offset, animated: false })
+      }
+      setHiddenRow(y + height <= top || y >= bottom ? rowKey : null)
     })
-  }
+  }, [rowKey])
+  const revealCurrent = useCallback(() => checkRow(true), [checkRow])
+  useFocusEffect(revealCurrent)
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
   const toggleSet = guardClosureInteraction(canEditCurrentSession, (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
     const error = done && liveSession ? setDoneError(liveSession, exerciseId, setId) : null
@@ -1195,12 +1176,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
         keyboardShouldPersistTaps="handled"
         stickyHeaderIndices={[0]}
         scrollEventThrottle={16}
-        onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; checkRow() }}
-        onContentSizeChange={checkRow}
-        onLayout={(event) => { viewportHeight.current = event.nativeEvent.layout.height }}
+        onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; checkRow(false) }}
+        onContentSizeChange={() => checkRow(false)}
       >
       {state.status === 'ready' && !sessionClosed && !resumePrompt ? (
-        <View style={styles.lifecycleBar} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => { if (height > 0) { headerBottom.current = y + height; checkRow() } })}>
+        <View style={styles.lifecycleBar} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => { if (height > 0) { headerBottom.current = y + height; revealCurrent() } })}>
           <Image source={sessionLight} resizeMode="stretch" style={styles.beam} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.headerFade]} />
           <View style={styles.lifecycleBarInner}>
@@ -1322,7 +1302,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </View>}
           {(state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) && <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : 'Saved on device'}</Text>}
           <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
-            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={scrollToCurrent} onCurrentRow={(event) => { revealRow(event); checkRow() }} rowRef={currentRow} onRowLayout={checkRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
+            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
             targets={targets} replacing={state.session.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
@@ -1343,7 +1323,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         onClearSelection={() => { if (back && back.exerciseIndex !== panelIndex && liveSession) goToExercise(exerciseIdentity(liveSession.exercises[back.exerciseIndex]!, back.exerciseIndex)); else setSelectedSet(null) }}
         onNext={() => { const next = liveSession?.exercises[nextExerciseIndex]; if (next) goToExercise(exerciseIdentity(next, nextExerciseIndex)) }}
         onFinish={finish} onLayout={(event) => (event.currentTarget as unknown as View).measureInWindow((_x, y, _w, height) => {
-          if (height > 0) { panelTop.current = y; checkRow() }
+          if (height > 0) { panelTop.current = y; checkRow(!hiddenRow || hiddenRow !== rowKey) }
         })} />}
       {sheet === 'plan' && liveSession && sessionPlan && planDayAt >= 0 && <BottomSheet title={planDayName(sessionPlan, planDayAt)}
         subtitle={sessionPlan.days.length > 1 ? `${sessionPlan.name} · Day ${planDayAt + 1} of ${sessionPlan.days.length}` : undefined} onClose={() => setSheet(null)}>
