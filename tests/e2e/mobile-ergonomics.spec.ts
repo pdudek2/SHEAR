@@ -63,17 +63,17 @@ test.describe('Phase 4 mobile ergonomics', () => {
     await openLargeTemplateDraft(page)
     await page.evaluate(() => { document.documentElement.style.fontSize = '150%' })
 
-    const input = page.locator('input[type="number"]').last()
+    await page.getByRole('button', { name: /^Tricep Pushdown/ }).click()
+    const input = page.getByRole('spinbutton', { name: /Starting weight .*Tricep Pushdown/ })
     await input.focus()
     await page.setViewportSize({ width: 320, height: 500 })
     await input.scrollIntoViewIfNeeded()
-
-    await expect.poll(async () => {
-      const inputBox = await input.boundingBox()
-      const dockBox = await page.getByTestId('template-save-dock').boundingBox()
-      if (!inputBox || !dockBox) return Number.POSITIVE_INFINITY
-      return inputBox.y + inputBox.height - dockBox.y
-    }).toBeLessThanOrEqual(0)
+    await expect(input).toBeFocused()
+    await expect(input).toBeInViewport({ ratio: 1 })
+    const dock = page.getByTestId('template-save-dock')
+    await expect(dock).toBeInViewport({ ratio: 1 })
+    const dockBox = await dock.boundingBox()
+    expect((await input.boundingBox())!.y).toBeGreaterThanOrEqual(dockBox!.y + dockBox!.height)
   })
 
   test('dirty template editor guards BottomNav and browser back', async ({ page }, testInfo) => {

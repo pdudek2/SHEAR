@@ -33,7 +33,7 @@
 
 .bottom-sheet-row.pl-option { font-size:18px; font-weight:500; min-height:59px; }
 
-.page-shell:has(.pe) { padding:0; }
+.page-shell:has(.pe) { padding:0; overflow-x:clip; }
 body:has(.pe) :is(.app-sticky-header,.bottom-nav) { display:none; }
 .pe { width:min(100%,46rem);margin:auto;padding:0 20px 96px; }
 .pe fieldset { min-width:0;border:0;padding:0; }
