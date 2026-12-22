@@ -27,6 +27,7 @@ import { showDialog } from '../src/dialog'
 import { Icon as LineIcon } from '../src/icons'
 import { BottomSheet } from '../src/BottomSheet'
 import { PastePlanSheet } from '../src/PastePlanSheet'
+import { FirstPlan, StarterPreview } from '../src/FirstToday'
 import { useStarterPlan } from '../src/useStarterPlan'
 import { starterPlanInput } from '../../src/shared/planImport'
 import { planToText } from '../../src/shared/planText'
@@ -84,7 +85,8 @@ function Plans({ uid }: { uid: string }) {
   const feedback = ['retry', 'unavailable', 'corrupt'].includes(launch.state.status)
   const feedbackPlan = plans.find((plan) => plan.id === launch.state.selection?.templateId)
   const retryRead = () => setReadAttempt((value) => value + 1)
-  const starter = useStarterPlan(uid, retryRead)
+  const [starterPreview, setStarterPreview] = useState(false)
+  const starter = useStarterPlan(uid, () => { setStarterPreview(false); retryRead() })
   const empty = state.status === 'ready' && !state.fromCache && plans.length === 0
   async function deleteConfirmed(id: string, name: string, baseline: string) {
     setPlanAction({ id, name, baseline, status: 'deleting' })
@@ -130,20 +132,16 @@ function Plans({ uid }: { uid: string }) {
 
   return <HeaderScreen>
     <HistoryHeader section="Plans" />
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]}>
-      {empty && <View style={c.row}><Action onPress={() => setPasting(true)}>Paste a plan</Action><Action onPress={() => create(true)}>New plan</Action></View>}
+    <ScrollView contentContainerStyle={[styles.content, empty && { paddingHorizontal: 20 }]}>
       {saved === '1' && <Text accessibilityLiveRegion="polite" style={styles.savedNotice}>Plan saved</Text>}
       {feedback && !feedbackPlan && launchFeedback}
       {launch.state.status === 'loading' && <Text style={styles.noticeCopy}>Checking workout start…</Text>}
       {state.status === 'loading' && <View style={[styles.status, styles.loading]}><ActivityIndicator color={colors.accent} /><Text style={styles.copy}>Loading plans…</Text></View>}
       {state.status === 'error' && <View accessibilityRole="alert" style={styles.status}><Text style={styles.statusTitle}>Could not load plans</Text><Text style={[styles.copy, styles.statusCopy]}>Check your connection and try again.</Text><Pressable accessibilityRole="button" onPress={retryRead} style={styles.readRetry}><Text style={styles.readRetryText}>Try again</Text></Pressable></View>}
       {state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cache}><Text style={styles.copy}>{plans.length ? 'Showing plans saved on this device. Starting requires a connection.' : 'Could not confirm your saved plans. This device has no copy to check offline.'}</Text><Pressable accessibilityRole="button" onPress={retryRead} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable></View>}
-      {empty && <View style={styles.empty}><Text accessibilityRole="header" style={styles.emptyTitle}>You have no plans yet</Text><Text style={styles.emptyCopy}>Paste the plan you already follow, start from ours, or build one. Start any day with one tap.</Text>
-        <View style={styles.starter}><View style={styles.starterHead}><Text style={styles.starterLabel}>Starter plan</Text><Text style={styles.starterName}>{STARTER.name} · {STARTER.days.length} days</Text></View>
-          {STARTER.days.map((day) => <View key={day.name} style={styles.starterDay}><Text style={styles.starterDayName}>{day.name}</Text><Text style={styles.starterExercises}>{day.exercises.map((exercise) => exercise.name).join(' · ')}</Text></View>)}
-          <Pressable accessibilityRole="button" disabled={starter.saving} onPress={() => void starter.create()} style={[styles.starterUse, starter.saving && styles.disabled]}><Text style={styles.starterUseText}>{starter.saving ? 'Adding…' : 'Use the starter plan'}</Text></Pressable>
-          {starter.error && <Text accessibilityRole="alert" style={styles.copy}>{starter.error}</Text>}
-        </View></View>}
+      {empty && <FirstPlan onPaste={() => setPasting(true)}
+        onStarter={() => setStarterPreview(true)} onBuild={() => router.navigate('/templates/new')}
+        onCoach={() => router.push({ pathname: '/coach', params: { mode: 'plan' } })} />}
       {plans.length > 0 && [featured, undefined, ...plans.filter(p => p !== featured)].map((plan, position) => {
         if (!plan) return !position ? null : <View key="shelf" style={[c.row,styles.shelf]}>
           <Text style={c.note}>{featured ? 'Other plans' : 'Plans'}</Text>
@@ -180,6 +178,7 @@ function Plans({ uid }: { uid: string }) {
       })}
       {!empty && starter.error && <Text accessibilityRole="alert" style={styles.copy}>{starter.error}</Text>}
     </ScrollView>
+    {starterPreview && empty && <StarterPreview action={starter} onClose={() => { if (!starter.saving) setStarterPreview(false) }} />}
     {creating && <BottomSheet title="New plan" onClose={() => create(false)}>{dismiss => <>
       <Pressable accessibilityRole="button" style={[styles.sheetRow,c.line]} onPress={() => dismiss(() => router.navigate('/templates/new'))}><Text style={c.body}>Start from scratch</Text><LineIcon name="chevron-right"/></Pressable>
       <Pressable accessibilityRole="button" style={[styles.sheetRow,c.line]} onPress={() => dismiss(() => router.push({ pathname: '/coach', params: { mode: 'plan' } }))}><Text style={c.body}>Build with Coach</Text><LineIcon name="chevron-right"/></Pressable>
@@ -215,7 +214,7 @@ function Icon({ kind, color }: { kind: 'up' | 'down' | 'edit'; color: string }) 
 const styles = StyleSheet.create({
   savedNotice: { color: colors.recovery, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13, paddingTop: 12 },
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { flexGrow: 1, paddingHorizontal: 16 },
+  content: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 32 },
   hero: { marginHorizontal: -16, paddingHorizontal: 16, minHeight: 157, paddingVertical: 24 },
   book: { minHeight: 79, paddingVertical: 12 },
   art: { position: 'absolute', top: 0, left: 0 },
@@ -229,12 +228,8 @@ const styles = StyleSheet.create({
   lift: { minHeight: 55, paddingVertical: 8 },
   liftName: { ...c.label, fontSize: 17 },
   load: { minWidth: 64, textAlign: 'right' },
-  starter: { marginTop: 20, paddingTop: 16, borderTopWidth: 1, borderTopColor: 'rgba(244,238,232,0.08)' }, starterHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, paddingBottom: 10 },
-  starterLabel: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 12 }, starterName: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15 },
-  starterDay: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: 'rgba(244,238,232,0.075)' }, starterDayName: { width: 56, color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 }, starterExercises: { flex: 1, color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 19 },
-  starterUse: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 14, marginTop: 12, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(244,238,232,0.12)' }, starterUseText: { color: colors.text, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 },
   sheetRowText: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 },
-  sheetRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 50 }, sheetRowQuiet: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 }, disabled: { opacity: 0.62 },
+  sheetRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', minHeight: 50 }, sheetRowQuiet: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15.5 },
   
   copy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 22 },
   status: { alignItems: 'flex-start', paddingVertical: 24 }, loading: { alignItems: 'center', gap: 12 }, statusCopy: { lineHeight: 24, marginTop: 8 }, statusTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 18, lineHeight: 28 },
@@ -242,5 +237,4 @@ const styles = StyleSheet.create({
   retry: { minHeight: 44, justifyContent: 'center' }, actionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 },
   cache: { gap: 4, paddingVertical: 16 }, feedback: { gap: 4, paddingBottom: 16, paddingTop: 12 },
   activeCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5, lineHeight: 18, marginTop: 16 }, noticeCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5, marginTop: 12 },
-  empty: { paddingVertical: 16, marginTop: 4 }, emptyTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 20, lineHeight: 26 }, emptyCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14.08, lineHeight: 21.8, marginTop: 10.4 },
 })

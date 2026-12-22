@@ -2,7 +2,7 @@ import minimumLight from '../../src/assets/today/minimum.webp'
 import briefLight from '../../src/assets/today/brief.webp'
 import shortLight from '../../src/assets/today/short.webp'
 import fullLight from '../../src/assets/today/full.webp'
-import { FirstToday, StarterPreview } from '../src/FirstToday'
+import { FirstPlan, StarterPreview } from '../src/FirstToday'
 import { MAX_BUDGET, prepareTodayStart, proposalMode } from '../../src/shared/todayScale'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -386,7 +386,7 @@ export default function DashboardScreen() {
         <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>
       </View>}
       {data && <>
-        {first ? <FirstToday name={data.profile.displayName} onPaste={() => setPasting(true)} onStarter={() => setPreview(true)}
+        {first ? <FirstPlan name={data.profile.displayName} onPaste={() => setPasting(true)} onStarter={() => setPreview(true)}
           onBuild={() => router.navigate({ pathname: '/templates/new', params: { returnTo: 'dashboard' } })} /> :
         <View style={styles.head}>
           {showScale && <Image source={light} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: today?.breakDays != null ? 0.38 : (chosenName?.length ?? 0) > 16 ? 0.5 : 1 }]} />}

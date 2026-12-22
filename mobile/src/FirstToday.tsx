@@ -24,25 +24,39 @@ export function StarterPreview({ action, onClose }: { action: ReturnType<typeof 
   </View>}</BottomSheet>
 }
 
-export function FirstToday({ name, onPaste, onStarter, onBuild }: { name: string; onPaste: () => void; onStarter: () => void; onBuild: () => void }) {
+type PlanRoutes = { onPaste: () => void; onStarter: () => void; onBuild: () => void }
+
+export function FirstPlan({ onPaste, onStarter, onBuild, ...screen }: PlanRoutes & ({ name: string } | { onCoach: () => void })) {
+  const today = 'name' in screen
+  const title = today ? (screen.name ? `Hi, ${screen.name}` : 'Hi') : 'Your first plan'
   return <View>
     <View style={styles.hero}>
       <Image source={fullLight} resizeMode="stretch" style={styles.light} />
       <View style={[StyleSheet.absoluteFill, styles.fade]} />
-      <Text accessibilityRole="header" style={styles.title}>{name ? `Hi, ${name}` : 'Hi'}</Text>
-      <Text style={[styles.copy, { fontSize: 16, color: colors.secondary }]}>How do you want to start?</Text>
+      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+      {today && <Text style={[styles.copy, { fontSize: 16, color: colors.secondary }]}>How do you want to start?</Text>}
     </View>
-    <Text style={[styles.heading, { fontSize: 21, marginBottom: 6 }]}>Use your own plan</Text>
-    <Text style={styles.copy}>From notes, a spreadsheet or another app.</Text>
+    {today && <>
+      <Text style={[styles.heading, { fontSize: 21, marginBottom: 6 }]}>Use your own plan</Text>
+      <Text style={styles.copy}>From notes, a spreadsheet or another app.</Text>
+    </>}
     <Pressable accessibilityRole="button" onPress={onPaste} style={[styles.primary, { marginTop: 18, marginBottom: 44 }]}>
       <Text style={styles.label}>Paste a plan</Text>
     </Pressable>
-    {([['Try a starter plan', starter.name + ' · 2 days', onStarter], ['Build a plan', 'Choose your own exercises', onBuild]] as const).map(([title, detail, action]) =>
-      <Pressable key={title} accessibilityRole="button" style={styles.row} onPress={action}>
-        <View style={{ gap: 6, flex: 1 }}><Text style={styles.heading}>{title}</Text><Text style={styles.copy}>{detail}</Text></View>
-        <Icon name="chevron-right" size={18} />
-      </Pressable>)}
+    <PlanRoute title="Try a starter plan" detail={`${starter.name} · ${starter.days.length} days`} onPress={onStarter} />
+    <PlanRoute title="Build a plan" detail={today ? 'Choose your own exercises' : undefined} onPress={onBuild} />
+    {!today && <PlanRoute title="Build with Coach" onPress={screen.onCoach} />}
   </View>
+}
+
+function PlanRoute({ title, detail, onPress }: { title: string; detail?: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" style={styles.row} onPress={onPress}>
+    <View style={{ gap: 6, flex: 1 }}>
+      <Text style={styles.heading}>{title}</Text>
+      {detail && <Text style={styles.copy}>{detail}</Text>}
+    </View>
+    <Icon name="chevron-right" size={18} />
+  </Pressable>
 }
 
 const styles = StyleSheet.create({
