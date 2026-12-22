@@ -193,9 +193,10 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
   const valid = (source === 'global' || source === 'user') && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(id)
   const global = source === 'global' ? exercises.find(exercise => exercise.id === id) : null
   const loadMetadata = useCallback(() => readExerciseMetadata(uid), [uid])
-  const metadata = useFocusedRead(uid, loadMetadata, valid && source === 'user')
+  const metadata = useFocusedRead(uid, loadMetadata, valid && source === 'user', source === 'user' ? 'library:' + uid : undefined)
   const loadHistory = useCallback(() => readExerciseDetail(uid, id, source as ExerciseSource), [uid, id, source])
-  const history = useFocusedRead(`${uid}:${source}:${id}`, loadHistory, valid && (source === 'user' || !!global))
+  const historyKey = JSON.stringify(['exercise',uid,source,id])
+  const history = useFocusedRead(historyKey, loadHistory, valid && (source === 'user' || !!global), historyKey)
   const exercise = source === 'global' ? global : metadata.state.status === 'ready' ? metadata.state.data.find(exercise => exercise.id === id) : null
   const own = source === 'user' && metadata.state.status === 'ready' && !metadata.state.fromCache ? exercise : null
   const data = history.state.status === 'ready' ? history.state.data : null
@@ -234,6 +235,8 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
         : history.state.status === 'error' ? <Feedback title="Could not load exercise" copy="History data did not load. Check your connection and try again." retry={history.retry} />
           : <>
             {source === 'user' && (metadata.state.status === 'error' || (metadata.state.status === 'ready' && metadata.state.fromCache)) && <Feedback copy="Could not load this exercise name and category. History and records are still available." retry={metadata.retry} />}
+            {history.state.status === 'ready' && history.state.fromCache &&
+              <Feedback copy="Could not refresh history." retry={history.retry}/>}
             {row ? <LiftDetail row={row} units={units} range={range} view={view} update={patch => setView(current => ({ ...current,...patch }))}
               workout={embedded ? undefined : workoutId => router.push({ pathname:'/workout/[workoutId]', params:{ workoutId, from:'exercise' } })}/>
               : <View style={styles.empty}>
