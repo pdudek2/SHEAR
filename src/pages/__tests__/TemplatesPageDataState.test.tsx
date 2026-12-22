@@ -34,6 +34,9 @@ vi.mock('../../hooks/useTemplateWorkoutLaunch', () => ({
     dismissTemplateLaunchError: vi.fn(),
   }),
 }))
+vi.mock('../../components/BottomSheet', () => ({
+  default: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
+}))
 vi.mock('../../components/ConfirmDialog', () => ({ default: () => null }))
 vi.mock('../../components/TemplateLaunchConfirmDialog', () => ({ default: () => null }))
 vi.mock('react-router-dom', async () => {
@@ -92,15 +95,19 @@ describe('TemplatesPage data states', () => {
     render(<TemplatesPage />)
 
     expect(await screen.findByText('Could not load plans')).toBeInTheDocument()
-    expect(screen.queryByText('You have no plans yet')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Use the starter plan' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Your first plan')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Try a starter plan/ })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByText('You have no plans yet')).toBeInTheDocument()
+    expect(await screen.findByText('Your first plan')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Train sections' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Exercises' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Paste a plan' })).toHaveClass('planner-primary-action')
+    expect(screen.getByRole('button', { name: 'Paste a plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Try a starter plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Day B' }))
+    expect(screen.getByRole('button', { name: 'Day B' })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByRole('button', { name: 'Use the starter plan' })).toBeInTheDocument()
     expect(screen.getByText('Full body A/B · 2 days')).toBeInTheDocument()
     expect(mocks.getTemplates).toHaveBeenCalledTimes(2)

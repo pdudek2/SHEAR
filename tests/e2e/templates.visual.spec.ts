@@ -5,7 +5,7 @@ test('empty templates page', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/templates')
   await expectAppReady(page, '/templates')
-  await expect(page.getByText('You have no plans yet')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your first plan' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   if (testInfo.project.name === 'desktop') {
     await page.addStyleTag({

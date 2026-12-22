@@ -44,8 +44,9 @@ test.describe('Plan from text', () => {
 
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
-    await page.getByRole('button', { name: 'New plan', exact: true }).first().click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Paste a plan' }).click()
+    const paste = page.getByRole('button', { name: 'Paste a plan', exact: true })
+    if (!await paste.isVisible()) await page.getByRole('button', { name: 'New plan', exact: true }).click()
+    await paste.click()
     await page.getByRole('textbox', { name: 'Plan text' }).fill(PASTED)
     await page.getByRole('button', { name: 'Continue' }).click()
 

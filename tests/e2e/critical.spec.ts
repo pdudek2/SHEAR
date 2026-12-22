@@ -17,7 +17,12 @@ test.describe('Critical application contract', () => {
   test('template editor opens from the loaded templates screen', async ({ page }) => {
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
-    await page.getByRole('button', { name: /^(New plan|Create your first plan)$/ }).click()
+    const build = page.getByRole('button', { name: 'Build a plan', exact: true })
+    if (await build.isVisible()) await build.click()
+    else {
+      await page.getByRole('button', { name: 'New plan', exact: true }).click()
+      await page.getByRole('button', { name: 'Start from scratch' }).click()
+    }
     await expectAppReady(page, '/templates/new')
   })
 

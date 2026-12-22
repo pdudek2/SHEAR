@@ -71,7 +71,7 @@ export async function expectAppReady(
     case '/templates':
       await expect(
         page.getByRole('button', { name: 'New plan' })
-          .or(page.getByRole('button', { name: 'Create your first plan' }))
+          .or(page.getByRole('button', { name: 'Build a plan', exact: true }))
           .first(),
       ).toBeVisible({ timeout })
       await expect(page.getByText('Could not load templates', { exact: true })).toHaveCount(0)

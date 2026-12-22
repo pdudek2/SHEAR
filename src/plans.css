@@ -20,8 +20,8 @@
 .pl-day > span + span { font-size:18px; font-weight:600; }
 .pl-day small { font-weight:400; }
 .pl-shelf { margin-top:17px; padding:10px 0 0;justify-content:space-between;color:var(--muted); }
-.pl-page > .pl-shelf { padding-inline:16px; }
-.pl-shelf button:not(.planner-primary-action) { min-height:44px;color:var(--text);font-size:16px;gap:4px; }
+.pl-page .first-today { min-height:0; }
+.pl-shelf button { min-height:44px;color:var(--text);font-size:16px;gap:4px; }
 .pl-lift { min-height:55px; border-bottom:1px solid var(--border);padding:10px 0; }
 .pl-lift b { font-size:17px; font-weight:600;letter-spacing:-.02em; }
 .pl-lift span { min-width:64px;text-align:right;font-size:15px; }

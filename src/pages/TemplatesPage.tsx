@@ -22,6 +22,7 @@ import {
   type WorkoutTemplate,
 } from '../lib/templateService'
 import { pluralize } from '../lib/pluralize'
+import { StarterChoice } from '../components/FirstToday'
 import PastePlanSheet from '../components/PastePlanSheet'
 import { useStarterPlan } from '../hooks/useStarterPlan'
 import { starterPlanInput } from '../shared/planImport'
@@ -187,12 +188,8 @@ export default function TemplatesPage() {
     <>
       <div className="pl-page">
         <TrainSubNav current="/templates" />
-        <h1 className="sr-only">Plans</h1>
+        {(templates.length > 0 || error) && <h1 className="sr-only">Plans</h1>}
         <span className="sr-only" aria-label="Plan summary">{templates.length} {pluralize(templates.length, 'plan', 'plans')}</span>
-        {templates.length === 0 && !error && <div className="pl-shelf">
-          <button className="planner-primary-action" onClick={() => setPasting(true)}>Paste a plan</button>
-          <button onClick={() => create(true)}><Plus size={18}/> New plan</button>
-        </div>}
         <AnimatePresence mode="popLayout">
         {error ? (
           <motion.div
@@ -210,38 +207,13 @@ export default function TemplatesPage() {
             </Button>
           </motion.div>
         ) : templates.length === 0 ? (
-          <motion.section
-            className="planner-empty-state"
-            initial={false}
-            animate={{ opacity: 1 }}
-          >
-            <div className="planner-empty-copy">
-              <div>
-                <h2>You have no plans yet</h2>
-                <p>
-                  Paste the plan you already follow, start from ours, or build one. Start any day with one click.
-                </p>
-              </div>
-            </div>
-
-            <div className="planner-empty-example">
-              <div>
-                <span>Starter plan</span>
-                <strong>{STARTER.name} · {STARTER.days.length} days</strong>
-              </div>
-              <ol>
-                {STARTER.days.map((day) => (
-                  <li key={day.name}>
-                    <strong>{day.name}</strong>
-                    <span>{day.exercises.map((exercise) => exercise.name).join(' · ')}</span>
-                  </li>
-                ))}
-              </ol>
-              <button type="button" className="planner-secondary-action planner-starter-use" onClick={() => { void starter.create() }} disabled={starter.saving}>
-                {starter.saving ? 'Adding…' : 'Use the starter plan'}
-              </button>
-            </div>
-          </motion.section>
+          <section className="first-today">
+            <header><h1>Your first plan</h1></header>
+            <button className="today-primary" onClick={() => setPasting(true)}>Paste a plan</button>
+            <StarterChoice starter={starter} />
+            <button className="first-route" onClick={() => navigate('/templates/new')}>Build a plan <ChevronRight size={18} /></button>
+            <button className="first-route" onClick={() => navigate('/chat?mode=plan')}>Build with Coach <ChevronRight size={18} /></button>
+          </section>
         ) : (
           <div className="pl-list">
             {[active, undefined, ...others].map((template, position) => {
