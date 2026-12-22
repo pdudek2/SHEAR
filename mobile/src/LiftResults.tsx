@@ -69,7 +69,7 @@ export function LiftList({ rows, view, update, units, open }: Props & { rows: Ex
 }
 
 export function LiftDetail({ row, units, view, update, range, workout }: Props & {
-  row: ExerciseSummaryRow; range: ReactNode; workout: (id: string) => void
+  row: ExerciseSummaryRow; range: ReactNode; workout?: (id: string) => void
 }) {
   const detail = liftDetail(row, view.metric, units)
   const expanded = view.open ?? (row.sessions === 1 ? [row.history[0]!.workoutId] : [])
@@ -107,7 +107,7 @@ export function LiftDetail({ row, units, view, update, range, workout }: Props &
           {session.sets?.map((set, index) => <View key={index} style={[s.row, s.set]}>
             <Text style={s.caption}>Set {index + 1}</Text><Text style={s.amount}>{measureSet(set, units, row.assisted)}</Text>
           </View>)}
-          <Pressable accessibilityRole="button" style={s.workout} onPress={() => workout(session.workoutId)}><Text style={s.amount}>View workout</Text><Icon name="chevron-right" /></Pressable>
+          {workout && <Pressable accessibilityRole="button" style={s.workout} onPress={() => workout(session.workoutId)}><Text style={s.amount}>View workout</Text><Icon name="chevron-right" /></Pressable>}
         </>}
       </View>
     })}

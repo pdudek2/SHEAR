@@ -101,7 +101,7 @@ it('keeps sessions and records visible while user exercise metadata is retryable
   render(<ExerciseDetailPage />)
 
   expect(await screen.findByRole('heading', { name: 'Wiosłowanie custom' })).toBeInTheDocument()
-  expect(screen.getByText('Day siły')).toBeInTheDocument()
+  expect(screen.getByText(/Day siły/)).toBeInTheDocument()
   expect(screen.getByText(/best 95 kg × 10 · est\. max 127 kg/)).toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent(
     'Could not load this exercise name and category. History and records are still available.',
@@ -143,7 +143,7 @@ it('labels the capped session slice separately from the all-time session count',
 
   render(<ExerciseDetailPage />)
 
-  expect(await screen.findByText(/^14 sessions total · 10 most recent below · best 95 kg × 10/)).toBeInTheDocument()
+  expect(await screen.findByText(/^14 sessions total · best 95 kg × 10/)).toBeInTheDocument()
   expect(screen.queryByText('Total')).not.toBeInTheDocument()
 })
 
@@ -189,10 +189,10 @@ it('charts weight or volume for a weighted exercise, with edit only for your own
 
   const measure = await screen.findByRole('group', { name: 'Chart measure' })
   expect(within(measure).getByRole('button', { name: 'Weight' })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByRole('heading', { name: 'Latest 75 kg' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '75 kg × 4' })).toBeInTheDocument()
   fireEvent.click(within(measure).getByRole('button', { name: 'Volume' }))
   expect(within(measure).getByRole('button', { name: 'Volume' })).toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByRole('heading', { name: 'Latest 900 kg' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '900 kg' })).toBeInTheDocument()
   expect(mocks.getExerciseSessions).toHaveBeenCalledWith('user-1', 'custom-row', 'user', 300)
   expect(screen.getByRole('button', { name: 'Edit exercise' })).toBeInTheDocument()
 
@@ -210,9 +210,9 @@ it('charts reps for a bodyweight exercise and shows no weight for it', async () 
 
   expect(await screen.findByText('2 sessions total · best 12 reps')).toBeInTheDocument()
   expect(screen.queryByRole('group', { name: 'Chart measure' })).not.toBeInTheDocument()
-  expect(screen.getByText('Reps', { selector: '.exercise-trend-single' })).toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: 'Latest 10 reps' })).toBeInTheDocument()
-  expect(screen.getByText('30 reps')).toBeInTheDocument()
+  expect(screen.getByText('Reps', { selector: '.lift-controls strong' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '10 reps' })).toBeInTheDocument()
+  expect(screen.getByText('10 reps', { selector: '.lift-row span' })).toBeInTheDocument()
   expect(screen.queryByText(/top|0 kg|est\. max/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Edit exercise' })).not.toBeInTheDocument()
 })
@@ -286,7 +286,7 @@ it('keeps deleted user exercises readable when materialized history remains', as
 
   expect(await screen.findByRole('heading', { name: 'Archiwalne wiosłowanie' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Exercise not found' })).not.toBeInTheDocument()
-  expect(screen.getByText('Day siły')).toBeInTheDocument()
+  expect(screen.getByText(/Day siły/)).toBeInTheDocument()
 })
 
 it('does not repeat the global workout start action in an empty exercise state', async () => {

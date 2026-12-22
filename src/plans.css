@@ -119,3 +119,14 @@ body:has(.pe) :is(.app-sticky-header,.bottom-nav) { display:none; }
 .lib-search input:focus { outline:none; box-shadow:none !important; border:0; }
 .lib-search input::-webkit-search-cancel-button { display:none; }
 .lib-search .lib-clear { border:0; padding:0 6px; min-width:32px; color:var(--text); }
+.page-shell:has(.lib-detail:not(.lib-embedded)) { padding:0; }
+body:has(.lib-detail:not(.lib-embedded)) .app-sticky-header { display:none; }
+.lib-detail { width:min(100%,46rem);margin:auto; padding-bottom:calc(95px + var(--plate));--edge:20px; }
+.lib-detail header { min-height:64px;background:var(--surface-1);padding:0 20px; }
+.lib-detail header button,.lib-detail .today-primary {display:flex;align-items:center;gap:8px;min-height:44px;}
+.lib-detail footer { position:fixed;bottom:var(--plate);left:50%;transform:translateX(-50%);width:min(100%,46rem);padding:18px 20px 6px;background:linear-gradient(transparent,var(--bg) 26%); }
+.lib-detail .today-primary {width:100%;min-height:54px;justify-content:center;}
+.lib-record {margin:24px 20px;color:var(--muted);font-size:14px;}
+.lib-detail.lib-embedded { padding:0; }
+.lib-embedded .lift-detail { padding-inline:0;background:none; }
+.lib-embedded .lib-record { margin-inline:0; }

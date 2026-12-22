@@ -1,6 +1,6 @@
 import { exercises } from '../../data/exercises'
 import { getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
-import { formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
+import { progressExtras, summarizeLifts, formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { matchesLift } from './workoutHistory'
 
@@ -114,4 +114,19 @@ export function barCeiling(values: number[]) {
   const max = Math.max(1, ...values)
   const step = 10 ** Math.floor(Math.log10(max))
   return Math.ceil(max / step) * step
+}
+
+type CatalogueSession = {
+  id: string; workoutId: string; startedAt: number; finishedAt?: number; label: string | null
+  bestSetWeight: number; bestSetReps: number; totalSets: number; totalVolume: number; sets: { weight: number; reps: number }[]
+}
+
+export function catalogueLift(exerciseId: string, exerciseSource: 'global' | 'user', exerciseName: string,
+  meta: { equipment?: string; muscles?: readonly string[] } | null | undefined, sessions: CatalogueSession[], days: number, now = Date.now()) {
+  const cutoff = now - days * 86_400_000
+  return summarizeLifts(sessions.filter(s => (s.finishedAt ?? s.startedAt) >= cutoff).map(s => ({
+    ...s, ...progressExtras({ ...s, bestSetReps: s.bestSetReps || undefined },exerciseId,exerciseSource),
+    exerciseId, exerciseSource, exerciseName, finishedAt: s.finishedAt ?? s.startedAt, label: s.label ?? undefined,
+    muscleGroups: [...meta?.muscles ?? []], equipment: meta?.equipment,
+  })))[0]
 }

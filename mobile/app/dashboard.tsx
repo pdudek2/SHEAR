@@ -364,7 +364,7 @@ export default function DashboardScreen() {
   const showScale = today && cutShown && !plansPending
   const openWorkout = () => router.dismissTo('/')
   const startEmpty = () => startWith({ kind: 'empty' })
-  const openExercise = (exercise: TemplateExercise) => router.push({ pathname: '/exercises/[source]/[id]', params: { source: exercise.exerciseSource, id: exercise.exerciseId } })
+  const openExercise = (exercise: TemplateExercise) => router.push({ pathname: '/exercises/[source]/[id]', params: { source: exercise.exerciseSource, id: exercise.exerciseId, from: 'train' } })
 
   useEffect(() => { setNow(new Date()) }, [readiness?.state.date])
 

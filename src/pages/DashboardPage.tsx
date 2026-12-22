@@ -596,7 +596,7 @@ export default function DashboardPage() {
   const todayControls = !hasActiveSession && todayPlan && quickTemplateDay
   const plannedSets = quickTemplateDay?.exercises.reduce((sum, exercise) => sum + exercise.sets, 0) ?? 0
   const starting = quickTemplateLaunchOperation?.status === 'pending'
-  const openExercise = (exercise: { exerciseSource: string; exerciseId: string }) => navigate(`/exercises/${exercise.exerciseSource}/${exercise.exerciseId}`)
+  const openExercise = (exercise: { exerciseSource: string; exerciseId: string }) => navigate(`/exercises/${exercise.exerciseSource}/${exercise.exerciseId}`, { state: { from: 'train' } })
   const canChange = templatesState.status === 'success' && templates.some((template) => template.days.some((day) => day.exercises.length > 0))
   // The plan's name stands once: on this line, or in the title of a one-day plan, which a closed week's title replaces.
   const linePlan = active ? templates.find((template) => template.id === active.templateId) : quickTemplate

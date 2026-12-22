@@ -64,7 +64,7 @@ export function LiftList({ rows, view, update, units, open }: Props & { rows: Ex
 }
 
 export function LiftDetail({ row, units, view, update, range, workout }: Props & {
-  row: ExerciseSummaryRow; range: React.ReactNode; workout: (id: string) => void
+  row: ExerciseSummaryRow; range: React.ReactNode; workout?: (id: string) => void
 }) {
   const detail = liftDetail(row, view.metric, units)
   const expanded = view.open ?? (row.sessions === 1 ? [row.history[0]!.workoutId] : [])
@@ -102,7 +102,7 @@ export function LiftDetail({ row, units, view, update, range, workout }: Props &
         </button>
         {open && <>
           {session.sets?.map((set, index) => <p key={index}>Set {index + 1}<span>{measureSet(set, units, row.assisted)}</span></p>)}
-          <button className="view-workout" onClick={() => workout(session.workoutId)}>View workout <ChevronRight size={16} /></button>
+          {workout && <button className="view-workout" onClick={() => workout(session.workoutId)}>View workout <ChevronRight size={16} /></button>}
         </>}
       </div>
     })}

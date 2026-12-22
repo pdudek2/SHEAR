@@ -636,7 +636,7 @@ export default function WorkoutDetailPage() {
   const duration = hasRecordedDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt)
     ? formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) : null
   const origin = (location.state as { from?: string } | null)?.from
-  const backLabel = origin === 'train' ? 'Train' : origin === 'progress' ? 'Progress' : 'History'
+  const backLabel = origin === 'exercise' ? 'Exercise' : origin === 'train' ? 'Train' : origin === 'progress' ? 'Progress' : 'History'
   const volumeValue = kgToDisplayWeight(volume, units).toLocaleString('en-US')
   const actions = (
     <div className="workout-detail-desktop-actions" data-editing={isEditing || undefined} role="group" aria-label="Workout actions">

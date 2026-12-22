@@ -48,7 +48,7 @@ export default function SavedWorkoutScreen() {
 
   // Like web, only the navigation that follows Finish shows the result, and its Back leaves for Train.
   const resultIsValid = saved === '1' && closure?.completed?.action === 'finish' && closure.completed.workoutId === workoutId
-  const origin = from === 'train' ? 'Train' : from === 'progress' ? 'Progress' : 'History'
+  const origin = from === 'exercise' ? 'Exercise' : from === 'train' ? 'Train' : from === 'progress' ? 'Progress' : 'History'
   const progressExercise = workout?.materialized ? mainExercise(workout) : null
   const back = () => {
     if (resultIsValid) router.dismissTo('/dashboard')

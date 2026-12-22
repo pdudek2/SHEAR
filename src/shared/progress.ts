@@ -240,7 +240,7 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   }
 }
 
-function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummaryRow[] {
+export function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummaryRow[] {
   const lifts = new Map<string, Map<string, LiftSession>>()
   for (const session of sessions.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))) {
     const key = `${session.exerciseSource}:${session.exerciseId}`

@@ -7,6 +7,7 @@ export interface ExerciseSession {
   id: string
   workoutId: string
   startedAt: number
+  finishedAt?: number
   label: string | null
   totalSets: number
   totalReps: number
@@ -57,6 +58,7 @@ export async function getExerciseSessions(
       id: docSnap.id,
       workoutId: typeof d.workoutId === 'string' ? d.workoutId : '',
       startedAt: toNum(d.startedAt),
+      finishedAt: toNum(d.finishedAt) || toNum(d.startedAt),
       label: typeof d.label === 'string' && d.label.trim() ? d.label : null,
       totalSets: toNum(d.totalSets),
       totalReps: toNum(d.totalReps),

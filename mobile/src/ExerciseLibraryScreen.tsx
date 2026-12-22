@@ -10,11 +10,11 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from './HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { exercises, type Exercise } from '../../data/exercises'
-import { EXERCISE_CATEGORY_COLORS, EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
+import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
 import { pluralize } from '../../src/lib/pluralize'
-import { formatCompactVolume, kgToDisplayWeight } from '../../src/shared/weightUnits'
+import { kgToDisplayWeight } from '../../src/shared/weightUnits'
 import { estimatedOneRepMax } from '../../src/shared/workoutDisplay'
-import { categories, equipmentOptions, type ExerciseSession } from './exerciseCatalogue'
+import { categories, equipmentOptions } from './exerciseCatalogue'
 import { readExerciseMetadata, readTemplates } from './firebase'
 import { readExerciseDetail } from './nativeExercises'
 import { useAuthRuntime } from './runtime'
@@ -23,10 +23,13 @@ import type { ExerciseSource } from './session'
 import BottomNavigation from './BottomNavigation'
 import { AddToPlanSheet } from './AddToPlanSheet'
 import { exerciseBack, type NavigationTab } from './navigation'
-import { ExerciseTrendChart } from './ProgressCharts'
+import { LiftDetail } from './LiftResults'
+import { ResultPicker } from './ResultPicker'
+import { periods } from '../../src/shared/workoutHistory'
+import { catalogueLift, initialView } from '../../src/shared/results'
 import HistoryHeader from './HistoryHeader'
 import ExerciseForm from './ExerciseForm'
-import { colors, pageTitle, fieldColors } from './theme'
+import { colors, fieldColors } from './theme'
 import { Icon as LineIcon } from './icons'
 
 // `remember` keeps the last result for the next visit to the library list; the key holds the uid.
@@ -174,13 +177,17 @@ function Detail({ uid, source, id, from }: { uid: string; source: string; id: st
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { latestBack.current(); return true })
     return () => subscription.remove()
   }, []))
-  return <Frame section={from === 'progress' ? 'Progress' : undefined}><ExerciseDetail uid={uid} source={source} id={id} onBack={back} /></Frame>
+  return <HeaderScreen>
+    <ExerciseDetail uid={uid} source={source} id={id} from={from} onBack={back} />
+    <BottomNavigation section={from === 'progress' ? 'Progress' : undefined}/>
+  </HeaderScreen>
 }
 
 // The plan editor's picker shows it inside its sheet (`embedded`): no Back of its own, no edit and no Add to plan.
-export function ExerciseDetail({ uid, source, id, onBack, embedded = false }: { uid: string; source: string; id: string; onBack: () => void; embedded?: boolean }) {
+export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false }: { from?: string; uid: string; source: string; id: string; onBack: () => void; embedded?: boolean }) {
   const router = useRouter()
-  const { width } = useWindowDimensions()
+  const [rangeDays, setRange] = useState(90)
+  const [view, setView] = useState(initialView)
   const [form, setForm] = useState(false)
   const [adding, setAdding] = useState(false)
   const valid = (source === 'global' || source === 'user') && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(id)
@@ -193,56 +200,72 @@ export function ExerciseDetail({ uid, source, id, onBack, embedded = false }: { 
   const own = source === 'user' && metadata.state.status === 'ready' && !metadata.state.fromCache ? exercise : null
   const data = history.state.status === 'ready' ? history.state.data : null
   const sessions = data?.sessions ?? []
-  const recent = sessions.slice(0, 10)
   const record = data?.record
   const missing = source === 'global' ? !global : metadata.state.status === 'ready' && !metadata.state.fromCache && !exercise
   const absent = !valid || (missing && !record && sessions.length === 0 && (source === 'global' || history.state.status === 'ready'))
   const loading = valid && !absent && (history.state.status === 'loading' || (source === 'user' && metadata.state.status === 'loading'))
-  const accent = EXERCISE_CATEGORY_COLORS[exercise?.category ?? ''] ?? colors.accent
   const units = data?.units ?? 'kg'
   const taxonomy = [exercise?.category ? EXERCISE_CATEGORY_LABELS[exercise.category] : null, exercise?.equipment ? getEquipmentLabel(exercise.equipment) : null, source === 'user' ? 'Custom' : null].filter(Boolean)
   const muscles = [...new Set((exercise?.muscles ?? []).map(getMuscleLabel).filter(label => label !== EXERCISE_CATEGORY_LABELS[exercise?.category ?? '']))]
   const allTime = Math.max(record?.totalSessions ?? 0, sessions.length)
   const historyLine = [
     `${allTime} ${pluralize(allTime, 'session', 'sessions')} total`,
-    recent.length > 0 && allTime > recent.length ? `${recent.length} most recent below` : null,
     record && record.maxWeight <= 0 ? `best ${record.maxReps} reps` : null,
     record && record.maxWeight > 0 ? `best ${kgToDisplayWeight(record.maxWeight, units)} ${units} × ${record.maxReps}` : null,
     record && record.maxWeight > 0 ? `est. max ${kgToDisplayWeight(estimatedOneRepMax(record.maxWeight, record.maxReps), units)} ${units}` : null,
   ].filter(Boolean).join(' · ')
-  return <ScrollView contentContainerStyle={[styles.detailContent, embedded && styles.embedded]}>
+  const name = exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id
+  const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays)
+  const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
+    setRange(Number(value))
+    setView(current => ({ ...current,open:null }))
+  }}/>
+  return <>
+    {!embedded && <View style={[c.row,styles.header]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.back}>
+        <LineIcon name="arrow-left"/><Text style={c.body}>{from === 'train' ? 'Today' : from === 'progress' ? 'Progress' : 'Library'}</Text>
+      </Pressable>
+      {own && <Action label="Edit exercise" onPress={() => setForm(true)}>Edit</Action>}
+    </View>}
+    <ScrollView contentContainerStyle={[styles.detailContent,embedded && {paddingHorizontal:0}]}>
     {absent ? <View style={styles.notFound}><Text style={styles.copy}>Exercise library</Text><Text accessibilityRole="header" style={styles.notFoundTitle}>Exercise not found</Text><Text style={styles.copy}>This link is outdated or the exercise has been deleted.</Text><Pressable accessibilityRole="button" onPress={() => embedded ? onBack() : router.dismissTo('/exercises')} style={styles.retry}><Text style={styles.commandText}>Back to library</Text></Pressable></View>
       : loading ? <View style={styles.empty}><Text style={styles.copy}>Loading exercise...</Text></View>
         : history.state.status === 'error' ? <Feedback title="Could not load exercise" copy="History data did not load. Check your connection and try again." retry={history.retry} />
-          : <><View style={styles.hero}>
-            {!embedded && <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.back}><LineIcon name="chevron-left" size={16} /><Text style={styles.backText}>Back</Text></Pressable>}
+          : <>
             {source === 'user' && (metadata.state.status === 'error' || (metadata.state.status === 'ready' && metadata.state.fromCache)) && <Feedback copy="Could not load this exercise name and category. History and records are still available." retry={metadata.retry} />}
-            <View style={[styles.titleRow, !embedded && styles.detailTitleAfterBack]}><Text accessibilityRole="header" textBreakStrategy="simple" style={[styles.detailTitle, styles.titleText]}>{exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id}</Text>
-              {!embedded && own && <Pressable accessibilityRole="button" accessibilityLabel="Edit exercise" onPress={() => setForm(true)} style={styles.rowAction}><Icon kind="edit" /></Pressable>}</View>
-            {(taxonomy.length > 0 || muscles.length > 0) && <View style={styles.classification}>{taxonomy.length > 0 && <Text style={styles.taxonomy}>{taxonomy.join(' · ')}</Text>}{muscles.length > 0 && <Text accessibilityLabel={`Also works ${muscles.join(', ')}`} style={styles.muscles}>{muscles.map((label, index) => index === 0 ? label : label.toLowerCase()).join(', ')}</Text>}</View>}
-            <Text style={styles.subtitle}>{allTime > 0 || record ? historyLine : 'No history yet. Add this exercise to a session to start tracking progress.'}</Text>
-            {!embedded && exercise && <Pressable accessibilityRole="button" onPress={() => setAdding(true)} style={({ pressed }) => [styles.addToPlan, pressed && { opacity: 0.6 }]}><LineIcon name="plus" size={16} color={colors.textStrong} /><Text style={styles.addToPlanText}>Add to plan</Text></Pressable>}
-          </View>
-          {sessions.length > 0 && <ExerciseTrendChart sessions={sessions} units={units} width={width - (embedded ? 40 : 32)} />}
-          {recent.length > 0 && <View style={styles.panel}><Text accessibilityRole="header" style={styles.panelTitle}>Recent workouts</Text>{recent.map(session => <SessionRow key={session.id} session={session} units={units} accent={accent} />)}</View>}
-        </>}
+            {row ? <LiftDetail row={row} units={units} range={range} view={view} update={patch => setView(current => ({ ...current,...patch }))}
+              workout={embedded ? undefined : workoutId => router.push({ pathname:'/workout/[workoutId]', params:{ workoutId, from:'exercise' } })}/>
+              : <View style={styles.empty}>
+                <Text accessibilityRole="header" style={c.title}>{name}</Text>
+                <Text style={c.note}>{[...taxonomy,...muscles].join(' · ')}</Text>
+                {sessions.length > 0 && range}
+                <Text style={c.body}>{sessions.length ? 'No sessions in this period' : record ? 'No sessions available' : 'No history yet'}</Text>
+              </View>}
+            {(allTime > 0 || !!record) && <Text style={[c.note,{marginTop:24}]}>{historyLine}</Text>}
+          </>}
+    </ScrollView>
+    {!embedded && from !== 'progress' && exercise && !loading && history.state.status === 'ready' &&
+      <View style={[c.row,styles.footer]}><Action primary onPress={() => setAdding(true)}>
+        <View style={c.row}><LineIcon name="plus" color={colors.background}/><Text style={[c.label,c.onPrimary]}>Add to plan</Text></View>
+      </Action></View>}
     {adding && exercise && <AddToPlanSheet uid={uid} exercise={{ exerciseId: exercise.id, name: exercise.name, source: source as ExerciseSource }} onClose={() => setAdding(false)} />}
     {form && own && <ExerciseForm uid={uid} exercise={own as Exercise} onClose={() => setForm(false)} onSaved={(_, deleted) => { setForm(false); if (deleted) onBack(); else metadata.retry() }} />}
-  </ScrollView>
-}
-const date = (timestamp: number) => new Date(timestamp).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })
-function SessionRow({ session, units, accent }: { session: ExerciseSession; units: 'kg' | 'lbs'; accent: string }) {
-  const [open, setOpen] = useState(false)
-  return <View style={styles.session}><Pressable accessibilityRole="button" accessibilityLabel={`${date(session.startedAt)}, Details`} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={styles.sessionSummary}><View style={styles.sessionHead}><View style={styles.sessionCopy}><Text style={styles.sessionDate}>{date(session.startedAt)}</Text>{session.label && <Text style={styles.sessionLabel}>{session.label}</Text>}</View><View style={styles.sessionVolume}><Text style={styles.sessionDate}>{session.totalVolume > 0 ? formatCompactVolume(session.totalVolume, units) : `${session.totalReps} reps`}</Text><View style={styles.detailsRow}><Text style={styles.details}>Details</Text><LineIcon name={open ? 'chevron-up' : 'chevron-down'} size={13} /></View></View></View><Text style={styles.metrics}>{session.totalSets} {pluralize(session.totalSets, 'set', 'sets')} · {session.totalReps} reps{session.bestSetWeight > 0 && <> · top <Text style={{ color: accent }}>{kgToDisplayWeight(session.bestSetWeight, units)} {units}</Text></>}</Text></Pressable>{open && session.sets.length > 0 && <View style={styles.sets}><Text style={styles.volumeLabel}>Sets</Text><Text style={styles.setValues}>{session.sets.map(set => set.weight > 0 ? `${kgToDisplayWeight(set.weight, units)} ${units} × ${set.reps}` : `${set.reps} reps`).join(' · ')}</Text></View>}</View>
+  </>
 }
 
 const styles = StyleSheet.create({
-  detailsRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  feedbackRetry: { alignSelf: 'stretch', alignItems: 'center', borderWidth: 1, borderColor: colors.line, backgroundColor: 'rgba(255,255,255,0.035)' },
-  screen: { flex: 1, backgroundColor: colors.background }, body: { flex: 1 }, content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 96 }, libraryHeader: { paddingBottom: 12, gap: 12 }, title: pageTitle, commands: { gap: 8.8 }, search: { gap: 10, backgroundColor: 'rgba(255,255,255,0.035)', borderRadius: 12, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center' }, searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10.4 }, searchInput: { flex: 1, minWidth: 0, padding: 0, minHeight: 44, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 }, clear: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }, commandRow: { flexDirection: 'row', gap: 8.8 }, filterToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }, commandText: { fontFamily: 'InstrumentSans_500Medium', color: colors.muted, fontSize: 14 }, chevron: { marginLeft: 'auto' }, filterCount: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 12 }, add: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, justifyContent: 'center' }, filterBoard: { gap: 12 }, filterGroup: { gap: 7.2 }, filterLabel: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 }, filterChips: { flexDirection: 'row', gap: 6.72, paddingBottom: 2.4 }, filterChip: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.035)' }, filterActive: { backgroundColor: colors.choiceSelected }, filterChipTextActive: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' }, filterChipText: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 },
-  section: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingBottom: 4 }, shared: { marginTop: 12 }, sectionTitle: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 20, color: colors.text }, count: { fontFamily: 'InstrumentSans_400Regular', fontSize: 13, color: colors.muted }, row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56 }, rowBest: { color: colors.muted, flexShrink: 0, fontFamily: 'InstrumentSans_400Regular', fontSize: 13.5, fontVariant: ['tabular-nums'], marginLeft: 8 }, rowMain: { flex: 1, gap: 2, minHeight: 56, justifyContent: 'center' }, rowName: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, lineHeight: 21 }, rowMeta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 18 }, rowAction: { width: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }, empty: { padding: 17.6, gap: 8.8 }, copy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13.76, lineHeight: 20.64 }, emptyTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 15.2 }, retry: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 8, backgroundColor: colors.surface, marginTop: 4 },
-  detailContent: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 40 }, embedded: { paddingHorizontal: 0, paddingTop: 0 }, titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 }, titleText: { flexShrink: 1 },
-  addToPlan: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(244, 238, 232, 0.12)', backgroundColor: 'rgba(255,255,255,0.035)' }, addToPlanText: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
-  hero: { paddingBottom: 12, gap: 12 }, classification: { gap: 2 }, taxonomy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20 }, muscles: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 20 }, detailTitle: pageTitle, detailTitleAfterBack: { marginTop: -8 }, back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 2, marginLeft: -4, paddingHorizontal: 4 }, backText: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 }, subtitle: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, marginTop: 4, fontVariant: ['tabular-nums'] }, panel: { paddingVertical: 16, borderTopWidth: 1, borderTopColor: colors.lineStrong }, panelTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 21, marginBottom: 12 }, volumeLabel: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12 }, 
-  session: { }, sessionSummary: { paddingVertical: 16, gap: 8.8 }, sessionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 }, sessionCopy: { flex: 1, minWidth: 0 }, sessionDate: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 20 }, sessionLabel: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, marginTop: 2 }, sessionVolume: { flexDirection: 'row', alignItems: 'center', gap: 8.8 }, details: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 }, metrics: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18 }, sets: { borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.035)', padding: 12, gap: 8, marginBottom: 16 }, setValues: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18 }, notFound: { padding: 24, gap: 12, alignItems: 'center' }, notFoundTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 20 },
+  screen: { flex:1, backgroundColor:colors.background },
+  body: { flex:1 },
+  header: { backgroundColor:colors.surface, minHeight:64, paddingHorizontal:20 },
+  back: { minHeight:44, flexDirection:'row', alignItems:'center', gap:8 },
+  footer: { paddingHorizontal:20, paddingTop:16, paddingBottom:6 },
+  detailContent: { paddingHorizontal:20, paddingTop:16, paddingBottom:40 },
+  empty: { gap:12, paddingVertical:16 },
+  emptyTitle: c.label,
+  copy: c.note,
+  retry: c.action,
+  commandText: c.label,
+  feedbackRetry: { alignSelf:'stretch', borderWidth:1, borderColor:colors.line },
+  notFound: { gap:12 },
+  notFoundTitle: c.title,
 })

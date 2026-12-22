@@ -2895,15 +2895,18 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   font-weight: 600;
 }
 
+.exercise-picker-row + .exercise-picker-row { border-top: 1px solid var(--border); }
+
 .exercise-picker-row {
   display: flex;
   align-items: center;
 }
 
-.exercise-picker-result--detailed {
+.exercise-picker-row .exercise-picker-result--detailed {
   flex: 1;
   min-width: 0;
-  min-height: 3.25rem;
+  min-height: 4rem;
+  gap: 12px;
 }
 
 .exercise-picker-text {
@@ -2913,7 +2916,8 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 
 .exercise-picker-text b {
   overflow: hidden;
-  font-weight: 400;
+  font-weight: 600;
+  font-size: 1rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

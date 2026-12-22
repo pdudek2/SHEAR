@@ -82,7 +82,7 @@ export default function ExercisePicker({ matching, userExercises, recent = [], s
           <Text style={styles.matchDetail}>{getEquipmentLabel(item.equipment)}</Text>
         </View><Icon name="chevron-right" />
       </> : detailed ? <View style={styles.pickerText}>
-        <View style={styles.pickerResultMain}><Text numberOfLines={1} style={styles.pickerResultName}>{item.name}</Text>{item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}</View>
+        <View style={styles.pickerResultMain}><Text numberOfLines={1} style={styles.detailedName}>{item.name}</Text>{item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}</View>
         <Text numberOfLines={1} style={styles.pickerMuscles}>{[getEquipmentLabel(item.equipment), [...new Set(item.muscles.map(getMuscleLabel))].slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</Text>
       </View> : <>
         <View style={styles.pickerResultMain}>
@@ -190,9 +190,10 @@ const styles = StyleSheet.create({
   pickerResult: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 44 },
   pickerResultMain: { alignItems: 'baseline', flex: 1, flexDirection: 'row', gap: 8.8 },
   pickerResultName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
-  pickerDetailedRow: { alignItems: 'center', flexDirection: 'row' },
-  pickerResultDetailed: { flex: 1, minHeight: 56, paddingVertical: 6 },
-  pickerText: { flex: 1, gap: 1 },
+  pickerDetailedRow: { borderBottomWidth:StyleSheet.hairlineWidth, borderBottomColor:colors.line, alignItems: 'center', flexDirection: 'row' },
+  pickerResultDetailed: { flex: 1, minHeight: 64, paddingVertical: 6 },
+  detailedName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
+  pickerText: { flex: 1, gap: 3 },
   pickerMuscles: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 },
   pickerOpen: { alignItems: 'center', height: 44, justifyContent: 'center', marginRight: -12, width: 44 },
   pickerBack: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 2, marginLeft: -4, minHeight: 44, paddingHorizontal: 4 },

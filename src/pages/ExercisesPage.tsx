@@ -182,7 +182,7 @@ export default function ExercisesPage() {
     <>
       <div className="pl-page library">
         <TrainSubNav current="/exercises" />
-        <div data-testid="exercises-page" className="lib-content">
+        <div data-testid="exercises-page" data-load-state={userExercisesState.status === 'success' ? 'ready' : userExercisesState.status} className="lib-content">
           <div className="lib-hero"><h1>Library</h1>
             <button disabled={userExercisesState.status !== 'success'} onClick={openCreateForm}><Plus size={18}/> New exercise</button>
           </div>

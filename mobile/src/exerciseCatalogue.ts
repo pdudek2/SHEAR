@@ -71,7 +71,7 @@ export function parseExerciseSession(id: string, uid: string, exerciseId: string
   }
   if (typeof data.workoutId !== 'string' || !data.workoutId) throw new Error('Invalid workout reference.')
   return { id, workoutId: data.workoutId, exerciseName: typeof data.exerciseName === 'string' ? data.exerciseName : '',
-    startedAt: number('startedAt'), label: typeof data.label === 'string' && data.label.trim() ? data.label : null,
+    startedAt: number('startedAt'), finishedAt: typeof data.finishedAt === 'number' ? data.finishedAt : number('startedAt'), label: typeof data.label === 'string' && data.label.trim() ? data.label : null,
     totalSets: number('totalSets'), totalReps: number('totalReps'), totalVolume: number('totalVolume'),
     bestSetWeight: number('bestSetWeight'), bestSetReps: progressExtras(data, exerciseId, source).bestSetReps ?? 0, sets }
 }
