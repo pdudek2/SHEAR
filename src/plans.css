@@ -111,3 +111,6 @@ body:has(.pe) :is(.app-sticky-header,.bottom-nav) { display:none; }
 .lib-options .today-primary { margin-top:20px;min-height:54px; }
 .lib-search input::placeholder { color:var(--muted);opacity:1; }
 .lib-item button:first-child { min-height:69px; }
+.lib-search input:focus { outline:none; box-shadow:none !important; border:0; }
+.lib-search input::-webkit-search-cancel-button { display:none; }
+.lib-search .lib-clear { border:0; padding:0 6px; min-width:32px; color:var(--text); }

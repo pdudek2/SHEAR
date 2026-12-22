@@ -1,10 +1,10 @@
-import { libraryRows, libraryTabs, type LibraryTab } from '../../src/shared/library'
+import { planAvailability, libraryRows, libraryTabs, type LibraryTab } from '../../src/shared/library'
 import { usePlanTarget } from './usePlanTarget'
 import { Action, c } from './CoachUi'
 import { BottomSheet } from './BottomSheet'
 import plates from '../../src/assets/plans/plates.webp'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { BackHandler, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from './HeaderScreen'
@@ -72,7 +72,9 @@ function Library({ uid }: { uid: string }) {
   const plan = templates.find(p => p.id === active.target?.templateId)
   const { recent, list, count } = libraryRows(exercises,custom,plan,active.history ?? [],tab,category,equipment,search)
   const waiting = tab === 'Active plan' && (plans.state.status === 'loading' || active.loading)
-  const missing = tab === 'Active plan' && (plans.state.status === 'error' || (plans.state.status === 'ready' && plans.state.fromCache) || (!plan && active.failed))
+  const availability = planAvailability(!!plan, active.cached || (plans.state.status === 'ready' && plans.state.fromCache), active.failed || plans.state.status === 'error')
+  const missing = tab === 'Active plan' && availability === 'error'
+  const retryPlan = () => { plans.retry(); active.retry() }
   const hero = Math.min(151,Math.max(112,height*.176))
   const clear = () => { setCategory('all'); setEquipment('all') }
   function renderRow({ key, source, ...item }: typeof list[number]) {
@@ -87,7 +89,9 @@ function Library({ uid }: { uid: string }) {
     </View>
   }
   return <Frame library>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={lib.content}>
+    <FlatList keyboardShouldPersistTaps="handled" contentContainerStyle={lib.content}
+      data={waiting || missing ? [] : list} keyExtractor={item => item.key} renderItem={({item}) => renderRow(item)}
+      ListHeaderComponent={<View>
       <View style={[lib.hero,{ height:hero }]}>
         <Image accessible={false} source={plates} resizeMode="stretch" style={{ position:'absolute', left:0, top:0,width,height:hero }}/>
         <Text accessibilityRole="header" style={lib.title}>Library</Text>
@@ -110,10 +114,11 @@ function Library({ uid }: { uid: string }) {
       {catalog.state.status === 'ready' && catalog.state.fromCache && <Feedback copy="Showing exercises saved on this device." retry={catalog.retry}/>}
       {recent.length > 0 && <View><Text accessibilityRole="header" style={lib.heading}>Recently used</Text>{recent.map(renderRow)}</View>}
       <Text accessibilityRole="header" style={lib.heading}>{tab === 'All' ? 'All exercises' : tab === 'Custom' ? 'Custom exercises' : plan?.name ?? 'Active plan'}</Text>
-      {waiting ? <Text style={c.note}>Loading…</Text> : missing ? <Feedback copy="Could not load the active plan" retry={() => { plans.retry(); active.retry() }}/>
-        : list.length ? list.map(renderRow) : catalog.state.status === 'ready' && !catalog.state.fromCache &&
-          <Text style={c.note}>{tab === 'Active plan' && !plan ? 'No active plan' : tab === 'Custom' && !custom.length ? 'No custom exercises' : 'No results'}</Text>}
-    </ScrollView>
+      {tab === 'Active plan' && availability === 'cached' && <Feedback copy="Showing the plan saved on this device." retry={retryPlan}/>}
+      </View>}
+      ListEmptyComponent={waiting ? <Text style={c.note}>Loading…</Text> : missing ? <Feedback copy="Could not load the active plan" retry={retryPlan}/>
+        : catalog.state.status === 'ready' && !catalog.state.fromCache ?
+          <Text style={c.note}>{tab === 'Active plan' && !plan ? 'No active plan' : tab === 'Custom' && !custom.length ? 'No custom exercises' : 'No results'}</Text> : null}/>
     {expanded && <BottomSheet title="Filters" onClose={() => setExpanded(false)}>{dismiss => <>
       <ScrollView style={{ maxHeight: height*.48 }}>
         <Filter label="Muscle group" options={['all', ...categories]} value={category} getLabel={value => value === 'all' ? 'All' : EXERCISE_CATEGORY_LABELS[value]!} onChange={setCategory}/>

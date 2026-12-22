@@ -22,6 +22,7 @@ export function usePlanTarget(uid: string, plans: WorkoutTemplate[]) {
     })
   }
   const loading = home.state.status === 'loading' || history.state.status === 'loading'
+  const cached = (home.state.status === 'ready' && home.state.fromCache) || (history.state.status === 'ready' && history.state.fromCache)
   const failed = home.state.status === 'error' || history.state.status === 'error'
-  return { target, history: rows, loading, failed, retry: () => { home.retry(); history.retry() }, choose, units: data?.units ?? 'kg' }
+  return { target, history: rows, loading, failed, cached, retry: () => { home.retry(); history.retry() }, choose, units: data?.units ?? 'kg' }
 }

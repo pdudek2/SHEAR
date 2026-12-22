@@ -19,3 +19,8 @@ export function libraryRows(global: Exercise[], custom: Exercise[], plan: { days
     ? [...new Set(history.flatMap(w => w.exercises.map(key)))].flatMap(id => list.filter(r => r.key === id)).slice(0,3) : []
   return { list, recent, count: all.length }
 }
+
+export function planAvailability(hasPlan: boolean, cached: boolean, failed: boolean) {
+  if (hasPlan) return cached || failed ? 'cached' : 'ready'
+  return cached || failed ? 'error' : 'empty'
+}

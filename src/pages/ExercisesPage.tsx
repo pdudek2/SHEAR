@@ -6,7 +6,7 @@ import '../plans.css'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { exercises, type Category, type Equipment, type Exercise } from '../data/exercises'
 import {
@@ -188,6 +188,7 @@ export default function ExercisesPage() {
           </div>
           <div className="lib-search">
             <Search size={20}/><input aria-label="Search exercises" type="search" placeholder="Search exercises" value={query} onChange={event => setQuery(event.target.value)}/>
+            {query && <button className="lib-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={17}/></button>}
             <button aria-label="Filters" aria-expanded={filtersExpanded} onClick={() => setFiltersExpanded(true)}><SlidersHorizontal size={18}/>{activeFilterCount || null}</button>
           </div>
           <div className="lib-tabs">{libraryTabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => switchTab(t)}>{t}{t === 'All' && <> <span>{userExercisesState.status === 'success' ? count : '—'}</span></>}</button>)}</div>
