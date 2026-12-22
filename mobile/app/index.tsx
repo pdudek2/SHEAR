@@ -4,7 +4,7 @@ import { useOptionalLaunchRuntime } from '../src/launchRuntime'
 import BottomNavigation from '../src/BottomNavigation'
 import { KeyboardLift } from '../src/KeyboardLift'
 import { getRest, setRest, useRest, type Rest } from '../src/restClock'
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
+import { KeyboardAwareScrollView, useKeyboardState } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -24,6 +24,7 @@ import { Linking,
   TextInput,
   Vibration,
   View,
+  useWindowDimensions,
   type LayoutChangeEvent,
 } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -843,6 +844,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const currentRow = useRef<View>(null)
   const content = useRef<View>(null!)
   const [viewportHeight, setViewportHeight] = useState(0)
+  const keyboardHeight = useKeyboardState(keyboard => keyboard.isVisible ? keyboard.height : 0)
+  const compact = useWindowDimensions().height - keyboardHeight < 460
   const freeScrollBlock = useRef<View | null>(null)
   const scrolledAway = useRef<View | null>(null)
   const [hiddenRow, setHiddenRow] = useState<string | null>(null)
@@ -1087,13 +1090,13 @@ function SessionScreen({ user }: { user: AuthUser }) {
       if (reveal && scrolledAway.current !== row) {
         const target = workoutScrollTarget(offset, viewportHeight, y, height, blockY)
         if (target !== null) {
-          if (target !== blockY) freeScrollBlock.current = block
+          if (target !== blockY && !keyboardHeight) freeScrollBlock.current = block
           scroll.current?.scrollTo({ y: target, animated: false })
         }
       }
       setHiddenRow(hidden ? rowKey : null)
     })
-  }, [rowKey, viewportHeight])
+  }, [rowKey, viewportHeight, keyboardHeight])
   const revealCurrent = useCallback(() => {
     const block = currentBlock.current
     if (!block || !content.current) return
@@ -1193,6 +1196,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
   // The saved workout replaces this screen; it stays blank under the summary's entering animation too.
   const hideSaved = handingOff || (!isFocused && completed?.action === 'finish')
   const emptyView = state.status === 'empty' ? emptySessionView(closure) : null
+  const closureNotice = closure && <ClosureNotice closure={closure} savingInButton={state.status === 'ready' || emptyView === 'saving'} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />
+  const syncLine = state.status === 'ready' && (state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) &&
+    <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : 'Saved on device'}</Text>
   const selectSet = (setId: string) => { if (currentId) setSelectedSet({ exerciseId: currentId, setId }) }
 
   return (
@@ -1201,7 +1207,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         <View style={styles.lifecycleBar}>
           <Image source={sessionLight} resizeMode="stretch" style={styles.beam} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.headerFade]} />
-          <View style={styles.lifecycleBarInner}>
+          <View style={[styles.lifecycleBarInner, compact && styles.compactBar]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to Train" accessibilityHint="Your workout keeps running" onPress={() => router.navigate('/dashboard')} style={styles.backButton}>
               <Svg accessibilityElementsHidden height={20} width={20} viewBox="0 0 24 24"><Path d="m15 18-6-6 6-6" fill="none" stroke={colors.text} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
             </Pressable>
@@ -1215,7 +1221,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
               <Text accessibilityLiveRegion="polite" style={styles.finishButtonText}>{closure.status === 'submitting' ? closure.intent.action === 'finish' ? 'Saving…' : 'Discarding…' : loggingAllNow ? 'Saving…' : 'Finish'}</Text>
             </Pressable>
           </View>
-          {panelExercise && <View style={styles.exerciseHeadRow}>
+          {panelExercise && <View style={[styles.exerciseHeadRow, compact && styles.compactHead]}>
             <Text accessibilityRole="header" textBreakStrategy="simple" numberOfLines={2} adjustsFontSizeToFit style={[styles.exerciseName, panelExercise.name.length > 19 && styles.longName]}>{panelExercise.name}</Text>
             <MoreButton label={`More for ${panelExercise.name}`} onPress={() => exerciseMore(panelExercise)} />
           </View>}
@@ -1223,6 +1229,44 @@ function SessionScreen({ user }: { user: AuthUser }) {
       ) : (
         <HistoryHeader />
       )}
+      {state.status === 'ready' && liveSession && <>
+        {closureNotice}
+        {replacementLocked && <View accessibilityRole="alert" style={styles.syncNotice}><Text style={styles.syncCopy}>{launch?.state.message ?? 'Replacing workout…'}</Text>{launch?.state.status !== 'starting' && <Pressable accessibilityRole="button" onPress={() => void launch?.retry()} style={styles.syncAction}><Text style={styles.syncActionText}>Check replacement</Text></Pressable>}</View>}
+        <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
+          {state.stale && !['failed', 'storage-error', 'conflict'].includes(state.syncStatus) && (
+            <Delayed ms={1500}><View style={styles.staleNotice}>
+              <Text style={styles.staleTitle}>Saved on this device</Text>
+              <Text style={styles.staleCopy}>This may be out of date. Reconnect to confirm the workout is still active.</Text>
+            </View></Delayed>
+          )}
+
+          {['failed', 'storage-error', 'conflict'].includes(state.syncStatus) && <View accessibilityLiveRegion="polite" style={[styles.syncNotice, styles.syncRow]}>
+            <View style={styles.flex}>
+              <Text style={styles.syncTitle}>{state.syncStatus === 'conflict'
+                ? state.conflict === 'closed' ? 'Workout closed elsewhere' : state.conflict === 'replaced' ? 'A different workout is active' : 'Workout changed elsewhere'
+                : state.syncStatus === 'failed' ? 'Sync paused' : 'Device save failed'}</Text>
+              <Text style={styles.syncCopy}>{state.syncStatus === 'conflict'
+                ? 'Your local edits are preserved. Review them, or use the latest server state.'
+                : state.syncStatus === 'failed' ? 'Your edits are preserved on this device. Retry when connected.'
+                  : 'The latest change was not accepted because it could not be saved safely.'}</Text>
+            </View>
+            {state.syncStatus === 'failed' && <Pressable accessibilityRole="button" onPress={guardClosureInteraction(canEditCurrentSession, retrySave)} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
+            {state.syncStatus === 'conflict' && <Pressable accessibilityRole="button" onPress={confirmDiscardLocal} style={styles.syncAction}><Text style={styles.syncActionText}>Use latest</Text></Pressable>}
+          </View>}
+
+          {liveSession.exercises.length > 0 ? <View style={styles.sessionTop}>
+            <View style={styles.progressRow}>
+              {planDayAt >= 0 && <Pressable accessibilityRole="button" onPress={() => setSheet('plan')} style={styles.planTrigger}><Text style={styles.planTriggerText}>Plan</Text></Pressable>}
+              <View style={styles.flex}>
+                <Text style={styles.minimizeHint}>{sessionSetCount.done} of {sessionSetCount.total} {pluralize(sessionSetCount.total, 'set', 'sets')}</Text>
+                {syncLine}
+              </View>
+              <SessionTimeLine session={liveSession} userExercises={userExercises} onOpen={() => setCutFor(liveSession.sessionId)} />
+            </View>
+            <SetProgress exercises={liveSession.exercises} />
+          </View> : syncLine}
+        </View>
+      </>}
       <ScrollView style={styles.flex}
         ref={scroll} innerViewRef={content}
         contentContainerStyle={[styles.sessionContent, panelVisible ? styles.sessionContentPanel : !liveSession && { paddingBottom: 32 }]}
@@ -1249,7 +1293,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         </View>
       )}
 
-      {closure && <ClosureNotice closure={closure} savingInButton={state.status === 'ready' || emptyView === 'saving'} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />}
+      {!liveSession && closureNotice}
 
       {emptyView === 'saving' && closure.status === 'submitting' && (
         <View accessibilityLiveRegion="polite" style={styles.centerState}>
@@ -1295,45 +1339,14 @@ function SessionScreen({ user }: { user: AuthUser }) {
             </View>
           </View>
         )}
-        {state.status === 'ready' && !sessionClosed && !resumePrompt && (<>
-        {replacementLocked && <View accessibilityRole="alert" style={styles.syncNotice}><Text style={styles.syncCopy}>{launch?.state.message ?? 'Replacing workout…'}</Text>{launch?.state.status !== 'starting' && <Pressable accessibilityRole="button" onPress={() => void launch?.retry()} style={styles.syncAction}><Text style={styles.syncActionText}>Check replacement</Text></Pressable>}</View>}
+      {state.status === 'ready' && liveSession && (
         <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
-          {state.stale && !['failed', 'storage-error', 'conflict'].includes(state.syncStatus) && (
-            <Delayed ms={1500}><View style={styles.staleNotice}>
-              <Text style={styles.staleTitle}>Saved on this device</Text>
-              <Text style={styles.staleCopy}>This may be out of date. Reconnect to confirm the workout is still active.</Text>
-            </View></Delayed>
-          )}
-
-          {['failed', 'storage-error', 'conflict'].includes(state.syncStatus) && <View accessibilityLiveRegion="polite" style={styles.syncNotice}>
-            <Text style={styles.syncTitle}>{state.syncStatus === 'conflict'
-              ? state.conflict === 'closed' ? 'Workout closed elsewhere' : state.conflict === 'replaced' ? 'A different workout is active' : 'Workout changed elsewhere'
-              : state.syncStatus === 'failed' ? 'Sync paused'
-                  : state.syncStatus === 'storage-error' ? 'Device save failed' : 'Saved on this device'}</Text>
-            <Text style={styles.syncCopy}>{state.syncStatus === 'conflict'
-              ? 'Your local edits are preserved. Review them, or use the latest server state.'
-              : state.syncStatus === 'failed' ? 'Your edits are preserved on this device. Retry when connected.'
-                : state.syncStatus === 'storage-error' ? 'The latest change was not accepted because it could not be saved safely.'
-                  : state.syncStatus === 'saving' ? 'Syncing changes…' : 'Changes will sync when the server is available.'}</Text>
-            {state.syncStatus === 'failed' && <Pressable accessibilityRole="button" onPress={guardClosureInteraction(canEditCurrentSession, retrySave)} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
-            {state.syncStatus === 'conflict' && <Pressable accessibilityRole="button" onPress={confirmDiscardLocal} style={styles.syncAction}><Text style={styles.syncActionText}>Use latest</Text></Pressable>}
-          </View>}
-
-          {state.session.exercises.length > 0 && <View style={styles.sessionTop}>
-            <View style={styles.progressRow}>
-              {planDayAt >= 0 && <Pressable accessibilityRole="button" onPress={() => setSheet('plan')} style={styles.planTrigger}><Text style={styles.planTriggerText}>Plan</Text></Pressable>}
-              <Text style={[styles.minimizeHint, styles.flex]}>{sessionSetCount.done} of {sessionSetCount.total} {pluralize(sessionSetCount.total, 'set', 'sets')}</Text>
-              <SessionTimeLine session={state.session} userExercises={userExercises} onOpen={() => setCutFor(state.session.sessionId)} />
-            </View>
-            <SetProgress exercises={state.session.exercises} />
-          </View>}
-          {(state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) && <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : 'Saved on device'}</Text>}
-          <WorkoutLedger key={state.session.sessionId} uid={user.uid} session={state.session} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
+          <WorkoutLedger key={liveSession.sessionId} uid={user.uid} session={liveSession} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
             onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} viewportHeight={viewportHeight} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
-            targets={targets} replacing={state.session.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
+            targets={targets} replacing={liveSession.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
-        </>)}
+      )}
       </ScrollView>
       {panelVisible && <SetPanel exercise={panelExercise} setIndex={currentSetIndex} letter={panelLetter} backTo={backTo} rowHidden={hiddenRow !== null && hiddenRow === rowKey} units={state.status === 'ready' ? state.units : 'kg'}
         rejectedEdit={rejectedEditState} inset={insets.bottom} weightRef={weightInput} finishing={closure?.status === 'submitting'}
@@ -1533,6 +1546,8 @@ const styles = StyleSheet.create({
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   longName: { fontSize: 29, lineHeight: 34, letterSpacing: -1.2 },
   lifecycleBar: { backgroundColor: colors.background, zIndex: 4 },
+  compactBar: { minHeight: 44 },
+  compactHead: { paddingBottom: 0 },
   lifecycleBarInner: { alignItems: 'center', flexDirection: 'row', minHeight: 66, paddingHorizontal: 20 },
   logoutError: { color: colors.warning, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, lineHeight: 19, paddingHorizontal: 16, paddingVertical: 10 },
   centerState: { alignItems: 'center', flex: 1, justifyContent: 'center', minHeight: 420, paddingHorizontal: 20, gap: 12 },
@@ -1548,7 +1563,7 @@ const styles = StyleSheet.create({
   sheetCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14.5, lineHeight: 21, paddingBottom: 6 },
   sheetAction: { alignItems: 'center', borderRadius: 12, justifyContent: 'center', minHeight: 52, marginTop: 8, paddingHorizontal: 18 },
   sheetActionQuiet: { backgroundColor: colors.surfaceHigh },
-  syncInline: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 11, lineHeight: 18, height: 18, textAlign: 'right', paddingHorizontal: 16 },
+  syncInline: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 11, lineHeight: 16 },
   previewCopy: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, textAlign: 'center', paddingVertical: 8 },
   lookupText: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18 },
   lookupAction: { minHeight: 44, justifyContent: 'center' },
@@ -1557,9 +1572,10 @@ const styles = StyleSheet.create({
   staleTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 },
   staleCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 17, marginTop: 3 },
   syncNotice: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth, marginHorizontal: 16, paddingHorizontal: 4, paddingVertical: 10 },
+  syncRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
   syncTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13, lineHeight: 18 },
   syncCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 17, marginTop: 2 },
-  syncAction: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44, paddingRight: 16 },
+  syncAction: { justifyContent: 'center', minHeight: 44, minWidth: 44 },
   syncActionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 12 },
   exerciseStack: { paddingHorizontal: 20, paddingTop: 4 },
   exerciseCard: { paddingBottom: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
