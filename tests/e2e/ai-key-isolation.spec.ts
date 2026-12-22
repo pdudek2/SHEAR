@@ -18,6 +18,7 @@ async function openCoach(page: Page, projectName: string) {
 async function logout(page: Page) {
   await page.getByRole('button', { name: 'Profile', exact: true }).click()
   await expectAppReady(page, '/profile')
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expectAppReady(page, '/login')
 }

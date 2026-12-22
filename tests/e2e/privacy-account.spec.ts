@@ -39,6 +39,7 @@ test.describe('Privacy and account deletion', () => {
     }, uid)
 
     await page.goto('/profile')
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
     await expect(page.getByRole('link', { name: /Send feedback/ })).toHaveAttribute('href', /^mailto:shear\.app@proton\.me\?subject=SHEAR%20feedback/)
     await page.getByRole('button', { name: 'Delete account' }).click()
     const sheet = page.getByRole('dialog', { name: 'Delete account' })

@@ -38,8 +38,7 @@ async function setProfileUnits(page: Page, units: 'kg' | 'lbs'): Promise<void> {
   await choice.click()
   await expect(choice).toHaveAttribute('aria-pressed', 'true')
   const save = page.getByRole('button', { name: 'Save changes' })
-  // Save stays disabled when these units are already saved.
-  if (await save.isDisabled()) return
+  if (await save.isHidden()) return
   await save.click()
   await expect(page.getByText('Profile saved')).toBeVisible({ timeout: 8_000 })
 }

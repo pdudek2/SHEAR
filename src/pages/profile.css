@@ -1,0 +1,109 @@
+.page-shell:has(.settings-page) { overflow-x: clip; padding-top: 0; }
+.settings-page {
+  --rim: 20px;
+  --secondary: color-mix(in srgb, var(--text) 18%, var(--muted));
+  margin-inline: calc(-1 * var(--page-gutter));
+  line-height: 1.35;
+}
+.settings-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 68px 1fr 68px;
+  align-items: center;
+  height: var(--top-nav-height);
+  padding: env(safe-area-inset-top) 6px 0;
+  background: var(--bg);
+}
+.settings-bar nav { display: flex; gap: 25px; justify-content: center; }
+.settings-bar button, .settings-profile button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.settings-page button:active { opacity: .68; }
+.settings-page button:disabled { opacity: .55; cursor: default; }
+.settings-bar nav button { position: relative; letter-spacing: -.025em; color: var(--secondary); }
+.settings-bar nav button[aria-current] { color: var(--text-strong); font-weight: 600; }
+.settings-bar nav button[aria-current]::after {
+  content: ""; position: absolute; bottom: 2px; width: 18px; height: 2px; background: var(--accent);
+}
+.settings-back { width: 44px; }
+.settings-bar .settings-save { font-weight: 600; letter-spacing: -.025em; }
+.settings-profile, .settings-account { padding: 0 var(--rim) 24px; }
+.settings-identity { padding: clamp(10px,2.1dvh,20px) 0 clamp(16px,3.8dvh,36px); }
+.settings-identity h1 { font-size: 34px; line-height: 1.09; letter-spacing: -.047em; font-weight: 650; }
+.settings-identity h1 button {
+  max-width: 100%; justify-content: start; gap: 12px; padding-right: 4px; font: inherit; letter-spacing: inherit;
+}
+.settings-identity button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.settings-identity button svg { flex: none; color: var(--secondary); }
+.settings-identity p, .settings-page h2 { font-size: 15px; letter-spacing: -.012em; color: var(--secondary); line-height: 22px; }
+.settings-identity h1 + p { margin-top: 5px; }
+.settings-identity .profile-since { font: inherit; color: inherit; }
+.settings-identity p span + span::before { content: ' · '; }
+.settings-page h2 { font-weight: 500; }
+.settings-list { margin-top: 8px; }
+.settings-list > :is(button,a) {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  min-height: clamp(49px,6.65dvh,57px); font-size: 17px; letter-spacing: -.02em;
+  border-bottom: 1px solid var(--border); font-weight: 500;
+}
+.settings-list button[aria-pressed=true] { color: var(--text-strong); font-weight: 600; }
+.settings-frequency { margin: clamp(24px,4.4dvh,42px) 0; }
+.settings-frequency output { color: var(--text); float: right; }
+.settings-numbers { display: flex; margin: 10px -8px 0; }
+.settings-numbers button { flex: 1; height: 52px; font-weight: 450; font-size: 19px; color: var(--secondary); position: relative; }
+.settings-numbers button[aria-pressed=true] { font-size: 27px; color: var(--text); font-weight: 600; }
+.settings-numbers button[aria-pressed=true]::after {
+  content: ""; position: absolute; bottom: -1px; width: 25px; height: 2px; background: var(--seam);
+}
+.settings-units { display: flex; align-items: center; justify-content: space-between; }
+.settings-units h2 { color: var(--text); font-size: 17px; }
+.settings-toggle {
+  display: flex; gap: 1px; padding: 3px; border-radius: 13px;
+  background: var(--puls-black-deep); box-shadow: 0 1px 0 var(--selected-bg), inset 0 1px 3px #0006;
+}
+.settings-toggle button { margin: -3px 0; min-width: 61px; position: relative; color: var(--secondary); isolation: isolate; }
+.settings-toggle button[aria-pressed=true] { color: var(--text); font-weight: 600; }
+.settings-toggle button[aria-pressed=true]::before {
+  content: ""; position: absolute; inset: 3px 0; border-radius: 10px; z-index: -1;
+  background: linear-gradient(color-mix(in srgb, var(--text) 8%, var(--surface-3)),var(--surface-3));
+  box-shadow: inset 0 1px 0 var(--selected-border), inset 0 0 0 1px var(--surface-muted), 0 1px 4px #0006;
+}
+.settings-name-form input {
+  display: block; width: 100%; padding: 14px; border: 1px solid var(--border-strong);
+  border-radius: 11px; font-size: 18px; margin-bottom: 16px;
+}
+@media (min-width: 640px) {
+  .settings-page { max-width: 580px; margin-inline: auto; }
+}
+@media (min-width: 1024px) {
+  .settings-bar { top: var(--top-nav-height); }
+  .settings-back { visibility: hidden; }
+  .app-sticky-header:has(+ .page-shell .settings-page) button[aria-label="Profile"] { display: none; }
+}
+@media (max-height: 761px) {
+  .settings-frequency { margin: 22px 0; }
+  .settings-list > :is(button,a) { min-height: 47px; }
+  .settings-numbers button { height: 45px; }
+  .settings-numbers { margin-top: 5px; }
+  .settings-identity h1 { font-size: 30px; }
+}
+@media (max-height: 679px) {
+  .settings-identity { padding: 5px 0 18px; }
+  .settings-bar { height: calc(55px + env(safe-area-inset-top)); }
+  .settings-frequency { margin: 16px 0; }
+  .settings-list { margin-top: 3px; }
+  .settings-list > :is(button,a) { min-height: 44px; }
+  .settings-identity h1 + p { margin-top: 1px; }
+  .settings-numbers { margin-top: 2px; }
+}
+@media (max-width: 368px) {
+  .settings-page { --rim: 17px; }
+  .settings-identity p { font-size: 14px; }
+}

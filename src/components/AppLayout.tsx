@@ -62,7 +62,7 @@ export default function AppLayout() {
   return (
     <MobileInteractionProvider>
       {!importing && <div className="app-sticky-header">
-        <div className={workoutFocusShell ? 'top-nav-workout-mobile-shell' : undefined}>
+        <div className={workoutFocusShell || section === 'profile' ? 'top-nav-workout-mobile-shell' : undefined}>
           <TopNav current={section} />
         </div>
         {/* Workout detail hides the tab bar, so the way back to the session moves up here. */}

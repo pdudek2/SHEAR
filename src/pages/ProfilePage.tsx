@@ -1,12 +1,12 @@
-import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, Download, Mail } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Check, ChevronLeft, ChevronRight, Download, Mail, Pencil } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
 import BottomSheet from '../components/BottomSheet'
 import { deleteAccount } from '../lib/accountDeletionService'
 import { getAuthErrorMessage } from '../lib/auth'
 import { useWorkoutStore } from '../store/workoutStore'
 import { FEEDBACK_EMAIL, feedbackMailto } from '../shared/feedbackMail'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import { toast } from 'sonner'
 import { ProfileSaveNotConfirmedError, updateProfile, type PrimaryGoal, type Units } from '../lib/userProfile'
@@ -18,6 +18,7 @@ import { getFirstWorkoutAt, getRecentWorkouts, getWorkoutHistory } from '../lib/
 import { historyCsv } from '../shared/historyCsv'
 import { getRecords } from '../lib/progressService'
 import { trainingSinceLabel } from '../shared/workoutDisplay'
+import './profile.css'
 
 const GOALS: { value: PrimaryGoal; label: string }[] = [
   { value: 'strength', label: 'Strength' },
@@ -30,6 +31,10 @@ const STATS_WORKOUTS = 50
 
 export default function ProfilePage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const [account, setAccount] = useState(false)
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
   const { user } = useAuthStore()
   const { profile, setProfile } = useProfileStore()
 
@@ -89,11 +94,9 @@ export default function ProfilePage() {
   const changed = !!profile && (displayName.trim() !== (profile.displayName ?? '') || primaryGoal !== (profile.primaryGoal ?? 'hypertrophy')
     || weeklyGoal !== (profile.weeklyGoal ?? 3) || units !== (profile.units ?? 'kg'))
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
+  async function saveProfile() {
     if (!user || !profile) return
-    if (!displayName.trim()) { setNameError('Enter your name'); return }
-    setNameError('')
+    if (saving || !changed || !displayName.trim()) return
     setSaving(true)
     const updated = { displayName: displayName.trim(), primaryGoal, weeklyGoal, units }
     try {
@@ -110,132 +113,61 @@ export default function ProfilePage() {
     }
   }
 
+  function changeSection(next: boolean) {
+    if (account === next) return
+    setAccount(next)
+    window.scrollTo(0, 0)
+  }
+
   return (
-    <div className="workbench-page">
-      <header className="profile-head">
-        <span className="profile-avatar" aria-hidden="true">{(profile?.displayName ?? '?').charAt(0).toUpperCase()}</span>
-        <div>
-          <h1 id="profile-title" className="progress-visually-hidden">Profile</h1>
-          <p className="profile-name">{profile?.displayName ?? ' '}</p>
-          {profile?.createdAt ? <p className="profile-since">{trainingSinceLabel(profile.createdAt, firstWorkoutAt)}</p> : null}
-          {stats && (
-            <p className="profile-since">
-              {stats.workouts >= STATS_WORKOUTS ? `${STATS_WORKOUTS}+` : stats.workouts} {pluralize(stats.workouts, 'workout', 'workouts')} · {stats.records} {pluralize(stats.records, 'record', 'records')}
-            </p>
-          )}
-        </div>
+    <div className="settings-page">
+      <header className="settings-bar">
+        <button type="button" className="settings-back" aria-label="Back" onClick={() => location.state?.returnTo ? navigate(-1) : navigate('/dashboard')}>
+          <ChevronLeft size={24} strokeWidth={1.75} />
+        </button>
+        <nav aria-label="Settings">
+          <button type="button" aria-current={!account ? 'page' : undefined} onClick={() => changeSection(false)}>Profile</button>
+          <button type="button" aria-current={account ? 'page' : undefined} onClick={() => changeSection(true)}>Account</button>
+        </nav>
+        {changed && <button type="button" className="settings-save" aria-label="Save changes" disabled={saving} onClick={() => void saveProfile()}>{saving ? 'Saving…' : 'Save'}</button>}
       </header>
-
-      <div className="profile-settings-shell">
-        <section className="profile-form-panel" aria-labelledby="profile-title">
-          <form onSubmit={handleSubmit} className="flex flex-col">
-            <div
-              className="flex flex-col gap-2 py-4"
-            >
-              <label htmlFor="profile-display-name" className="text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                Name
-              </label>
-              <Input
-                id="profile-display-name"
-                name="displayName"
-                type="text"
-                placeholder="E.g. Alex"
-                value={displayName}
-                maxLength={80}
-                onChange={(e) => setDisplayName(e.target.value)}
-                autoComplete="name"
-                error={nameError}
-              />
-            </div>
-
-            <fieldset
-              className="m-0 min-w-0 border-0 pt-0 pb-4"
-            >
-              <legend className="mb-2 pt-4 text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                Primary goal
-              </legend>
-              <div
-                className="profile-goal-grid"
-              >
-                {GOALS.map((g) => (
-                  <button
-                    key={g.value}
-                    type="button"
-                    onClick={() => setPrimaryGoal(g.value)}
-                    aria-pressed={primaryGoal === g.value}
-                    className="profile-goal-choice"
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-
-            <div
-              className="grid gap-5 py-4"
-            >
-              <div className="flex min-w-0 flex-col gap-2">
-                <div className="flex items-baseline justify-between gap-4">
-                  <label htmlFor="profile-weekly-goal" className="text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                    Workouts per week
-                  </label>
-                  <output
-                    htmlFor="profile-weekly-goal"
-                    className="text-sm font-semibold tabular-nums"
-                    style={{ color: 'var(--accent-text)' }}
-                    aria-live="polite"
-                  >
-                    {weeklyGoal} {pluralize(weeklyGoal, 'workout', 'workouts')}
-                  </output>
-                </div>
-                <input
-                  id="profile-weekly-goal"
-                  name="weeklyGoal"
-                  type="range"
-                  min={1}
-                  max={7}
-                  value={weeklyGoal}
-                  aria-valuetext={`${weeklyGoal} ${pluralize(weeklyGoal, 'workout', 'workouts')}`}
-                  onChange={(e) => setWeeklyGoal(Number(e.target.value))}
-                  className="readiness-slider w-full"
-                />
-                <div className="flex justify-between text-xs" style={{ color: 'var(--muted)' }} aria-hidden="true">
-                  <span>1</span><span>7</span>
-                </div>
-              </div>
-
-              <fieldset className="m-0 min-w-0 border-0 p-0">
-                <legend className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                  Units
-                </legend>
-                <div className="profile-unit-grid">
-                  {(['kg', 'lbs'] as Units[]).map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => setUnits(u)}
-                      aria-pressed={units === u}
-                      className="profile-unit-choice"
-                    >
-                      {u}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-
-            <div className="pt-5 sm:pt-6">
-              <Button
-                type="submit"
-                disabled={saving || !changed}
-                aria-busy={saving || undefined}
-                className="w-full sm:w-auto sm:min-w-52"
-              >
-                {saving ? 'Saving…' : 'Save changes'}
-              </Button>
-            </div>
-          </form>
-
+      {!account ? <section className="settings-profile">
+        <div className="settings-identity">
+          <h1 aria-label="Profile">
+            <button type="button" aria-label="Edit name" disabled={saving} onClick={() => { setNameError(''); setNameDraft(displayName) }}>
+              <span>{displayName}</span><Pencil size={17} strokeWidth={1.75} />
+            </button>
+          </h1>
+          <p>
+            {profile?.createdAt && <span className="profile-since">{trainingSinceLabel(profile.createdAt, firstWorkoutAt, true)}</span>}
+            {stats && <span>{stats.workouts >= STATS_WORKOUTS ? `${STATS_WORKOUTS}+` : stats.workouts} {pluralize(stats.workouts, 'workout', 'workouts')} · {stats.records} {pluralize(stats.records, 'record', 'records')}</span>}
+          </p>
+        </div>
+        <h2 id="profile-goals">Primary goal</h2>
+        <div className="settings-list" role="group" aria-labelledby="profile-goals">
+          {GOALS.map(({ value, label }) => (
+            <button key={value} type="button" disabled={saving} aria-pressed={primaryGoal === value} onClick={() => setPrimaryGoal(value)}>
+              {label}{primaryGoal === value && <Check size={21} />}
+            </button>
+          ))}
+        </div>
+        <div className="settings-frequency">
+          <h2 id="profile-frequency">Workouts per week {weeklyGoal > 7 && <output>{weeklyGoal}</output>}</h2>
+          <div className="settings-numbers" role="group" aria-label="Workouts per week">
+            {[1, 2, 3, 4, 5, 6, 7].map(n => (
+              <button key={n} type="button" disabled={saving} aria-pressed={weeklyGoal === n} onClick={() => setWeeklyGoal(n)}>{n}</button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-units">
+          <h2 id="profile-units">Weight units</h2>
+          <div className="settings-toggle" role="group" aria-labelledby="profile-units">
+            {(['kg', 'lbs'] as const).map(unit => (
+              <button key={unit} type="button" disabled={saving} aria-pressed={units === unit} onClick={() => setUnits(unit)}>{unit}</button>
+            ))}
+          </div>
+        </div>
+      </section> : <section className="settings-account">
           <nav className="plans-links profile-data-links" aria-label="Your data">
             <Link to="/history/import">Import history<ChevronRight size={16} aria-hidden="true" /></Link>
             <button type="button" disabled={exporting} onClick={() => { void exportHistory() }}>
@@ -259,8 +191,21 @@ export default function ProfilePage() {
           <button type="button" className="profile-delete" onClick={() => setDeleting(true)}>
             Delete account
           </button>
-        </section>
-      </div>
+      </section>}
+      {nameDraft !== null && <BottomSheet title="Your name" initialFocusRef={nameInput} onClose={() => setNameDraft(null)}>
+        <form className="settings-name-form" onSubmit={event => {
+          event.preventDefault()
+          if (!nameDraft.trim()) { setNameError('Enter your name'); return }
+          setDisplayName(nameDraft.trim())
+          setNameDraft(null)
+        }}>
+          <input ref={nameInput} aria-label="Name" value={nameDraft} autoComplete="name" maxLength={80}
+            aria-invalid={!!nameError} onFocus={event => event.currentTarget.select()}
+            onChange={event => { setNameDraft(event.target.value); setNameError('') }} />
+          {nameError && <p role="alert" className="ui-field-error">{nameError}</p>}
+          <Button type="submit" className="w-full">Done</Button>
+        </form>
+      </BottomSheet>}
       <AnimatePresence>
         {deleting && <DeleteAccountSheet onClose={() => setDeleting(false)} />}
       </AnimatePresence>

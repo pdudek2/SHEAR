@@ -83,7 +83,8 @@ test.describe('History import', () => {
 
     // The export carries the imported sets, and the same file now meets the days already in SHEAR.
     await page.goto('/profile')
-    await expect(page.locator('.profile-since').first()).toHaveText(`Training since ${new Date(`${FIRST}T12:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`, { timeout: 15_000 })
+    await expect(page.locator('.profile-since').first()).toHaveText(`Since ${new Date(`${FIRST}T12:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`, { timeout: 15_000 })
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export history' }).click()
     const file = await download

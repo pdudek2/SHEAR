@@ -88,7 +88,7 @@ export async function expectAppReady(
       await expect(page.getByRole('heading', { name: 'Coach' })).toBeVisible({ timeout })
       return
     case '/profile':
-      await expect(page.getByPlaceholder('E.g. Alex')).toBeVisible({ timeout })
+      await expect(page.getByRole('button', { name: 'Edit name' })).toHaveText(/\S/, { timeout })
       await expect(page.getByText('Could not load your profile', { exact: true })).toHaveCount(0)
       return
     case '/workout/new':

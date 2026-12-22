@@ -52,6 +52,12 @@ beforeEach(() => {
   mocks.toastError.mockReset()
 })
 
+function enterName(name: string) {
+  if (!screen.queryByRole('textbox', { name: 'Name' })) fireEvent.click(screen.getByRole('button', { name: 'Edit name' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: name } })
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+}
+
 describe('ProfilePage hierarchy and settings', () => {
   it('renders one concise settings hierarchy without duplicated account copy', () => {
     render(<ProfilePage />, { wrapper: MemoryRouter })
@@ -64,24 +70,33 @@ describe('ProfilePage hierarchy and settings', () => {
     expect(screen.queryByText('Volume and progression')).not.toBeInTheDocument()
     expect(screen.queryByText('Calorie deficit and cardio')).not.toBeInTheDocument()
 
-    expect(screen.getByRole('slider', { name: 'Workouts per week' })).toHaveAttribute('aria-valuetext', '4 workouts')
-    expect(screen.getByText('4 workouts')).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: 'Units' })).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1)
+    const days = within(screen.getByRole('group', { name: 'Workouts per week' }))
+    expect(days.getAllByRole('button')).toHaveLength(7)
+    expect(days.getByRole('button', { name: '4' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('group', { name: 'Weight units' })).toBeInTheDocument()
 
     expect(screen.queryByText(/GA4|Contentsquare|Hotjar/i)).not.toBeInTheDocument()
+  })
+
+  it('preserves a stored weekly goal above seven when changing units', async () => {
+    mocks.profile = { ...savedProfile, weeklyGoal: 12 }
+    render(<ProfilePage />, { wrapper: MemoryRouter })
+    expect(screen.getByText('12')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'lbs' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(mocks.setProfile).toHaveBeenCalledWith('user-1', expect.objectContaining({ weeklyGoal: 12, units: 'lbs' })))
   })
 
   it('saves the selected settings and leaves success feedback to the toast', async () => {
     render(<ProfilePage />, { wrapper: MemoryRouter })
 
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Jan ' } })
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+    enterName('Jan ')
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: '  Anna  ' } })
+    enterName('  Anna  ')
     fireEvent.click(screen.getByRole('button', { name: 'Strength' }))
-    fireEvent.change(screen.getByRole('slider', { name: 'Workouts per week' }), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: '5' }))
     fireEvent.click(screen.getByRole('button', { name: 'lbs' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
@@ -101,21 +116,20 @@ describe('ProfilePage hierarchy and settings', () => {
       units: 'lbs',
     })
     expect(mocks.toastSuccess).toHaveBeenCalledWith('Profile saved')
-    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Zapisano/)).not.toBeInTheDocument()
   })
 
   it('keeps validation and save failures explicit', async () => {
     render(<ProfilePage />, { wrapper: MemoryRouter })
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: '   ' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    enterName('   ')
 
     expect(screen.getByRole('alert')).toHaveTextContent('Enter your name')
     expect(mocks.updateProfile).not.toHaveBeenCalled()
 
     mocks.updateProfile.mockRejectedValueOnce(new Error('offline'))
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Jana' } })
+    enterName('Jana')
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => {
@@ -128,7 +142,7 @@ describe('ProfilePage hierarchy and settings', () => {
     mocks.updateProfile.mockRejectedValueOnce(new mocks.NotConfirmed())
     render(<ProfilePage />, { wrapper: MemoryRouter })
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Jana' } })
+    enterName('Jana')
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => {
