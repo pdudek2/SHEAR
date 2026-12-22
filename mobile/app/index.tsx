@@ -1,3 +1,4 @@
+import { SelectOnFocusInput } from '../src/SelectOnFocusInput'
 import sessionLight from '../../src/assets/session/light.webp'
 import { SetProgress } from '../src/SetProgress'
 import { useOptionalLaunchRuntime } from '../src/launchRuntime'
@@ -301,7 +302,7 @@ function SetValueInput({ value, units, field, label, unit, rejectedEdit, inputRe
       setText(displayed)
     }
   }, [displayed, value, rejectedEdit, units])
-  return <><TextInput
+  return <><SelectOnFocusInput
     ref={inputRef}
     accessibilityLabel={label}
     inputMode={field === 'weight' ? 'decimal' : 'numeric'}
@@ -325,7 +326,6 @@ function SetValueInput({ value, units, field, label, unit, rejectedEdit, inputRe
     }}
     placeholder={field === 'weight' ? '–' : '0'}
     placeholderTextColor={colors.mutedSoft}
-    selectTextOnFocus
     {...fieldColors}
     style={styles.panelInput}
     value={text}

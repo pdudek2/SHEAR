@@ -1,5 +1,6 @@
+import { SelectOnFocusInput } from './SelectOnFocusInput'
 import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { CHECK_HINT, unmatchedHint } from '../../src/shared/planImport'
 import { planWeight } from '../../src/shared/planOverview'
 import { weightStep, type WeightUnits } from '../../src/shared/weightUnits'
@@ -55,7 +56,7 @@ export function PlanLift({ uid, row, units, open, locked, toggle, update, move, 
         const patch = (text: string) => update({ [field]: text.replace(',','.'), check: null })
         return <View key={field} style={c.grow}>
           <Text style={[c.note,s.center]}>{label}</Text>
-          <TextInput value={row[field]} placeholder="—" accessibilityLabel={label} selectTextOnFocus editable={!locked}
+          <SelectOnFocusInput value={row[field]} placeholder="—" accessibilityLabel={label} editable={!locked}
             {...fieldColors} placeholderTextColor={colors.muted} keyboardType={i === 2 ? 'decimal-pad' : 'number-pad'} onChangeText={patch}
             onFocus={() => focus(true)} onBlur={() => focus(false)} style={s.field}/>
           <View style={[c.row,s.steps]}>{[-1,1].map(by => {

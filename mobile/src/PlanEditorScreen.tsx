@@ -1,3 +1,4 @@
+import { SelectOnFocusInput } from './SelectOnFocusInput'
 import { EmptyDay } from './EmptyDay'
 import type { ExercisePick } from '../../src/shared/exercisePicks'
 import { Action, c } from './CoachUi'
@@ -402,7 +403,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
     </>}</BottomSheet>}
     {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
       mutedTitle title={panel === 'rename' ? 'Rename day' : panel === 'new' ? 'New day' : 'Duplicate ' + title} onClose={() => panelTo(null)}>{dismiss =>
-      <View style={c.row}><TextInput autoFocus selectTextOnFocus={panel !== 'new'} accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,styles.dayTitle,styles.dayField]} value={dayName}
+      <View style={c.row}><SelectOnFocusInput autoFocus selectAll={panel !== 'new'} accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,styles.dayTitle,styles.dayField]} value={dayName}
         maxLength={80} onChangeText={setDayName} placeholder={'Day ' + (panel === 'rename' ? at+1 : draft.days.length+1)}/>
         <Pressable style={styles.save} accessibilityRole="button" onPress={() => dismiss(() => {
           if (panel === 'rename') change(current => renamePlanDay(current, dayName))

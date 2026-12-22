@@ -1,5 +1,6 @@
+import { SelectOnFocusInput } from './SelectOnFocusInput'
 import { useEffect, useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { CUT_STEP_MS, cutChoice, cutSheet, pickBudget, finishByClock, planCut, type CutChoice, type CutPick } from '../../src/shared/sessionCut'
 import type { ExerciseMeta } from '../../src/shared/nextSessionRecommendation'
 import { readExerciseMetadata } from './firebase'
@@ -61,7 +62,7 @@ export function TrainTimeSheet({ pick, minimum, full, grouped, canMerge, onApply
     if (next) close(() => onApply(next.kind === 'left' && next.min >= full ? null : next, merge))
   }
   return <View style={styles.body}>
-    <TextInput accessibilityLabel={clock ? 'Finish by' : 'Available minutes'} value={value} onChangeText={setValue} selectTextOnFocus
+    <SelectOnFocusInput accessibilityLabel={clock ? 'Finish by' : 'Available minutes'} value={value} onChangeText={setValue}
       keyboardType={clock ? 'default' : 'number-pad'} placeholder={clock ? 'HH:MM' : 'Minutes'} placeholderTextColor={colors.muted} maxLength={clock ? 5 : 3}
       onSubmitEditing={apply} {...fieldColors} style={styles.custom} />
     <Text accessibilityLiveRegion="polite" style={styles.line}>{!valid ? clock ? 'Use HH:MM within the next four hours.' : 'Enter 1–240 minutes.'

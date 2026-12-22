@@ -1,5 +1,6 @@
+import { SelectOnFocusInput } from './SelectOnFocusInput'
 import { useCallback, useRef, useState } from 'react'
-import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { dayMinutes, fields, fieldValue, planEditor, preview, type Editor, type Field } from '../../src/shared/coachPreview'
@@ -24,8 +25,8 @@ function Stepper({ field, editor, index, units }: { field: Field; editor: Editor
   const { label, value } = number
   return <View style={[s.field, field !== 'sets' && s.divide]}>
     <Text style={c.note}>{label}</Text>
-    <TextInput {...fieldColors} style={s.number} value={value} placeholder="Auto" placeholderTextColor={colors.muted} maxLength={9}
-      accessibilityLabel={label} selectTextOnFocus keyboardType={field === 'targetWeight' ? 'decimal-pad' : 'number-pad'}
+    <SelectOnFocusInput {...fieldColors} style={s.number} value={value} placeholder="Auto" placeholderTextColor={colors.muted} maxLength={9}
+      accessibilityLabel={label} keyboardType={field === 'targetWeight' ? 'decimal-pad' : 'number-pad'}
       onChangeText={number.type} onBlur={number.blur}/>
     <View style={c.row}>{[-1,1].map(step => <Action key={step} label={(step > 0 ? 'Increase ' : 'Decrease ') + label}
       onPress={() => number.step(step)}><Icon name={step > 0 ? 'plus' : 'minus'} size={18} color={colors.text}/></Action>)}</View>
