@@ -107,7 +107,7 @@ export function TrainTimeControl({ today, minimum, pick, now, grouped, canMerge,
       {(canRestore || grouped) && (
         <div className="today-options">
           {grouped && <button type="button" onClick={() => onPick(pick, false)}>Undo supersets</button>}
-          {canRestore && <label><input type="checkbox" role="switch" checked={fullSets} onChange={event => onFullSets(event.target.checked)} />Full sets</label>}
+          {canRestore && <label className="train-time-switch">Full sets<input type="checkbox" role="switch" checked={fullSets} onChange={event => onFullSets(event.target.checked)} /></label>}
         </div>
       )}
       {editing && <TimeEditor now={now} canMerge={canMerge} grouped={grouped} clock={clock} initial={label(chosen)} minimum={minimum} onClose={() => setEditing(false)}
