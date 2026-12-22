@@ -137,7 +137,7 @@ export default function CoachPreview({ uid, initial, units, context, close, onBu
     </header>
     {context}
     <div className="cp-days" role="group" aria-label="Plan preview day">{plan.days.map((d, i) =>
-      <button key={i} aria-label={d.name} aria-pressed={day === i} onClick={() => editor.select(i)}>{d.name}<small>{dayMinutes(d.exercises, exercises)} min</small></button>)}</div>
+      <button key={i} data-long={d.name.length > 10 || undefined} aria-label={d.name} aria-pressed={day === i} onClick={() => editor.select(i)}>{d.name}<small>{dayMinutes(d.exercises, exercises)} min</small></button>)}</div>
     <p className="cp-count">{rows.length} {rows.length === 1 ? 'exercise' : 'exercises'} · {rows.reduce((n,r) => n+r.sets,0)} sets</p>
     {rows.map((row, i) => {
       const open = expanded === i

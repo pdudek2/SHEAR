@@ -281,6 +281,31 @@ function Workspace() {
   const sending = generationState.status === 'streaming'
   const hasConversation = messages.length > 0 || streamText.length > 0
   const experienceLabel = levels.find(([key]) => key === planExperience)?.[1]
+  useEffect(() => {
+    const viewport = window.visualViewport
+    let frame = 0
+    function revealField() {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const input = document.activeElement
+        if (!input?.matches('.cp-brief input, .cp-brief textarea, .cp-steppers input')) return
+        const rect = input.getBoundingClientRect()
+        const top = (viewport?.offsetTop ?? 0) + 72
+        const bottom = top - 72 + (viewport?.height ?? window.innerHeight) - (input.closest('.cp-brief') ? 120 : 85)
+        if (rect.bottom > bottom || rect.top < top) input.scrollIntoView?.({ block: 'center', behavior: 'instant' })
+      })
+    }
+    window.addEventListener('focusin', revealField)
+    window.addEventListener('resize', revealField)
+    viewport?.addEventListener('resize', revealField)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('focusin', revealField)
+      window.removeEventListener('resize', revealField)
+      viewport?.removeEventListener('resize', revealField)
+    }
+  }, [])
+
   function stopPlan() {
     if (!planAbort.current) return
     planAbort.current.abort()

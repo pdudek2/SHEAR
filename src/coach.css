@@ -40,7 +40,7 @@
 .coach-composer .coach-composer-field { border-radius: 14px; padding: 6px 6px 6px 16px; background: var(--surface-2); }
 .coach-composer-field .coach-composer-input { font-size: 17px; line-height: 21px; max-height: min(160px,24dvh); }
 .coach-send:disabled { background: transparent; color: var(--muted); }
-.cp-brief { padding: 6px 0 180px; }
+.cp-brief { padding: 6px 0 0; }
 .cp-brief fieldset { font-weight: 500; font-size: 15px; min-width: 0; }
 .cp-brief label, .cp-select { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .cp-brief label span, .cp-select span, .cp-optional { color: var(--muted); font-size: 14px; }
@@ -63,14 +63,14 @@
 .cp-generate { border-top: 1px solid var(--border); }
 .cp-generate button:first-child { color: var(--text); }
 button.cp-primary { width: 100%; min-height: 50px; border-radius: 11px; font-size: 16px; justify-content: center; }
-.cp-preview { padding-bottom: 140px; min-width: 0; }
+.cp-preview { min-width: 0; }
 .cp-preview .cp-art { margin-inline: -20px; min-height: clamp(110px,37vw,170px); padding-bottom: 26px; }
 .cp-preview[data-edit=true] .cp-art { min-height: clamp(96px,30vw,150px); }
 .cp-art > button { color: var(--muted); font-size: 14px; width: fit-content; }
 .cp-art h2 button { font-size: 29px; font-weight: 700; letter-spacing: -.045em; overflow-wrap: anywhere; max-width: 85%; line-height: 1.15; text-shadow: 0 1px 5px var(--bg); }
 .cp-art svg, .cp-line svg, .cp-option svg, .cp-lift small { flex: none; color: var(--muted); }
 .cp-days { display: flex; overflow-x: auto; padding-top: 14px; border-bottom: 1px solid var(--border); }
-.cp-days button { flex: 1 0 28%; min-width: 88px; padding: 12px 4px; font-size: 21px; color: var(--muted); letter-spacing: -.03em; overflow-wrap: anywhere; line-height: 1.24; border-bottom: 2px solid transparent; }
+.cp-days button { flex: 1 0 28%; min-width: 28%; max-width: 72%; padding: 12px 4px; font-size: 21px; color: var(--muted); letter-spacing: -.03em; overflow-wrap: anywhere; line-height: 1.24; border-bottom: 2px solid transparent; }
 .cp-days button[aria-pressed=true] { border-color: var(--text); color: var(--text); font-weight: 700; }
 .cp-days small, .cp-option small { display: block; font-size: 14px; margin-top: 4px; font-weight: 400; color: var(--muted); letter-spacing: -.01em; }
 .cp-count { font-size: 14px; margin: 19px 0 6px; color: var(--muted); }
@@ -116,4 +116,9 @@ button.cp-primary { width: 100%; min-height: 50px; border-radius: 11px; font-siz
   .coach-workspace .coach-chat-panel > .coach-composer, .cp-dock { bottom: 0; }
 }
 .coach-workspace .coach-empty-prompts .coach-prompt-button + .coach-prompt-button { border: 0; }
-.coach-workspace .coach-read p { text-wrap: balance; }
+.coach-read p b { white-space: nowrap; }
+button.cp-primary:disabled, .cp-actions button:disabled, .cp-shelf button:disabled { opacity: .46; }
+.cp-brief :is(input,textarea), .cp-steppers input { scroll-margin-block: 74px calc(124px + var(--mobile-viewport-bottom-inset, 0px)); }
+.cp-preview, .cp-brief { padding-bottom: calc(180px + var(--mobile-viewport-bottom-inset, 0px)); }
+.cp-days button[data-long] { flex-basis: auto; }
+.cp-preview .cp-art h2 button { text-shadow: 0 1px 5px var(--bg), 0 1px 14px var(--bg); }

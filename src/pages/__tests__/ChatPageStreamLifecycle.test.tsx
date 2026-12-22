@@ -219,6 +219,18 @@ describe('ChatPage stream lifecycle', () => {
     expect(mocks.streamChatReply).toHaveBeenCalledTimes(2)
   })
 
+  it('interrupts a hidden tab without restarting its paid request', async () => {
+    render(<ChatPage />)
+    await sendPrompt('Review my week')
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+    hidden.mockRestore()
+    fireEvent(document, new Event('visibilitychange'))
+    expect(pendingReplies[0].options.signal.aborted).toBe(true)
+    expect(screen.getByRole('button', { name: 'Retry AI response' })).toBeEnabled()
+    expect(mocks.streamChatReply).toHaveBeenCalledTimes(1)
+  })
+
   it('aborts the active generation on unmount', async () => {
     mocks.streamChatReply.mockImplementationOnce(rejectWithLateChunkOnAbort)
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
