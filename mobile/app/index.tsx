@@ -845,7 +845,6 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const content = useRef<View>(null!)
   const [viewportHeight, setViewportHeight] = useState(0)
   const keyboardHeight = useKeyboardState(keyboard => keyboard.isVisible ? keyboard.height : 0)
-  const compact = useWindowDimensions().height - keyboardHeight < 460
   const freeScrollBlock = useRef<View | null>(null)
   const scrolledAway = useRef<View | null>(null)
   const [hiddenRow, setHiddenRow] = useState<string | null>(null)
@@ -857,6 +856,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
     state, retry, retrySave, discardLocalChanges,
     updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
+  const syncProblem = state.status === 'ready' && ['failed', 'storage-error', 'conflict'].includes(state.syncStatus)
+  const compact = useWindowDimensions().height - keyboardHeight < 460
+    || (keyboardHeight > 0 && state.status === 'ready' && (state.stale || syncProblem))
   const [sheet, setSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
   const [cutFor, setCutFor] = useState<string | null>(null)
@@ -1233,14 +1235,14 @@ function SessionScreen({ user }: { user: AuthUser }) {
         {closureNotice}
         {replacementLocked && <View accessibilityRole="alert" style={styles.syncNotice}><Text style={styles.syncCopy}>{launch?.state.message ?? 'Replacing workout…'}</Text>{launch?.state.status !== 'starting' && <Pressable accessibilityRole="button" onPress={() => void launch?.retry()} style={styles.syncAction}><Text style={styles.syncActionText}>Check replacement</Text></Pressable>}</View>}
         <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
-          {state.stale && !['failed', 'storage-error', 'conflict'].includes(state.syncStatus) && (
+          {state.stale && !syncProblem && (
             <Delayed ms={1500}><View style={styles.staleNotice}>
               <Text style={styles.staleTitle}>Saved on this device</Text>
               <Text style={styles.staleCopy}>This may be out of date. Reconnect to confirm the workout is still active.</Text>
             </View></Delayed>
           )}
 
-          {['failed', 'storage-error', 'conflict'].includes(state.syncStatus) && <View accessibilityLiveRegion="polite" style={[styles.syncNotice, styles.syncRow]}>
+          {syncProblem && <View accessibilityLiveRegion="polite" style={[styles.syncNotice, styles.syncRow]}>
             <View style={styles.flex}>
               <Text style={styles.syncTitle}>{state.syncStatus === 'conflict'
                 ? state.conflict === 'closed' ? 'Workout closed elsewhere' : state.conflict === 'replaced' ? 'A different workout is active' : 'Workout changed elsewhere'
