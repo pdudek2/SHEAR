@@ -1,20 +1,25 @@
-import { useCallback, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
+import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useRouter } from 'expo-router'
-import { BottomSheet } from './BottomSheet'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { KeyboardLift } from './KeyboardLift'
+import { Icon } from './icons'
 import { createSessionRevision, readExerciseMetadata, readUnits } from './firebase'
 import { planEditorJournal } from './filePlanEditorJournal'
-import { importedPlanDraft } from './planEditor'
+import { importedPlanDraft, type PlanDraft } from './planEditor'
 import { useSessionRead } from './useSessionRead'
 import { colors, primaryGradient, fieldColors } from './theme'
+import { EXAMPLE_PLAN_TEXT } from '../../src/shared/examplePlan'
 import { importPlanText } from '../../src/shared/planImport'
 
 const EXAMPLE = 'Example:\nUpper\nBench press 4x8 60 kg\nPull-up 3x8\n\nLower\nSquat 3x5 @80'
 
-export function PastePlanSheet({ uid, onClose, returnTo }: { uid: string; onClose: () => void; returnTo?: 'dashboard' }) {
+export function PastePlanSheet({ uid, onClose, returnTo, original, onReview }: { original?: string; onReview?: (updated: PlanDraft) => void; uid: string; onClose: () => void; returnTo?: 'dashboard' }) {
   const editor = returnTo ? { pathname: '/templates/new' as const, params: { returnTo } } : '/templates/new' as const
   const router = useRouter()
-  const [text, setText] = useState('')
+  const insets = useSafeAreaInsets()
+  const submitted = useRef(false)
+  const [text, setText] = useState(original ?? '')
   const [error, setError] = useState<string | null>(null)
   const [empty, setEmpty] = useState(false)
   const [collision, setCollision] = useState(false)
@@ -24,51 +29,83 @@ export function PastePlanSheet({ uid, onClose, returnTo }: { uid: string; onClos
   // Own exercises match before the catalogue, so wait for them unless they failed to load.
   const loading = catalog.state.status === 'loading'
 
-  async function proceed(close: (after?: () => void) => void) {
+  const deferred = useDeferredValue(text)
+  const preview = useMemo(() => deferred.trim() ? importPlanText(deferred) : null, [deferred])
+  const close = (after?: () => void) => { Keyboard.dismiss(); onClose(); after?.() }
+  const goBack = () => { if (!submitted.current) close() }
+
+  async function proceed() {
+    if (submitted.current) return
+    if (original === text && onReview) { close(); return }
     const own = catalog.state.status === 'ready'
       ? catalog.state.data.map((exercise) => ({ exerciseId: exercise.id, exerciseSource: 'user' as const, name: exercise.name, muscles: exercise.muscles }))
       : []
+    submitted.current = true
     setBusy(true); setError(null); setEmpty(false); setCollision(false)
     try {
       const units = await readUnits(uid)
       const pasted = importPlanText(text, own, units)
       if (!pasted) { setEmpty(true); return }
-      const draft = importedPlanDraft(pasted, units, createSessionRevision)
+      const draft = { ...importedPlanDraft(pasted, units, createSessionRevision), pastedText: text }
+      if (onReview) { close(() => onReview(draft)); return }
       if (!await planEditorJournal.installIfEmpty(uid, draft, createSessionRevision())) { setCollision(true); return }
       close(() => router.push(editor))
     } catch {
       setError('Could not open the plan editor. Your text is still here; try again.')
-    } finally { setBusy(false) }
+    } finally { submitted.current = false; setBusy(false) }
   }
 
-  return <BottomSheet title="Paste a plan" onClose={onClose}>{(close) => <View>
-    <Text style={styles.help}>Day names on their own line, then one exercise per line with sets, reps and weight. Leave the numbers out of every line and each exercise starts at 4×8. You check the result before saving.</Text>
-    <TextInput accessibilityLabel="Plan text" multiline value={text} maxLength={20000} onChangeText={(value) => { setText(value); setError(null); setEmpty(false) }}
+  return <Modal visible statusBarTranslucent navigationBarTranslucent onRequestClose={goBack}>
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={goBack} style={styles.back}>
+        <Icon name="chevron-left" color={colors.text} size={20} /><Text style={styles.linkText}>{original ? 'Review' : returnTo ? 'Today' : 'Plans'}</Text>
+      </Pressable>
+      <Text accessibilityRole="header" style={styles.heading}>Paste a plan</Text>
+      <Text style={styles.help}>Copy your routine from notes, a spreadsheet or a message.</Text>
+      <View style={styles.bar}>
+        <Text style={styles.caption}>Plan text</Text>
+        {(!text.trim() || text === EXAMPLE_PLAN_TEXT) && <Pressable accessibilityRole="button" disabled={busy} onPress={() => setText(EXAMPLE_PLAN_TEXT)} style={styles.link}><Text style={styles.linkText}>Use example</Text></Pressable>}
+      </View>
+    {original && text !== original && <Text style={styles.help}>Reviewing changed text replaces the edits in this draft.</Text>}
+    {catalog.state.status === 'error' && <Pressable accessibilityRole="button" onPress={catalog.retry} style={styles.link}><Text style={styles.linkText}>Your exercises could not load. Retry</Text></Pressable>}
+    <TextInput accessibilityLabel="Plan text" multiline editable={!busy} value={text} maxLength={20000} onChangeText={(value) => { setText(value); setError(null); setEmpty(false) }}
       placeholder={EXAMPLE} placeholderTextColor={colors.mutedSoft} {...fieldColors} textAlignVertical="top" style={styles.field} />
+    {preview && <Text style={styles.summary}>{preview.days.length} {preview.days.length === 1 ? 'day' : 'days'} · {preview.days.reduce((n, d) => n + d.rows.length, 0)} exercises</Text>}
     {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     {empty && <View accessibilityRole="alert">
       <Text style={styles.error}>No exercises found. Write one exercise per line, like “Bench press 4x8 60 kg”, or build the plan by hand.</Text>
-      <Pressable accessibilityRole="button" onPress={() => close(() => router.push(editor))} style={styles.link}><Text style={styles.linkText}>Build it by hand</Text></Pressable>
+      {!original && <Pressable accessibilityRole="button" onPress={() => close(() => router.push(editor))} style={styles.link}><Text style={styles.linkText}>Build it by hand</Text></Pressable>}
     </View>}
     {collision && <View style={styles.collision}>
       <Text style={styles.help}>A new plan draft is already on this device. Finish or discard it before pasting another plan.</Text>
       <Pressable accessibilityRole="button" onPress={() => close(() => router.push(editor))} style={styles.link}><Text style={styles.linkText}>Open the draft</Text></Pressable>
     </View>}
+    </ScrollView>
+    <KeyboardLift rest={insets.bottom + 14} gap={10}>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !text.trim() || loading || busy }} disabled={!text.trim() || loading || busy}
-      onPress={() => void proceed(close)} style={[styles.continue, (!text.trim() || loading || busy) && styles.disabled]}>
-      <Text style={styles.continueText}>{loading ? 'Loading your exercises…' : busy ? 'Opening…' : 'Continue'}</Text>
+      onPress={() => void proceed()} style={[styles.continue, (!text.trim() || loading || busy) && styles.disabled]}>
+      <Text style={styles.continueText}>{loading ? 'Loading your exercises…' : busy ? 'Opening…' : 'Review plan'}</Text>
     </Pressable>
-  </View>}</BottomSheet>
+    </KeyboardLift>
+    </View>
+  </Modal>
 }
 
 const styles = StyleSheet.create({
-  help: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 21, marginBottom: 12 },
-  // One size with or without the keyboard, so the sheet fits above it and nothing jumps.
-  field: { minHeight: 160, maxHeight: 208, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)', paddingHorizontal: 14, paddingVertical: 12, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22 },
-  error: { color: '#f0a75a', fontFamily: 'InstrumentSans_500Medium', fontSize: 13, lineHeight: 18, marginTop: 10 },
+  screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 },
+  content: { flexGrow: 1 },
+  back: { flexDirection: 'row', gap: 8, minHeight: 64, alignItems: 'center', alignSelf: 'flex-start' },
+  heading: { color: colors.text, fontSize: 37, letterSpacing: -1.9, fontFamily: 'InstrumentSans_700Bold', marginTop: 16, marginBottom: 8 },
+  help: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 16, lineHeight: 24, marginBottom: 18 },
+  bar: { flexDirection: 'row', minHeight: 48, alignItems: 'center', justifyContent: 'space-between' },
+  caption: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
+  summary: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, marginTop: 12 },
+  field: { minHeight: 190, flexGrow: 1, borderRadius: 14, backgroundColor: colors.surfaceRaised, padding: 16, color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, lineHeight: 25 },
+  error: { color: colors.warning, fontFamily: 'InstrumentSans_500Medium', fontSize: 13, lineHeight: 18, marginTop: 10 },
   collision: { marginTop: 12 },
-  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }, linkText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
-  continue: { minHeight: 48, marginTop: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient },
-  continueText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_700Bold', fontSize: 15 },
+  link: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }, linkText: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 15 },
+  continue: { minHeight: 54, marginTop: 16, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient },
+  continueText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 17 },
   disabled: { opacity: 0.55 },
 })

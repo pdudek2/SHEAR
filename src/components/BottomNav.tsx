@@ -1,8 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Dumbbell, History, MessageSquare, TrendingUp } from 'lucide-react'
-import type { ReactNode } from 'react'
 import { navigateWithAppTransition } from '../lib/viewTransitions'
 import { readWorkoutResult } from '../lib/savedWorkoutView'
 import { preloadRouteByPath } from '../router/pageLoaders'
@@ -11,7 +9,7 @@ import ActiveWorkoutReturnBar from './ActiveWorkoutReturnBar'
 import { useMobileInteraction } from './MobileInteractionProvider'
 
 interface NavBtnProps {
-  icon: ReactNode
+  icon: string
   label: string
   active: boolean
   onClick: () => void
@@ -28,11 +26,12 @@ function NavBtn({ icon, label, active, onClick, preloadTo }: NavBtnProps) {
       className="bottom-nav-button mobile-touch-target flex flex-1 flex-col items-center justify-center gap-0.5"
       data-active={active}
       whileTap={{ scale: 0.88 }}
-      style={{ color: active ? 'var(--text-strong)' : 'var(--muted)' }}
       aria-current={active ? 'page' : undefined}
       aria-label={label}
     >
-      {icon}
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={icon} />
+      </svg>
       <span className="text-xs">{label}</span>
     </motion.button>
   )
@@ -75,7 +74,7 @@ export default function BottomNav() {
       {!workoutDetail && <ActiveWorkoutReturnBar />}
       <div className="bottom-nav-panel flex w-full items-stretch">
         <NavBtn
-          icon={<Dumbbell size={20} />}
+          icon="M2 9v6m3-9v12m14-12v12m3-9v6M5 12h14"
           label="Train"
           active={path === '/dashboard' || path.startsWith('/templates') || (path.startsWith('/exercises') && !fromProgress) || savedWorkout}
           preloadTo="/dashboard"
@@ -83,7 +82,7 @@ export default function BottomNav() {
         />
 
         <NavBtn
-          icon={<History size={20} />}
+          icon="M3 9a9 9 0 1 1 1.2 8M3 4v5h5m4-2v5l3 2"
           label="History"
           active={path.startsWith('/history')}
           preloadTo="/history"
@@ -91,7 +90,7 @@ export default function BottomNav() {
         />
 
         <NavBtn
-          icon={<TrendingUp size={20} />}
+          icon="M3 20v-5h6V9h6V4h6v16Z"
           label="Progress"
           active={path.startsWith('/progress') || fromProgress}
           preloadTo="/progress"
@@ -99,7 +98,7 @@ export default function BottomNav() {
         />
 
         <NavBtn
-          icon={<MessageSquare size={20} />}
+          icon="M4 19v-3a4 4 0 0 1-1.5-3.1V8A4 4 0 0 1 6.5 4h11a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4H9l-5 3ZM8 9h8m-8 4h4"
           label="Coach"
           active={path.startsWith('/chat')}
           preloadTo="/chat"

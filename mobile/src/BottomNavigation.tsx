@@ -11,14 +11,14 @@ import { colors } from './theme'
 export type NavigationExit = (proceed: () => void | Promise<boolean>) => void
 
 const TABS: Record<NavigationTab, string> = {
-  Train: 'M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z m-15.096 8.732 1.4-1.4 m16.2-16.2 1.4-1.4 M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z m4.257-7.085 4.8-4.8',
-  History: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5 M12 7v5l4 2',
-  Progress: 'M16 7h6v6 M22 7l-8.5 8.5-5-5L2 17',
-  Coach: 'M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z',
+  Train: 'M2 9v6m3-9v12m14-12v12m3-9v6M5 12h14',
+  History: 'M3 9a9 9 0 1 1 1.2 8M3 4v5h5m4-2v5l3 2',
+  Progress: 'M3 20v-5h6V9h6V4h6v16Z',
+  Coach: 'M4 19v-3a4 4 0 0 1-1.5-3.1V8A4 4 0 0 1 6.5 4h11a4 4 0 0 1 4 4v5a4 4 0 0 1-4 4H9l-5 3ZM8 9h8m-8 4h4',
 }
 
 function Icon({ name, color }: { name: NavigationTab; color: string }) {
-  return <Svg accessibilityElementsHidden width={20} height={20} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round"><Path d={TABS[name]} /></Svg>
+  return <Svg accessibilityElementsHidden width={22} height={22} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round"><Path d={TABS[name]} /></Svg>
 }
 
 const TAB_ROW_HEIGHT = 60
@@ -61,10 +61,10 @@ export default function BottomNavigation({ onRequestExit, savedWorkout = false, 
 // A screen's action row above the plate: same surface, divided by a hairline.
 export const plateRow = { backgroundColor: colors.surface, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth } as const
 const styles = StyleSheet.create({
-  plate: { backgroundColor: colors.surface, borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
+  plate: { backgroundColor: colors.background },
   tabs: { height: TAB_ROW_HEIGHT, flexDirection: 'row', alignItems: 'stretch' },
   divided: { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
   pressed: { opacity: 0.6 },
   label: { fontFamily: 'InstrumentSans_500Medium', fontSize: 12, lineHeight: 16, includeFontPadding: false, color: colors.muted },
   labelSelected: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },

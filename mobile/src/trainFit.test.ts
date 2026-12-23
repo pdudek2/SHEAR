@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
+import { prepareTodayStart } from '../../src/shared/todayScale'
+import { entryDestination, savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
-  assert.equal(trainRowHeight(3, 3, null), 64)
-  assert.equal(trainRowHeight(5, 5, null), 64)
-  assert.equal(Math.round(trainRowHeight(6, 6, null)), 59)
-  assert.equal(trainRowHeight(8, 8, null), 48)
+  assert.equal(trainRowHeight(3, 3, null), 76)
+  assert.equal(trainRowHeight(5, 5, null), 70)
+  assert.equal(trainRowHeight(6, 6, null), 63)
+  assert.equal(trainRowHeight(8, 8, null), 49)
   assert.equal(trainRowHeight(12, 12, null), 48)
   // A 360x780 phone leaves about 280 px for five rows.
   assert.equal(trainRowHeight(5, 5, 280), 56)
-  assert.equal(trainRowHeight(5, 5, 400), 64)
+  assert.equal(trainRowHeight(5, 5, 400), 70)
   assert.equal(trainRowHeight(5, 5, 100), 48)
   assert.equal(trainRowHeight(5, 5, -40), 48)
   // Cut rows count toward the size, not toward the rows that share the space.
-  assert.equal(trainRowHeight(8, 6, 600), 48)
+  assert.equal(trainRowHeight(8, 6, 600), 49)
   assert.equal(trainRowHeight(6, 0, 300), trainRowHeight(6, 0, null))
   // Struck rows keep 44 px while the screen has room and give way to 38 px once the kept rows are at 48 px.
   assert.equal(trainCutRowHeight(5, 2, null), 44)
@@ -62,6 +64,16 @@ test('a start that failed offline keeps its notice in the dock, never Start', ()
   assert.equal(trainDock('cache-miss', 'submitting', 'retry'), null)
 })
 
+test('a failed cold read leaves the entry decision open until Retry resolves it', () => {
+  assert.equal(entryDestination('error', 'ready', false), null)
+  assert.equal(entryDestination('cache-miss', 'ready', false), null)
+  assert.equal(entryDestination('empty', 'loading', false), null)
+  assert.equal(entryDestination('empty', 'ready', false), 'train')
+  assert.equal(entryDestination('ready', 'ready', false), 'session')
+  assert.equal(entryDestination('empty', 'submitting', false), 'session')
+  assert.equal(entryDestination('empty', 'ready', true), 'session')
+})
+
 test('a saved start is the day Train shows, never a fallback to another one', () => {
   const planned = () => 'push'
   const listed = (day: string) => day !== 'gone'
@@ -98,4 +110,28 @@ test('after a restart Train lists a saved start as Try again launches it: kept s
     { items: [{ index: 2, sets: 1 }, { index: 3, sets: 1 }], group: 'g1' },
     { items: [{ index: 4, sets: 1 }], group: null },
   ])
+})
+
+test('Finish by starts the visible workout with the remaining minutes and requests review when sets or groups change', () => {
+  const exercises = ['bench-press', 'ohp', 'incline-bench', 'db-lateral-raise', 'tricep-pushdown'].map((exerciseId, index) => ({
+    exerciseId, exerciseSource: 'global' as const, name: exerciseId, sets: index ? 3 : 4,
+    targetReps: [6, 8, 10, 12, 12][index]!, targetWeight: 20,
+  }))
+  const template = { name: 'PPL', days: [{ name: 'Push', exercises }] }
+  const recommend = (budgetMin: number | null) => buildNextSessionRecommendation(template, 0, null, [], 0, 'kg', { budgetMin, straight: true })
+  const pick = { kind: 'clock' as const, at: 31 * 60_000 }
+  const start = (minutes: number, shown = recommend(minutes + 1).launch) => prepareTodayStart({
+    pick, at: pick.at - minutes * 60_000, shown, recommend, checkedIn: false, proposals: [],
+  })
+  const same = start(30)
+  assert.equal(same.status, 'ready')
+  assert.equal(same.launch?.compression?.budgetMin, 30)
+  const changed = start(29)
+  assert.equal(changed.status, 'review')
+  assert.ok(changed.message)
+  assert.equal(start(29, recommend(29).launch).status, 'ready')
+  const grouped = recommend(30).launch.map((item, index) => index < 2 ? { ...item, group: 'g1' } : item)
+  assert.equal(start(30, grouped).status, 'review')
+  assert.equal(start(1, recommend(1).launch).status, 'review')
+  assert.equal(start(0).status, 'review')
 })

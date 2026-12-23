@@ -1,30 +1,36 @@
+import { SelectOnFocusInput } from './SelectOnFocusInput'
+import { EmptyDay } from './EmptyDay'
+import type { ExercisePick } from '../../src/shared/exercisePicks'
+import { Action, c } from './CoachUi'
+import { PlanLift } from './PlanLift'
+import { BottomSheet } from './BottomSheet'
+import { dayMinutes, move } from '../../src/shared/coachPreview'
+import { dayCounts } from '../../src/shared/planOverview'
+import compose from '../../src/assets/plans/compose.webp'
+import { PastePlanSheet } from './PastePlanSheet'
+import { PlanReview } from './PlanReview'
 import { shouldSaveImportedDraft } from './coachPlan'
-import BottomNavigation, { plateRow, usePlateHeight } from './BottomNavigation'
-import { KeyboardLift } from './KeyboardLift'
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, ScrollView, useWindowDimensions, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { HeaderScreen } from './HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
-import Svg, { Path } from 'react-native-svg'
 
 import ExercisePicker from './ExercisePicker'
 import ExerciseForm from './ExerciseForm'
-import { CHECK_HINT, unmatchedHint } from '../../src/shared/planImport'
-import HistoryHeader from './HistoryHeader'
 import { createSessionRevision, PlanRequestError, readExerciseMetadata, readTemplateFromServer, readUnits, savePlan } from './firebase'
 import { useActiveRuntime, useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
-import { addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
+import { renamePlanDay, resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import { planEditorJournal } from './filePlanEditorJournal'
-import { colors, pageTitle, primaryGradient, fieldColors } from './theme'
+import { colors, fieldColors } from './theme'
 import { showDialog } from './dialog'
 import { Icon } from './icons'
 import { pluralize } from '../../src/lib/pluralize'
 import { newPlanDayId } from '../../src/shared/planDay'
-import { acceptSetInput } from '../../src/shared/setInput'
 
 const newId = () => createSessionRevision()
 
@@ -37,7 +43,11 @@ export default function PlanEditorScreen({ targetId, saveImport, returnTo, addit
 function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string; targetId: string | null; saveImport?: string; returnTo?: 'dashboard'; addition?: PlanAddition }) {
   const active = useActiveRuntime()
   const router = useRouter()
-  const plateHeight = usePlateHeight()
+  const { width } = useWindowDimensions()
+  const [panel, panelTo] = useState<'new' | 'copy' | 'rename' | 'day' | 'move' | number | null>(null)
+  const [dayName, setDayName] = useState('')
+  const [expanded, expand] = useState<string>()
+  const strip = useRef<ScrollView>(null)
   const [draft, setDraft] = useState<PlanDraft | null>(null)
   const ownerId = useRef(newId())
   const draftRef = useRef<PlanDraft | null>(null)
@@ -55,12 +65,14 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const saveLock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [durable, setDurable] = useState(true)
+  const [editingImport, setEditingImport] = useState(false)
+  const [showText, setShowText] = useState(false)
   const [picking, setPicking] = useState(false)
   // The pasted row being resolved in the selected day.
   const [resolving, setResolving] = useState<{ rowId: string; mode: 'choose' | 'create' } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const loadMetadata = useCallback(() => readExerciseMetadata(uid), [uid])
-  const catalog = useSessionRead(uid, loadMetadata, picking || resolving?.mode === 'choose')
+  const catalog = useSessionRead(uid, loadMetadata)
 
   useEffect(() => {
     alive.current = true
@@ -100,7 +112,9 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   function change(edit: (current: PlanDraft) => PlanDraft, markDirty = true) {
     const current = draftRef.current
     if (!current || current.pending || busy) return
-    void persist({ ...edit(current), dirty: current.dirty || markDirty })
+    const next = edit(current)
+    if (next === current) return
+    void persist({ ...next, dirty: current.dirty || markDirty })
     setMessage(null); setReloadAvailable(false)
   }
   function changeDay(edit: (day: EditorDay) => EditorDay) {
@@ -129,10 +143,11 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       if (picking) { setPicking(false); return true }
       if (resolving) { setResolving(null); return true }
       if (inputFocused.current) { Keyboard.dismiss(); inputFocused.current = false; return true }
+      if (editingImport && draftRef.current?.pastedText) { setEditingImport(false); return true }
       latestLeave.current(() => router.back()); return true
     })
     return () => { focused.current = false; subscription.remove() }
-  }, [picking, resolving]))
+  }, [picking, resolving, editingImport]))
 
   useFocusEffect(useCallback(() => {
     let cancelled = false
@@ -251,14 +266,27 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const day = draft.days.find((item) => item.rowId === draft.selectedDayId) ?? draft.days[0]!
   const locked = busy || !!draft.pending
   const canAddDay = draft.days.length < 14
-  const totalExercises = draft.days.reduce((sum, item) => sum + item.exercises.length, 0)
-  const totalSets = draft.days.reduce((sum, item) => sum + daySets(item), 0)
+  const at = draft.days.indexOf(day)
+  const moveIndex = typeof panel === 'number' ? panel : at
+  const title = day.name.trim() || 'Day ' + (at + 1)
+  const rows = day.exercises.map(r => ({ ...r, sets: Number(r.sets) || 0, targetReps: Number(r.targetReps) || 0, targetWeight: 0 }))
+  const minutes = dayMinutes(rows,catalog.state.status === 'ready' ? catalog.state.data : [])
+  function insert(copy: boolean) {
+    const next: EditorDay = { rowId: newId(), dayId: newPlanDayId(), name: dayName.trim(),
+      exercises: copy ? day.exercises.map(r => ({ ...r, rowId: newId() })) : [] }
+    change(current => {
+      if (current.days.length >= 14) return current
+      const days = [...current.days]
+      days.splice(copy ? at + 1 : days.length, 0, next)
+      return { ...current, days, selectedDayId: next.rowId }
+    })
+  }
   const openRows = draft.days.reduce((sum, item) => sum + item.exercises.filter((exercise) => exercise.unmatched).length, 0)
   const resolvingRow = resolving ? day.exercises.find((exercise) => exercise.rowId === resolving.rowId) : undefined
   function resolveRow(rowId: string, exerciseId: string, name: string, source: 'global' | 'user'): boolean {
     if (day.exercises.some((exercise) => exercise.rowId !== rowId && exercise.exerciseId === exerciseId && exercise.exerciseSource === source)) { setMessage('Exercise is already in this day.'); return false }
-    changeDay((item) => ({ ...item, exercises: item.exercises.map((row) => row.rowId !== rowId || !row.unmatched ? row
-      : { ...row, exerciseId, exerciseSource: source, name, unmatched: undefined, detail: row.unmatched.line }) }))
+    changeDay((item) => ({ ...item, exercises: item.exercises.map((row) => row.rowId !== rowId ? row
+      : resolveExercise(row,exerciseId,name,source,!!draft?.pastedText)) }))
     setResolving(null)
     return true
   }
@@ -266,56 +294,178 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   const reloadReady = reloadAvailable || !!draft.resolvedId
   const canSubmit = (!!draft.pending || (draft.name.trim().length >= 2 && draft.days.some((item) => item.exercises.length > 0) && openRows === 0))
     && !(draft.resolvedId && !draft.pending) && !busy && !storageError
-  const showDock = !targetId || draft.dirty || !!draft.pending || !!error || reloadReady || busy
-  return <SafeAreaView edges={['top']} style={styles.screen}>
-    <StatusBar style="light" />
-    <HistoryHeader onRequestAction={(_, proceed) => leave(proceed)} />
+  const saveDisabled = !canSubmit || (!!targetId && !draft.dirty && !draft.pending)
+  const addExercises = (picks:ExercisePick[]) => {
+    const result = addPicksToDay(day,picks,newId)
+    if (result.day) {
+      changeDay(() => result.day!)
+      setAddedRowId(result.day.exercises[day.exercises.length]!.rowId)
+    }
+    setMessage(result.message)
+    setPicking(false)
+  }
+  const reviewing = !!draft.pastedText && !editingImport && !storageError && !reloadReady
+  return <HeaderScreen>
+    {reviewing ? <PlanReview draft={draft} day={day} onDay={item => change(current => ({ ...current, selectedDayId: item.rowId }), false)}
+      onMatch={item => setResolving({ rowId: item.rowId, mode: 'choose' })} onEdit={() => setEditingImport(true)} onText={() => setShowText(true)}
+      disabled={!canSubmit} busy={busy} error={error} onSave={() => void save()} /> : <>
     <View style={styles.screen}>
-      {/* The offset keeps the focused field above the save dock. */}
-      <KeyboardAwareScrollView ref={scroll} bottomOffset={showDock ? 76 : 16} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={styles.header}><Pressable accessibilityRole="button" onPress={() => leave(() => exit(false))} style={[styles.headerLink, styles.headerLinkRow]}><Icon name="chevron-left" /><Text style={styles.muted}>{returnTo ? 'Train' : 'Plans'}</Text></Pressable><View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{targetId ? 'Edit plan' : 'New plan'}</Text><Text style={styles.summary}>{draft.days.length} {pluralize(draft.days.length, 'day', 'days')} · {totalExercises} {pluralize(totalExercises, 'exercise', 'exercises')} · {totalSets} {pluralize(totalSets, 'set', 'sets')}</Text></View></View>
-        <Text style={styles.label}>Name</Text>
-        <TextInput accessibilityLabel="Plan name" {...fieldColors} editable={!locked} maxLength={120} value={draft.name} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }} onChangeText={(value) => change((current) => ({ ...current, name: value }))} placeholder="E.g. Upper / Lower 4 days" placeholderTextColor={colors.muted} style={styles.nameInput} />
+      <View style={[c.row,styles.header]}>
+        <Action onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit(false))}>
+          <Icon name="chevron-left"/><Text style={c.body}>{draft.pastedText ? 'Review' : returnTo ? 'Train' : 'Plans'}</Text>
+        </Action>
+        <Pressable accessibilityRole="button" disabled={saveDisabled} onPress={() => void save()} style={[styles.save,saveDisabled && styles.quiet]}>
+          <Text style={[c.label,saveDisabled ? styles.muted : c.onPrimary]}>{busy ? 'Saving…' : draft.pending ? 'Retry save' : 'Save plan'}</Text>
+        </Pressable>
+      </View>
+      {(!!error || !!draft.pending || reloadReady || !durable || openRows > 0) && <View style={styles.notice}>
+        {!!draft.pending && !busy && <Text style={c.note}>Save outcome unresolved</Text>}
+        {!durable && <Text style={c.note}>Saving draft…</Text>}
+        {!!openRows && <Text style={c.note}>Choose {openRows} to save</Text>}
+        {!!error && <Text accessibilityRole="alert" style={c.error}>{error}</Text>}
+        {reloadReady && !draft.pending && <Action onPress={reload}>Reload</Action>}
+        {!!storageError && <Action onPress={() => void persist(draftRef.current!)}>Retry draft</Action>}
+      </View>}
+      <KeyboardAwareScrollView ref={scroll} bottomOffset={22} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+        <View style={styles.art}>
+          <Image accessible={false} resizeMode="stretch" source={compose} style={{ position:'absolute', left:0, top:0, width, height:140 }}/>
+          <TextInput accessibilityLabel="Plan name" {...fieldColors} placeholderTextColor={colors.muted} editable={!locked} maxLength={120} value={draft.name}
+            placeholder="Name your plan" style={styles.title} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }}
+            onChangeText={value => change(current => ({ ...current, name: value }))}/>
+          <Icon name="pencil" size={14}/>
+        </View>
         {draft.skipped && draft.skipped.length > 0 && <View accessibilityLabel="Lines not added" style={styles.skipped}><Text style={styles.skippedTitle}>{draft.skipped.length} {pluralize(draft.skipped.length, 'line was', 'lines were')} not added</Text>{draft.skipped.map((item, index) => <View key={index} style={styles.skippedRow}><Text style={styles.skippedLine}>{item.line}</Text><Text style={styles.detail}>{item.reason}</Text></View>)}</View>}
-        <View style={styles.selector}>{draft.days.length > 1 && <View style={styles.tabs}>{draft.days.map((item, index) => <Pressable key={item.rowId} accessibilityRole="tab" accessibilityState={{ selected: item.rowId === day.rowId }} onPress={() => change((current) => ({ ...current, selectedDayId: item.rowId }), false)} style={[styles.tab, item.rowId === day.rowId && styles.selectedTab]}><Text numberOfLines={1} style={[styles.tabText, item.rowId === day.rowId && styles.tabTextSelected]}>{item.name.trim() || `Day ${index + 1}`}</Text><Text style={styles.tabCount}>{item.exercises.some((exercise) => exercise.unmatched) ? `${item.exercises.filter((exercise) => exercise.unmatched).length} to choose` : `${item.exercises.length} ex. · ${daySets(item)} ${pluralize(daySets(item), 'set', 'sets')}`}</Text></Pressable>)}</View>}<Pressable accessibilityRole="button" disabled={!canAddDay || locked} onPress={() => { const rowId = newId(); change((current) => ({ ...current, selectedDayId: rowId, days: [...current.days, { rowId, dayId: newPlanDayId(), name: '', exercises: [] }] })) }} style={styles.addDay}><PlanIcon color={colors.text} /><Text style={styles.addDayText}>Add day</Text></Pressable></View>
-        <View onLayout={(event) => { dayEditorY.current = event.nativeEvent.layout.y }} style={styles.dayEditor}>{/* A one-day plan shows only the plan's name; the day keeps its own in the saved plan. */}{(draft.days.length > 1 || day.name.trim().length > 80) && <><View style={styles.dayHeading}><Text style={styles.label}>Day name</Text>{draft.days.length > 1 && <Pressable accessibilityRole="button" disabled={locked} onPress={() => change((current) => { const days = current.days.filter((item) => item.rowId !== day.rowId); return { ...current, days, selectedDayId: days[0]!.rowId } })} style={styles.textButton}><Text style={styles.muted}>Remove day</Text></Pressable>}</View><TextInput accessibilityLabel="Day name" {...fieldColors} editable={!locked} maxLength={80} placeholder={`Day ${draft.days.indexOf(day) + 1}`} placeholderTextColor={colors.muted} value={day.name} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }} onChangeText={(value) => changeDay((item) => ({ ...item, name: value }))} style={styles.dayInput} /></>}
-          {day.exercises.map((exercise) => <View key={exercise.rowId} onLayout={exercise.rowId === addedRowId ? (event) => { const y = event.nativeEvent.layout.y; setAddedRowId(null); requestAnimationFrame(() => scroll.current?.scrollTo({ y: Math.max(0, dayEditorY.current + y - 160) })) } : undefined} style={styles.exercise}><View style={styles.exerciseHead}><View style={styles.exerciseNameGroup}><Text style={styles.exerciseName}>{exercise.name}</Text>{exercise.exerciseSource === 'user' && !exercise.unmatched && <Text style={styles.mine}>mine</Text>}</View><Pressable accessibilityRole="button" accessibilityLabel={`Remove exercise ${exercise.name}`} disabled={locked} onPress={() => changeDay((item) => ({ ...item, exercises: item.exercises.filter((row) => row.rowId !== exercise.rowId) }))} style={styles.remove}><Icon name="close" /></Pressable></View>{exercise.unmatched ? <Text style={styles.detail}><Text style={styles.detailStrong}>{unmatchedHint[exercise.unmatched.reason]}</Text> {exercise.unmatched.line}</Text> : exercise.check ? <Text style={styles.detail}><Text style={styles.detailStrong}>{CHECK_HINT}</Text> {exercise.check}</Text> : exercise.detail ? <Text style={styles.detail}>{exercise.detail}</Text> : null}<View style={styles.fields}>{([['Sets', 'sets', 'sets'], ['Reps', 'targetReps', 'reps'], [`Weight (${draft.units})`, 'weight', draft.units]] as const).map(([label, field, unit]) => <View key={field} style={styles.field}><TextInput accessibilityLabel={`${label} — ${exercise.name}`} {...fieldColors} keyboardType={field === 'weight' ? 'decimal-pad' : 'number-pad'} editable={!locked} placeholder={field === 'weight' ? '—' : undefined} placeholderTextColor={colors.mutedSoft} value={exercise[field]} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }} onChangeText={(value) => { if (field === 'sets' || acceptSetInput(value, exercise[field], field === 'weight' ? 'weight' : 'reps', draft.units)) changeDay((item) => ({ ...item, exercises: item.exercises.map((row) => row.rowId === exercise.rowId ? { ...row, [field]: value, check: null } : row) })) }} style={styles.numberInput} /><Text accessibilityElementsHidden importantForAccessibility="no" pointerEvents="none" style={styles.fieldUnit}>{unit}</Text></View>)}</View>{exercise.unmatched && <View style={styles.resolve}><Pressable accessibilityRole="button" accessibilityLabel={`Choose exercise for ${exercise.name}`} disabled={locked} onPress={() => setResolving({ rowId: exercise.rowId, mode: 'choose' })} style={styles.choose}><Text style={styles.chooseText}>Choose exercise</Text></Pressable>{exercise.unmatched.reason !== 'duplicate' && <Pressable accessibilityRole="button" disabled={locked} onPress={() => setResolving({ rowId: exercise.rowId, mode: 'create' })} style={styles.create}><Text style={styles.createText}>Create “{exercise.name}”</Text></Pressable>}</View>}</View>)}
-          <Pressable accessibilityRole="button" disabled={locked || day.exercises.length >= 20} onPress={() => setPicking(true)} style={[styles.addExercise, day.exercises.length > 0 && styles.addExerciseMore]}><PlanIcon color={day.exercises.length ? colors.text : colors.onPrimary} /><Text style={day.exercises.length ? styles.addDayText : styles.addExerciseText}>Add exercise</Text></Pressable>
+        <View style={[c.row,c.line]}>
+          <ScrollView horizontal ref={strip} showsHorizontalScrollIndicator={false} style={c.grow}
+            onContentSizeChange={() => { if (at === draft.days.length-1) strip.current?.scrollToEnd() }}>
+            {draft.days.map((item,i) => {
+              const selected = day.rowId === item.rowId
+              return <Pressable key={item.rowId} accessibilityRole="tab" accessibilityState={{ selected }} disabled={locked}
+                style={[styles.tab,selected && styles.selected]} onPress={() => {
+                  Keyboard.dismiss()
+                  if (selected) panelTo('day')
+                  else change(current => ({ ...current, selectedDayId:item.rowId }),false)
+                }}>
+                <Text style={[styles.tabName,!selected && styles.muted]}>{draft.days.length === 1 ? (day.exercises.length ? 'Day options' : 'Day 1') : item.name.trim() || 'Day ' + (i+1)}</Text>
+                {selected && <Icon name="chevron-down" size={14}/>}
+              </Pressable>
+            })}
+          </ScrollView>
+          <Action disabled={locked || !canAddDay} onPress={() => { setDayName(''); panelTo('new') }}>
+            {canAddDay && <Icon name="plus" size={17}/>}<Text style={c.label}>{canAddDay ? 'Add day' : '14 days max'}</Text>
+          </Action>
+        </View>
+        {!day.exercises.length ? <EmptyDay key={day.rowId} uid={uid} locked={locked}
+          custom={catalog.state.status === 'ready' ? catalog.state.data : []} ready={catalog.state.status === 'ready' && !catalog.state.fromCache}
+          retry={catalog.state.status === 'error' ? catalog.retry : undefined} refresh={catalog.retry} add={pick => addExercises([pick])}/>
+          : <View style={[c.row,styles.stats]}><Text style={c.note}>{dayCounts(rows.length,daySets(day))}</Text><Text style={c.label}>{minutes} min</Text></View>}
+        <View onLayout={event => { dayEditorY.current = event.nativeEvent.layout.y }}>
+          {day.exercises.map((r,i) => <View key={r.rowId} onLayout={r.rowId === addedRowId ? event => {
+            const y = event.nativeEvent.layout.y
+            setAddedRowId(null)
+            requestAnimationFrame(() => scroll.current?.scrollTo({ y: Math.max(0, dayEditorY.current + y - 160) }))
+          } : undefined}>
+            <PlanLift uid={uid} row={r} units={draft.units} open={expanded === r.rowId || !!r.unmatched} locked={locked}
+              focus={value => { inputFocused.current = value }} toggle={() => expand(expanded === r.rowId ? undefined : r.rowId)}
+              update={patch => changeDay(d => ({ ...d, exercises: d.exercises.map(row => row.rowId === r.rowId ? { ...row, ...patch } : row) }))}
+              move={day.exercises.length === 1 ? undefined : () => panelTo(i)}
+              remove={() => changeDay(d => ({ ...d, exercises: d.exercises.filter(row => row.rowId !== r.rowId) }))}
+              replace={() => setResolving({ rowId: r.rowId, mode: 'choose' })}
+              create={() => setResolving({ rowId: r.rowId, mode: 'create' })}/>
+          </View>)}
+          <Pressable accessibilityRole="button" disabled={locked || day.exercises.length >= 20} onPress={() => setPicking(true)} style={styles.add}>
+            <Icon name="plus"/><Text style={c.label}>Add exercises</Text>
+          </Pressable>
         </View>
         {(draft.dirty || draft.resolvedId) && <Pressable accessibilityRole="button" disabled={locked} onPress={() => void discard()} style={styles.discard}><Text style={styles.muted}>Discard draft</Text></Pressable>}
       </KeyboardAwareScrollView>
-      <KeyboardLift rest={0} gap={-plateHeight} style={showDock && plateRow}>{showDock && <View style={styles.dock}><View style={styles.dockCopy}>{(draft.pending || draft.dirty || !durable) && <Text style={styles.dockTitle}>{draft.pending ? busy ? 'Saving plan…' : 'Save outcome unresolved' : !durable ? 'Saving draft…' : openRows > 0 ? `Choose ${openRows} ${pluralize(openRows, 'exercise', 'exercises')} to save` : 'Unsaved changes'}</Text>}{error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}</View><View style={styles.dockActions}>{reloadReady && !draft.pending && <Pressable accessibilityRole="button" onPress={reload} style={styles.secondary}><Text style={styles.accent}>Reload</Text></Pressable>}{storageError && <Pressable accessibilityRole="button" onPress={() => { void persist(draftRef.current!) }} style={styles.secondary}><Text style={styles.accent}>Retry draft</Text></Pressable>}<Pressable accessibilityRole="button" accessibilityState={{ disabled: !canSubmit }} disabled={!canSubmit} onPress={() => void save()} style={[styles.save, !canSubmit && styles.disabled]}><Text style={styles.saveText}>{busy ? 'Saving…' : draft.pending ? 'Retry save' : 'Save plan'}</Text></Pressable></View></View>}</KeyboardLift>
     </View>
-    <BottomNavigation onRequestExit={leave} />
-    {resolving?.mode === 'choose' && resolvingRow && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} title={`Choose for “${resolvingRow.name}”`} suggestions={resolvingRow.unmatched?.suggestions} onClose={() => setResolving(null)} onSelect={(exerciseId, name, source) => { resolveRow(resolvingRow.rowId, exerciseId, name, source) }} />}
+    </>}
+    {panel === 'day' && <BottomSheet mutedTitle={draft.days.length > 1} title={draft.days.length > 1 ? 'Day ' + (at+1) + ' of ' + draft.days.length : 'Day options'} onClose={() => panelTo(null)}>{dismiss => <>
+      {(draft.days.length > 1 || day.name.length > 80) && <Pressable accessibilityRole="button" accessibilityLabel="Rename day" style={styles.rename}
+        onPress={() => dismiss(() => { setDayName(day.name); panelTo('rename') })}>
+        <Text style={styles.dayTitle}>{title}</Text><Icon name="pencil" size={16}/>
+      </Pressable>}
+      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,c.line]} onPress={() => dismiss(() => panelTo('move'))}>
+        <Icon name="arrow-up-down"/><Text style={[styles.dayAction,c.grow]}>Move</Text><Icon name="chevron-right" size={16}/>
+      </Pressable>}
+      <Pressable accessibilityRole="button" style={[styles.option,!canAddDay && {opacity:.45}]} disabled={!canAddDay}
+        onPress={() => dismiss(() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') })}>
+        <Icon name="copy"/><Text style={[styles.dayAction,c.grow]}>Duplicate</Text><Icon name="chevron-right" size={16}/>
+      </Pressable>
+      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => showDialog('Remove day?', title, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => change(current => {
+          const days = current.days.filter(d => d.rowId !== day.rowId)
+          return { ...current, days, selectedDayId: days[Math.min(at,days.length-1)]!.rowId }
+        }) },
+      ]))}><Icon name="trash"/><Text style={styles.dayAction}>Remove day</Text></Pressable>}
+    </>}</BottomSheet>}
+    {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
+      mutedTitle title={panel === 'rename' ? 'Rename day' : panel === 'new' ? 'New day' : 'Duplicate ' + title} onClose={() => panelTo(null)}>{dismiss =>
+      <View style={c.row}><SelectOnFocusInput autoFocus selectAll={panel !== 'new'} accessibilityLabel="Day name" {...fieldColors} placeholderTextColor={colors.muted} style={[c.input,styles.dayTitle,styles.dayField]} value={dayName}
+        maxLength={80} onChangeText={setDayName} placeholder={'Day ' + (panel === 'rename' ? at+1 : draft.days.length+1)}/>
+        <Pressable style={styles.save} accessibilityRole="button" onPress={() => dismiss(() => {
+          if (panel === 'rename') change(current => renamePlanDay(current, dayName))
+          else insert(panel === 'copy')
+        })}><Text style={[c.label,{color:colors.background}]}>{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</Text></Pressable>
+      </View>}</BottomSheet>}
+    {(panel === 'move' || typeof panel === 'number') && <BottomSheet title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>{dismiss =>
+      <>
+        <Text style={styles.dayTitle}>{panel === 'move' ? title : day.exercises[panel]?.name}</Text>
+        {(panel === 'move' ? draft.days : day.exercises).map((item,i) => <View key={item.rowId}>
+          {i === 0 && moveIndex > 0 && <Text style={styles.position}>Place before</Text>}
+          {i === moveIndex + 1 && <Text style={styles.position}>Place after</Text>}
+          <Pressable accessibilityRole="button" style={[styles.option,i === moveIndex ? styles.current : c.line,moveIndex === 0 && i === 0 && { marginTop:12 }]}
+            disabled={i === moveIndex} onPress={() => dismiss(() => {
+              if (panel === 'move') change(current => ({ ...current, days: move(current.days,at,i) }))
+              else changeDay(current => ({ ...current, exercises: move(current.exercises,panel,i) }))
+            })}>
+            <Text style={c.note}>{i+1}</Text><Text style={[c.label,c.grow]}>{i === moveIndex ? 'Current position' : item.name || 'Day ' + (i+1)}</Text>
+            {i === moveIndex && <Icon name="check"/>}
+          </Pressable>
+        </View>)}
+      </>}</BottomSheet>}
+    {showText && reviewing && <PastePlanSheet uid={uid} original={draft.pastedText} onClose={() => setShowText(false)}
+      onReview={updated => change(current => ({ ...updated, draftId: current.draftId }))} />}
+    {resolving?.mode === 'choose' && resolvingRow && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} title={resolvingRow.unmatched ? "Which exercise?" : "Replace exercise"} createFor={resolvingRow.unmatched ? undefined : uid}
+      matching={resolvingRow.unmatched ? {
+        line: resolvingRow.unmatched.line,
+        create: resolvingRow.unmatched.reason === 'duplicate' ? undefined : () => setResolving({ rowId: resolvingRow.rowId, mode: 'create' }),
+        remove: () => changeDay(item => ({ ...item, exercises: item.exercises.filter(row => row.rowId !== resolvingRow.rowId) })),
+      } : undefined} suggestions={resolvingRow.unmatched?.suggestions} onClose={() => setResolving(null)} onSelect={(exerciseId, name, source) => { resolveRow(resolvingRow.rowId, exerciseId, name, source) }} />}
     {resolving?.mode === 'create' && resolvingRow && <ExerciseForm uid={uid} exercise={null} initialName={resolvingRow.name} onClose={() => setResolving(null)} onSaved={(created) => { catalog.retry(); if (created) resolveRow(resolvingRow.rowId, created.id, created.name, 'user'); else setResolving(null) }} />}
-    {picking && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => setPicking(false)} createFor={uid} onSelect={() => undefined} onSelectMany={(picks) => {
-      const result = addPicksToDay(day, picks, newId)
-      // A change clears the message, so it is set after the change.
-      if (result.day) { changeDay(() => result.day!); setAddedRowId(result.day.exercises[day.exercises.length]!.rowId) }
-      setMessage(result.message)
-      setPicking(false)
-    }} />}
-  </SafeAreaView>
-}
-
-function PlanIcon({ color }: { color: string }) {
-  return <Svg accessibilityElementsHidden width={15} height={15} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
+    {picking && <ExercisePicker userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => setPicking(false)} createFor={uid} onSelect={() => undefined} onSelectMany={addExercises} />}
+  </HeaderScreen>
 }
 
 const styles = StyleSheet.create({
-  headerLinkRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  screen: { flex: 1, backgroundColor: colors.background }, loading: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 16, padding: 24 },
-  header: { marginBottom: 12, paddingTop: 4, paddingBottom: 4 }, headerLink: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }, title: pageTitle, heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', columnGap: 16, rowGap: 4 }, summary: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, fontVariant: ['tabular-nums'] },
-  content: { paddingHorizontal: 16, paddingTop: 0, paddingBottom: 44 }, label: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 }, nameInput: { minHeight: 44, marginTop: 4, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)', paddingHorizontal: 14, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
-  selector: { gap: 4, marginTop: 16, paddingBottom: 8 }, tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, tab: { width: '31.5%', minHeight: 56, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12 }, selectedTab: { backgroundColor: colors.choiceSelected }, tabText: { color: colors.muted, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 }, tabTextSelected: { color: colors.text }, tabCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, marginTop: 2 }, addDay: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 4 }, addDayText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 },
-  dayHeading: { minHeight: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, textButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 }, accent: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, muted: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 13 },
-  dayEditor: { paddingTop: 8 }, dayInput: { minHeight: 44, marginTop: 4, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)', paddingHorizontal: 14, color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 }, exercise: { paddingVertical: 8 }, exerciseHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, exerciseNameGroup: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }, exerciseName: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15, flexShrink: 1 }, mine: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 11 }, remove: { minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }, fields: { flexDirection: 'row', gap: 8, marginTop: 2 }, field: { flex: 1 }, fieldUnit: { position: 'absolute', right: 12, top: 0, bottom: 0, textAlignVertical: 'center', color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 }, numberInput: { minHeight: 44, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.035)', color: colors.text, paddingLeft: 12, paddingRight: 40, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
-  addExercise: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 16, marginTop: 10, borderRadius: 12, backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient }, addExerciseMore: { backgroundColor: 'transparent', experimental_backgroundImage: 'none', paddingHorizontal: 4 }, addExerciseText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, actionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, discard: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center', marginTop: 18 },
-  detail: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5, lineHeight: 17, marginTop: 1, marginBottom: 4 }, detailStrong: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold' },
-  resolve: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, marginTop: 6 }, choose: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: 'rgba(244,238,232,0.12)' }, chooseText: { color: colors.text, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 }, create: { minHeight: 44, justifyContent: 'center' }, createText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 },
+  screen: { flex: 1, backgroundColor: colors.background },
+  loading: { flex: 1, justifyContent: 'center', alignItems:'center' },
+  button: c.action, actionText: c.label, error: c.error, detail: c.note,
+  header: { minHeight: 62, paddingHorizontal: 20 },
+  save: { paddingHorizontal: 16, minHeight: 40, borderRadius: 11, backgroundColor: colors.primaryEnd, justifyContent: 'center' },
+  quiet: { backgroundColor: colors.surfaceRaised },
+  notice: { paddingHorizontal: 20 },
+  content: { paddingHorizontal: 20, paddingBottom: 60 },
+  art: { marginHorizontal:-20, paddingHorizontal:20, minHeight:140, flexDirection:'row', alignItems:'center', gap:6 },
+  title: { ...c.title, fontSize:32, lineHeight:40, flexShrink:1, padding:0 },
+  tab: { flexDirection:'row', alignItems:'center', gap:5, minHeight:54, marginRight:18 },
+  tabName: { ...c.label, fontSize:19, letterSpacing:-.6, fontFamily:'InstrumentSans_600SemiBold' },
+  selected: { borderBottomWidth:2, borderColor:colors.text },
+  muted: { color:colors.muted },
+  position: { ...c.note, marginTop:20, marginBottom:6 },
+  current: { backgroundColor:colors.surfaceHigh, borderRadius:12, paddingHorizontal:10 },
+  option: { flexDirection:'row', alignItems:'center', gap:14, minHeight:58 },
+  last: { borderTopWidth:1, borderColor:colors.line },
+  rename: { flexDirection:'row', alignItems:'center', gap:8, minHeight:44, marginBottom:12 },
+  dayAction: { color:colors.text, fontSize:17, fontFamily:'InstrumentSans_600SemiBold' },
+  dayTitle: { color:colors.text, fontSize:25, fontFamily:'InstrumentSans_600SemiBold', flexShrink:1, letterSpacing:-.8 },
+  dayField: { borderBottomWidth:1, borderBottomColor:colors.text },
+  stats: { minHeight:50 },
+  add: { flexDirection:'row', alignItems:'center', gap:8, minHeight:55 },
+  discard: { minHeight:48, justifyContent:'center', alignItems:'center', marginTop:22 },
   skipped: { paddingTop: 16, paddingBottom: 12, gap: 6, borderBottomWidth: 1, borderBottomColor: 'rgba(244,238,232,0.08)' }, skippedTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13.5 }, skippedRow: { gap: 1 }, skippedLine: { color: colors.text, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 },
-  dock: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.background, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, gap: 8 }, dockCopy: { flex: 1, gap: 3 }, dockTitle: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 11 }, error: { color: '#f0a75a', fontFamily: 'InstrumentSans_500Medium', fontSize: 12, lineHeight: 16 }, dockActions: { flexDirection: 'row', gap: 4 }, save: { minHeight: 44, minWidth: 114, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryEnd, borderRadius: 12, experimental_backgroundImage: primaryGradient }, saveText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14 }, secondary: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }, disabled: { opacity: 0.55 }, button: { minHeight: 44, justifyContent: 'center' },
 })
 
 function daySets(day: { exercises: { sets: string }[] }): number {

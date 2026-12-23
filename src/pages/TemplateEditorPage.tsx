@@ -1,8 +1,15 @@
+import { EmptyDay } from '../components/EmptyDay'
+import { PlanLift } from '../components/PlanLift'
+import BottomSheet from '../components/BottomSheet'
+import { dayMinutes, move } from '../shared/coachPreview'
+import { dayCounts } from '../shared/planOverview'
+import '../plans.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { ChevronLeft, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2, Check } from 'lucide-react'
 import { toast } from 'sonner'
+import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../components/PlanImportReview'
 import ExercisePicker from '../components/ExercisePicker'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
@@ -12,7 +19,6 @@ import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
-import { displayWeightStringToKg, kgToDisplayWeight } from '../lib/weightUnits'
 import type { ExerciseSource } from '../store/workoutStore'
 import {
   clearTemplateDraft,
@@ -23,7 +29,6 @@ import {
   createTemplate,
   getTemplate,
   updateTemplate,
-  type TemplateDay,
   type TemplateExercise,
   type WorkoutTemplate,
 } from '../lib/templateService'
@@ -32,13 +37,9 @@ import { ApiRejectedError } from '../lib/authedApi'
 import { newPlanDayId, planDayIndex } from '../shared/planDay'
 import { picksForDay, skippedPicksMessage, type ExercisePick } from '../shared/exercisePicks'
 import { MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
-import { acceptSetInput } from '../shared/setInput'
 import { createUserExercise, type UserExerciseInput } from '../lib/userExercisesService'
-import { CHECK_HINT, unmatchedHint, type ImportedPlan, type ImportedRow } from '../shared/planImport'
+import { type ImportedPlan } from '../shared/planImport'
 import type { PlanAddition } from '../components/AddToPlanSheet'
-
-type DraftExercise = TemplateExercise & { _id?: string; detail?: string | null; check?: string | null; unmatched?: ImportedRow['unmatched'] }
-type DraftDay = Omit<TemplateDay, 'exercises'> & { _id: string; exercises: DraftExercise[] }
 
 function pastedDays(plan: ImportedPlan): DraftDay[] {
   return plan.days.map((day) => ({
@@ -70,23 +71,11 @@ function emptyDay(): DraftDay {
   }
 }
 
-function toPositiveInt(value: string, fallback: number) {
-  if (value.trim() === '') return 0
-  const parsed = Number.parseInt(value, 10)
-  return Number.isFinite(parsed) ? Math.max(fallback, parsed) : fallback
-}
-
-function toPositiveFloat(value: string, fallback: number) {
-  if (value.trim() === '') return 0
-  const parsed = Number.parseFloat(value)
-  return Number.isFinite(parsed) ? Math.max(fallback, parsed) : fallback
-}
-
-function serializeDraftState(name: string, days: Array<{ name: string; exercises: DraftExercise[] }>) {
+function serializeDraftState(name: string, days: Array<{ id?: string; name: string; exercises: DraftExercise[] }>) {
   return JSON.stringify({
     name,
     days: days.map((day) => ({
-      name: day.name,
+      id: day.id, name: day.name,
       exercises: day.exercises.map((exercise) => ({
         exerciseId: exercise.exerciseId,
         exerciseSource: exercise.exerciseSource,
@@ -98,10 +87,6 @@ function serializeDraftState(name: string, days: Array<{ name: string; exercises
       })),
     })),
   })
-}
-
-function defaultSerializableDays(): TemplateDay[] {
-  return [{ name: '', exercises: [] }]
 }
 
 function normalizeTemplateExercise(exercise: DraftExercise): TemplateExercise {
@@ -156,9 +141,13 @@ export default function TemplateEditorPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const location = useLocation()
-  const [pasted] = useState(() => (!id ? (location.state as { pasted?: ImportedPlan } | null)?.pasted ?? null : null))
+  const [pasted, setPasted] = useState(() => (!id ? (location.state as { pasted?: ImportedPlan } | null)?.pasted ?? null : null))
   // A plan started from Train goes back to Train, where its first day is ready to start.
   const [returnTo] = useState(() => (!id && (location.state as { returnTo?: unknown } | null)?.returnTo === '/dashboard' ? '/dashboard' : null))
+  const [reviewedText, setReviewedText] = useState<string | null>(() =>
+    !id && typeof location.state?.planText === 'string' ? location.state.planText : null)
+  const [planText, setPlanText] = useState(reviewedText)
+  const [editingText, setEditingText] = useState(!pasted)
   const [addition] = useState(() => (id ? (location.state as { addExercise?: PlanAddition } | null)?.addExercise ?? null : null))
   const [addedRowId, setAddedRowId] = useState<string | null>(null)
   const [initialDraft] = useState(() => (
@@ -175,10 +164,15 @@ export default function TemplateEditorPage() {
   const [name, setName] = useState(() => pasted?.name ?? initialDraft?.name ?? '')
   const [days, setDays] = useState<DraftDay[]>(() => (
     pasted ? pastedDays(pasted) : initialDraft?.days.length
-      ? initialDraft.days.map((day) => ({ ...day, _id: crypto.randomUUID() }))
+      ? initialDraft.days.map((day) => ({ ...day, _id: crypto.randomUUID(), exercises: day.exercises.map(r => ({ ...r, _id: crypto.randomUUID() })) }))
       : [emptyDay()]
   ))
   const [selectedDayId, setSelectedDayId] = useState(() => days[0]._id)
+  const [panel, panelTo] = useState<'day' | 'new' | 'copy' | 'rename' | 'move' | 'delete' | number | null>(null)
+  const [dayName, setDayName] = useState('')
+  const dayNameRef = useRef<HTMLInputElement>(null)
+  const [expanded, expand] = useState<string>()
+  const [customName, setCustomName] = useState<string | null>(null)
   const [pickerDayIndex, setPickerDayIndex] = useState<number | null>(null)
   // The pasted row being resolved through the picker or the create form.
   const [resolving, setResolving] = useState<{ dayIndex: number; rowId: string; mode: 'choose' | 'create' } | null>(null)
@@ -187,20 +181,21 @@ export default function TemplateEditorPage() {
     retry: retryUserExercises,
     updateExercises,
   } = useUserExercises(user?.uid ?? null)
-  const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState(
-    '',
-    defaultSerializableDays(),
-  ))
+  const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState('', pasted || initialDraft ? [] : days))
+  const [conflict, setConflict] = useState(false)
+  const [confirmReload, setConfirmReload] = useState(false)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     if (!isEdit || !id) return
 
     let cancelled = false
 
-    getTemplate(id)
+    getTemplate(id, reload > 0)
       .then((nextTemplate) => {
         if (cancelled) return
         if (!nextTemplate) {
+          if (reload) { setSaveError('Plan not found.'); return }
           toast.error('Plan not found.')
           navigate('/templates', { replace: true })
           return
@@ -210,12 +205,12 @@ export default function TemplateEditorPage() {
         setEditBaseline(nextTemplate.editBaseline)
         setName(nextTemplate.name)
         const loadedDays = nextTemplate.days.length
-          ? nextTemplate.days.map((day) => ({ ...day, _id: crypto.randomUUID() }))
+          ? nextTemplate.days.map((day) => ({ ...day, _id: crypto.randomUUID(), exercises: day.exercises.map(r => ({ ...r, _id: crypto.randomUUID() })) }))
           : [emptyDay()]
 
         let shownDays = loadedDays
         let selected = loadedDays[0]
-        if (addition) {
+        if (addition && !reload) {
           // Cleared without a navigation, which the leave guard would block; reload or Back→Forward then add nothing.
           window.history.replaceState({ ...window.history.state, usr: null }, '')
           const dayIndex = planDayIndex(nextTemplate, addition.dayId)
@@ -233,24 +228,34 @@ export default function TemplateEditorPage() {
           }
         }
 
+        if (reload) {
+          setConflict(false)
+          setSaveError(null)
+          saveAttempt.current = null
+          expand(undefined)
+        }
         setDays(shownDays)
         setSelectedDayId(selected._id)
         setSavedSnapshot(serializeDraftState(nextTemplate.name, loadedDays))
       })
       .catch(() => {
         if (!cancelled) {
+          if (reload) { setSaveError('Could not reload the plan.'); return }
           toast.error('Could not load the plan.')
           navigate('/templates', { replace: true })
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!cancelled) {
+          setLoading(false)
+          if (reload) setSaving(false)
+        }
       })
 
     return () => {
       cancelled = true
     }
-  }, [id, isEdit, navigate, addition])
+  }, [id, isEdit, navigate, addition, reload])
 
   useEffect(() => {
     if (isEdit || searchParams.get('draft') !== 'ai') return
@@ -267,14 +272,15 @@ export default function TemplateEditorPage() {
     () => days.reduce((sum, day) => sum + day.exercises.length, 0),
     [days],
   )
-  const totalSets = days.reduce((sum, day) => sum + day.exercises.reduce((daySum, exercise) => daySum + exercise.sets, 0), 0)
   const selectedDayIndex = Math.max(0, days.findIndex((day) => day._id === selectedDayId))
   const selectedDay = days[selectedDayIndex]
   const currentSnapshot = useMemo(() => serializeDraftState(name, days), [name, days])
-  const hasUnsavedChanges = !loading && currentSnapshot !== savedSnapshot
+  const hasUnsavedChanges = !loading && (currentSnapshot !== savedSnapshot || planText !== reviewedText)
   const needsName = totalExercises > 0 && name.trim().length < 2
   const openRows = days.reduce((sum, day) => sum + day.exercises.filter((exercise) => exercise.unmatched).length, 0)
-  const canSubmit = name.trim().length >= 2
+  const invalid = days.flatMap(d => d.exercises).find(row => !Number.isInteger(row.sets) || row.sets < 1 || row.sets > 20 ||
+    !Number.isInteger(row.targetReps) || row.targetReps < 0 || row.targetReps > 1000 || row.targetWeight < 0 || row.targetWeight > 2000)
+  const canSubmit = !invalid && name.trim().length >= 2
     && days.some((day) => day.exercises.length > 0)
     && openRows === 0
   const resolvingRow = resolving ? days[resolving.dayIndex]?.exercises.find((exercise) => exercise._id === resolving.rowId) : undefined
@@ -308,10 +314,23 @@ export default function TemplateEditorPage() {
     setDays((prev) => prev.map((day, dayIndex) => (dayIndex === index ? nextDay : day)))
   }
 
+  function duplicateDay() {
+    if (days.length >= 14) return
+    const copy = { ...emptyDay(), name: dayName.trim(),
+      exercises: selectedDay.exercises.map(row => ({ ...row, _id: crypto.randomUUID() })) }
+    const next = [...days]
+    next.splice(selectedDayIndex + 1, 0, copy)
+    setDays(next)
+    setSelectedDayId(copy._id)
+    panelTo(null)
+  }
+
   function addDay() {
-    const nextDay = emptyDay()
+    if (days.length >= 14) return
+    const nextDay = { ...emptyDay(), name: dayName.trim() }
     setDays((prev) => [...prev, nextDay])
     setSelectedDayId(nextDay._id)
+    panelTo(null)
   }
 
   function removeDay(index: number) {
@@ -368,9 +387,13 @@ export default function TemplateEditorPage() {
     setDays((prev) => prev.map((day, index) => (index !== dayIndex ? day : {
       ...day,
       exercises: day.exercises.map((exercise) => {
-        if (exercise._id !== rowId || !exercise.unmatched) return exercise
+        if (exercise._id !== rowId) return exercise
+        if (!exercise.unmatched) {
+          if (exercise.exerciseId === exerciseId && exercise.exerciseSource === source) return exercise
+          return { ...exercise, exerciseId, exerciseSource: source, name: exerciseName, targetWeight: 0, check: null, detail: null }
+        }
         const { unmatched, ...rest } = exercise
-        return { ...rest, exerciseId, exerciseSource: source, name: exerciseName, detail: unmatched.line }
+        return { ...rest, exerciseId, exerciseSource: source, name: exerciseName, detail: planText === null ? unmatched?.line ?? null : null }
       }),
     })))
     setResolving(null)
@@ -419,7 +442,7 @@ export default function TemplateEditorPage() {
   }
 
   async function saveTemplate() {
-    if (!user || saving || saveState === 'persisted-clean') return
+    if (!user || invalid || saving || conflict || saveState === 'persisted-clean') return
 
     const trimmedName = name.trim()
     if (trimmedName.length < 2) {
@@ -482,6 +505,7 @@ export default function TemplateEditorPage() {
       // Back must not reopen a pasted plan from its router state and save it again.
       navigate(returnTo ?? '/templates', { replace: Boolean(pasted || returnTo) })
     } catch (error) {
+      setConflict(isEdit && error instanceof ApiRejectedError && error.status === 409)
       setSaveError(error instanceof ApiRejectedError ? error.message : 'Could not save the plan.')
       setSaving(false)
     }
@@ -496,31 +520,62 @@ export default function TemplateEditorPage() {
     return <TemplateEditorLoadingSkeleton title={isEdit ? 'Edit plan' : 'New plan'} />
   }
 
+  const items = selectedDay.exercises
+  const title = selectedDay.name.trim() || 'Day ' + (selectedDayIndex+1)
+  const moveIndex = typeof panel === 'number' ? panel : selectedDayIndex
+  const summary = dayCounts(items.length, items.reduce((total,row) => total + row.sets,0))
+  const minutes = dayMinutes(items, userExercisesState.status === 'success' ? userExercisesState.data : [])
   return (
     <>
-      <section className="planner-header template-editor-header">
-        <button
-          type="button"
-          onClick={handleBackToTemplates}
-          className="template-editor-back"
-        >
-          <ChevronLeft size={16} aria-hidden="true" />
-          {returnTo ? 'Train' : 'Plans'}
-        </button>
-
-        <div className="template-editor-heading">
-          <h1>{isEdit ? 'Edit plan' : 'New plan'}</h1>
-          <p className="template-editor-summary tabular-nums">
-            {days.length} {pluralize(days.length, 'day', 'days')} · {totalExercises} {pluralize(totalExercises, 'exercise', 'exercises')} · {totalSets} {pluralize(totalSets, 'set', 'sets')}
-          </p>
-        </div>
-      </section>
-
-      <form onSubmit={handleSubmit} className="template-editor-form">
-        <div className="template-editor-layout">
-          <div className="template-editor-main">
-            <section className="template-name-panel">
-              <label htmlFor="template-name" className="planner-kicker">Name</label>
+      {planText !== null ? (
+        editingText || !pasted ? <PlanText backLabel={returnTo ? 'Today' : 'Plans'} text={planText} setText={setPlanText}
+          onRetry={userExercisesState.status === 'error' ? retryUserExercises : undefined} units={units}
+          exercises={userExercisesState.status === 'success' ? userExercisesState.data : []}
+          loading={userExercisesState.status === 'loading'} onBack={handleBackToTemplates}
+          onReview={(text, plan) => {
+            if (text !== reviewedText || !pasted) {
+              const nextDays = pastedDays(plan)
+              setReviewedText(text)
+              setPasted(plan)
+              setName(plan.name)
+              setDays(nextDays)
+              setSelectedDayId(nextDays[0]!._id)
+              setSaveError(null)
+            }
+            setEditingText(false)
+          }} />
+          : <PlanReview days={days} selected={selectedDayIndex} units={units} name={name} skipped={pasted.skipped}
+            onBack={() => setEditingText(true)} onDay={index => setSelectedDayId(days[index]!._id)}
+            onMatch={(index, row) => {
+              setSelectedDayId(days[index]!._id)
+              setResolving({ dayIndex: index, rowId: row._id!, mode: 'choose' })
+            }}
+            onRename={(title, day) => {
+              setName(title)
+              updateDay(selectedDayIndex, { ...days[selectedDayIndex]!, name: day })
+            }}
+            onEdit={(index, exercise) => updateExercise(selectedDayIndex, index, () => exercise)}
+            onRemove={index => removeExercise(selectedDayIndex, index)}
+            onSave={() => void saveTemplate()} saving={saving} error={saveError} />
+      ) : <>
+      <form className="pe" onSubmit={handleSubmit}>
+        <section className="pe-header">
+          <h1 className="sr-only">{isEdit ? 'Edit plan' : 'New plan'}</h1>
+          <button type="button" onClick={handleBackToTemplates}><ChevronLeft size={18}/>{returnTo ? 'Train' : 'Plans'}</button>
+        <TemplateSaveDock
+          state={saveState}
+          canSubmit={canSubmit}
+          hint={openRows > 0 ? `Choose ${openRows} ${pluralize(openRows, 'exercise', 'exercises')} to save` : undefined}
+          errorMessage={saveError ?? undefined}
+          onReload={conflict ? () => setConfirmReload(true) : undefined}
+          onRetry={() => { void saveTemplate() }}
+          onDismissError={() => setSaveError(null)}
+        />
+        </section>
+        {invalid && <p role="alert">Check numbers for {invalid.name}.</p>}
+        <fieldset disabled={saving}>
+          <section className="pe-art">
+            <label htmlFor="template-name" className="sr-only">Name</label>
               <input
                 id="template-name"
                 aria-describedby={needsName ? 'template-name-hint' : undefined}
@@ -528,11 +583,11 @@ export default function TemplateEditorPage() {
                 maxLength={120}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="E.g. Upper / Lower 4 days"
-                className="template-text-input w-full px-4 py-3 text-sm outline-none text-white"
-              />
+                placeholder="Name your plan"
+                className="pe-title"
+              /><Pencil size={14}/>
               {needsName && (
-                <p id="template-name-hint" className="mt-2 text-sm" style={{ color: 'var(--muted)' }}>
+                <p id="template-name-hint" className="sr-only">
                   Enter a plan name (at least 2 characters) to save it.
                 </p>
               )}
@@ -549,9 +604,9 @@ export default function TemplateEditorPage() {
               </section>
             )}
 
-            <div className="template-day-selector">
+            <div className="pe-tabs">
               {days.length > 1 && <div
-                className="planner-template-days"
+                className="pe-strip"
                 role="tablist"
                 aria-label="Plan days"
                 aria-orientation="horizontal"
@@ -572,12 +627,12 @@ export default function TemplateEditorPage() {
                     aria-controls={`template-day-panel-${day._id}`}
                     aria-label={`Day ${dayIndex + 1}: ${dayDisplayName}, ${day.exercises.length} ${pluralize(day.exercises.length, 'exercise', 'exercises')}, ${targetSets} ${pluralize(targetSets, 'target set', 'target sets')}`}
                     tabIndex={selected ? 0 : -1}
-                    onClick={() => setSelectedDayId(day._id)}
+                    onClick={() => selected ? panelTo('day') : setSelectedDayId(day._id)}
                     onKeyDown={(event) => handleDayTabKeyDown(event, dayIndex)}
-                    className="planner-day-chip"
+                    className="pe-tab"
                   >
-                    <span>{dayDisplayName}</span>
-                    <small>
+                    <span>{dayDisplayName}</span>{selected && <ChevronDown size={14}/>}
+                    <small className="sr-only">
                       {dayOpen > 0 ? `${dayOpen} to choose` : <>{day.exercises.length} ex. · {targetSets}{' '}{pluralize(targetSets, 'set', 'sets')}</>}
                     </small>
                   </button>
@@ -585,14 +640,16 @@ export default function TemplateEditorPage() {
                 })}
               </div>}
 
+              {days.length === 1 && <button className="pe-tab" type="button" onClick={() => panelTo('day')} aria-label="Day options">{items.length ? 'Day options' : 'Day 1'} <ChevronDown size={14}/></button>}
               <motion.button
                 type="button"
-                onClick={addDay}
-                className="planner-secondary-action template-selector-add-day mobile-touch-target"
+                disabled={days.length >= 14}
+                onClick={() => { setDayName(''); panelTo('new') }}
+                className="pe-plus"
                 whileTap={{ scale: 0.97 }}
               >
                 <Plus size={15} />
-                Add day
+                {days.length >= 14 ? '14 days max' : 'Add day'}
               </motion.button>
             </div>
 
@@ -602,165 +659,17 @@ export default function TemplateEditorPage() {
                 id={`template-day-panel-${selectedDay._id}`}
                 role={days.length > 1 ? 'tabpanel' : undefined}
                 aria-labelledby={days.length > 1 ? `template-day-tab-${selectedDay._id}` : undefined}
-                className="template-day-editor"
+                className="pe-day"
               >
-                {(days.length > 1 || selectedDay.name.trim().length > 80) && <div className="template-day-editor-head">
-                  <div className="min-w-0 flex-1">
-                    <label
-                      htmlFor={`template-day-name-${selectedDay._id}`}
-                      className="planner-kicker"
-                    >
-                      Day name <span className="sr-only">{selectedDayIndex + 1}</span>
-                    </label>
-                    <input
-                      id={`template-day-name-${selectedDay._id}`}
-                      type="text"
-                      maxLength={80}
-                      placeholder={`Day ${selectedDayIndex + 1}`}
-                      value={selectedDay.name}
-                      onChange={(event) => updateDay(selectedDayIndex, {
-                        ...selectedDay,
-                        name: event.target.value,
-                      })}
-                      className="template-text-input w-full px-4 py-3 text-sm outline-none text-white"
-                    />
-                  </div>
-
-                  {days.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => removeDay(selectedDayIndex)}
-                      className="template-day-remove"
-                    >
-                      <Trash2 size={13} />
-                      Remove day
-                    </button>
-                  )}
-                </div>}
-
-                <div className="template-exercise-list">
-                  {selectedDay.exercises.length > 0 && (
-                    <div className="template-exercise-columns" aria-hidden="true">
-                      <span>Exercise</span>
-                      <div>
-                        <span>Sets</span>
-                        <span>Reps</span>
-                        <span>Weight ({units})</span>
-                      </div>
-                    </div>
-                  )}
-                  {selectedDay.exercises.map((exercise, exerciseIndex) => (
-                    <div
-                      key={exercise._id ?? `${selectedDay._id}-${exercise.exerciseSource}-${exercise.exerciseId}`}
-                      id={exercise._id && `template-row-${exercise._id}`}
-                      className="template-exercise-row"
-                      data-unmatched={exercise.unmatched ? '' : undefined}
-                    >
-                      <div className="template-exercise-row-head">
-                        <div className="min-w-0">
-                          <div className="template-exercise-identity">
-                            <p>{exercise.name}</p>
-                            {exercise.exerciseSource === 'user' && !exercise.unmatched && (
-                              <span className="template-exercise-source">mine</span>
-                            )}
-                          </div>
-                          {exercise.unmatched ? (
-                            <p className="template-exercise-detail">
-                              <strong>{unmatchedHint[exercise.unmatched.reason]}</strong> {exercise.unmatched.line}
-                            </p>
-                          ) : exercise.check ? (
-                            <p className="template-exercise-detail">
-                              <strong>{CHECK_HINT}</strong> {exercise.check}
-                            </p>
-                          ) : exercise.detail ? (
-                            <p className="template-exercise-detail">{exercise.detail}</p>
-                          ) : null}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => removeExercise(selectedDayIndex, exerciseIndex)}
-                          aria-label={`Remove exercise ${exercise.name} from day ${selectedDay.name.trim() || `Day ${selectedDayIndex + 1}`}`}
-                          className="planner-icon-action planner-icon-action--danger"
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
-                      </div>
-
-                      <div className="template-exercise-inputs">
-                        <label>
-                          <span className="template-input-label">Sets — {exercise.name}</span>
-                          <input
-                            type="number"
-                            aria-label={`Sets — ${exercise.name}`}
-                            inputMode="numeric"
-                            min={1}
-                            value={exercise.sets === 0 ? '' : exercise.sets}
-                            onChange={(event) => updateExercise(selectedDayIndex, exerciseIndex, (current) => ({
-                              ...current,
-                              sets: toPositiveInt(event.target.value, 1),
-                            }))}
-                            className="template-number-input px-3 py-2.5 text-sm text-white outline-none"
-                          />
-                          <span className="template-input-unit" aria-hidden="true">sets</span>
-                        </label>
-
-                        <label>
-                          <span className="template-input-label">Target reps — {exercise.name}</span>
-                          <input
-                            type="number"
-                            aria-label={`Target reps — ${exercise.name}`}
-                            inputMode="numeric"
-                            min={0}
-                            value={exercise.targetReps === 0 ? '' : exercise.targetReps}
-                            onChange={(event) => acceptSetInput(event.target.value, exercise.targetReps === 0 ? '' : String(exercise.targetReps), 'reps', units)
-                              && updateExercise(selectedDayIndex, exerciseIndex, (current) => ({
-                                ...current,
-                                targetReps: toPositiveInt(event.target.value, 0),
-                              }))}
-                            className="template-number-input px-3 py-2.5 text-sm text-white outline-none"
-                          />
-                          <span className="template-input-unit" aria-hidden="true">reps</span>
-                        </label>
-
-                        <label>
-                          <span className="template-input-label">Starting weight ({units}) — {exercise.name}</span>
-                          <input
-                            type="number"
-                            aria-label={`Starting weight (${units}) — ${exercise.name}`}
-                            inputMode="decimal"
-                            min={0}
-                            step={units === 'lbs' ? '0.1' : '0.5'}
-                            placeholder="—"
-                            value={exercise.targetWeight === 0 ? '' : kgToDisplayWeight(exercise.targetWeight, units)}
-                            onChange={(event) => acceptSetInput(event.target.value, exercise.targetWeight === 0 ? '' : String(kgToDisplayWeight(exercise.targetWeight, units)), 'weight', units)
-                              && updateExercise(selectedDayIndex, exerciseIndex, (current) => ({
-                                ...current,
-                                targetWeight: toPositiveFloat(displayWeightStringToKg(event.target.value, units), 0),
-                              }))}
-                            className="template-number-input px-3 py-2.5 text-sm text-white outline-none"
-                          />
-                          <span className="template-input-unit" aria-hidden="true">{units}</span>
-                        </label>
-                      </div>
-
-                      {exercise.unmatched && exercise._id && (
-                        <div className="template-exercise-resolve">
-                          <button type="button" className="planner-secondary-action" aria-label={`Choose exercise for ${exercise.name}`} onClick={() => setResolving({ dayIndex: selectedDayIndex, rowId: exercise._id!, mode: 'choose' })}>
-                            Choose exercise
-                          </button>
-                          {exercise.unmatched.reason !== 'duplicate' && (
-                            <button type="button" className="template-exercise-create" onClick={() => setResolving({ dayIndex: selectedDayIndex, rowId: exercise._id!, mode: 'create' })}>
-                              Create “{exercise.name}”
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-
-                </div>
-
+                {!items.length ? <EmptyDay key={selectedDay._id} custom={userExercisesState.status === 'success' ? userExercisesState.data : []}
+                  ready={userExercisesState.status === 'success'} retry={userExercisesState.status === 'error' ? retryUserExercises : undefined}
+                  create={setCustomName} add={pick => addExercisesToDay(selectedDayIndex,[pick])}/> : <div className="pe-line pe-stats"><span>{summary}</span><span>{minutes} min</span></div>}
+                {items.map((exercise,i) => <PlanLift key={exercise._id} row={exercise} uid={user?.uid} units={units}
+                  expanded={expanded === exercise._id || !!exercise.unmatched} day={title} toggle={() => expand(expanded === exercise._id ? undefined : exercise._id)}
+                  update={next => updateExercise(selectedDayIndex,i,() => next)}
+                  remove={() => removeExercise(selectedDayIndex,i)} move={() => panelTo(i)} canMove={items.length > 1}
+                  replace={() => setResolving({ dayIndex: selectedDayIndex, rowId: exercise._id!, mode: 'choose' })}
+                  create={() => setResolving({ dayIndex: selectedDayIndex, rowId: exercise._id!, mode: 'create' })}/>)}
                 <div className="template-day-actions">
                   <motion.button
                     type="button"
@@ -776,50 +685,83 @@ export default function TemplateEditorPage() {
               </section>
             )}
 
-            <div className="template-editor-bottom-actions">
-              {openRows > 0 && (
-                <p className="template-editor-save-hint">Choose {openRows} {pluralize(openRows, 'exercise', 'exercises')} to save</p>
-              )}
-              {saveState !== 'persisted-clean' && (
-                <motion.button
-                  type="submit"
-                  disabled={!canSubmit || saveState === 'saving' || saveState === 'error'}
-                  aria-label={saveState === 'saving'
-                    ? 'Saving… in the form'
-                    : 'Save plan in form'}
-                  className="planner-primary-action template-editor-desktop-save disabled:opacity-60"
-                  whileTap={{ scale: 0.97 }}
-                >
-                  {saveState === 'saving'
-                    ? 'Saving…'
-                    : 'Save plan'}
-                </motion.button>
-              )}
-            </div>
-          </div>
-
-        </div>
-
-        <TemplateSaveDock
-          state={saveState}
-          canSubmit={canSubmit}
-          hint={openRows > 0 ? `Choose ${openRows} ${pluralize(openRows, 'exercise', 'exercises')} to save` : undefined}
-          errorMessage={saveError ?? undefined}
-          onRetry={() => { void saveTemplate() }}
-          onDismissError={() => setSaveError(null)}
-        />
+        </fieldset>
       </form>
+      {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
+        initialFocusRef={dayNameRef} title={panel === 'rename' ? 'Rename day' : panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
+        <form className="pe-line pe-create" onSubmit={e => {
+          e.preventDefault()
+          if (panel === 'copy') duplicateDay()
+          else if (panel === 'new') addDay()
+          else {
+            updateDay(selectedDayIndex,{ ...selectedDay, name:dayName.trim() })
+            panelTo(null)
+          }
+        }}>
+          <input aria-label={panel === 'rename' ? 'Day name ' + (selectedDayIndex+1) : 'Day name'} ref={dayNameRef} onFocus={e => e.target.select()} maxLength={80}
+            value={dayName} placeholder={'Day ' + (panel === 'rename' ? selectedDayIndex+1 : days.length+1)} onChange={event => setDayName(event.target.value)}/>
+          <button className="today-primary">{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</button>
+        </form>
+      </BottomSheet>}
+      {panel === 'day' && <BottomSheet title={days.length === 1 ? 'Day options' : 'Day ' + (selectedDayIndex+1) + ' of ' + days.length} onClose={() => panelTo(null)}>
+        {(days.length > 1 || selectedDay.name.length > 80) && <button className="pe-rename" aria-label="Rename day" onClick={() => { setDayName(selectedDay.name); panelTo('rename') }}>
+          {title}<Pencil size={15}/>
+        </button>}
+        {days.length > 1 && <button className="pe-option" onClick={() => panelTo('move')}><ArrowUpDown size={18}/>Move<ChevronRight size={16}/></button>}
+        <button className="pe-option" disabled={days.length >= 14} onClick={() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') }}>
+          <Copy size={18}/>Duplicate<ChevronRight size={16}/>
+        </button>
+        {days.length > 1 && <button className="pe-option" onClick={() => panelTo('delete')}><Trash2 size={18}/>Remove day</button>}
+      </BottomSheet>}
+      {panel === 'delete' && <ConfirmDialog title="Remove day?" message={title} confirmLabel="Remove" cancelLabel="Cancel" danger
+        onConfirm={() => { removeDay(selectedDayIndex); panelTo(null) }} onCancel={() => panelTo('day')}/>}
+      {(panel === 'move' || typeof panel === 'number') && <BottomSheet title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>
+        <h3 className="pe-moving">{panel === 'move' ? title : items[panel]?.name}</h3>
+        {(panel === 'move' ? days : items).map((item,i) => <div key={item._id}>
+          {i === 0 && moveIndex > 0 && <p className="pe-position">Place before</p>}
+          {i === moveIndex + 1 && <p className="pe-position">Place after</p>}
+          <button className="pe-option" disabled={i === moveIndex} aria-label={(i+1) + ' · ' + (item.name || 'Day ' + (i+1))} onClick={() => {
+            if (panel === 'move') setDays(move(days,selectedDayIndex,i))
+            else updateDay(selectedDayIndex,{ ...selectedDay, exercises: move(items,panel,i) })
+            panelTo(null)
+          }}>
+            <small>{i+1}</small>{i === moveIndex ? <>Current position<Check size={18}/></> : item.name || 'Day ' + (i+1)}
+          </button>
+        </div>)}
+      </BottomSheet>}
+      </>}
 
       <ExercisePicker
         open={resolving?.mode === 'choose' && Boolean(resolvingRow)}
-        title={resolvingRow ? `Choose for “${resolvingRow.name}”` : undefined}
+        matchLine={planText !== null ? resolvingRow?.unmatched?.line : undefined}
+        matchActions={planText !== null && resolving && resolvingRow && (
+          <div className="match-actions">
+            {resolvingRow.unmatched?.reason !== 'duplicate' && (
+              <button type="button" onClick={() => setResolving({ ...resolving, mode: 'create' })}>Create “{resolvingRow.name}”</button>
+            )}
+            <button type="button" onClick={() => {
+              const index = days[resolving.dayIndex]!.exercises.indexOf(resolvingRow)
+              removeExercise(resolving.dayIndex, index)
+              setResolving(null)
+            }}>Remove line</button>
+          </div>
+        )}
+        title={resolvingRow && !resolvingRow.unmatched ? 'Replace exercise' : planText !== null ? 'Which exercise?' : resolvingRow ? `Choose for “${resolvingRow.name}”` : undefined}
         suggestions={resolvingRow?.unmatched?.suggestions}
         userExercisesState={userExercisesState}
         onRetryUserExercises={retryUserExercises}
         onClose={() => setResolving(null)}
+        onCreate={resolvingRow?.unmatched ? undefined : createFromPicker}
         onSelect={(exerciseId, exerciseName, source) => { if (resolving) resolveRow(resolving.dayIndex, resolving.rowId, exerciseId, exerciseName, source) }}
       />
 
+      {customName !== null && <CreateExerciseForm mode="create"
+        initialValue={{ name:customName, category:'chest', equipment:'barbell', muscles:[] }}
+        onClose={() => setCustomName(null)} onSubmit={async input => {
+          const created = await createFromPicker(input)
+          addExercisesToDay(selectedDayIndex,[{ exerciseId:created.id, name:created.name, source:'user' }])
+          setCustomName(null)
+        }}/>}
       {resolving?.mode === 'create' && resolvingRow && (
         <CreateExerciseForm
           mode="create"
@@ -839,6 +781,9 @@ export default function TemplateEditorPage() {
         onCreate={createFromPicker}
       />
 
+      {confirmReload && <ConfirmDialog title="Reload plan?" message="Your unsaved changes will be lost."
+        confirmLabel="Reload" cancelLabel="Cancel" danger onCancel={() => setConfirmReload(false)}
+        onConfirm={() => { setConfirmReload(false); setSaving(true); setReload(n => n+1) }}/>}
       {leaveGuard.blocked && (
         <ConfirmDialog
           title={saving ? 'Saving in progress' : 'Leave editor?'}

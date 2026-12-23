@@ -24,7 +24,8 @@ const PICKER_CATEGORIES: { value: Category | 'all'; label: string }[] = [
 
 type PickerResult = { id: string; name: string; category: string; equipment: string; muscles: readonly string[]; source: ExerciseSource }
 
-export default function ExercisePicker({ userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory, onRetryUserExercises, onSelect, onClose, createFor }: {
+export default function ExercisePicker({ matching, userExercises, recent = [], suggestions = [], onSelectMany, title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory, onRetryUserExercises, onSelect, onClose, createFor }: {
+  matching?: { line: string; create?: () => void; remove: () => void }
   userExercises: ReadState<ExerciseMetadata[]>
   recent?: RecentExercisePick[]
   // Closest matches for a pasted line, listed first.
@@ -66,16 +67,22 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
       ? userExercises.data.find(({ id }) => id === ref.exerciseId) : ref.exerciseSource === 'global' ? exerciseDb.find(({ id }) => id === ref.exerciseId) : undefined
     return exercise ? [{ ...exercise, source: ref.exerciseSource }] : []
   })
-  return <BottomSheet tall title={title} onClose={onClose} onBack={viewing ? () => setViewing(null) : undefined}>{(close) => {
+  const shortlist = !!matching && suggestedRows.length > 0
+  return <BottomSheet tall maxHeight={shortlist ? 565 : undefined} title={title} subtitle={matching?.line} onClose={onClose} onBack={viewing ? () => setViewing(null) : undefined}>{(close) => {
     const picked = (item: PickerResult) => picks.some((pick) => pick.exerciseId === item.id && pick.source === item.source)
     const row = (item: PickerResult) => detailed ? <View key={`${item.source}-${item.id}`} style={styles.pickerDetailedRow}>{choice(item)}<Pressable accessibilityRole="button" accessibilityLabel={`Open exercise ${item.name}`} onPress={() => setViewing(item)} style={({ pressed }) => [styles.pickerOpen, pressed && styles.pickerPressed]}><Icon name="chevron-right" size={16} /></Pressable></View> : choice(item)
     const choice = (item: PickerResult) => <Pressable key={`${item.source}-${item.id}`} accessibilityRole={onSelectMany ? 'checkbox' : 'button'} accessibilityState={onSelectMany ? { checked: picked(item) } : undefined}
       accessibilityLabel={`${item.name}${item.source === 'user' ? ', mine' : ''}`}
       onPress={() => onSelectMany ? setPicks((current) => togglePick(current, { exerciseId: item.id, name: item.name, source: item.source })) : close(() => onSelect(item.id, item.name, item.source))}
-      style={({ pressed }) => [styles.pickerResult, detailed && styles.pickerResultDetailed, pressed && styles.pickerPressed]}>
+      style={({ pressed }) => [styles.pickerResult, matching && styles.matchRow, detailed && styles.pickerResultDetailed, pressed && styles.pickerPressed]}>
       {onSelectMany && <View style={[styles.pickerCheck, picked(item) && styles.pickerCheckOn]}>{picked(item) && <Svg width={14} height={14} viewBox="0 0 24 24"><Path d="M20 6 9 17l-5-5" fill="none" stroke={colors.onPrimary} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" /></Svg>}</View>}
-      {detailed ? <View style={styles.pickerText}>
-        <View style={styles.pickerResultMain}><Text numberOfLines={1} style={styles.pickerResultName}>{item.name}</Text>{item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}</View>
+      {matching ? <>
+        <View style={styles.flex}>
+          <Text style={styles.matchName}>{item.name}{item.source === 'user' ? ' · mine' : ''}</Text>
+          <Text style={styles.matchDetail}>{getEquipmentLabel(item.equipment)}</Text>
+        </View><Icon name="chevron-right" />
+      </> : detailed ? <View style={styles.pickerText}>
+        <View style={styles.pickerResultMain}><Text numberOfLines={1} style={styles.detailedName}>{item.name}</Text>{item.source === 'user' && <Text style={styles.pickerMine}>mine</Text>}</View>
         <Text numberOfLines={1} style={styles.pickerMuscles}>{[getEquipmentLabel(item.equipment), [...new Set(item.muscles.map(getMuscleLabel))].slice(0, 3).join(', ')].filter(Boolean).join(' · ')}</Text>
       </View> : <>
         <View style={styles.pickerResultMain}>
@@ -104,17 +111,17 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
           <Svg width={16} height={16} viewBox="0 0 24 24"><Path d="M18 6 6 18M6 6l12 12" fill="none" stroke={colors.muted} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /></Svg>
         </Pressable>}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.pickerCategoriesBar} contentContainerStyle={styles.pickerCategories}
+      {!matching && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={styles.pickerCategoriesBar} contentContainerStyle={styles.pickerCategories}
         accessibilityLabel="Exercise category">
         {PICKER_CATEGORIES.map(({ value, label }) => <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: category === value }}
           onPress={() => { setCategory(value); list.current?.scrollToOffset({ offset: 0, animated: false }) }} style={({ pressed }) => [styles.pickerCategory, category === value && styles.pickerCategoryActive, pressed && styles.pickerPressed]}>
           <Text style={[styles.pickerCategoryText, category === value && styles.pickerCategoryTextActive]}>{label}</Text>
         </Pressable>)}
-      </ScrollView>
+      </ScrollView>}
       <FlatList
         ref={list}
         style={styles.flex}
-        data={results}
+        data={shortlist ? suggestedRows : results}
         keyExtractor={(item) => `${item.source}-${item.id}`}
         keyboardShouldPersistTaps="handled"
         ListFooterComponent={<KeyboardLift rest={Math.max(16, insets.bottom + 8)} gap={16} />}
@@ -123,11 +130,11 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
           {userExercises.status === 'error' && <Pressable accessibilityRole="button" onPress={onRetryUserExercises} style={styles.lookupAction}>
             <Text style={styles.pickerFeedback}>Could not load your exercises. The shared library is still available. <Text style={styles.syncActionText}>Retry</Text></Text>
           </Pressable>}
-          {suggestedRows.length > 0 && <Text accessibilityRole="header" style={styles.pickerGroup}>Closest matches</Text>}
-          {suggestedRows.map(row)}
+          {!matching && suggestedRows.length > 0 && <Text accessibilityRole="header" style={styles.pickerGroup}>Closest matches</Text>}
+          {!matching && suggestedRows.map(row)}
           {recentRows.length > 0 && <Text accessibilityRole="header" style={styles.pickerGroup}>Recently used</Text>}
           {recentRows.map(row)}
-          {results.length > 0 && <Text accessibilityRole="header" style={styles.pickerGroup}>{filtered ? `${results.length} found` : 'All exercises'}</Text>}
+          {!matching && results.length > 0 && <Text accessibilityRole="header" style={styles.pickerGroup}>{filtered ? `${results.length} found` : 'All exercises'}</Text>}
         </>}
         ListEmptyComponent={userExercises.status !== 'ready' ? null : createFor && typed.length >= 2
           ? <Pressable accessibilityRole="button" onPress={() => setCreating(typed)} style={({ pressed }) => [styles.pickerCreate, pressed && styles.pickerPressed]}>
@@ -141,6 +148,10 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
         renderItem={({ item }) => row(item)}
         extraData={picks}
       />
+      {matching && <View style={[styles.matchActions, { paddingBottom: Math.max(12, insets.bottom) }]}>
+        {matching.create && <Pressable accessibilityRole="button" style={styles.matchAction} onPress={() => close(matching.create)}><Text style={styles.matchDetail}>Create exercise</Text></Pressable>}
+        <Pressable accessibilityRole="button" style={styles.matchAction} onPress={() => close(matching.remove)}><Text style={styles.matchDetail}>Remove line</Text></Pressable>
+      </View>}
       {addPicks}
       {/* The form opens over the search; a new exercise comes back chosen (ticked when choosing several). */}
       {createFor && creating !== null && <ExerciseForm uid={createFor} exercise={null} initialName={creating} initialCategory={category === 'all' ? undefined : category} onClose={() => setCreating(null)} onSaved={(created) => {
@@ -155,6 +166,11 @@ export default function ExercisePicker({ userExercises, recent = [], suggestions
 }
 
 const styles = StyleSheet.create({
+  matchRow: { minHeight: 69, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
+  matchName: { color: colors.text, fontSize: 17, fontFamily: 'InstrumentSans_600SemiBold' },
+  matchDetail: { color: colors.secondary, fontSize: 14, marginTop: 4, fontFamily: 'InstrumentSans_400Regular' },
+  matchActions: { flexDirection: 'row', justifyContent: 'space-between' },
+  matchAction: { minHeight: 44, justifyContent: 'center' },
   flex: { flex: 1 },
   lookupAction: { minHeight: 44, justifyContent: 'center' },
   syncActionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 12 },
@@ -174,9 +190,10 @@ const styles = StyleSheet.create({
   pickerResult: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 44 },
   pickerResultMain: { alignItems: 'baseline', flex: 1, flexDirection: 'row', gap: 8.8 },
   pickerResultName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
-  pickerDetailedRow: { alignItems: 'center', flexDirection: 'row' },
-  pickerResultDetailed: { flex: 1, minHeight: 56, paddingVertical: 6 },
-  pickerText: { flex: 1, gap: 1 },
+  pickerDetailedRow: { borderBottomWidth:StyleSheet.hairlineWidth, borderBottomColor:colors.line, alignItems: 'center', flexDirection: 'row' },
+  pickerResultDetailed: { flex: 1, minHeight: 64, paddingVertical: 6 },
+  detailedName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
+  pickerText: { flex: 1, gap: 3 },
   pickerMuscles: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5 },
   pickerOpen: { alignItems: 'center', height: 44, justifyContent: 'center', marginRight: -12, width: 44 },
   pickerBack: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 2, marginLeft: -4, minHeight: 44, paddingHorizontal: 4 },

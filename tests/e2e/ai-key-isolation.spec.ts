@@ -18,6 +18,7 @@ async function openCoach(page: Page, projectName: string) {
 async function logout(page: Page) {
   await page.getByRole('button', { name: 'Profile', exact: true }).click()
   await expectAppReady(page, '/profile')
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
   await expectAppReady(page, '/login')
 }
@@ -101,9 +102,9 @@ test('isolates OpenRouter keys through A → logout → B → A without adopting
     expect(profile.ok() || profile.status() === 404).toBe(true)
     expect(account.ok()).toBe(true)
   })
-  await expect(page.getByRole('heading', { name: 'Set up your profile' })).toBeVisible()
-  await page.getByLabel('Name', { exact: true }).fill('Izolacja klucza B')
-  await page.getByRole('button', { name: 'Save profile', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Your profile' })).toBeVisible()
+  await page.getByLabel('Your name', { exact: true }).fill('Izolacja klucza B')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expectAppReady(page, '/dashboard')
   await openCoach(page, testInfo.project.name)
   await expect.poll(() => page.evaluate(() => window.__ironlogEmulatorTestBridge?.readAuthenticatedUid())).toBe(uidB)

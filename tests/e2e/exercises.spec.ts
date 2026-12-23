@@ -17,9 +17,7 @@ test.describe('Exercises CRUD', () => {
 
     await page.screenshot({ path: 'test-results/exercises-list.png' })
 
-    const addBtn = page.getByRole('button', { name: /Add custom/i })
-      .or(page.getByRole('button', { name: /Nowe exercise/i }))
-      .first()
+    const addBtn = page.getByRole('button', { name: 'New exercise' })
     await expect(addBtn).toBeVisible({ timeout: 5_000 })
     await addBtn.click()
 
@@ -32,53 +30,9 @@ test.describe('Exercises CRUD', () => {
     await expect(page.getByText(TEST_EXERCISE_NAME, { exact: false })).toBeVisible({ timeout: 8_000 })
     await page.screenshot({ path: 'test-results/exercises-created.png' })
 
-    const flatLibraryContract = await page.evaluate(() => {
-      const activeFilter = document.querySelector<HTMLElement>('.filter-chip[aria-pressed="true"]')
-      const openAffordance = document.querySelector<HTMLElement>('.exercise-library-open')
-      const editAction = document.querySelector<HTMLElement>('.exercise-library-row-controls .planner-icon-action')
-      const commandPanel = document.querySelector<HTMLElement>('.exercise-command-panel')
-      const searchBox = document.querySelector<HTMLElement>('.exercise-search-box')
-      const searchInput = searchBox?.querySelector('input')
-      if (!activeFilter || !openAffordance || !editAction || !commandPanel || !searchBox || !searchInput) {
-        throw new Error('Expected loaded library controls')
-      }
-
-      const filterStyle = window.getComputedStyle(activeFilter)
-      const openStyle = window.getComputedStyle(openAffordance)
-      const editStyle = window.getComputedStyle(editAction)
-      const commandStyle = window.getComputedStyle(commandPanel)
-      const searchStyle = window.getComputedStyle(searchBox)
-      const searchInputStyle = window.getComputedStyle(searchInput)
-      return {
-        filterRadius: filterStyle.borderTopLeftRadius,
-        filterBackground: filterStyle.backgroundColor,
-        filterBottomBorder: filterStyle.borderBottomWidth,
-        openBorder: openStyle.borderTopWidth,
-        openBackground: openStyle.backgroundColor,
-        editBorder: editStyle.borderTopWidth,
-        editBackground: editStyle.backgroundColor,
-        commandBorder: commandStyle.borderTopWidth,
-        commandBackground: commandStyle.backgroundColor,
-        commandRadius: commandStyle.borderTopLeftRadius,
-        searchMinHeight: searchStyle.minHeight,
-        searchInputMinHeight: searchInputStyle.minHeight,
-      }
-    })
-
-    expect(flatLibraryContract).toEqual({
-      filterRadius: '8px',
-      filterBackground: 'rgba(244, 238, 232, 0.1)',
-      filterBottomBorder: '0px',
-      openBorder: '0px',
-      openBackground: 'rgba(0, 0, 0, 0)',
-      editBorder: '0px',
-      editBackground: 'rgba(0, 0, 0, 0)',
-      commandBorder: '0px',
-      commandBackground: 'rgba(0, 0, 0, 0)',
-      commandRadius: '0px',
-      searchMinHeight: '44px',
-      searchInputMinHeight: '44px',
-    })
+    await page.getByRole('button', { name: 'Custom', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Open exercise ' + TEST_EXERCISE_NAME })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Open exercise Bench Press' })).toHaveCount(0)
 
     await addBtn.click()
     await expect(nameInput).toBeVisible({ timeout: 5_000 })
@@ -116,13 +70,12 @@ test.describe('Exercises CRUD', () => {
     await page.goto('/exercises')
     await expectAppReady(page, '/exercises')
 
-    const globalSection = page.locator('section').filter({ hasText: 'Shared library' })
-    const firstGlobalCard = globalSection.locator('.exercise-library-row-main').first()
+    const firstGlobalCard = page.getByRole('button', { name: 'Open exercise Bench Press' }).first()
     await expect(firstGlobalCard).toBeVisible({ timeout: 8_000 })
     await firstGlobalCard.click()
 
     await expect(page).toHaveURL(/\/exercises\/global\//, { timeout: 5_000 })
-    await expect(page.locator('.hero-editorial-name')).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.lib-detail h1')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('Could not load exercise', { exact: true })).toHaveCount(0)
     await page.screenshot({ path: 'test-results/exercises-detail.png' })
   })
@@ -143,7 +96,7 @@ test.describe('Add to plan from the exercise page', () => {
   }
   const legsRows = async (db: Firestore, id: string) => ((await db.doc(`templates/${id}`).get()).get('days') as { name: string; exercises: { exerciseId: string }[] }[])
     .find((day) => day.name === 'Legs')!.exercises.map((row) => row.exerciseId)
-  const hipThrustRows = (page: Page) => page.locator('.template-exercise-row', { hasText: 'Hip Thrust' })
+  const hipThrustRows = (page: Page) => page.locator('.pe-lift', { hasText: 'Hip Thrust' })
 
   async function openHipThrust(page: Page, taps: Taps) {
     await atTop(page)
@@ -151,6 +104,7 @@ test.describe('Add to plan from the exercise page', () => {
     await expect(page).toHaveURL('/exercises')
     await tap(page.getByRole('button', { name: /^Filters/ }), taps)
     await tap(page.getByRole('group', { name: 'Exercise category' }).getByRole('button', { name: 'Legs', exact: true }), taps)
+    await tap(page.getByRole('button', { name: /^Show .*exercise/ }), taps)
     const row = page.getByRole('button', { name: 'Open exercise Hip Thrust' })
     await row.evaluate((element) => element.scrollIntoView({ block: 'center' }))
     await tap(row, taps)
@@ -165,7 +119,7 @@ test.describe('Add to plan from the exercise page', () => {
     await expect(hipThrustRows(page)).toHaveCount(1)
   }
 
-  test('Train → Exercises → Legs → Hip Thrust → Add to plan → Legs → Save, in seven taps', async ({ page, request, cleanup }) => {
+  test('Train → Exercises → Legs → Hip Thrust → Add to plan → Legs → Save, in eight taps', async ({ page, request, cleanup }) => {
     const { db, plans } = await account(page, request, cleanup)
     const taps = { count: 0 }
     await openHipThrust(page, taps)
@@ -175,7 +129,7 @@ test.describe('Add to plan from the exercise page', () => {
 
     await tap(page.getByRole('button', { name: /Save plan/ }), taps)
     await expect(page).toHaveURL('/templates')
-    expect(taps.count).toBe(7)
+    expect(taps.count).toBe(8)
     expect(await legsRows(db, plans.ppl)).toEqual(['squat', 'romanian-dl', 'leg-press', 'leg-curl', 'calf-raise', 'hip-thrust'])
 
     await page.goto(`/templates/${plans.ppl}/edit`)
@@ -194,7 +148,7 @@ test.describe('Add to plan from the exercise page', () => {
     await page.reload()
     await expect(page).toHaveURL(`/templates/${plans.ppl}/edit`)
     await page.getByRole('tab', { name: /^Day 3: Legs/ }).click()
-    await expect(page.locator('.template-exercise-row', { hasText: 'Leg Curl' })).toBeVisible()
+    await expect(page.locator('.pe-lift', { hasText: 'Leg Curl' })).toBeVisible()
     await expect(hipThrustRows(page)).toHaveCount(0)
 
     await page.goto('/exercises/global/hip-thrust')
@@ -205,7 +159,7 @@ test.describe('Add to plan from the exercise page', () => {
     await page.goForward()
     await expect(page).toHaveURL(`/templates/${plans.ppl}/edit`)
     await page.getByRole('tab', { name: /^Day 3: Legs/ }).click()
-    await expect(page.locator('.template-exercise-row', { hasText: 'Leg Curl' })).toBeVisible()
+    await expect(page.locator('.pe-lift', { hasText: 'Leg Curl' })).toBeVisible()
     await expect(hipThrustRows(page)).toHaveCount(0)
     await expect(page.getByTestId('template-save-dock')).toHaveCount(0)
     expect(await legsRows(db, plans.ppl)).not.toContain('hip-thrust')

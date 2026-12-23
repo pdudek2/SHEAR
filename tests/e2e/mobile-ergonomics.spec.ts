@@ -1,6 +1,7 @@
 import { test, expect, type Locator } from './fixtures'
 import { discardActiveSession } from './support/accountCleanup'
 import { expectAppReady } from './support/appReady'
+import { deleteLifecycleWorkout, seedLifecycleWorkout } from './support/workoutLifecycleEmulator'
 import { openLargeTemplateDraft } from './support/templateDraft'
 
 async function expectMinHitArea(locator: Locator, label: string) {
@@ -17,12 +18,9 @@ test.describe('Phase 4 mobile ergonomics', () => {
     await page.setViewportSize({ width: 320, height: 844 })
     await openLargeTemplateDraft(page)
 
-    const labels = page.locator([
-      '.template-name-panel .planner-kicker',
-      '.template-day-editor-head .planner-kicker',
-      '.template-exercise-columns span:visible',
-    ].join(', '))
-    expect(await labels.count()).toBeGreaterThan(0)
+    await page.getByRole('button', { name: /^Bench Press/ }).click()
+    const labels = page.locator('.pe-numbers label, .pe-stats span')
+    await expect(labels).toHaveCount(5)
     for (const label of await labels.all()) {
       const size = await label.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))
       expect(size).toBeGreaterThanOrEqual(12)
@@ -63,20 +61,20 @@ test.describe('Phase 4 mobile ergonomics', () => {
     await openLargeTemplateDraft(page)
     await page.evaluate(() => { document.documentElement.style.fontSize = '150%' })
 
-    const input = page.locator('input[type="number"]').last()
+    await page.getByRole('button', { name: /^Tricep Pushdown/ }).click()
+    const input = page.getByRole('spinbutton', { name: /Starting weight .*Tricep Pushdown/ })
     await input.focus()
     await page.setViewportSize({ width: 320, height: 500 })
     await input.scrollIntoViewIfNeeded()
-
-    await expect.poll(async () => {
-      const inputBox = await input.boundingBox()
-      const dockBox = await page.getByTestId('template-save-dock').boundingBox()
-      if (!inputBox || !dockBox) return Number.POSITIVE_INFINITY
-      return inputBox.y + inputBox.height - dockBox.y
-    }).toBeLessThanOrEqual(0)
+    await expect(input).toBeFocused()
+    await expect(input).toBeInViewport({ ratio: 1 })
+    const dock = page.getByTestId('template-save-dock')
+    await expect(dock).toBeInViewport({ ratio: 1 })
+    const dockBox = await dock.boundingBox()
+    expect((await input.boundingBox())!.y).toBeGreaterThanOrEqual(dockBox!.y + dockBox!.height)
   })
 
-  test('dirty template editor guards BottomNav and browser back', async ({ page }, testInfo) => {
+  test('dirty template editor guards the Plans button and browser back', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only contract')
     await page.setViewportSize({ width: 390, height: 844 })
     await openLargeTemplateDraft(page)
@@ -85,7 +83,7 @@ test.describe('Phase 4 mobile ergonomics', () => {
     await name.fill('Upper / Lower 4× zmieniony')
     await name.blur()
 
-    await page.getByRole('button', { name: 'Train', exact: true }).click()
+    await page.getByRole('button', { name: 'Plans', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Leave editor?' })
     await expect(dialog).toBeVisible()
     await dialog.getByRole('button', { name: 'Stay' }).click()
@@ -102,7 +100,8 @@ test.describe('Phase 4 mobile ergonomics', () => {
   test('exposes 44px BottomNav, picker and template-editor targets at 320px', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only contract')
     await page.setViewportSize({ width: 320, height: 844 })
-    await openLargeTemplateDraft(page)
+    await page.goto('/templates')
+    await expectAppReady(page, '/templates')
 
     const navBoxes = []
     const navItems = [
@@ -120,6 +119,8 @@ test.describe('Phase 4 mobile ergonomics', () => {
     for (let index = 1; index < navBoxes.length; index += 1) {
       expect(navBoxes[index].x).toBeGreaterThanOrEqual(navBoxes[index - 1].x + navBoxes[index - 1].width)
     }
+    await openLargeTemplateDraft(page)
+    await page.getByRole('button', { name: /^Bench Press/ }).click()
     await expectMinHitArea(page.getByRole('button', { name: /Remove exercise Bench Press/ }).first(), 'template delete')
 
     await page.getByRole('button', { name: 'Add exercise' }).first().click()
@@ -140,7 +141,8 @@ test.describe('Phase 4 mobile ergonomics', () => {
       'exercise category',
     )
 
-    await page.getByRole('button', { name: 'Add custom' }).click()
+    await page.getByRole('dialog', { name: 'Filters' }).getByRole('button', { name: /^Show / }).click()
+    await page.getByRole('button', { name: 'New exercise' }).click()
     const muscleButton = page.getByRole('group', { name: 'Muscle groups' })
       .getByRole('button', { name: 'Chest', exact: true })
     await expectMinHitArea(
@@ -151,9 +153,14 @@ test.describe('Phase 4 mobile ergonomics', () => {
     expect(await muscleButton.evaluate((element) => getComputedStyle(element).transitionProperty)).not.toContain('all')
     await page.getByRole('button', { name: 'Close form' }).click()
 
+    if (process.env.E2E_BACKEND === 'emulator') {
+      const sessionId = 'phase-1-filter-targets'
+      cleanup.add('remove history filter fixture', () => deleteLifecycleWorkout(sessionId))
+      await seedLifecycleWorkout({ sessionId, materialized: true, label: 'Phase 1 Bench' })
+    }
     await page.goto('/history')
     await expectAppReady(page, '/history')
-    await expectMinHitArea(page.getByRole('button', { name: 'All', exact: true }), 'history range')
+    await expectMinHitArea(page.getByRole('button', { name: '90 days', exact: true }), 'history range')
     const historySearch = page.getByLabel('Search workout history')
     await historySearch.fill('bench')
     expect(await page.evaluate(() => Array.from(document.styleSheets).some((sheet) => {
@@ -171,13 +178,13 @@ test.describe('Phase 4 mobile ergonomics', () => {
 
     await page.goto('/progress')
     await expectAppReady(page, '/progress')
-    await expectMinHitArea(page.getByRole('button', { name: '30 days', exact: true }), 'progress range')
+    await expectMinHitArea(page.getByRole('button', { name: '90 days', exact: true }), 'progress range')
 
     await page.goto('/chat')
     await expectAppReady(page, '/chat')
-    await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: 'Plan', exact: true }).click()
+    await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: /^New plan/ }).click()
     await expectMinHitArea(
-      page.getByRole('group', { name: 'Training days per week' }).getByRole('button', { name: '3 days' }),
+      page.getByRole('group', { name: 'Training days per week' }).getByRole('button', { name: '3', exact: true }),
       'coach plan days',
     )
 

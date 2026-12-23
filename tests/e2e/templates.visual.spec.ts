@@ -5,7 +5,7 @@ test('empty templates page', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/templates')
   await expectAppReady(page, '/templates')
-  await expect(page.getByText('You have no plans yet')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your first plan' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   if (testInfo.project.name === 'desktop') {
     await page.addStyleTag({
@@ -50,12 +50,12 @@ test('new template editor empty state', async ({ page }, testInfo) => {
   await expectAppReady(page, '/templates/new')
   await expect(page.getByRole('heading', { name: 'New plan' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
-  const headerStats = page.locator('.template-editor-heading .planner-mini-stats')
-  const summary = page.locator('.template-editor-summary')
-  await expect(page.locator('.template-editor-main .template-editor-bottom-actions')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Save plan' })).toBeDisabled()
+  await expect(page.getByLabel('Search exercises')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add Bench Press' })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'All muscles' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'All equipment' })).toBeVisible()
   if (testInfo.project.name === 'desktop') {
-    await expect(headerStats).toHaveCount(0)
-    await expect(summary).toBeVisible()
     await page.addStyleTag({
       content: `
         html {
@@ -68,13 +68,9 @@ test('new template editor empty state', async ({ page }, testInfo) => {
         }
       `,
     })
-  } else {
-    await expect(headerStats).toHaveCount(0)
-    await expect(summary).toBeVisible()
   }
 
   await expect(page).toHaveScreenshot('template-editor-empty.png', {
     animations: 'disabled',
-    fullPage: true,
   })
 })

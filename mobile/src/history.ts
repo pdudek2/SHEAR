@@ -1,12 +1,12 @@
 import { parseCompressionRecord, parseGroup, type CompressionRecord } from '../../src/shared/compressionRecord'
-import { workoutVolume } from '../../src/shared/progress'
+import type { DerivedWorkout } from '../../src/shared/workoutHistory'
 import { EXERCISE_CATEGORY_LABELS } from '../../src/lib/exerciseLabels'
 import { formatCompactVolume, kgToDisplayWeight, type WeightUnits } from '../../src/shared/weightUnits'
 import type { ExerciseSource } from './session'
 import type { WorkoutMonthGroup as MonthGroup } from '../../src/shared/workoutHistory'
-export { formatHistoryDate, groupWorkoutsByMonth } from '../../src/shared/workoutHistory'
+export { deriveWorkout, filterWorkouts, type HistoryRange, formatHistoryDate, groupWorkoutsByMonth } from '../../src/shared/workoutHistory'
 export { formatWorkoutDuration, hasRecordedDuration } from '../../src/shared/sessionDuration'
-export type WorkoutMonthGroup = MonthGroup<DerivedWorkout>
+export type WorkoutMonthGroup = MonthGroup<DerivedWorkout<SavedWorkout>>
 
 export interface SavedWorkoutSet {
   weight: number
@@ -32,23 +32,6 @@ export interface SavedWorkout {
   label?: string | null
   exercises: SavedWorkoutExercise[]
   compression?: CompressionRecord | null
-}
-
-export interface DerivedWorkout {
-  workout: SavedWorkout
-  totalSets: number
-  totalReps: number
-  totalVolume: number
-  categories: Set<string>
-  exerciseNames: string[]
-}
-
-export type HistoryRange = '30' | '90' | '365' | 'all'
-
-const RANGE_DAYS: Record<Exclude<HistoryRange, 'all'>, number> = {
-  '30': 30,
-  '90': 90,
-  '365': 365,
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -110,42 +93,6 @@ export function parseSavedWorkout(id: string, uid: string, value: unknown): Save
     exercises,
     compression: parseCompressionRecord(record.compression),
   }
-}
-
-export function deriveWorkout(workout: SavedWorkout, exerciseMap: ReadonlyMap<string, { category?: string }>): DerivedWorkout {
-  const categories = new Set<string>()
-  let totalSets = 0
-  let totalReps = 0
-  const totalVolume = workoutVolume(workout.exercises)
-  const exerciseNames: string[] = []
-  for (const exercise of workout.exercises) {
-    exerciseNames.push(exercise.name)
-    totalSets += exercise.sets.length
-    for (const set of exercise.sets) {
-      totalReps += set.reps
-    }
-    if (exercise.exerciseId) {
-      const category = exerciseMap.get(`${exercise.exerciseSource}:${exercise.exerciseId}`)?.category
-      if (category) categories.add(category)
-    }
-  }
-  return { workout, totalSets, totalReps, totalVolume, categories, exerciseNames }
-}
-
-export function filterWorkouts(
-  workouts: DerivedWorkout[],
-  filters: { range: HistoryRange; rangeAnchorMs: number; search: string; category: string | null },
-): DerivedWorkout[] {
-  const days = filters.range === 'all' ? null : RANGE_DAYS[filters.range]
-  const cutoff = days === null ? 0 : filters.rangeAnchorMs - days * 86_400_000
-  const search = filters.search.trim().toLocaleLowerCase('en-US')
-  return workouts.filter(({ workout, categories, exerciseNames }) => {
-    if (workout.startedAt < cutoff) return false
-    if (filters.category && !categories.has(filters.category)) return false
-    if (!search) return true
-    return (workout.label ?? '').toLocaleLowerCase('en-US').includes(search)
-      || exerciseNames.some((name) => name.toLocaleLowerCase('en-US').includes(search))
-  })
 }
 
 export function formatWorkoutDate(timestamp: number): string {

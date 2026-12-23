@@ -16,7 +16,7 @@ async function openDashboard(page: Page) {
 }
 
 test.describe('Dashboard regressions', () => {
-  test('exposes a 44px streak target at 320px on Progress; Train\'s bar gives its room to the sections', async ({ page, cleanup }, testInfo) => {
+  test('keeps the 44px workout streak on history import and leaves room for sections at 320px', async ({ page, cleanup }, testInfo) => {
     test.skip(!emulatorMode, 'emulator-only deterministic fixture')
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only geometry contract')
     await page.setViewportSize({ width: 320, height: 844 })
@@ -27,18 +27,20 @@ test.describe('Dashboard regressions', () => {
     await openDashboard(page)
     await expect(page.getByRole('navigation', { name: 'Train sections' })).toBeVisible()
     await expect(page.getByRole('button', { name: /Workout streak/ })).toBeHidden()
-    // In-app, as a person goes: the streak the dashboard read stays in the bar.
-    await page.getByRole('button', { name: 'Progress', exact: true }).last().click()
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await expectAppReady(page, '/profile')
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('link', { name: 'Import history' }).click()
+    await expect(page).toHaveURL('/history/import')
+    const streak = page.getByRole('button', { name: /Workout streak/ })
+    await expect(streak).toBeInViewport()
+    const box = await streak.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    await streak.click()
     await expectAppReady(page, '/progress')
-
-    for (const control of [
-      page.getByRole('button', { name: /Workout streak/ }),
-    ]) {
-      const box = await control.boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.width).toBeGreaterThanOrEqual(44)
-      expect(box!.height).toBeGreaterThanOrEqual(44)
-    }
+    await expect(page.getByRole('navigation', { name: 'Progress sections' })).toBeVisible()
+    await expect(streak).toBeHidden()
   })
 
   test('renders one week summary without removed weekly surfaces', async ({ page, cleanup }) => {
@@ -68,7 +70,7 @@ test.describe('Dashboard regressions', () => {
     await expect(page.getByRole('button', { name: /^Delete workout/ })).toHaveCount(0)
   })
 
-  test('keeps one Start and the time row in the dock, with the times in the Shorten sheet, on a narrow phone', async ({ page, cleanup }, testInfo) => {
+  test('keeps one Start and the time scale on a narrow phone', async ({ page, cleanup }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only dock contract')
     await page.setViewportSize({ width: 320, height: 844 })
     cleanup.add('discard active session', () => discardActiveSession(page))
@@ -103,21 +105,12 @@ test.describe('Dashboard regressions', () => {
     const dock = page.getByRole('region', { name: 'Start' })
     await expect(dock).toBeVisible({ timeout: 10_000 })
     await expect(page.getByRole('button', { name: /^Start / })).toHaveCount(1)
-    await expect(dock.getByRole('button', { name: /^~?\d+ min, Shorten$/ })).toBeVisible()
     await expect(page.getByRole('button', { name: /rough day/i })).toHaveCount(0)
-
-    // The times live in the sheet, which has the one Start while it is open.
-    await dock.getByRole('button', { name: /, Shorten$/ }).click()
-    const sheet = page.getByRole('dialog', { name: 'Shorten' })
-    await sheet.getByRole('radio', { name: '30 min' }).click()
-    await expect(sheet.getByText(/of 20 sets · Same weights/)).toBeVisible()
+    await page.getByRole('button', { name: 'Select 30 minutes' }).click()
+    await expect(page.locator('.today-count')).toContainText('of 20 sets')
     await expect(page.getByRole('button', { name: /^Start / })).toHaveCount(1)
-    expect(await page.evaluate(() => (
-      document.documentElement.scrollWidth - document.documentElement.clientWidth
-    ))).toBe(0)
-    await sheet.getByRole('button', { name: 'Close' }).click()
-
-    await expect(dock.getByRole('button', { name: /^~?\d+ min, Change$/ })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+    await expect(page.getByRole('button', { name: 'Edit 30 minutes' })).toHaveAttribute('aria-pressed', 'true')
     await dock.getByRole('button', { name: /^Start / }).click()
     await expect(page).toHaveURL('/workout/new', { timeout: 15_000 })
     await expect(page.getByText('Bench Press', { exact: true }).first()).toBeVisible({ timeout: 15_000 })

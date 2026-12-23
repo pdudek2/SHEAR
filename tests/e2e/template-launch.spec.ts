@@ -53,12 +53,12 @@ async function createLaunchTemplate(page: Page, templateName: string): Promise<v
   await page.goto('/templates/new')
   await expectAppReady(page, '/templates/new')
 
-  await page.getByPlaceholder('E.g. Upper / Lower 4 days').fill(templateName)
+  await page.getByPlaceholder('Name your plan').fill(templateName)
   await openExercisePicker(page)
 
   const picker = page.getByRole('dialog', { name: 'Add exercises' })
   await expect(picker).toBeVisible({ timeout: 5_000 })
-  await page.getByPlaceholder('Search exercises').fill('Squat')
+  await picker.getByPlaceholder('Search exercises').fill('Squat')
   const squat = picker.locator('button').filter({ hasText: /squat/i }).first()
   await expect(squat).toBeVisible({ timeout: 5_000 })
   await squat.click()
@@ -67,7 +67,7 @@ async function createLaunchTemplate(page: Page, templateName: string): Promise<v
 
   await page.getByRole('button', { name: 'Save plan' }).click()
   await page.waitForURL('/templates', { timeout: 15_000 })
-  await expect(page.getByRole('heading', { name: templateName, exact: true }).first()).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('heading', { name: 'Open ' + templateName, exact: true }).first()).toBeVisible({ timeout: 10_000 })
 }
 
 async function startFreshSessionWithExercise(page: Page, exerciseName: string): Promise<void> {
@@ -85,7 +85,7 @@ async function startFreshSessionWithExercise(page: Page, exerciseName: string): 
 
   const picker = page.getByRole('dialog', { name: 'Add exercise' })
   await expect(picker).toBeVisible({ timeout: 5_000 })
-  await page.getByPlaceholder('Search exercises').fill(exerciseName)
+  await picker.getByPlaceholder('Search exercises').fill(exerciseName)
   const exercise = picker.locator('button').filter({ hasText: new RegExp(exerciseName, 'i') }).first()
   await expect(exercise).toBeVisible({ timeout: 5_000 })
   await exercise.click()
@@ -105,11 +105,12 @@ test.describe('Template launch contract', () => {
     await page.goto('/templates')
 
     const launch = page.getByRole('button', {
-      name: `Start ${REPLACE_TEMPLATE_NAME}`,
+      name: `Open ${REPLACE_TEMPLATE_NAME}`,
       exact: true,
     })
     await expect(launch).toBeVisible({ timeout: 15_000 })
     await launch.click()
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
 
     const dialog = page.getByRole('dialog').filter({ hasText: 'Replace active session?' })
     await expect(dialog).toBeVisible()
@@ -121,6 +122,7 @@ test.describe('Template launch contract', () => {
 
     await page.goto('/templates')
     await launch.click()
+    await page.getByRole('button', { name: 'Start workout', exact: true }).click()
     await dialog.getByRole('button', { name: 'Start plan' }).click()
 
     await expect(page).toHaveURL('/workout/new', { timeout: 10_000 })
@@ -143,7 +145,7 @@ test.describe('Template launch contract', () => {
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
     const launch = page.getByRole('button', {
-      name: `Start ${OFFLINE_TEMPLATE_NAME}`,
+      name: `Open ${OFFLINE_TEMPLATE_NAME}`,
       exact: true,
     })
     await expect(launch).toHaveCount(1)
@@ -153,7 +155,7 @@ test.describe('Template launch contract', () => {
     const minimize = page.getByRole('button', { name: 'Back to Train' })
     if (await minimize.isVisible()) await minimize.click()
     else await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Train', exact: true }).click()
-    await page.locator('.train-plan-line').click()
+    await page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Plans' }).click()
     await expectAppReady(page, '/templates')
     await expect(launch).toBeVisible({ timeout: 15_000 })
 
@@ -164,13 +166,14 @@ test.describe('Template launch contract', () => {
       async () => {
         try {
           await launch.click()
+          await page.getByRole('button', { name: 'Start workout', exact: true }).click()
           await expect(dialog).toBeVisible({ timeout: 5_000 })
 
           await context.setOffline(true)
           await dialog.getByRole('button', { name: 'Start plan' }).click()
 
           const matchingCard = page.locator('article').filter({
-            has: page.getByRole('heading', { name: OFFLINE_TEMPLATE_NAME, exact: true }),
+            has: page.getByRole('heading', { name: 'Open ' + OFFLINE_TEMPLATE_NAME, exact: true }),
           })
           await expect(matchingCard.getByRole('alert')).toHaveText(
             /Could not start the plan\./,
@@ -185,7 +188,7 @@ test.describe('Template launch contract', () => {
     )
 
     const matchingCard = page.locator('article').filter({
-      has: page.getByRole('heading', { name: OFFLINE_TEMPLATE_NAME, exact: true }),
+      has: page.getByRole('heading', { name: 'Open ' + OFFLINE_TEMPLATE_NAME, exact: true }),
     })
     await matchingCard.getByRole('button', { name: 'Try again' }).click()
 
@@ -239,7 +242,7 @@ test.describe('Chosen day on the server', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/dashboard', { timeout: 20_000 })
     // With no workouts the queue offers day 1.
-    await expect(page.getByRole('button', { name: 'Start Day 1', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start workout · Day 1', exact: true })).toBeVisible({ timeout: 15_000 })
 
     await page.getByRole('button', { name: 'Change workout' }).click()
     const picker = page.getByRole('dialog', { name: 'Choose a workout' })
@@ -247,7 +250,7 @@ test.describe('Chosen day on the server', () => {
     const chosen = (await docWhere(profile, (data) => data?.activePlan?.dayId === 'day-3'))!.activePlan as { setAt: number }
 
     await page.reload()
-    const startDay3 = page.getByRole('button', { name: 'Start Day 3', exact: true })
+    const startDay3 = page.getByRole('button', { name: 'Start workout · Day 3', exact: true })
     await expect(startDay3).toBeVisible({ timeout: 15_000 })
 
     // A discarded session leaves no workout and the choice stands.
@@ -274,16 +277,16 @@ test.describe('Chosen day on the server', () => {
       const offered: string[] = []
       ;(window as unknown as { offered: string[] }).offered = offered
       new MutationObserver(() => {
-        const start = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')?.textContent
+        const start = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')?.getAttribute('aria-label')
         if (start && offered.at(-1) !== start) offered.push(start)
       }).observe(document.body, { childList: true, subtree: true, characterData: true })
     })
     await page.getByRole('button', { name: 'Back to Train' }).first().click()
     await expect(page.getByText(/^Done · 1 set/)).toBeVisible({ timeout: 15_000 })
-    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start Day 4'])
+    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start workout · Day 4'])
 
     await page.goto('/dashboard')
-    await expect(page.getByRole('button', { name: 'Start Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start workout · Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
     const settled = (await docWhere(profile, (data) => data?.activePlan?.dayId === null))!.activePlan
     expect(settled).toEqual({ templateId: planId, dayId: null, setAt: workout.startedAt })
   })

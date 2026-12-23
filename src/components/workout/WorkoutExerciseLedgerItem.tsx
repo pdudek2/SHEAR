@@ -4,17 +4,19 @@ import { Check, Ellipsis, Plus, X } from 'lucide-react'
 import OverloadHint from '../OverloadHint'
 import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
 import type { SessionHint } from '../../shared/progression'
-import { usePreviousSessions } from './sessionHelpers'
+import type { TemplateExercise } from '../../lib/templateService'
+import { setReference, usePreviousSessions } from './sessionHelpers'
 import { SPRING } from '../../shared/motion'
 import type { Units } from '../../lib/userProfile'
 
-import { exerciseMetrics, formatPreviousSet, lastColumnLabel, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
+import { exerciseMetrics, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
 
 interface WorkoutExerciseLedgerItemProps {
   exerciseClientId: string
   exerciseIndex: number
   fallbackExercise: WorkoutExercise | null
   panelSetIndex: number
+  target?: TemplateExercise
   inlinePanel?: React.ReactNode
   hintDismissed: boolean
   hintKey: string
@@ -70,6 +72,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   exerciseIndex,
   fallbackExercise,
   panelSetIndex,
+  target,
   inlinePanel,
   hintDismissed,
   drawnSetIndex,
@@ -89,7 +92,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   // AnimatePresence keeps exiting children mounted after the selector loses the exercise.
   const exercise = liveExercise ?? fallbackExercise
   const previousSessions = usePreviousSessions(userId, exercise ? [exercise] : [])
-  const previousSets = previousSessions[0]?.sets ?? []
+  const reference = setReference(previousSessions[0], target, units)
 
   if (!exercise) return null
 
@@ -119,9 +122,9 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
         className="workout-set-values tabular-nums"
         onClick={() => onSelectSet(setIndex)}
         aria-pressed={setIndex === panelSetIndex}
-        aria-label={`Edit set ${setIndex + 1}: last ${formatPreviousSet(previousSets[setIndex], units)}, today ${setPairSpokenLabel(set, units)}`}
+        aria-label={`Edit set ${setIndex + 1}: ${reference.label === 'Target' ? 'target' : 'last'} ${reference.value(setIndex)}, today ${setPairSpokenLabel(set, units)}`}
       >
-        <span className="workout-set-previous">{formatPreviousSet(previousSets[setIndex], units)}</span>
+        <span className="workout-set-previous">{reference.value(setIndex)}</span>
         <span className="workout-set-today">{setPairLabel(set, units)}</span>
       </button>
       <button
@@ -175,8 +178,8 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
 
       <div className="workout-set-header">
         <span>Set</span>
-        <span>{lastColumnLabel(previousSessions.map((session) => session?.startedAt))}</span>
-        <span>Today</span>
+        <span>{reference.label}</span>
+        <span>Today · {units}</span>
         <span />
       </div>
 

@@ -1,3 +1,5 @@
+import { dayMinutes, planEditor, preview } from '../../src/shared/coachPreview'
+import { coachSave } from './coachSave'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { consumePlanResponse, defaultPlanBrief, generatedPlanDraft, parseGeneratedPlan, PLAN_RESPONSE_LIMIT, planRequestBody, shouldSaveImportedDraft, type PlanResult } from './coachPlan'
@@ -129,4 +131,117 @@ test('a plan response carries the shared-key allowance header', async () => {
   const response = new Response(body, { headers: { 'content-type': 'application/json', 'X-IronLog-AI-Context': 'full', 'X-IronLog-AI-Quota': 'used=9;limit=20' } })
   const result = await consumePlanResponse(response, new AbortController().signal)
   assert.deepEqual(result.quota, { used: 9, limit: 20 })
+})
+
+test('Coach retries the journaled operation and clears only a confirmed save it owns', async () => {
+  const journal = new PlanEditorJournal(slots())
+  const session = coachSave('user', journal, 'coach')
+  const idsForDraft = ids()
+  const plan = result().plan
+  const saved = { ...plan, id: 'template', userId: 'user', updatedAt: 123 }
+  let opened = false
+  const options = {
+    create: () => generatedPlanDraft(plan, 'lbs', idsForDraft, true),
+    current: () => true,
+    read: async () => saved,
+    save: async () => saved,
+    navigate: () => { opened = true },
+  }
+  await assert.rejects(session.submit({ ...options, save: async () => { throw Error('lost') } }), /lost/)
+  const pending = (await journal.load('user', null))!.pending!
+  assert.ok(pending.operationId)
+  assert.equal(opened, false)
+  assert.equal(await coachSave('user', journal, 'other').submit(options), 'occupied')
+  assert.equal(await session.submit({ ...options, save: async (_, request) => {
+    assert.deepEqual(request, pending)
+    return saved
+  } }), 'saved')
+  assert.equal(opened, true)
+  assert.equal(await journal.load('user', null), null)
+  opened = false
+  const later = coachSave('user', journal, 'second')
+  await assert.rejects(later.submit({ ...options, read: async () => { throw Error('offline') } }), /offline/)
+  const recovered = await journal.open('user', null, 'editor')
+  assert.equal(recovered?.resolvedId, saved.id)
+  assert.equal(await later.submit({ ...options, save: async () => assert.fail('lost ownership') }), 'newer')
+  assert.deepEqual(await journal.load('user', null), recovered)
+  assert.equal(opened, false)
+})
+
+test('Done validates pending Coach numbers even when Android blurs after the press', () => {
+  let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+  const editor = () => planEditor(state, apply => { state = apply(state) })
+  const sets = editor().number(0, 'sets', 'kg')
+  sets.type('1')
+  sets.type('25')
+  editor().accept()
+  sets.blur()
+  assert.equal(editor().rows[0].sets, 2)
+  assert.equal(state.editing, true)
+  assert.equal(state.issue, 'Check sets for Pull.')
+  const reps = editor().number(0, 'targetReps', 'kg')
+  reps.type('120')
+  reps.type('1200')
+  reps.blur()
+  editor().accept()
+  assert.equal(editor().rows[0].targetReps, 8)
+  assert.equal(state.issue, 'Check reps for Pull.')
+  reps.type('12')
+  editor().accept()
+  reps.blur()
+  assert.equal(state.editing, false)
+  assert.equal(editor().rows[0].targetReps, 12)
+})
+
+test('Coach actions finish the focused entry before changing the plan', () => {
+  for (const action of ['add', 'remove', 'move', 'replace', 'rename']) {
+    let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+    const editor = () => planEditor(state, apply => { state = apply(state) })
+    const e = editor()
+    e.number(0, 'targetReps', 'kg').type('12')
+    if (action === 'add') e.add([{ exerciseId: 'other', name: 'Other', source: 'user' }])
+    if (action === 'remove') e.remove(1)
+    if (action === 'move') e.move(0, 1)
+    if (action === 'replace') e.replace(0, { targetWeight: 0 })
+    if (action === 'rename') e.rename({ ...e.names, name: 'New' })
+    assert.equal(editor().rows.find(row => row.name === 'Pull')!.targetReps, 12, action)
+  }
+  for (const action of ['select', 'toggle', 'add']) {
+    let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+    const e = planEditor(state, apply => { state = apply(state) })
+    e.number(0, 'sets', 'kg').type('25')
+    if (action === 'select') e.select(0)
+    if (action === 'toggle') e.toggle(0)
+    if (action === 'add') e.add([])
+    assert.equal(state.issue, 'Check sets for Pull.', action)
+  }
+})
+
+test('Done acknowledges a rejected value once and removing its row dismisses the error', () => {
+  for (const action of ['done', 'blur', 'remove', 'removeAfterDone']) {
+    let state: ReturnType<typeof preview> = { ...preview(result().plan), editing: true }
+    const e = planEditor(state, apply => { state = apply(state) })
+    const sets = e.number(0, 'sets', 'kg')
+    sets.type('25')
+    if (action !== 'done') sets.blur()
+    if (action === 'remove') e.remove(0)
+    else {
+      e.accept()
+      assert.equal(state.editing, true)
+      assert.equal(state.issue, 'Check sets for Pull.')
+      assert.equal(state.plan.days[0]!.exercises[0]!.sets, 2)
+    }
+    if (action === 'removeAfterDone') {
+      e.remove(0)
+      assert.equal(state.issue, undefined)
+    }
+    e.accept()
+    assert.equal(state.editing, false)
+    assert.equal(state.issue, undefined)
+  }
+})
+
+test('plan duration covers the last partial minute like the full Today scale', () => {
+  const lift = { ...result().plan.days[0]!.exercises[1]!, sets: 4, targetReps: 8, targetWeight: 10 }
+  assert.equal(dayMinutes([lift], []), 23)
 })

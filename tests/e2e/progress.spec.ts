@@ -65,9 +65,9 @@ test.describe('Progress analytics', () => {
     await useHistoricalSessionClock(page)
     await gotoProgressReady(page)
 
-    await expect(page.locator('.progress-board')).toBeVisible()
+    await expect(page.locator('.result-hero')).toBeVisible()
     await expect(page.getByRole('region', { name: 'All exercises' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Exercises', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Exercises', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'All-time records' })).toHaveCount(0)
     await expect(page.getByRole('combobox', { name: 'Chart exercise' })).toHaveCount(0)
     await page.screenshot({ path: 'test-results/progress-loaded.png', fullPage: true })
@@ -80,7 +80,7 @@ test.describe('Progress analytics', () => {
     await gotoProgressReady(page)
 
     const progressPage = page.getByTestId('progress-page')
-    const board = page.locator('.progress-board')
+    const board = page.locator('.result-hero')
     const boardHandle = await board.elementHandle()
     const button30 = page.getByRole('button', { name: '30 days' })
     const button90 = page.getByRole('button', { name: '90 days' })
@@ -94,16 +94,18 @@ test.describe('Progress analytics', () => {
       async () => {
         await page.context().setOffline(true)
         try {
+          await button90.click()
           await button30.click()
-          await expect(button30).toHaveAttribute('aria-pressed', 'true')
+          await expect(button30).toHaveAttribute('aria-expanded', 'false')
           await expect(progressHeading(page)).toBeVisible()
           await expect(board).toBeVisible()
           await expect(progressPage).toHaveAttribute('aria-busy', 'false')
           await expect(fullPageError).toHaveCount(0)
           expect(await boardHandle!.evaluate((node) => node.isConnected)).toBe(true)
 
+          await button30.click()
           await button90.click()
-          await expect(button90).toHaveAttribute('aria-pressed', 'true')
+          await expect(button90).toHaveAttribute('aria-expanded', 'false')
           await expect(progressHeading(page)).toBeVisible()
           await expect(board).toBeVisible()
           await expect(progressPage).toHaveAttribute('aria-busy', 'false')
@@ -122,6 +124,7 @@ test.describe('Progress analytics', () => {
     await seedExerciseDetailEmulatorState()
     await gotoProgressReady(page)
 
+    await page.getByRole('button', { name: 'Exercises', exact: true }).click()
     const exercises = page.locator('.progress-exercises')
     await exercises.scrollIntoViewIfNeeded()
 
@@ -134,15 +137,28 @@ test.describe('Progress analytics', () => {
       await expectNoHorizontalOverflow(rows.nth(index), viewport!.width)
     }
 
-    await exercises.getByRole('button', { name: /Phase 7 Volume Detail/ }).click()
-    await expect(page).toHaveURL(/\/exercises\/user\/phase-7-progress-detail$/)
+    await page.getByRole('button', { name: '90 days' }).click()
+    await page.getByRole('button', { name: '30 days' }).click()
+    await page.getByRole('button', { name: 'Recent' }).click()
+    await page.getByRole('button', { name: 'A–Z' }).click()
+    await page.getByLabel('Find exercise').fill('Volume')
+    const lift = exercises.getByRole('button', { name: /Phase 7 Volume Detail/ })
+    await lift.scrollIntoViewIfNeeded()
+    const position = await page.evaluate(() => window.scrollY)
+    await lift.click()
+    await expect(page.getByRole('button', { name: 'Add to plan' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Phase 7 Volume Detail' })).toBeVisible()
-    await expect(page.locator('.exercise-trend .progress-chart-frame')).toBeVisible()
+    await expect(page.locator('.lift-graph')).toBeVisible()
     const nav = page.getByRole('navigation', { name: viewport!.width >= 1024 ? 'Main navigation' : 'Bottom navigation' })
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
     await expect(nav.getByRole('button', { name: 'Progress', exact: true })).toHaveAttribute('aria-current', 'page')
 
-    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.goBack()
+    await expect(lift).toBeVisible()
+    await expect(page.getByLabel('Find exercise')).toHaveValue('Volume')
+    await expect(page.getByRole('button', { name: 'A–Z' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '30 days' })).toBeVisible()
+    expect(await page.evaluate(() => window.scrollY)).toBe(position)
     await expect(page).toHaveURL('/progress')
   })
 
@@ -168,6 +184,7 @@ test.describe('Progress analytics', () => {
       const bottomNavigationBox = await bottomNavigation.boundingBox()
       expect(bottomNavigationBox).not.toBeNull()
 
+      await page.getByRole('button', { name: 'Exercises', exact: true }).click()
       const exercises = page.locator('.progress-exercises')
       await exercises.evaluate((element) => element.scrollIntoView({ block: 'center' }))
       const exercisesBox = await exercises.boundingBox()

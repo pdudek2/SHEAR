@@ -38,8 +38,7 @@ async function setProfileUnits(page: Page, units: 'kg' | 'lbs'): Promise<void> {
   await choice.click()
   await expect(choice).toHaveAttribute('aria-pressed', 'true')
   const save = page.getByRole('button', { name: 'Save changes' })
-  // Save stays disabled when these units are already saved.
-  if (await save.isDisabled()) return
+  if (await save.isHidden()) return
   await save.click()
   await expect(page.getByText('Profile saved')).toBeVisible({ timeout: 8_000 })
 }
@@ -182,7 +181,7 @@ test.describe('training stabilization', () => {
     await visibleEdit.click()
     const weightInput = page.getByRole('spinbutton', { name: 'Weight, Bench Press, set 1, lbs' })
     await expect(weightInput).toHaveValue('143.3')
-    await page.locator('button:visible').filter({ hasText: /^Save$/ }).first().click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(weightInput).toHaveCount(0)
     expect((await readLifecycleWorkout(sessionId))?.exercises?.[0]?.sets?.[0]?.weight).toBe(65)
 
@@ -191,14 +190,14 @@ test.describe('training stabilization', () => {
     await fractionalWeight.fill('')
     await fractionalWeight.pressSequentially('100.5')
     await expect(fractionalWeight).toHaveValue('100.5')
-    await page.locator('button:visible').filter({ hasText: /^Save$/ }).first().click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(fractionalWeight).toHaveCount(0)
     const storedWeight = (await readLifecycleWorkout(sessionId))?.exercises?.[0]?.sets?.[0]?.weight
     expect(storedWeight).toBeCloseTo(100.5 / 2.2046226218, 4)
 
     await page.goto(`/exercises/user/${PROGRESS_DETAIL_EXERCISE_ID}`)
     await expect(page.getByRole('heading', { name: 'Phase 7 Volume Detail' })).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator('.exercise-detail-trend .exercise-detail-panel-head')).toContainText('lbs')
+    await expect(page.locator('.lift-value h2')).toContainText('lbs')
 
     await page.goto('/progress')
     await expectAppReady(page, '/progress')

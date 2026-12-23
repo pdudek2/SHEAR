@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Dumbbell, Flame, History, MessageSquare, TrendingUp, User } from 'lucide-react'
+import { ArrowLeft, Dumbbell, Flame, History, MessageSquare, TrendingUp, User } from 'lucide-react'
 import BrandMark from './BrandMark'
 import { navigateWithAppTransition } from '../lib/viewTransitions'
 import { preloadRouteByPath } from '../router/pageLoaders'
@@ -47,7 +47,12 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
   return (
     <header className="top-nav">
       <div className="top-nav-inner">
-        <button
+        {current === 'profile' ? (
+          <button type="button" className="top-nav-brand" aria-label="Back"
+            onClick={() => location.state?.returnTo ? navigate(-1) : go('/dashboard')}>
+            <ArrowLeft size={21} />
+          </button>
+        ) : <button
           type="button"
           className="top-nav-brand"
           onClick={() => go('/dashboard')}
@@ -56,8 +61,7 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
           <span className="top-nav-brand-mark" aria-hidden="true">
             <BrandMark />
           </span>
-          <span className="hidden sm:inline">SHEAR</span>
-        </button>
+        </button>}
 
         <nav className="top-nav-links" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
@@ -112,7 +116,7 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
           <button
             type="button"
             className="top-nav-icon-btn inline-flex"
-            onClick={() => go('/profile')}
+            onClick={() => { if (current !== 'profile') navigateWithAppTransition(navigate, '/profile', { state: { returnTo: path, fromKey: location.key, scrollY: window.scrollY } }) }}
             onPointerEnter={() => { void preloadRouteByPath('/profile') }}
             onFocus={() => { void preloadRouteByPath('/profile') }}
             data-active={current === 'profile'}

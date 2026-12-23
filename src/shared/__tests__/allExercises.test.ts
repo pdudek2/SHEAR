@@ -1,7 +1,10 @@
+import { counted, muscleReport } from '../muscles'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatAverageBasis, formatBestSet, formatCountChange, formatPercentChange, formatSetChange, progressExtras, summarizeAllExercises, workoutVolume, type ProgressSessionLite } from '../progress'
+import { changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
 import { getWeekDates } from '../week'
 
+const report = (summary: ReturnType<typeof summarizeAllExercises>) => muscleReport(summary, null, null)
 const at = (date: string) => new Date(`${date}T18:00:00`).getTime()
 // Wednesday; with 30 days the full weeks are those starting Oct 26, Nov 2 and Nov 9.
 const anchor = new Date('2026-11-18T12:00:00').getTime()
@@ -55,43 +58,91 @@ describe('summarizeAllExercises', () => {
   })
 
   it('counts sets per muscle per training week, the first muscle whole and the others half, without cardio', () => {
-    expect(summary.muscleBasis).toBe('average')
-    expect(Object.fromEntries(summary.muscles.map(({ muscle, sets }) => [muscle, Math.round(sets * 1000) / 1000]))).toEqual({
+    expect(report(summary).average).toBe(true)
+    expect(Object.fromEntries(report(summary).rows.map(({ muscle, sets }) => [muscle, Math.round(sets * 1000) / 1000]))).toEqual({
       quads: 2.667, glutes: 2.333, back: 2, biceps: 1, hamstrings: 0.5,
     })
-    // One calf set over three training weeks would read 0 beside a bar.
+    // Round once, after dividing by every full training week.
     const calves = session({ workoutId: 'w3', exerciseId: 'my-calf', exerciseSource: 'user', finishedAt: at('2026-11-10'), totalSets: 1, muscleGroups: ['calves'], category: 'legs' })
-    expect(summarizeAllExercises([...sessions, calves], 30, anchor).muscles.map(({ muscle }) => muscle)).not.toContain('calves')
+    expect(counted(report(summarizeAllExercises([...sessions, calves], 30, anchor)).rows.find(row => row.muscle === 'calves')!.sets)).toBe('0.3')
+  })
+
+  it('selects local Monday, preserves half sets and keeps zero weeks selectable', () => {
+    const monday = new Date(2026, 10, 16).getTime()
+    const rows = [
+      session({ workoutId: 'old', exerciseId: 'squat', finishedAt: monday - 1 }),
+      session({ workoutId: 'a', exerciseId: 'bench-press', finishedAt: monday, totalSets: 4 }),
+      session({ workoutId: 'b', exerciseId: 'bench-press', exerciseSource: 'user', muscleGroups: [], finishedAt: monday }),
+    ]
+    const data = summarizeAllExercises(rows, 30, anchor)
+    const shoulder = muscleReport(data, 'shoulders', monday)
+    expect(shoulder.count).toEqual({ primary: 0, assisting: 2, sets: 2 })
+    expect(shoulder.lifts.map(l => [l.row.key, l.ids])).toEqual([['global:bench-press', ['a']]])
+    expect(shoulder.rows.map(row => [row.label, row.sets])).toEqual([['Chest', 4], ['Shoulders', 2], ['Triceps', 2]])
+    expect(muscleReport(data, 'shoulders', data.weeks[0]!.weekStart)).toMatchObject({ count: { sets: 0 }, lifts: [] })
+    expect(muscleReport(data, 'shoulders', null).bars.map(b => b.sets)).toEqual([0, 2])
   })
 
   it('shows each exercise best set and its change in kg, or in reps when the weight held', () => {
     expect(summary.exercisesCompared).toBe(true)
     const rows = Object.fromEntries(summary.exercises.map((row) => [row.key, [row.sessions, row.best, row.change]]))
     expect(summary.exercises[0]!.key).toBe('global:squat')
-    expect(rows['global:squat']).toEqual([3, { weight: 105, reps: 3 }, { unit: 'kg', value: 5 }])
+    expect(rows['global:squat']).toEqual([3, { weight: 105, reps: 3 }, { unit: 'kg', value: 5, reps: -2 }])
     expect(rows['global:pull-up']).toEqual([1, { weight: 0, reps: 10 }, null])
     // Less assistance is the better set.
-    expect(rows['global:assisted-pull-up']).toEqual([1, { weight: 25, reps: 8 }, { unit: 'kg', value: -5 }])
+    expect(rows['global:assisted-pull-up']).toEqual([1, { weight: 25, reps: 8 }, null])
     expect(rows['user:my-thrust']).toEqual([1, { weight: 50, reps: 4 }, null])
 
-    const reps = summarizeAllExercises([...sessions, session({ workoutId: 'w5', exerciseId: 'squat', finishedAt: at('2026-10-10'), bestSetWeight: 105, bestSetReps: 1 })], 30, anchor)
+    const reps = summarizeAllExercises([...sessions, session({ workoutId: 'w5', exerciseId: 'squat', finishedAt: at('2026-10-23'), bestSetWeight: 105, bestSetReps: 1 })], 30, anchor)
     expect(reps.exercises.find(({ key }) => key === 'global:squat')!.change).toEqual({ unit: 'reps', value: 2 })
 
+    const assisted = summarizeAllExercises(sessions, 90, anchor).exercises.find(row => row.assisted)!
+    expect(classify(assisted)).toBe('Improved')
+    const mixed = [
+      { ...assisted, key: 'reps', assisted: false, change: { unit: 'reps' as const, value: 3 } },
+      { ...assisted, key: 'load', assisted: false, change: { unit: 'kg' as const, value: 2.5 } },
+      assisted,
+      summary.exercises.find(row => row.sessions === 1)!,
+    ]
+    expect(visibleLifts(mixed, { ...initialView, sort: 'Biggest gain' }).map(row => row.key))
+      .toEqual([assisted.key, 'load', 'reps', mixed[3]!.key])
+    expect(liftDetail(assisted, 'load', 'lbs').value).toBe('55.1 lbs assist × 8')
+    for (const { label, count } of changeCounts(summary.exercises)) {
+      expect(visibleLifts(summary.exercises, { ...initialView, filter: label })).toHaveLength(count)
+    }
+    expect(assisted.change).toEqual({ unit: 'kg', value: -5 })
+    expect(assisted.history.every(point => point.totalVolume === 0)).toBe(true)
     const shown = (key: string, units: 'kg' | 'lbs') => {
       const row = summary.exercises.find((entry) => entry.key === key)!
       return [formatBestSet(row.best, units), formatSetChange(row.change, units)]
     }
-    expect(shown('global:squat', 'kg')).toEqual(['105 × 3', '+5 kg'])
-    expect(shown('global:squat', 'lbs')).toEqual(['231.5 × 3', '+11 lbs'])
+    expect(shown('global:squat', 'kg')).toEqual(['105 × 3', '+5 kg · −2 reps'])
+    expect(shown('global:squat', 'lbs')).toEqual(['231.5 × 3', '+11 lbs · −2 reps'])
     expect(shown('global:pull-up', 'kg')).toEqual(['10 reps', ''])
-    expect(shown('global:assisted-pull-up', 'kg')).toEqual(['25 × 8', '−5 kg'])
+    expect(shown('global:assisted-pull-up', 'kg')).toEqual(['25 × 8', ''])
     expect([formatSetChange({ unit: 'reps', value: 2 }, 'kg'), formatSetChange({ unit: 'reps', value: -1 }, 'kg'), formatSetChange({ unit: 'kg', value: 0 }, 'kg')]).toEqual(['+2 reps', '−1 rep', 'same'])
     expect([formatCountChange(2), formatCountChange(-3), formatCountChange(0)]).toEqual(['+2', '−3', 'same'])
     expect([formatPercentChange(6.4), formatPercentChange(-12.6), formatPercentChange(-0.3)]).toEqual(['+6%', '−13%', '0%'])
   })
 
+  it('compares the endpoints within the range and merges repeated lifts only within their workout', () => {
+    const lift = (id: string, day: number, weight: number, reps: number) => session({
+      workoutId: id, exerciseId: 'bench-press', finishedAt: anchor - day * 86400000, bestSetWeight: weight, bestSetReps: reps,
+    })
+    const log = [lift('last', 0, 85, 6), lift('old', 38, 40, 4), lift('middle', 4, 90, 8), lift('first', 10, 70, 10), lift('first', 10, 80, 8)]
+    const row = summarizeAllExercises(log, 30, anchor).exercises[0]!
+    expect(classify(row)).toBe('Improved')
+    const detail = liftDetail(row, 'load', 'kg')
+    expect(detail.sessions[0]?.difference).toBe('−5 kg · −2 reps')
+    expect(detail.sessions[2]?.totalSets).toBe(6)
+    expect(row.sessions).toBe(3)
+    expect(row.best).toEqual({ weight: 85, reps: 6 })
+    expect(formatSetChange(row.change, 'kg')).toBe('+5 kg · −2 reps')
+    expect(summarizeAllExercises(log, 3, anchor).exercises[0]?.change).toBeNull()
+  })
+
   it('does not invent reps for old documents without them', () => {
-    const old = session({ workoutId: 'old', exerciseId: 'squat', finishedAt: at('2026-10-10'), bestSetWeight: 105, bestSetReps: undefined })
+    const old = session({ workoutId: 'old', exerciseId: 'squat', finishedAt: at('2026-10-23'), bestSetWeight: 105, bestSetReps: undefined })
     const withOld = summarizeAllExercises([...sessions, old], 30, anchor)
     expect(withOld.exercises.find(({ key }) => key === 'global:squat')!.change).toBeNull()
     expect(formatBestSet({ weight: 100, reps: null }, 'kg')).toBe('100 kg')
@@ -100,8 +151,8 @@ describe('summarizeAllExercises', () => {
   it('has no average or change in the first week and counts this week instead', () => {
     const first = summarizeAllExercises([session({ workoutId: 'n1', exerciseId: 'squat', finishedAt: at('2026-11-17'), bestSetWeight: 60, bestSetReps: 5, totalVolume: 900, totalSets: 2 })], 90, anchor)
     expect(first.weeks).toEqual([expect.objectContaining({ volume: 900, current: true })])
-    expect([first.averageVolume, first.averageDelta, first.muscleBasis, first.exercisesCompared]).toEqual([null, null, 'thisWeek', false])
-    expect(first.muscles).toEqual([{ muscle: 'quads', sets: 2 }, { muscle: 'glutes', sets: 1 }])
+    expect([first.averageVolume, first.averageDelta, report(first).average, first.exercisesCompared]).toEqual([null, null, false, false])
+    expect(report(first).rows).toMatchObject([{ muscle: 'quads', sets: 2 }, { muscle: 'glutes', sets: 1 }])
   })
 
   it('gives no change with fewer than two full weeks before the range', () => {
@@ -119,7 +170,7 @@ describe('averages over the weeks with training', () => {
     const back = summarizeAllExercises([...before, squat('2026-11-10')], 90, anchor)
     expect([back.averageVolume, back.headlineVolume, back.trainingWeeks, back.averageDelta]).toEqual([9000, 9000, 1, null])
     expect(back.weeks).toHaveLength(13)
-    expect(back.muscles[0]).toEqual({ muscle: 'quads', sets: 12 })
+    expect(report(back).rows[0]).toMatchObject({ muscle: 'quads', sets: 12 })
     expect(formatAverageBasis(back)).toBe('avg of 1 training\u00a0week')
     // The workout count still compares calendar periods.
     expect([back.comparable, back.workouts, back.previousWorkouts]).toEqual([true, 1, 12])
@@ -130,7 +181,7 @@ describe('averages over the weeks with training', () => {
 
   it('shows this week on the week of the return', () => {
     const back = summarizeAllExercises([...before, squat('2026-11-17', 6000)], 90, anchor)
-    expect([back.averageVolume, back.headlineVolume, back.averageDelta, back.comparable, back.muscleBasis]).toEqual([null, 6000, null, true, 'thisWeek'])
+    expect([back.averageVolume, back.headlineVolume, back.averageDelta, back.comparable, report(back).average]).toEqual([null, 6000, null, true, false])
     expect(formatAverageBasis(back)).toBe('this week so far')
   })
 
@@ -203,11 +254,11 @@ describe('summarizeAllExercises on a young account', () => {
     const young = steady('2026-11-06', 12)
     const summary = summarizeAllExercises(young, 30, anchor, young[0]!.finishedAt)
     expect([summary.averageVolume, summary.trainingWeeks]).toEqual([18000, 1])
-    expect(summary.muscles[0]).toEqual({ muscle: 'quads', sets: 12 })
+    expect(report(summary).rows[0]).toMatchObject({ muscle: 'quads', sets: 12 })
     // With only that week behind it, the headline is this week so far rather than a partial week's average.
     const first = steady('2026-11-13', 5)
     const only = summarizeAllExercises(first, 30, anchor, first[0]!.finishedAt)
-    expect([only.averageVolume, only.headlineVolume, only.muscleBasis]).toEqual([null, 6000, 'thisWeek'])
+    expect([only.averageVolume, only.headlineVolume, report(only).average]).toEqual([null, 6000, false])
   })
 
   it('compares best sets and the weekly average without the first week, and workout counts only over a covered period', () => {

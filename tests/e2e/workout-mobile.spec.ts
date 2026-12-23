@@ -195,6 +195,15 @@ async function addExercise(page: Page, search: string): Promise<void> {
   await expect(page.locator('.bottom-sheet')).toHaveCount(0, { timeout: 5_000 })
 }
 
+async function expectBlockBelowWorkoutHeader(page: Page) {
+  const gap = await page.locator('.workout-block').evaluate(async (block) => {
+    await document.fonts.ready
+    const header = document.querySelector('.workout-session-top')!
+    return block.getBoundingClientRect().top - header.getBoundingClientRect().bottom
+  })
+  expect(Math.abs(gap)).toBeLessThanOrEqual(1)
+}
+
 test.describe('Active workout shell reduction', () => {
   test.describe.configure({ timeout: 45_000 })
 
@@ -217,14 +226,16 @@ test.describe('Active workout shell reduction', () => {
     test.skip(testInfo.project.name !== 'mobile', 'mobile-only contract')
     cleanup.add('discard active session', () => discardActiveSessionAfterFontsSettle(page))
 
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 430, height: 932 })
     await goToFreshWorkout(page)
     await addExercise(page, 'Squat')
 
     const exerciseCard = page.locator('.workout-exercise-card').first()
+    await expectBlockBelowWorkoutHeader(page)
     const exerciseIndicatorLayout = await exerciseCard.evaluate((card) => {
       const cardBox = card.getBoundingClientRect()
-      const headerBox = card.querySelector<HTMLElement>('.workout-exercise-head')?.getBoundingClientRect()
+      const headerBox = document.querySelector<HTMLElement>('.session-focus')?.getBoundingClientRect()
       return {
         sideIndicator: window.getComputedStyle(card, '::before').content,
         headerInset: headerBox ? headerBox.left - cardBox.left : undefined,
@@ -237,7 +248,7 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.getByTestId('elapsed-session-timer')).toHaveCount(1)
     await expect(page.locator('.workout-session-top')).toHaveCSS(
       'background-color',
-      'rgb(13, 11, 10)',
+      'rgb(20, 17, 16)',
     )
     const readyLayout = await page.evaluate(() => {
       const sessionGrid = document.querySelector<HTMLElement>('.workout-session-grid')
@@ -284,7 +295,7 @@ test.describe('Active workout shell reduction', () => {
       await fillCurrentSet(page, '60', '8')
       await page.getByRole('button', { name: `Mark set ${set} for Squat` }).click()
     }
-    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize({ width: 393, height: 852 })
     await addExercise(page, 'Bench Press')
     const onlyCard = page.locator('.workout-exercise-card')
     await expect(onlyCard).toHaveCount(1)
@@ -302,6 +313,18 @@ test.describe('Active workout shell reduction', () => {
     await currentSetPanel(page).getByRole('button', { name: 'Go to Bench Press' }).click()
     await expect(onlyCard).toContainText('Bench Press')
     await expect(currentSetPanel(page).getByRole('button', { name: /^Log set 1 for Bench Press/ })).toBeVisible()
+    await expectBlockBelowWorkoutHeader(page)
+
+    await page.setViewportSize({ width: 360, height: 780 })
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Bench Press' })).toBeVisible()
+    await expectBlockBelowWorkoutHeader(page)
+    await addExercise(page, 'Incline Dumbbell Press')
+    await expect(page.getByRole('heading', { name: 'Incline Dumbbell Press' })).toBeVisible()
+    await expectBlockBelowWorkoutHeader(page)
+    await page.locator('.workout-list-row').filter({ hasText: 'Bench Press' }).click()
+    await expect(page.getByRole('heading', { name: 'Bench Press' })).toBeVisible()
+    await expectBlockBelowWorkoutHeader(page)
   })
 
   test('mobile full rest timer keeps the final workout action above an opaque dock', async ({ page, cleanup }, testInfo) => {
@@ -319,6 +342,10 @@ test.describe('Active workout shell reduction', () => {
 
     const restTimer = currentSetPanel(page).locator('.rest-timer-bar')
     await expect(restTimer).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'Back to Train' }).click()
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await page.getByRole('button', { name: 'Return to workout' }).click()
     await expect(restTimer).toHaveAttribute('data-variant', 'full')
     await expect(currentSetPanel(page).getByRole('button', { name: 'Log set 2 for Squat' })).toBeVisible()
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
@@ -674,7 +701,7 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.locator('.workout-set-row').nth(1)).toHaveAttribute('data-current', 'true')
     await expect(inlinePanel).toBeVisible()
     await expect(page.getByRole('button', { name: 'Log set 2 for Squat' })).toBeFocused()
-    await expect(page.locator('.workout-session-header')).toContainText('1 of 3 sets')
+    await expect(page.locator('.session-count')).toContainText('1 of 3 sets')
 
     const restTimerBar = page.locator('.rest-timer-bar')
     await expect(restTimerBar).toHaveCount(1)

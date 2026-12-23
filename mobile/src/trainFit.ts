@@ -1,8 +1,14 @@
+import type { ActiveSessionState } from './activeSessionController'
+import type { ClosureState } from './workoutClosure'
 import { sessionBlocks } from '../../src/shared/compression'
-// Web's `.train-fill`: 64 px rows up to five exercises, 48 px from eight. `space` is what the screen leaves for the
-// `kept` rows, so a short screen takes them toward 48 px before the list has to scroll.
+
+export function entryDestination(active: ActiveSessionState['status'], closure: ClosureState['status'], completed: boolean) {
+  if (active === 'loading' || active === 'cache-miss' || active === 'error' || closure === 'loading') return null
+  return active === 'empty' && closure === 'ready' && !completed ? 'train' : 'session'
+}
+
 export function trainRowHeight(rows: number, kept: number, space: number | null): number {
-  const byCount = Math.min(64, Math.max(48, 64 - (rows - 5) * (16 / 3)))
+  const byCount = Math.min(76, Math.max(48, 70 - (rows - 5) * 7))
   if (space === null || kept < 1) return byCount
   return Math.max(48, Math.min(byCount, Math.floor(space / kept)))
 }

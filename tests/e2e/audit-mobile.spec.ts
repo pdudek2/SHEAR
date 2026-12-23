@@ -24,13 +24,14 @@ test('ten exercise sessions chart and list readably', async ({ page, cleanup }, 
   for (const width of [320, 393, 768]) {
     await page.setViewportSize({ width, height: 852 })
     await page.evaluate(() => document.fonts.ready)
-    const chart = page.locator('.exercise-trend .progress-chart-frame')
+    const chart = page.locator('.lift-graph .lift-line')
     await chart.scrollIntoViewIfNeeded()
-    await expect(chart).toHaveAttribute('aria-label', /over 10 sessions/)
+    await expect(chart).toHaveAttribute('aria-label', /^([0-9.]+, ){9}[0-9.]+$/)
+    await expect(chart.locator('circle[fill="transparent"]')).toHaveCount(10)
     const box = await chart.boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
-    await expect(page.locator('.exercise-detail-session-row')).toHaveCount(10)
+    await expect(page.locator('.lift-session')).toHaveCount(10)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
     await page.screenshot({ path: info.outputPath(`volume-${width}.png`), fullPage: true })
   }
@@ -56,17 +57,19 @@ test('long template names and editor first action', async ({ page, cleanup }, in
   await picker.getByRole('button', { name: 'Add 1 exercise' }).click()
   await expect(picker).not.toBeVisible()
   await page.screenshot({ path: info.outputPath('editor-missing-name.png'), fullPage: true })
-  await page.getByPlaceholder('E.g. Upper / Lower 4 days').fill(name)
-  await page.locator('button[type="submit"]:visible').click()
+  await page.getByPlaceholder('Name your plan').fill(name)
+  await page.getByRole('button', { name: 'Save plan' }).tap()
   await expectAppReady(page, '/templates')
-  await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Open ' + name, exact: true })).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10000 })
   for (const width of [320, 393]) {
     await page.setViewportSize({ width, height: 852 })
     await settle(page)
-    const title = await page.locator('.planner-template-title').boundingBox()
-    const actions = await page.locator('.planner-template-actions').boundingBox()
-    expect(actions!.x).toBeGreaterThanOrEqual(title!.x + title!.width)
+    const title = await page.locator('.pl-name').boundingBox()
+    const edit = await page.getByRole('button', { name: 'Edit plan ' + name }).boundingBox()
+    const actions = await page.getByRole('button', { name: 'More actions for plan ' + name }).boundingBox()
+    expect(edit!.x).toBeGreaterThanOrEqual(title!.x + title!.width)
+    expect(actions!.x).toBeGreaterThanOrEqual(edit!.x + edit!.width)
     expect(actions!.x + actions!.width).toBeLessThanOrEqual(width)
     expect(title!.width).toBeGreaterThan(width * 0.45)
     await page.screenshot({ path: info.outputPath(`templates-${width}.png`), fullPage: true })
@@ -80,7 +83,7 @@ test('coach plan preview and goal validation', async ({ page }, info) => {
   } }])
   await page.goto('/chat')
   await expectAppReady(page, '/chat')
-  await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: /^Plan/ }).click()
+  await page.getByRole('group', { name: 'AI Coach mode' }).getByRole('button', { name: 'New plan' }).click()
   await page.getByRole('button', { name: 'Generate plan', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Plan goal' })).toBeFocused()
   await page.screenshot({ path: info.outputPath('coach-goal-validation.png') })
@@ -90,13 +93,15 @@ test('coach plan preview and goal validation', async ({ page }, info) => {
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 10000 })
   for (const width of [320, 393, 768]) {
     await page.setViewportSize({ width, height: 852 })
-    await page.locator('.coach-plan-preview').scrollIntoViewIfNeeded()
+    await page.locator('.cp-preview').scrollIntoViewIfNeeded()
     await settle(page)
-    for (const stat of await page.locator('.coach-preview-stat').all()) {
+    const stats = page.locator('.cp-preview .cp-days button, .cp-preview .cp-count')
+    await expect(stats).toHaveCount(2)
+    for (const stat of await stats.all()) {
       expect(await stat.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
     }
-    expect(await page.locator('.coach-preview-exercise').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await page.locator('.coach-plan-preview').screenshot({ path: info.outputPath(`coach-preview-${width}.png`) })
+    expect(await page.locator('.cp-lift').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await page.locator('.cp-preview').screenshot({ path: info.outputPath(`coach-preview-${width}.png`) })
   }
 })
 
@@ -122,7 +127,7 @@ test('active ledger pending and completed controls', async ({ page, cleanup }, i
 
 async function settle(page: import('@playwright/test').Page) {
   await page.evaluate(() => document.fonts.ready)
-  await expect.poll(() => page.locator('.planner-template-row, .workout-exercise-card, .coach-plan-preview').evaluateAll((nodes) => nodes.every((node) => {
+  await expect.poll(() => page.locator('.pl-book, .workout-exercise-card, .cp-preview').evaluateAll((nodes) => nodes.every((node) => {
     let element: Element | null = node
     while (element) {
       if (Number(getComputedStyle(element).opacity) < 1) return false
@@ -139,9 +144,11 @@ test('progress summary', async ({ page, cleanup }, info) => {
   await page.goto('/progress')
   await expect(page.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'false')
   await expect(page.getByRole('region', { name: 'All exercises' })).toBeVisible()
+  await page.getByRole('button', { name: '90 days', exact: true }).click()
   await page.getByRole('button', { name: '30 days', exact: true }).click()
   await page.evaluate(() => document.fonts.ready)
   await expect(page.locator('.progress-hero')).toContainText('Workouts')
+  await page.getByRole('button', { name: 'Exercises', exact: true }).click()
   await expect(page.getByRole('button', { name: /Phase 7 Bench Press/ })).toBeVisible()
   await page.screenshot({ path: info.outputPath('progress.png'), fullPage: true })
 })
@@ -149,7 +156,7 @@ test('progress summary', async ({ page, cleanup }, info) => {
 test('custom exercise validation', async ({ page }, info) => {
   await page.goto('/exercises')
   await expectAppReady(page, '/exercises')
-  await page.getByRole('button', { name: 'Add custom', exact: true }).click()
+  await page.getByRole('button', { name: 'New exercise', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Add exercise', exact: true }).click()
   await expect(page.getByRole('dialog').getByRole('textbox')).toBeFocused()
   await page.getByRole('dialog').screenshot({ path: info.outputPath('custom-validation.png') })

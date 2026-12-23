@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { MEMBER_LETTERS, usePreviousSessions } from './sessionHelpers'
+import { MEMBER_LETTERS, setReference, usePreviousSessions } from './sessionHelpers'
 import OverloadHint from '../OverloadHint'
-import { TimeChip, TimeControl } from '../TimeControl'
+import type { TemplateExercise } from '../../lib/templateService'
+import { TimeChip } from '../TimeControl'
 import type { SessionHint } from '../../shared/progression'
-import { Check, ChevronDown, Ellipsis, Plus, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight, Ellipsis, Plus, X } from 'lucide-react'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
 import type { Units } from '../../lib/userProfile'
 import { pluralize } from '../../lib/pluralize'
 import { planCut } from '../../shared/sessionCut'
 import { groupRestSec } from '../../shared/compression'
 import { sessionRoles, type ExerciseMeta } from '../../shared/nextSessionRecommendation'
-import { exerciseTargetLabel, formatPreviousSet, lastColumnLabel, roundRows, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
+import { exerciseTargetLabel, roundRows, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 
@@ -22,6 +23,7 @@ export function SessionTimeLine({ session, userExercises, chip = false, onOpen }
   chip?: boolean
   onOpen: () => void
 }) {
+  const timeId = useId()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 15_000)
@@ -34,51 +36,55 @@ export function SessionTimeLine({ session, userExercises, chip = false, onOpen }
   const finishBy = new Date(now + base.result.fullEstimateSec * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   if (chip) return <TimeChip label={`~${left} min left`} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen} />
   return (
-    <TimeControl
-      value={<><strong>~{left} min</strong> left · {cut ? `finish by ${finishBy}` : `${base.openBefore} ${pluralize(base.openBefore, 'set', 'sets')}`}</>}
-      action={cut ? 'Change' : 'Shorten'}
-      onOpen={onOpen}
-    />
+    <button className="time-control" type="button" aria-haspopup="dialog" aria-describedby={timeId} aria-label={cut ? 'Change' : 'Shorten'} onClick={onOpen}>
+      <span id={timeId} className="time-control-value">
+        ~{left} min left
+        {cut
+          ? <span className="session-finish-by"><span className="sr-only"> · </span>finish by {finishBy}</span>
+          : <span className="sr-only"> · {base.openBefore} {pluralize(base.openBefore, 'set', 'sets')}</span>}
+      </span>
+    </button>
   )
 }
 
 // Another exercise of the list: its target before it starts, its progress after.
-export function CollapsedExercise({ exercise, units, onOpen }: { exercise: WorkoutExercise; units: Units; onOpen: () => void }) {
+export function CollapsedExercise({ exercise, units, upNext, onOpen }: { exercise: WorkoutExercise; units: Units; upNext?: boolean; onOpen: () => void }) {
   const done = exercise.sets.filter((set) => set.done).length
   const finished = done > 0 && done === exercise.sets.length
   return (
-    <button type="button" className="workout-list-row" data-finished={finished || undefined} onClick={onOpen}>
+    <button type="button" className="workout-list-row" data-next={upNext || undefined} data-finished={finished || undefined} onClick={onOpen}>
       {finished && <Check size={15} aria-hidden="true" />}
       <span className="workout-list-name">{exercise.name}</span>
       <small className="tabular-nums">{done ? `${done} of ${exercise.sets.length} ${pluralize(exercise.sets.length, 'set', 'sets')}` : exerciseTargetLabel(exercise.sets, units)}</small>
-      <ChevronDown size={16} aria-hidden="true" />
+      {!finished && (upNext ? <ArrowRight size={18} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />)}
     </button>
   )
 }
 
 // A pair or circuit that is not being done folds into one row; opening it lands on its first open set in round order.
-export function CollapsedGroup({ session, indices, onOpen }: { session: ActiveWorkout; indices: number[]; onOpen: (index: number) => void }) {
+export function CollapsedGroup({ session, indices, upNext, onOpen }: { session: ActiveWorkout; indices: number[]; upNext?: boolean; onOpen: (index: number) => void }) {
   const members = indices.map((index) => session.exercises[index]!)
   const rounds = Math.max(...members.map((member) => member.sets.length))
   const doneRounds = Math.min(...members.map((member) => member.sets.filter((set) => set.done).length))
   const next = roundRows(session.exercises, indices).find(({ member, setIndex }) => !session.exercises[member]!.sets[setIndex]!.done)?.member ?? indices[0]!
   const kind = members.length === 2 ? 'Superset' : 'Circuit'
   return (
-    <button type="button" className="workout-list-row" aria-label={`${kind}: ${members.map((member) => member.name).join(' and ')}. Open`} onClick={() => onOpen(next)}>
+    <button type="button" className="workout-list-row" data-next={upNext || undefined} aria-label={`${kind}: ${members.map((member) => member.name).join(' and ')}. Open`} onClick={() => onOpen(next)}>
       <span className="workout-list-name"><span className="workout-list-kind">{kind} · </span>{members.map((member) => member.name).join(' + ')}</span>
       <small className="tabular-nums">{doneRounds ? `${doneRounds} of ${rounds}` : rounds} {pluralize(rounds, 'round', 'rounds')}</small>
-      <ChevronDown size={16} aria-hidden="true" />
+      {upNext ? <ArrowRight size={18} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
     </button>
   )
 }
 
 // A pair or circuit as one block: its members once, then every set in the order it is done, round by round.
-export function GroupBlock({ session, indices, currentIndex, panelSet, units, userId, userExercises, inlinePanel, hint, drawnSetId, onSelect, onToggle, onRemove, onRemoveSet, onAddRound }: {
+export function GroupBlock({ session, indices, currentIndex, panelSet, units, targets, userId, userExercises, inlinePanel, hint, drawnSetId, onSelect, onToggle, onRemove, onRemoveSet, onAddRound }: {
   session: ActiveWorkout
   indices: number[]
   currentIndex: number
   panelSet: number
   units: Units
+  targets?: (TemplateExercise | undefined)[]
   userId?: string
   userExercises: ReadonlyMap<string, ExerciseMeta>
   inlinePanel?: ReactNode
@@ -93,7 +99,9 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
 }) {
   const members = indices.map((index) => session.exercises[index]!)
   const previousSessions = usePreviousSessions(userId, members)
-  const previous = previousSessions.map((session) => session?.sets ?? [])
+  const references = indices.map((member, index) => setReference(previousSessions[index], targets?.[member], units))
+  const labels = new Set(references.map(reference => reference.label))
+  const column = labels.size === 1 ? references[0]!.label : labels.has('Target') ? 'Last / Target' : 'Last'
   const rows = roundRows(session.exercises, indices)
   const roles = sessionRoles(session.exercises, userExercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
@@ -122,7 +130,8 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
     const exercise = session.exercises[member]!
     const set = exercise.sets[setIndex]!
     const current = position === currentAt
-    const last = formatPreviousSet(previous[indices.indexOf(member)]?.[setIndex], units)
+    const reference = references[indices.indexOf(member)]!
+    const last = reference.value(setIndex)
     const label = `${round + 1}${letter(member)}`
     const roundEnd = rows[position + 1] !== undefined && rows[position + 1]!.round !== round
     const id = set.clientId ?? label
@@ -130,16 +139,17 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
       <div key={`${id}${side(position)}`} ref={current ? followCurrent(id) : undefined} className="workout-set-row" data-done={set.done || undefined} data-current={current || undefined}>
         <button type="button" className="workout-set-toggle" onClick={() => onToggle(member, setIndex)}
           aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${label} for ${exercise.name}`}>
-          {set.done && !current ? <Check size={16} aria-hidden="true" data-drawn={drawnSetId === set.clientId || undefined} /> : label}
+          {label}
+          {set.done && !current && <Check size={13} aria-hidden="true" data-drawn={drawnSetId === set.clientId || undefined} />}
         </button>
         <button
           type="button"
           className="workout-set-values tabular-nums"
           onClick={() => onSelect(member, setIndex)}
           aria-pressed={current}
-          aria-label={`${label}, ${exercise.name}: last ${last}, today ${setPairSpokenLabel(set, units)}${set.done ? ', logged' : ''}`}
+          aria-label={`${label}, ${exercise.name}: ${reference.label === 'Target' ? 'target' : 'last'} ${last}, today ${setPairSpokenLabel(set, units)}${set.done ? ', logged' : ''}`}
         >
-          <span className="workout-set-previous">{last}</span>
+          <span className="workout-set-previous">{labels.size > 1 && reference.label === 'Target' && <small>Target </small>}{last}</span>
           <span className="workout-set-today">{setPairLabel(set, units)}</span>
         </button>
         <button type="button" className="workout-set-remove" style={{ color: 'var(--muted-soft)' }} onClick={() => onRemoveSet(member, setIndex)}
@@ -157,7 +167,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
     <section className="workout-group" aria-label={kind}>
       <p className="workout-group-title"><strong>{kind}</strong></p>
       {members.map((member, position) => (
-        <div key={member.clientId ?? position} className="workout-group-member">
+        <div key={member.clientId ?? position} className="workout-group-member" data-focused={indices[position] === currentIndex || undefined}>
           <span className="workout-group-letter">{MEMBER_LETTERS[position]}</span>
           <span className="min-w-0 flex-1">
             <span className="workout-group-name">{member.name}</span>
@@ -172,8 +182,8 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, us
       )}
       <div className="workout-set-header" aria-hidden="true">
         <span>Set</span>
-        <span>{lastColumnLabel(previousSessions.map((session) => session?.startedAt))}</span>
-        <span>Today</span>
+        <span>{column}</span>
+        <span>Today · {units}</span>
         <span />
       </div>
       <div className="workout-set-list">{items}</div>

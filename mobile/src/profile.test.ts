@@ -58,10 +58,12 @@ test('unknown save retains submitted values, blocks duplicate/edit/exit identity
   h.controller.change({ displayName: `${profile.displayName} ` }); assert.equal(h.controller.canSave, false); assert.equal(h.controller.dirty, false)
   h.controller.change({ displayName: 'Saved', units: 'lbs' }); assert.equal(h.controller.canSave, true)
   const saving = h.controller.save(); assert.equal(h.controller.canSave, false); await h.controller.save(); await saving
+  assert.equal(h.controller.canLeave, false)
   assert.equal(h.writes(), 1); assert.equal(h.controller.state.pending, true); assert.equal(h.controller.state.busy, false); assert.equal(h.controller.canSave, true)
   h.controller.change({ displayName: 'Overwrite' }); assert.equal(h.controller.state.input?.displayName, 'Saved')
   await h.controller.save(); assert.equal(h.writes(), 1); h.controller.discard(); assert.equal(h.controller.state.pending, true)
   h.gate.resolve(); await new Promise(resolve => setTimeout(resolve, 0)); await h.controller.reconcile()
+  assert.equal(h.controller.canLeave, true)
   assert.equal(h.controller.state.message, 'Profile saved'); assert.equal(h.controller.state.pending, false); assert.equal(h.controller.dirty, false); assert.equal(h.controller.canSave, false); assert.deepEqual(h.units, ['lbs'])
 })
 
@@ -69,7 +71,13 @@ test('failed save retains fields, definite rejection unlocks; unknown rejection 
   for (const code of ['firestore/permission-denied', 'firestore/unavailable']) {
     const h = setup(); await h.controller.load(); h.controller.change({ displayName: 'Keep me' }); h.gate.reject({ code }); await h.controller.save()
     assert.equal(h.controller.state.input?.displayName, 'Keep me'); assert.equal(h.controller.state.pending, false); assert.equal(h.controller.dirty, true); assert.equal(h.units.length, 0)
+    assert.equal(h.controller.canLeave, false)
     h.controller.change({ displayName: 'Corrected' }); assert.equal(h.controller.state.input?.displayName, 'Corrected')
+    h.controller.discard()
+    assert.equal(h.controller.canLeave, true)
+    assert.equal(h.controller.state.input?.displayName, profile.displayName)
+    h.controller.dispose()
+    assert.equal(h.controller.canLeave, false)
   }
 })
 

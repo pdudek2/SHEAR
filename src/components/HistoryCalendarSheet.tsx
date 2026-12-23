@@ -16,11 +16,12 @@ export default function HistoryCalendarSheet({ workouts, onOpenWorkout, onClose 
   const { label, leadingBlanks, days } = monthCalendar(offset, workouts)
 
   return (
-    <BottomSheet title={label} onClose={onClose}>
+    <BottomSheet title="Calendar" onClose={onClose}>
       <div className="history-calendar-nav">
         <button type="button" aria-label="Previous month" onClick={() => setOffset(offset - 1)}>
           <ChevronLeft size={18} aria-hidden="true" />
         </button>
+        <span>{label}</span>
         <button type="button" aria-label="Next month" disabled={offset === 0} onClick={() => setOffset(offset + 1)}>
           <ChevronRight size={18} aria-hidden="true" />
         </button>

@@ -17,14 +17,22 @@ test.describe('Critical application contract', () => {
   test('template editor opens from the loaded templates screen', async ({ page }) => {
     await page.goto('/templates')
     await expectAppReady(page, '/templates')
-    await page.getByRole('button', { name: /^(New plan|Create your first plan)$/ }).click()
+    const build = page.getByRole('button', { name: 'Build a plan', exact: true })
+    if (await build.isVisible()) await build.click()
+    else {
+      await page.getByRole('button', { name: 'New plan', exact: true }).click()
+      await page.getByRole('button', { name: 'Start from scratch' }).click()
+    }
     await expectAppReady(page, '/templates/new')
   })
 
   test('progress reaches an interactive loaded state', async ({ page }) => {
     await page.goto('/progress')
     await expectAppReady(page, '/progress', 20_000)
-    await expect(page.getByRole('button', { name: '30 days' })).toBeVisible()
+    const range = page.getByRole('group', { name: 'Date range' })
+    await range.getByRole('button', { name: '90 days' }).click()
+    await page.getByRole('dialog', { name: 'Date range' }).getByRole('button', { name: '30 days' }).click()
+    await expect(range.getByRole('button', { name: '30 days' })).toBeVisible()
   })
 
   test('dashboard exposes its primary workout action', async ({ page }) => {

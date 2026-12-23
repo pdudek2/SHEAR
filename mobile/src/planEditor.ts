@@ -11,6 +11,7 @@ export interface EditorExercise extends Omit<TemplateExercise, 'sets' | 'targetR
   sets: string
   targetReps: string
   weight: string
+  fromText?: boolean
   originalWeightKg?: number
   originalWeightDisplay?: string
   // A pasted line that is not an exercise yet; the draft cannot be saved while one remains.
@@ -40,6 +41,7 @@ export interface PlanDraft {
   dirty: boolean
   // Pasted lines that could not be read, shown until the draft is saved or discarded.
   skipped?: ImportedPlan['skipped']
+  pastedText?: string
 }
 
 export function newPlanDraft(draftId: string, units: WeightUnits, template: WorkoutTemplate | null, newId: () => string): PlanDraft {
@@ -57,6 +59,14 @@ export function newPlanDraft(draftId: string, units: WeightUnits, template: Work
   }
 }
 
+export function renamePlanDay(draft: PlanDraft, name: string): PlanDraft {
+  const current = draft.days.find(day => day.rowId === draft.selectedDayId)
+  const trimmed = name.trim()
+  if (!current || current.name.trim() === trimmed) return draft
+  const days = draft.days.map(day => day === current ? { ...day, name: trimmed } : day)
+  return { ...draft, days }
+}
+
 function numeric(text: string, maximum: number, whole: boolean, label: string): number {
   const clean = whole ? text.trim() : text.trim().replace(',', '.')
   if (!clean || !(whole ? /^\d+$/.test(clean) : /^(?:\d+\.?\d*|\.\d+)$/.test(clean))) throw new Error(`Enter a valid ${label}.`)
@@ -69,7 +79,7 @@ function numeric(text: string, maximum: number, whole: boolean, label: string): 
 export function importedPlanDraft(plan: ImportedPlan, units: WeightUnits, newId: () => string): PlanDraft {
   const days = plan.days.map((day) => ({ rowId: newId(), dayId: newPlanDayId(), name: day.name, exercises: day.rows.map((row) => {
     const weight = row.targetWeight ? String(kgToDisplayWeight(row.targetWeight, units)) : ''
-    return { rowId: newId(), exerciseId: row.exercise?.exerciseId ?? '', exerciseSource: row.exercise?.exerciseSource ?? 'global' as const, name: row.name,
+    return { rowId: newId(), fromText: true, exerciseId: row.exercise?.exerciseId ?? '', exerciseSource: row.exercise?.exerciseSource ?? 'global' as const, name: row.name,
       sets: String(row.sets), targetReps: String(row.targetReps), weight, originalWeightKg: row.targetWeight, originalWeightDisplay: weight,
       detail: row.detail, check: row.check, ...(row.unmatched ? { unmatched: row.unmatched } : {}) }
   }) }))
@@ -132,7 +142,7 @@ export function addPicksToDay(day: EditorDay, picks: ExercisePick[], newId: () =
   const result = picksForDay(day.exercises, picks, MAX_SESSION_EXERCISES)
   const message = skippedPicksMessage(result, MAX_SESSION_EXERCISES)
   if (!result.added.length) return { day: null, message }
-  const added = result.added.map(({ exerciseId, name, source }) => ({ rowId: newId(), exerciseId, exerciseSource: source, name, sets: '4', targetReps: '8', weight: '' }))
+  const added = result.added.map(({ exerciseId, name, source }) => ({ rowId: newId(), fromText: false, exerciseId, exerciseSource: source, name, sets: '4', targetReps: '8', weight: '' }))
   return { day: { ...day, exercises: [...day.exercises, ...added] }, message }
 }
 
@@ -155,4 +165,11 @@ export function applyPlanAddition(current: PlanDraft, addition: PlanAddition, ne
   if (!result.day) return { draft: { ...current, selectedDayId: day.rowId }, rowId: null, message: result.message }
   return { draft: { ...current, selectedDayId: day.rowId, days: current.days.map((item) => item.rowId === day.rowId ? result.day! : item) },
     rowId: result.day.exercises.at(-1)!.rowId, message: result.message }
+}
+
+export function resolveExercise(row: EditorExercise, exerciseId: string, name: string, source: 'global' | 'user', pasted = false): EditorExercise {
+  const fromText = row.fromText ?? (pasted && row.originalWeightDisplay !== undefined)
+  if (row.unmatched || fromText) return { ...row, exerciseId, exerciseSource: source, name, unmatched: undefined, detail: row.unmatched?.line ?? row.detail }
+  if (row.exerciseId === exerciseId && row.exerciseSource === source) return row
+  return { rowId: row.rowId, exerciseId, exerciseSource: source, name, sets: row.sets, targetReps: row.targetReps, weight: '', check: null }
 }

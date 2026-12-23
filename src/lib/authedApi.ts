@@ -1,6 +1,12 @@
 import { auth } from './firebase'
 
-export class ApiRejectedError extends Error {}
+export class ApiRejectedError extends Error {
+  readonly status?: number
+  constructor(message: string, status?: number) {
+    super(message)
+    this.status = status
+  }
+}
 
 const API_TIMEOUT_MS = 15_000
 
@@ -38,8 +44,9 @@ export async function callAuthedApi<T>(path: string, body: unknown, expectedUid?
   }
   if (!response.ok) {
     const errorPayload = payload as { error?: string } | null
-    const ErrorType = response.status >= 400 && response.status < 500 ? ApiRejectedError : Error
-    throw new ErrorType(errorPayload?.error ?? 'The server operation failed.')
+    const message = errorPayload?.error ?? 'The server operation failed.'
+    if (response.status >= 400 && response.status < 500) throw new ApiRejectedError(message,response.status)
+    throw new Error(message)
   }
   if (!payload) throw new Error('Invalid server response.')
   return payload as T

@@ -30,7 +30,7 @@ async function openSession(page: Page, request: APIRequestContext, fromPlan = fa
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
   await page.getByLabel('Name').fill('Cut E2E')
-  await page.getByRole('button', { name: 'Save profile' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.waitForURL('/dashboard', { timeout: 20_000 })
 
   const app = initializeApp({ projectId: 'demo-ironlog' }, `cut-${uid}`)
@@ -106,7 +106,9 @@ test.describe('Shorten mid-session', () => {
       const workout = (await db.doc(`workouts/cut-${uid}`).get()).data()!
       expect(workout.exercises.map((exercise: { exerciseId: string }) => exercise.exerciseId)).not.toContain('seated-cable-row')
       // The summary loads its chart; ending the test before it would abort that request.
-      await expect(page.getByText('Workout saved')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Workout saved' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible()
+      expect(workout.exercises.flatMap((exercise: { sets: unknown[] }) => exercise.sets)).toHaveLength(10)
     } finally {
       await deleteApp(app)
     }
@@ -140,6 +142,10 @@ test.describe('Shorten mid-session', () => {
       const asWritten = ['Bench Press4 × 882.5 kg', 'Lat Pulldown3 × 1065 kg', 'Seated Cable Row3 × 1060 kg', 'Lateral Raise3 × 1210 kg', 'Dumbbell Curl3 × 1014 kg', 'Tricep Pushdown3 × 1230 kg']
       const planButton = page.getByRole('button', { name: 'Plan', exact: true })
       const preview = page.getByRole('dialog', { name: 'Upper Body' })
+      await expect(planButton).toBeVisible()
+      const target = await planButton.boundingBox()
+      expect(target?.width).toBeGreaterThanOrEqual(44)
+      expect(target?.height).toBeGreaterThanOrEqual(44)
       await planButton.click()
       await expect(preview.getByText('Upper Lower · Day 2 of 2')).toBeVisible()
       await expect(preview.locator('.train-fill-row')).toHaveText(asWritten)

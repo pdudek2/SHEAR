@@ -22,7 +22,7 @@ describe('TodayList', () => {
     render(<TodayList template={push} dayIndex={0} today={today(push)} best={best} units="kg" onOpen={onOpen} />)
     expect(rowTexts()).toEqual(['Bench Press4 × 685 kg', 'Overhead Press3 × 845 kg', 'Incline Bench Press3 × 1060 kg', 'Lateral Raise3 × 1210 kg', 'Tricep Pushdown3 × 1225 kg'])
     expect(document.querySelector('.train-fill-seam')).toBeNull()
-    expect(document.querySelector('.train-fill b')).toBeNull()
+    expect(document.querySelector('.train-fill b, .today-previous-sets')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Overhead Press/ }))
     expect(onOpen).toHaveBeenCalledWith(push.days[0]!.exercises[1])
   })
@@ -30,8 +30,9 @@ describe('TodayList', () => {
   it('bolds a changed set count and strikes cut exercises under the line, as rows that are not links', () => {
     const view = render(<TodayList template={legs} dayIndex={0} today={today(legs, { budgetMin: 30 })} best={null} units="kg" onOpen={vi.fn()} />)
     // 30 minutes keep six of the eight exercises: Hip Thrust and Bulgarian Split Squat go.
-    expect(screen.getAllByRole('button').map((row) => row.textContent)).toEqual(['Squat2 × 6', 'Romanian Deadlift2 × 8', 'Leg Press2 × 10', 'Leg Curl1 × 12', 'Calf Raise1 × 12', 'Leg Extension1 × 12'])
+    expect(screen.getAllByRole('button').map((row) => row.textContent)).toEqual(['Squat42 × 6', 'Romanian Deadlift32 × 8', 'Leg Press32 × 10', 'Leg Curl31 × 12', 'Calf Raise41 × 12', 'Leg Extension31 × 12'])
     expect(Array.from(document.querySelectorAll('.train-fill-sets b')).map((count) => count.textContent)).toEqual(['2', '2', '2', '1', '1', '1'])
+    expect(screen.getByRole('button', { name: 'Squat 2 of 4 sets, 6 reps' })).toBeVisible()
     const seam = document.querySelector('.train-fill-seam')!
     const cut = Array.from(document.querySelectorAll('[data-state="cut"]'))
     expect(cut.map((row) => [row.tagName, row.textContent, row.querySelector('svg')])).toEqual([['DIV', 'Hip Thrust3 × 10', null], ['DIV', 'Bulgarian Split Squat3 × 10', null]])
@@ -40,7 +41,7 @@ describe('TodayList', () => {
     // Without today's version, as the plan preview in a session: the day as written, every exercise in plan order.
     view.rerender(<TodayList template={legs} dayIndex={0} today={null} best={best} units="kg" />)
     expect(rowTexts()).toEqual(['Squat4 × 6110 kg', 'Romanian Deadlift3 × 8100 kg', 'Leg Press3 × 10180 kg', 'Leg Curl3 × 1245 kg', 'Calf Raise4 × 1260 kg', 'Hip Thrust3 × 10100 kg', 'Leg Extension3 × 1250 kg', 'Bulgarian Split Squat3 × 1020 kg'])
-    expect(document.querySelectorAll('[data-state], .train-fill b')).toHaveLength(0)
+    expect(document.querySelectorAll('[data-state], .train-fill b, .today-previous-sets')).toHaveLength(0)
     expect(screen.queryByRole('button')).toBeNull()
   })
 
@@ -48,20 +49,19 @@ describe('TodayList', () => {
     render(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 30, straight: false })} best={null} units="kg" onOpen={vi.fn()} />)
     const group = screen.getByRole('group', { name: 'Superset' })
     expect(group.querySelector('.workout-group-title')).toHaveTextContent(/^Superset$/)
-    expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['AIncline Bench Press2 × 10', 'BTricep Pushdown2 × 12'])
+    expect(within(group).getAllByRole('button').map((row) => row.textContent)).toEqual(['AIncline Bench Press32 × 10', 'BTricep Pushdown32 × 12'])
+    expect(within(group).getByRole('button', { name: /Incline Bench Press 2 of 3 sets, 10 reps/ })).toBeVisible()
     // Fewer sets everywhere, no exercise cut: no line.
     expect(screen.getAllByRole('button')).toHaveLength(5)
     expect(document.querySelector('.train-fill-seam')).toBeNull()
   })
 
-  it('keeps its shape while held and rearranges once released, and is a list without links as a preview', () => {
-    const view = render(<TodayList template={push} dayIndex={0} today={today(push)} best={null} units="kg" held />)
+  it('rearranges on a time change, and is a list without links as a preview', () => {
+    const view = render(<TodayList template={push} dayIndex={0} today={today(push)} best={null} units="kg" />)
     expect(screen.queryByRole('button')).toBeNull()
-    view.rerender(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 10 })} best={null} units="kg" held />)
-    expect(document.querySelectorAll('[data-state="cut"]')).toHaveLength(0)
     const press = screen.getByText('Overhead Press').closest('.train-fill-row')
     view.rerender(<TodayList template={push} dayIndex={0} today={today(push, { budgetMin: 10 })} best={null} units="kg" />)
-    expect(rowTexts()).toEqual(['Bench Press2 × 6', 'Overhead Press3 × 8', 'Incline Bench Press3 × 10', 'Lateral Raise3 × 12', 'Tricep Pushdown3 × 12'])
+    expect(rowTexts()).toEqual(['Bench Press42 × 6', 'Overhead Press3 × 8', 'Incline Bench Press3 × 10', 'Lateral Raise3 × 12', 'Tricep Pushdown3 × 12'])
     expect(document.querySelectorAll('[data-state="cut"]')).toHaveLength(4)
     // A row crossing the line is the same element, so it can slide there.
     expect(screen.getByText('Overhead Press').closest('.train-fill-row')).toBe(press)

@@ -4,7 +4,7 @@ import {
   type ProgressRecordsResult,
   type ProgressSessionsResult,
 } from './progressService'
-import { getFirstWorkoutStartedAt, getRecentWorkouts, retryPendingMaterializations, type WorkoutSummary } from './workoutService'
+import { getFirstWorkoutAt, getRecentWorkouts, retryPendingMaterializations, type WorkoutSummary } from './workoutService'
 
 export type ProgressDatasetResult<T> =
   | { status: 'success'; value: T }
@@ -46,7 +46,7 @@ export async function loadProgressData(
   const [sessionsResult, recordsResult, firstResult] = await Promise.allSettled([
     getProgressSessions(uid, now - 2 * rangeDays * 86_400_000),
     getRecords(uid),
-    getFirstWorkoutStartedAt(uid),
+    getFirstWorkoutAt(uid, 'finishedAt'),
   ])
 
   return {

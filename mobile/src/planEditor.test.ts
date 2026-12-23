@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
+import { renamePlanDay, resolveExercise, addPicksToDay, addToPlanChoices, applyPlanAddition, importedPlanDraft, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits } from './planEditor'
 import { importPlanText } from '../../src/shared/planImport'
 import { PlanEditorJournal, type PlanDraftSlots } from './planEditorJournal'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
@@ -136,6 +136,11 @@ test('reopening loads the server plan over an untouched draft but keeps an edite
   })
   const template: WorkoutTemplate = { id: 'plan-a', userId: 'alice', name: 'Before', days: [{ name: 'Day 1', exercises: [exercise('global')] }], updatedAt: 1 }
   const untouched = newPlanDraft('draft-a', 'kg', template, () => 'row')
+  assert.equal(renamePlanDay(untouched, 'Day 1'), untouched)
+  assert.equal(renamePlanDay(untouched, ' Day 1 '), untouched)
+  const renamed = renamePlanDay(untouched, ' Push ')
+  assert.equal(renamed.days[0]!.name, 'Push')
+  assert.equal(renamePlanDay(renamed, 'Push'), renamed)
   assert.equal(await journal.open('alice', 'plan-a', 'editor-a'), null)
   assert.equal(await journal.saveIfOwned('alice', untouched, 'editor-a', null), true)
   assert.equal(await journal.open('alice', 'plan-a', 'editor-b'), null)
@@ -279,18 +284,21 @@ test('a pasted plan keeps its open lines across a restart and saves only once th
     write: async (key, slot, value) => { slots.set(`${key}:${slot}`, value) },
   }
   let id = 0
-  const pasted = importPlanText('Upper\nWyciskanie sztangi na ławce 4x8 60 kg\nBiceps 3x12 14 kg\nPrzysiad 3x5 - 100', [], 'lbs')!
-  const draft = importedPlanDraft(pasted, 'kg', () => `id-${++id}`)
+  const pastedText = 'Upper\nWyciskanie sztangi na ławce 4x8 60 kg\nBiceps 3x12 14 kg\nPrzysiad 3x5 - 100'
+  const pasted = importPlanText(pastedText, [], 'lbs')!
+  const draft = { ...importedPlanDraft(pasted, 'kg', () => `id-${++id}`), pastedText }
   assert.throws(() => normalizePlanDraft(draft, 'operation-1'), /every pasted line/)
   assert.equal(await new PlanEditorJournal(storage).installIfEmpty('uid', draft, 'paste'), true)
 
   const restored = await new PlanEditorJournal(storage).open('uid', null, 'editor-after-restart')
+  assert.equal(restored?.pastedText, draft.pastedText)
   const open = restored!.days[0]!.exercises[1]!
   assert.equal(open.unmatched?.reason, 'generic')
   assert.equal(open.unmatched?.line, 'Biceps 3x12 14 kg')
   assert.deepEqual([restored!.days[0]!.exercises[2]!.check, restored!.days[0]!.exercises[2]!.weight], ['Przysiad 3x5 - 100', '45.36'])
 
   restored!.days[0]!.exercises[1] = { ...open, unmatched: undefined, exerciseId: 'barbell-curl', exerciseSource: 'global', name: 'Barbell Curl' }
+  assert.equal('pastedText' in normalizePlanDraft(restored!, 'operation-1'), false)
   assert.deepEqual(normalizePlanDraft(restored!, 'operation-1').days[0]!.exercises, [
     { exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: 4, targetReps: 8, targetWeight: 60 },
     { exerciseId: 'barbell-curl', exerciseSource: 'global', name: 'Barbell Curl', sets: 3, targetReps: 12, targetWeight: 14 },
@@ -384,4 +392,18 @@ test('an addition lands on the dirty draft the new editor opened, as its next re
   assert.equal(stored?.revision, 2)
   assert.deepEqual(stored?.days[0]!.exercises.map((row) => [row.exerciseId, row.targetReps]), [['bench-press', '10'], ['hip-thrust', '8']])
   assert.equal(await journal.saveIfOwned('alice', { ...edited, revision: 3 }, 'first-editor', { draftId: 'draft', revision: 2 }), false, 'the left editor is fenced')
+})
+
+test('replacement clears previous load and check while an import keeps its own dose', () => {
+  const row = { rowId: 'a', exerciseId: 'bench', exerciseSource: 'global' as const, name: 'Bench Press', weight: '85', sets: '4', targetReps: '6', originalWeightKg: 85, originalWeightDisplay: '85', check: 'Check' }
+  const next = resolveExercise(row, 'raise', 'Raise', 'user')
+  assert.deepEqual([next.weight, next.originalWeightKg, next.originalWeightDisplay, next.check, next.sets, next.targetReps], ['', undefined, undefined, null, '4', '6'])
+  const plan = importPlanText('Upper\nMy odd movement 4x6 85 kg')!
+  const imported = importedPlanDraft(plan,'kg',() => 'id').days[0]!.exercises[0]!
+  assert.ok(imported.unmatched)
+  assert.equal(resolveExercise(imported,'bench','Bench Press','global').weight,'85')
+  const guessed = importedPlanDraft(importPlanText('Upper\nShoulder Pres 3x8 40 kg')!, 'kg', () => 'id').days[0]!.exercises[0]!
+  assert.ok(!guessed.unmatched)
+  assert.equal(resolveExercise(guessed, 'overhead-press', 'Overhead Press', 'global', true).weight, '40')
+  assert.equal(resolveExercise({ ...row, originalWeightDisplay: undefined }, 'raise','Raise','global',true).weight,'')
 })

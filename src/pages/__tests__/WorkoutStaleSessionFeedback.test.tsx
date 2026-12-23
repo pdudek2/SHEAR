@@ -513,7 +513,7 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(screen.queryByRole('button', { name: 'Wczytaj aktualny stan' })).not.toBeInTheDocument()
   })
 
-  it('retries an ambiguous finish with the persisted revision without preparing again', async () => {
+  it.each([true, false])('retries the persisted revision after an ambiguous finish (active snapshot present: %s)', async (present) => {
     const session: ActiveWorkout = {
       sessionId: 'session-recovery',
       startedAt: Date.now(),
@@ -532,7 +532,7 @@ describe('WorkoutPage stale-session feedback', () => {
       createdAt: 1_797_000_000_000,
       sessionRevision: 'revision-recovery',
     }
-    mocks.active = session
+    mocks.active = present ? session : null
     mocks.closureIntent = preparedIntent
     mocks.closureState = 'closure_unconfirmed'
     mocks.staleSession = null
@@ -543,6 +543,8 @@ describe('WorkoutPage stale-session feedback', () => {
     })
     renderStaleSessionPage()
     expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/data is preserved/)
+    expect(screen.queryByRole('button', { name: 'Start a new session' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 

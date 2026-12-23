@@ -9,6 +9,7 @@ import { saveTemplateDraft } from '../../lib/templateDraftStorage'
 
 const mocks = vi.hoisted(() => ({
   createTemplate: vi.fn(),
+  updateTemplate: vi.fn(),
   createUserExercise: vi.fn(),
 }))
 
@@ -24,7 +25,7 @@ vi.mock('../../lib/userExercisesService', () => ({
 vi.mock('../../lib/templateService', () => ({
   createTemplate: mocks.createTemplate,
   getTemplate: vi.fn(),
-  updateTemplate: vi.fn(),
+  updateTemplate: mocks.updateTemplate,
 }))
 vi.mock('../../components/ExercisePicker', () => ({
   default: ({ open, title, suggestions = [], onSelect }: {
@@ -41,6 +42,9 @@ vi.mock('../../components/ExercisePicker', () => ({
   ) : null),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }))
+vi.mock('../../components/BottomSheet', () => ({
+  default: ({ children }: { children:ReactNode }) => <div role="dialog">{children}</div>,
+}))
 vi.mock('framer-motion', () => ({
   useReducedMotion: () => true,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -66,17 +70,24 @@ Lower
 Przysiad 4x6 90kg
 3x12118 kg`
 
-function renderPasted() {
+function renderPasted(planText?: string) {
   const pasted = importPlanText(PASTED)
   const router = createMemoryRouter([
     { path: '/templates/new', element: <TemplateEditorPage /> },
     { path: '/templates', element: <p>Plans list</p> },
-  ], { initialEntries: [{ pathname: '/templates/new', state: { pasted } }] })
+  ], { initialEntries: [{ pathname: '/templates/new', state: { pasted, planText } }] })
   render(<RouterProvider router={router} />)
   return router
 }
 
 describe('TemplateEditorPage with a pasted plan', () => {
+  it('reviews a paste from Plans and restores the original text on back', async () => {
+    renderPasted(PASTED)
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan text' }))
+    expect(screen.getByRole('textbox')).toHaveValue(PASTED)
+    expect(screen.getByRole('button', { name: 'Plans' })).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     mocks.createTemplate.mockReset()
     mocks.createTemplate.mockResolvedValue(undefined)
@@ -84,6 +95,33 @@ describe('TemplateEditorPage with a pasted plan', () => {
     mocks.createUserExercise.mockImplementation(async (_uid: string, input: { name: string }) => ({
       id: 'own-1', name: input.name, category: 'legs', equipment: 'machine', muscles: [],
     }))
+  })
+
+  it('adds a custom exercise to an empty day without submitting the plan', async () => {
+    const router = createMemoryRouter([
+      { path:'/templates/new', element:<TemplateEditorPage/> },
+      { path:'/templates', element:<p>Plans list</p> },
+    ], { initialEntries:['/templates/new'] })
+    render(<RouterProvider router={router}/>)
+    fireEvent.change(await screen.findByRole('textbox', { name:'Name' }), { target:{ value:'Strength' } })
+    fireEvent.click(screen.getByRole('button', { name:'Add Squat' }))
+    fireEvent.click(screen.getByRole('button', { name:'Add day' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name:'Add day' }))
+    fireEvent.change(screen.getByLabelText('Search exercises'), { target:{ value:'Banded custom' } })
+    fireEvent.click(await screen.findByRole('button', { name:/Create “Banded custom”/ }))
+    const form = screen.getByRole('dialog', { name:'Add custom exercise' })
+    fireEvent.click(within(form).getByRole('button', { name:'Add exercise' }))
+    const exercise = await screen.findByRole('button', { name: /^Banded custom/ })
+    expect(screen.getByRole('tabpanel')).toContainElement(exercise)
+    expect(mocks.createTemplate).not.toHaveBeenCalled()
+    expect(mocks.updateTemplate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name:'Save plan' }))
+    await screen.findByText('Plans list')
+    expect(mocks.createTemplate).toHaveBeenCalledTimes(1)
+    expect(mocks.createTemplate.mock.calls[0]?.[1].days).toMatchObject([
+      { exercises: [{ exerciseSource: 'global', exerciseId: 'squat' }] },
+      { exercises: [{ exerciseSource: 'user', exerciseId: 'own-1', name: 'Banded custom' }] },
+    ])
   })
 
   it('blocks saving until every line is an exercise, then saves only plan fields', async () => {

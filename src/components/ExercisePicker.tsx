@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence } from 'framer-motion'
 import { Check, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react'
@@ -39,6 +39,8 @@ interface Props {
   // Closest matches for a pasted line, listed first.
   suggestions?: ExerciseRef[]
   title?: string
+  matchLine?: string
+  matchActions?: ReactNode
   initialCategory?: Category | 'all'
   // With it, taps tick exercises and one button adds them all, in tap order.
   onSelectMany?: (picks: ExercisePick[]) => void
@@ -46,7 +48,7 @@ interface Props {
   onCreate?: (input: UserExerciseInput) => Promise<Exercise>
 }
 
-function ResultRow({ exercise, onSelect, picked, onOpen }: { exercise: SearchResult; onSelect: Props['onSelect']; picked?: boolean; onOpen?: (exercise: SearchResult) => void }) {
+function ResultRow({ exercise, onSelect, picked, onOpen, matching }: { matching?: boolean; exercise: SearchResult; onSelect: Props['onSelect']; picked?: boolean; onOpen?: (exercise: SearchResult) => void }) {
   if (onOpen) {
     const muscles = Array.from(new Set(exercise.muscles.map(getMuscleLabel)))
     return (
@@ -79,14 +81,15 @@ function ResultRow({ exercise, onSelect, picked, onOpen }: { exercise: SearchRes
       aria-pressed={picked}
     >
       {picked !== undefined && <i className="exercise-picker-check" aria-hidden="true">{picked && <Check size={14} strokeWidth={3} />}</i>}
-      <span>{exercise.name}</span>
-      {exercise.source === 'user' && <em>mine</em>}
-      <small>{[EXERCISE_CATEGORY_LABELS[exercise.category], getEquipmentLabel(exercise.equipment)].filter(Boolean).join(' · ')}</small>
+      <span>{exercise.name}{matching && exercise.source === 'user' && <em>mine</em>}</span>
+      {!matching && exercise.source === 'user' && <em>mine</em>}
+      <small>{matching ? getEquipmentLabel(exercise.equipment) : [EXERCISE_CATEGORY_LABELS[exercise.category], getEquipmentLabel(exercise.equipment)].filter(Boolean).join(' · ')}</small>
+      {matching && <ChevronRight size={16} aria-hidden />}
     </button>
   )
 }
 
-function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Omit<Props, 'open'>) {
+function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany, onCreate, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Omit<Props, 'open'>) {
   const [picks, setPicks] = useState<ExercisePick[]>([])
   // Reopened during its exit animation the sheet keeps its state, so picks must not outlive a close.
   const onClose = () => {
@@ -174,13 +177,13 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
   }
 
   return (
-    <BottomSheet title={title} tall onClose={onClose} initialFocusRef={touch ? undefined : searchInputRef}>
+    <BottomSheet title={title} description={matchLine && <span className="match-line">{matchLine}</span>} tall onClose={onClose} initialFocusRef={touch ? undefined : searchInputRef}>
       <div className="exercise-picker-search">
         <Search size={16} aria-hidden="true" />
         <input
           ref={searchInputRef}
           type="text"
-          placeholder="Search exercises"
+          placeholder={matchLine ? 'Find exercise' : 'Search exercises'}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           aria-label="Search exercises"
@@ -200,7 +203,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
         )}
       </div>
 
-      <div className="exercise-picker-categories no-scrollbar" role="group" aria-label="Exercise category">
+      {!matchLine && <div className="exercise-picker-categories no-scrollbar" role="group" aria-label="Exercise category">
         {CATEGORIES.map((c) => (
           <button
             key={c.value}
@@ -215,7 +218,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
             {c.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       <div ref={scrollRef} className="exercise-picker-scroll">
         {userExercisesState.status === 'loading' && (
@@ -232,7 +235,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           <>
             <p className="exercise-picker-group">Closest matches</p>
             {suggestedResults.map((exercise) => (
-              <ResultRow key={`suggested-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
+              <ResultRow matching={Boolean(matchLine)} key={`suggested-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
             ))}
           </>
         )}
@@ -240,15 +243,15 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           <>
             <p className="exercise-picker-group">Recently used</p>
             {recentResults.map((exercise) => (
-              <ResultRow key={`recent-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
+              <ResultRow matching={Boolean(matchLine)} key={`recent-${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
             ))}
           </>
         )}
-        {results.length > 0 ? (
+        {matchLine && suggestedResults.length > 0 ? null : results.length > 0 ? (
           <>
             <p className="exercise-picker-group">{filtered ? `${results.length} found` : 'All exercises'}</p>
             {results.map((exercise) => (
-              <ResultRow key={`${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
+              <ResultRow matching={Boolean(matchLine)} key={`${exercise.source}-${exercise.id}`} exercise={exercise} onSelect={onSelect} picked={picked(exercise)} onOpen={onOpen} />
             ))}
           </>
         ) : userExercisesState.status === 'success' ? (
@@ -265,6 +268,7 @@ function PickerBody({ onSelect: selectOne, onSelectMany, onCreate, onClose: clos
           )
         ) : null}
       </div>
+      {matchActions}
       {addPicks}
     </BottomSheet>
   )

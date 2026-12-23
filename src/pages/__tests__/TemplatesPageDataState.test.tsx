@@ -3,7 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TemplatesPage from '../TemplatesPage'
 
+vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
+vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [] }) }))
+vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg', activePlan: { templateId: 'template-a', dayId: null, setAt: 1 } }, refreshActivePlan: mocks.refresh }) }))
+
 const mocks = vi.hoisted(() => ({
+  refresh: vi.fn(),
   getTemplates: vi.fn(),
   navigate: vi.fn(),
   toastError: vi.fn(),
@@ -28,6 +33,9 @@ vi.mock('../../hooks/useTemplateWorkoutLaunch', () => ({
     retryTemplateLaunch: vi.fn(),
     dismissTemplateLaunchError: vi.fn(),
   }),
+}))
+vi.mock('../../components/BottomSheet', () => ({
+  default: ({ children }: { children: ReactNode }) => <div role="dialog">{children}</div>,
 }))
 vi.mock('../../components/ConfirmDialog', () => ({ default: () => null }))
 vi.mock('../../components/TemplateLaunchConfirmDialog', () => ({ default: () => null }))
@@ -87,16 +95,20 @@ describe('TemplatesPage data states', () => {
     render(<TemplatesPage />)
 
     expect(await screen.findByText('Could not load plans')).toBeInTheDocument()
-    expect(screen.queryByText('You have no plans yet')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Use the starter plan' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Your first plan')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Try a starter plan/ })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
-    expect(await screen.findByText('You have no plans yet')).toBeInTheDocument()
+    expect(await screen.findByText('Your first plan')).toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Train sections' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Exercises' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Paste a plan' })).toHaveClass('planner-primary-action')
-    expect(screen.getByRole('button', { name: 'Use the starter plan' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Paste a plan' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Try a starter plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Day B' }))
+    expect(screen.getByRole('button', { name: 'Day B' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: 'Use this plan' })).toBeInTheDocument()
     expect(screen.getByText('Full body A/B · 2 days')).toBeInTheDocument()
     expect(mocks.getTemplates).toHaveBeenCalledTimes(2)
   })

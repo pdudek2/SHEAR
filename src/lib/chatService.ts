@@ -219,6 +219,7 @@ export async function generateTrainingPlan({
     throw apiError(payload, 'Could not generate a plan.')
   }
 
+  signal?.throwIfAborted()
   if (!payload?.plan) {
     throw new Error('The plan generator returned invalid data.')
   }

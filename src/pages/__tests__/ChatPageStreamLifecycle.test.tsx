@@ -206,7 +206,7 @@ describe('ChatPage stream lifecycle', () => {
     await sendPrompt('Czy progresuję?')
     const first = pendingReplies[0]
 
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     expect(first.options.signal).toBeInstanceOf(AbortSignal)
     expect(first.options.signal.aborted).toBe(true)
     act(() => first.options.onContext({ status: 'limited', unavailableSources: ['records'] }))
@@ -217,6 +217,18 @@ describe('ChatPage stream lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry AI response' }))
     expect(screen.getAllByText('Czy progresuję?')).toHaveLength(1)
     expect(mocks.streamChatReply).toHaveBeenCalledTimes(2)
+  })
+
+  it('interrupts a hidden tab without restarting its paid request', async () => {
+    render(<ChatPage />)
+    await sendPrompt('Review my week')
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    fireEvent(document, new Event('visibilitychange'))
+    hidden.mockRestore()
+    fireEvent(document, new Event('visibilitychange'))
+    expect(pendingReplies[0].options.signal.aborted).toBe(true)
+    expect(screen.getByRole('button', { name: 'Retry AI response' })).toBeEnabled()
+    expect(mocks.streamChatReply).toHaveBeenCalledTimes(1)
   })
 
   it('aborts the active generation on unmount', async () => {
@@ -239,7 +251,7 @@ describe('ChatPage stream lifecycle', () => {
     render(<ChatPage />)
     await sendPrompt('Czy progresuję?')
 
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     mocks.apiKey = ''
     fireEvent.click(screen.getByRole('button', { name: /Chat/ }))
     expect(screen.getByRole('status')).toHaveTextContent('Generation stopped')
@@ -256,7 +268,7 @@ describe('ChatPage stream lifecycle', () => {
     render(<ChatPage />)
     await sendPrompt('Czy progresuję?')
 
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     mocks.apiKey = ''
     fireEvent.click(screen.getByRole('button', { name: /Chat/ }))
     expect(screen.getByRole('status')).toHaveTextContent('Generation stopped')
@@ -267,7 +279,7 @@ describe('ChatPage stream lifecycle', () => {
     expect(within(screen.getByRole('log')).getByText('Czy progresuję?')).toBeVisible()
     expect(screen.getByText('Ask Coach about your training')).toBeVisible()
     expect(screen.queryByRole('textbox', { name: 'Message AI Coach' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Analyze my last week of training.' }))
+    expect(screen.queryByRole('button', { name: 'What changed last week?' }))
       .not.toBeInTheDocument()
     expect(screen.queryByLabelText('Your key', { selector: 'input' })).not.toBeInTheDocument()
     expect(mocks.streamChatReply).toHaveBeenCalledTimes(1)
@@ -355,7 +367,7 @@ describe('ChatPage stream lifecycle', () => {
     await sendPrompt('Czy progresuję?')
     const first = pendingReplies[0]
 
-    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^New plan/ }))
     fireEvent.click(screen.getByRole('button', { name: /Chat/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Retry AI response' }))
     const retry = pendingReplies[1]

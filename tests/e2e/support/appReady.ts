@@ -42,14 +42,14 @@ export async function expectAppReady(
   await expect(page).toHaveURL(route, { timeout })
 
   if (route.startsWith('/exercises/')) {
-    await expect(page.locator('.hero-editorial-name')).toBeVisible({ timeout })
+    await expect(page.locator('.lib-detail h1')).toBeVisible({ timeout })
     await expect(page.getByText('Could not load exercise', { exact: true })).toHaveCount(0)
     return
   }
 
   switch (route) {
     case '/login':
-      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout })
+      await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible({ timeout })
       await expect(page.getByLabel('Email')).toBeVisible({ timeout })
       await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible({ timeout })
       return
@@ -71,13 +71,13 @@ export async function expectAppReady(
     case '/templates':
       await expect(
         page.getByRole('button', { name: 'New plan' })
-          .or(page.getByRole('button', { name: 'Create your first plan' }))
+          .or(page.getByRole('button', { name: 'Build a plan', exact: true }))
           .first(),
       ).toBeVisible({ timeout })
       await expect(page.getByText('Could not load templates', { exact: true })).toHaveCount(0)
       return
     case '/templates/new':
-      await expect(page.getByPlaceholder('E.g. Upper / Lower 4 days')).toBeVisible({ timeout })
+      await expect(page.getByPlaceholder('Name your plan')).toBeVisible({ timeout })
       return
     case '/exercises':
       await expect(page.getByLabel('Search exercises')).toBeVisible({ timeout })
@@ -88,7 +88,7 @@ export async function expectAppReady(
       await expect(page.getByRole('heading', { name: 'Coach' })).toBeVisible({ timeout })
       return
     case '/profile':
-      await expect(page.getByPlaceholder('E.g. Alex')).toBeVisible({ timeout })
+      await expect(page.getByRole('button', { name: 'Edit name' })).toHaveText(/\S/, { timeout })
       await expect(page.getByText('Could not load your profile', { exact: true })).toHaveCount(0)
       return
     case '/workout/new':

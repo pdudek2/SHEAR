@@ -39,6 +39,9 @@ vi.mock('../../data/exercises', async (importOriginal) => ({
   }],
 }))
 
+vi.mock('../../hooks/usePlanTarget', () => ({ usePlanTarget: () => ({ history: [] }) }))
+vi.mock('../../lib/templateService', () => ({ getTemplates: async () => [] }))
+vi.mock('../../components/BottomSheet', () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }))
 vi.mock('../../lib/userExercisesService', () => ({
   getUserExercises: mocks.getUserExercises,
   createUserExercise: mocks.createUserExercise,
@@ -103,7 +106,7 @@ describe('ExercisesPage user library states', () => {
     render(<ExercisesPage />)
 
     expect(await screen.findByText('Could not load your exercises')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Add custom' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New exercise' })).toBeDisabled()
     expect(screen.getByText('Przysiad')).toBeInTheDocument()
     expect(screen.getAllByText('—').length).toBeGreaterThan(0)
     expect(mocks.toastError).not.toHaveBeenCalled()
@@ -133,7 +136,7 @@ describe('ExercisesPage user library states', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByText('Skos hantlami')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Add custom' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'New exercise' })).toBeEnabled()
     expect(mocks.getUserExercises).toHaveBeenCalledTimes(2)
   })
 
@@ -155,13 +158,13 @@ describe('ExercisesPage user library states', () => {
 
     render(<ExercisesPage />)
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add custom' })).toBeEnabled())
-    expect(screen.getAllByRole('button', { name: 'Add custom' })).toHaveLength(1)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New exercise' })).toBeEnabled())
+    expect(screen.getAllByRole('button', { name: 'New exercise' })).toHaveLength(1)
 
-    const globalHeading = screen.getByRole('heading', { name: 'Shared library' })
+    const globalHeading = screen.getByRole('heading', { name: 'All exercises' })
     const globalSection = globalHeading.closest('section')
     expect(globalSection).not.toBeNull()
-    expect(within(globalSection as HTMLElement).getByText('1')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'All 1' })).toBeInTheDocument()
   })
 
   it('keeps commands and both catalogs inside one workbench width owner', async () => {
@@ -170,10 +173,10 @@ describe('ExercisesPage user library states', () => {
     render(<ExercisesPage />)
 
     const page = await screen.findByTestId('exercises-page')
-    const workbench = page.closest('.workbench-page')
+    const workbench = page.closest('.library')
     expect(workbench).not.toBeNull()
     expect(workbench).toContainElement(screen.getByLabelText('Search exercises'))
-    expect(workbench).toContainElement(screen.getByRole('heading', { name: 'Shared library' }))
+    expect(workbench).toContainElement(screen.getByRole('heading', { name: 'All exercises' }))
   })
 
   it('exposes filter state and exactly one open action per exercise', async () => {
@@ -208,9 +211,9 @@ describe('ExercisesPage user library states', () => {
     render(<ExercisesPage />)
 
     await waitFor(() => expect(
-      screen.getByRole('button', { name: 'Add custom' }),
+      screen.getByRole('button', { name: 'New exercise' }),
     ).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Add custom' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }))
     const dialog = screen.getByRole('dialog', { name: 'Add custom exercise' })
     const name = within(dialog).getByRole('textbox', { name: 'Name' })
     const muscles = within(dialog).getByRole('group', { name: 'Muscle groups' })
@@ -237,9 +240,9 @@ describe('ExercisesPage user library states', () => {
     render(<ExercisesPage />)
 
     await waitFor(() => expect(
-      screen.getByRole('button', { name: 'Add custom' }),
+      screen.getByRole('button', { name: 'New exercise' }),
     ).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Add custom' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }))
     const dialog = screen.getByRole('dialog', { name: 'Add custom exercise' })
     const name = within(dialog).getByRole('textbox', { name: 'Name' })
     fireEvent.change(name, { target: { value: 'Exercise testowe' } })
@@ -262,9 +265,9 @@ describe('ExercisesPage user library states', () => {
     render(<ExercisesPage />)
 
     await waitFor(() => expect(
-      screen.getByRole('button', { name: 'Add custom' }),
+      screen.getByRole('button', { name: 'New exercise' }),
     ).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Add custom' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }))
     const dialog = screen.getByRole('dialog', { name: 'Add custom exercise' })
     const name = within(dialog).getByRole('textbox', { name: 'Name' })
     fireEvent.change(name, { target: { value: 'Concurrent Curl' } })
@@ -334,9 +337,9 @@ describe('ExercisesPage user library states', () => {
 
     const view = render(<ExercisesPage />)
     await waitFor(() => expect(
-      screen.getByRole('button', { name: 'Add custom' }),
+      screen.getByRole('button', { name: 'New exercise' }),
     ).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: 'Add custom' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New exercise' }))
     fireEvent.change(await screen.findByPlaceholderText('E.g. Banded Pull-apart'), {
       target: { value: 'Exercise A' },
     })

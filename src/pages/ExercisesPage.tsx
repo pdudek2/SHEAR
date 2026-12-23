@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
+import { libraryRows, libraryTabs, type LibraryTab } from '../shared/library'
+import { usePlanTarget } from '../hooks/usePlanTarget'
+import { getTemplates, type WorkoutTemplate } from '../lib/templateService'
+import BottomSheet from '../components/BottomSheet'
+import '../plans.css'
+import { useEffect, useLayoutEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
-import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal } from 'lucide-react'
+import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
-import { useProfileStore } from '../store/profileStore'
-import { getRecords } from '../lib/progressService'
-import { kgToDisplayWeight } from '../lib/weightUnits'
-import { exercises, rankByQuery, type Category, type Equipment, type Exercise } from '../data/exercises'
+import { exercises, type Category, type Equipment, type Exercise } from '../data/exercises'
 import {
   createUserExercise,
   deleteUserExercise,
@@ -17,72 +18,8 @@ import {
 import { useUserExercises } from '../hooks/useUserExercises'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
-import { CATEGORIES, CATEGORY_LABELS, EQUIPMENT_LABELS, EQUIPMENT_OPTIONS, MUSCLE_LABELS } from '../lib/exerciseFormOptions'
-import { ownExercisesNoMatchCopy } from '../lib/exerciseLabels'
+import { CATEGORIES, CATEGORY_LABELS, EQUIPMENT_LABELS, EQUIPMENT_OPTIONS } from '../lib/exerciseFormOptions'
 import { TrainSubNav } from '../components/TrainSubNav'
-
-// ─── Exercise Card ────────────────────────────────────────────────────────────
-
-interface CardProps {
-  bestSet?: string
-  exercise: Exercise
-  isUser: boolean
-  onEdit?: () => void
-  onNavigate: () => void
-}
-
-function ExerciseCard({ exercise, isUser, bestSet, onEdit, onNavigate }: CardProps) {
-  const categoryLabel = CATEGORY_LABELS[exercise.category]
-  const labeledMuscles = exercise.muscles.filter(
-    (muscle) => Boolean(MUSCLE_LABELS[muscle]) && MUSCLE_LABELS[muscle] !== categoryLabel,
-  )
-  const visibleMuscles = labeledMuscles.slice(0, 2)
-  const hiddenMuscleCount = Math.max(labeledMuscles.length - visibleMuscles.length, 0)
-
-  return (
-    <article className="exercise-library-row" data-user={isUser}>
-      <button
-        type="button"
-        onClick={onNavigate}
-        className="exercise-library-row-main"
-        aria-label={`Open exercise ${exercise.name}`}
-      >
-        <strong>{exercise.name}</strong>
-        <small>{categoryLabel} · {EQUIPMENT_LABELS[exercise.equipment]}</small>
-        {visibleMuscles.length > 0 && (
-          <span className="exercise-library-muscles" aria-label={`Muscle groups: ${labeledMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')}`}>
-            {visibleMuscles.map((muscle) => (
-              <span key={muscle}>{MUSCLE_LABELS[muscle]}</span>
-            ))}
-            {hiddenMuscleCount > 0 && <span>+{hiddenMuscleCount}</span>}
-          </span>
-        )}
-      </button>
-
-      <div className="exercise-library-row-controls">
-        {bestSet && <span className="exercise-library-best tabular-nums">{bestSet}</span>}
-        {isUser && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="planner-icon-action"
-            aria-label={`Edit exercise ${exercise.name}`}
-          >
-            <Pencil size={14} />
-          </button>
-        )}
-
-        {!isUser && (
-          <span className="exercise-library-open" aria-hidden="true">
-            <ChevronRight size={16} />
-          </span>
-        )}
-      </div>
-    </article>
-  )
-}
-
-// ─── Filter Chips (horizontal scroll row) ────────────────────────────────────
 
 interface ChipRowProps<T extends string> {
   label: string
@@ -110,31 +47,27 @@ function ChipRow<T extends string>({ label, options, labels, active, onSelect }:
   )
 }
 
-// ─── Section Header ───────────────────────────────────────────────────────────
-
-function SectionHeader({
-  title,
-  count,
-}: {
-  title: string
-  count: number | string
-}) {
-  return (
-    <div className="exercise-section-head">
-      <h2>{title}</h2>
-      <span>{count}</span>
-    </div>
-  )
-}
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
+type LibraryState = { uid: string; key: string; query: string; category: Category | 'all'; equipment: Equipment | 'all'; tab: LibraryTab; y: number }
+let previous: LibraryState | undefined
 
 export default function ExercisesPage() {
   const { user } = useAuthStore()
   const navigate = useNavigate()
-  const [query, setQuery] = useState('')
-  const [category, setCategory] = useState<Category | 'all'>('all')
-  const [equipment, setEquipment] = useState<Equipment | 'all'>('all')
+  const [saved] = useState(() => previous && previous.uid === user?.uid && previous.key === window.history.state?.key ? previous : null)
+  const [query, setQuery] = useState(saved?.query ?? '')
+  const [tab, switchTab] = useState<LibraryTab>(saved?.tab ?? 'All')
+  const [plans, setPlans] = useState<WorkoutTemplate[] | null>()
+  const [attempt, retry] = useState(0)
+  const { target, history } = usePlanTarget(user?.uid, plans ?? [], attempt)
+  const plan = plans?.find(t => t.id === target?.templateId)
+  useEffect(() => {
+    if (!user) return
+    let current = true
+    void getTemplates(user.uid).then(data => { if (current) setPlans(data) }).catch(() => { if (current) setPlans(null) })
+    return () => { current = false }
+  }, [user, attempt])
+  const [category, setCategory] = useState<Category | 'all'>(saved?.category ?? 'all')
+  const [equipment, setEquipment] = useState<Equipment | 'all'>(saved?.equipment ?? 'all')
   const [filtersExpanded, setFiltersExpanded] = useState(false)
   const {
     state: userExercisesState,
@@ -142,27 +75,14 @@ export default function ExercisesPage() {
     retry: handleRetryUserExercises,
     updateExercises,
   } = useUserExercises(user?.uid ?? null)
-  const [bestSets, setBestSets] = useState<Map<string, number>>(new Map())
   const [formExercise, setFormExercise] = useState<Exercise | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [confirmDeleteExercise, setConfirmDeleteExercise] = useState<Exercise | null>(null)
   const currentUid = user?.uid ?? null
-  const units = useProfileStore((state) => state.profile?.units) ?? 'kg'
-  const bestSetLabel = (source: 'global' | 'user', id: string) => {
-    const weight = bestSets.get(`${source}:${id}`)
-    return weight ? `${kgToDisplayWeight(weight, units)} ${units}` : undefined
-  }
-
-  useEffect(() => {
-    if (!currentUid) return
-    let live = true
-    getRecords(currentUid)
-      .then(({ records }) => {
-        if (live) setBestSets(new Map(records.map((record) => [`${record.exerciseSource}:${record.exerciseId}`, record.maxWeight])))
-      })
-      .catch(() => {})
-    return () => { live = false }
-  }, [currentUid])
+  const ready = history !== undefined && plans !== undefined && userExercisesState.status !== 'loading'
+  useLayoutEffect(() => {
+    if (ready && saved) window.scrollTo(0,saved.y)
+  }, [saved,ready])
   const [interactionUid, setInteractionUid] = useState(currentUid)
 
   if (interactionUid !== currentUid) {
@@ -172,14 +92,9 @@ export default function ExercisesPage() {
     setConfirmDeleteExercise(null)
   }
 
-  function matchesFilters(ex: Exercise) {
-    return (category === 'all' || ex.category === category) && (equipment === 'all' || ex.equipment === equipment)
-  }
-
-  const filteredUser = rankByQuery(userExercises.filter(matchesFilters), query)
-  const filteredGlobal = rankByQuery(exercises.filter(matchesFilters), query)
-  const hasNoResults = filteredUser.length === 0 && filteredGlobal.length === 0
-  const hasActiveFilters = query.trim().length > 0 || category !== 'all' || equipment !== 'all'
+  const { list, recent, count } = libraryRows(exercises,userExercises,plan,history ?? [],tab,category,equipment,query)
+  const activeOnly = tab === 'Active plan'
+  const unavailable = activeOnly && (plans === null || (!plan && history === null))
   const activeFilterCount = Number(category !== 'all') + Number(equipment !== 'all')
   const clearFilters = () => {
     setQuery('')
@@ -195,6 +110,8 @@ export default function ExercisesPage() {
     updateExercises(operationUid, (current) => [created, ...current])
     setShowForm(false)
     setFormExercise(null)
+    clearFilters()
+    switchTab('Custom')
     toast.success('Exercise added!')
   }
 
@@ -247,168 +164,52 @@ export default function ExercisesPage() {
     setShowForm(true)
   }
 
+  function renderRow(row: typeof list[number]) {
+    const { source, key, ...exercise } = row
+    return <article key={key} className="lib-item">
+      <button aria-label={'Open exercise ' + row.name} onClick={() => {
+        if (user) previous = { uid:user.uid,key:window.history.state?.key,category,equipment,query,tab,y:window.scrollY }
+        navigate('/exercises/' + source + '/' + row.id, { state: { from: 'library' } })
+      }}>
+        <span><strong>{row.name}</strong><small>{CATEGORY_LABELS[row.category]} · {EQUIPMENT_LABELS[row.equipment]}</small></span>
+        <ChevronRight size={17}/>
+      </button>
+      {source === 'user' && <button aria-label={'Edit exercise ' + row.name} onClick={() => openEditForm(exercise)}><Pencil size={16}/></button>}
+    </article>
+  }
+
   return (
     <>
-      <div className="workbench-page">
+      <div className="pl-page library">
         <TrainSubNav current="/exercises" />
-        <section className="exercise-library-header">
-        <div className="exercise-library-header-copy">
-          <h1>Exercises</h1>
-        </div>
-
-        <div className="exercise-command-panel">
-          <div className="exercise-search-box">
-            <Search size={16} aria-hidden="true" />
-            <input
-              type="text"
-              aria-label="Search exercises"
-              placeholder="Search exercises..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+        <div data-testid="exercises-page" data-load-state={userExercisesState.status === 'success' ? 'ready' : userExercisesState.status} className="lib-content">
+          <div className="lib-hero"><h1>Library</h1>
+            <button disabled={userExercisesState.status !== 'success'} onClick={openCreateForm}><Plus size={18}/> New exercise</button>
           </div>
-
-          <button
-            type="button"
-            className="exercise-filter-toggle"
-            aria-expanded={filtersExpanded}
-            aria-controls="exercise-filter-board"
-            onClick={() => setFiltersExpanded((expanded) => !expanded)}
-          >
-            <SlidersHorizontal size={16} aria-hidden="true" />
-            <span>Filters</span>
-            {activeFilterCount > 0 && (
-              <strong aria-label={`${activeFilterCount} active filters`}>
-                {activeFilterCount}
-              </strong>
-            )}
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-          <div
-            id="exercise-filter-board"
-            className="exercise-filter-board"
-            data-expanded={filtersExpanded}
-          >
-            <div className="exercise-filter-group">
-              <span>Exercise category</span>
-              <ChipRow label="Exercise category" options={CATEGORIES} labels={CATEGORY_LABELS} active={category} onSelect={setCategory} />
-            </div>
-            <div className="exercise-filter-group">
-              <span>Equipment</span>
-              <ChipRow label="Equipment" options={EQUIPMENT_OPTIONS} labels={EQUIPMENT_LABELS} active={equipment} onSelect={setEquipment} />
-            </div>
+          <div className="lib-search">
+            <Search size={20}/><input aria-label="Search exercises" type="search" placeholder="Search exercises" value={query} onChange={event => setQuery(event.target.value)}/>
+            {query && <button className="lib-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={17}/></button>}
+            <button aria-label="Filters" aria-expanded={filtersExpanded} onClick={() => setFiltersExpanded(true)}><SlidersHorizontal size={18}/>{activeFilterCount || null}</button>
           </div>
-
-          <div className="exercise-library-create-action">
-            {hasActiveFilters && (
-              <button type="button" className="exercise-filter-clear" onClick={clearFilters} aria-label="Clear filters">
-                Clear
-              </button>
-            )}
-            <motion.button
-              type="button"
-              onClick={openCreateForm}
-              disabled={userExercisesState.status !== 'success'}
-              aria-describedby={userExercisesState.status === 'error' ? 'user-exercises-load-error' : undefined}
-              className="planner-secondary-action"
-              whileTap={{ scale: 0.97 }}
-            >
-              <Plus size={16} strokeWidth={2.5} />
-              Add custom
-            </motion.button>
-          </div>
-        </div>
-        </section>
-
-        <div
-          className="exercise-library-content"
-          data-testid="exercises-page"
-          data-load-state={
-            userExercisesState.status === 'success'
-              ? 'ready'
-              : userExercisesState.status
-          }
-        >
-        {/* Shown once known to hold something, so the library below never jumps when an empty list arrives. */}
-        {userExercisesState.status !== 'loading' && !(userExercisesState.status === 'success' && userExercises.length === 0) && (
-        <section className="exercise-library-section">
-          <SectionHeader
-            title="My exercises"
-            count={userExercisesState.status === 'success' ? filteredUser.length : '—'}
-          />
-
-          {userExercisesState.status === 'error' ? (
-            <div id="user-exercises-load-error" className="exercise-empty-state">
-              <strong>Could not load your exercises</strong>
-              <p>The shared library is still available. Check your connection and try again.</p>
-              <button
-                type="button"
-                onClick={handleRetryUserExercises}
-                className="planner-secondary-action"
-              >
-                Try again
-              </button>
-            </div>
-          ) : filteredUser.length === 0 && userExercises.length > 0 ? (
-            <div className="exercise-empty-state">
-              <p>{ownExercisesNoMatchCopy(category, equipment)}</p>
-            </div>
-          ) : filteredUser.length > 0 ? (
-            <AnimatePresence initial={false}>
-              <div className="exercise-library-list">
-                {filteredUser.map((ex) => (
-                  <motion.div
-                    key={ex.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.2 }}
-                  >
-                    <ExerciseCard
-                      bestSet={bestSetLabel('user', ex.id)}
-                      exercise={ex}
-                      isUser
-                      onEdit={() => openEditForm(ex)}
-                      onNavigate={() => navigate(`/exercises/user/${ex.id}`)}
-                    />
-                  </motion.div>
-                ))}
-              </div>
-            </AnimatePresence>
-          ) : null}
-        </section>
-        )}
-
-        <section className="exercise-library-section">
-          <SectionHeader title="Shared library" count={filteredGlobal.length} />
-
-          {filteredGlobal.length === 0 ? (
-            hasNoResults && (
-              <div className="exercise-empty-state">
-                <strong>No results</strong>
-                <p>Change filters or enter another name.</p>
-              </div>
-            )
-          ) : (
-            <div className="exercise-library-list">
-              <AnimatePresence initial={false}>
-                {filteredGlobal.map((ex) => (
-                  <motion.div
-                    key={ex.id}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.18 }}
-                  >
-                    <ExerciseCard exercise={ex} isUser={false} bestSet={bestSetLabel('global', ex.id)} onNavigate={() => navigate(`/exercises/global/${ex.id}`)} />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            </div>
-          )}
-        </section>
+          <div className="lib-tabs">{libraryTabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => switchTab(t)}>{t}{t === 'All' && <> <span>{userExercisesState.status === 'success' ? count : '—'}</span></>}</button>)}</div>
+          {userExercisesState.status === 'error' && <div role="alert"><strong>Could not load your exercises</strong><button onClick={handleRetryUserExercises}>Try again</button></div>}
+          {recent.length > 0 && <section><h2>Recently used</h2>{recent.map(renderRow)}</section>}
+          <section><h2>{tab === 'All' ? 'All exercises' : activeOnly ? plan?.name ?? 'Active plan' : 'Custom exercises'}</h2>
+            {unavailable ? <div role="alert">Could not load the active plan<button onClick={() => { setPlans(undefined); retry(n => n+1) }}>Try again</button></div>
+              : activeOnly && !ready ? <p>Loading…</p>
+              : list.length ? list.map(renderRow)
+              : userExercisesState.status === 'success' && <p>{activeOnly && !plan ? 'No active plan' : tab === 'Custom' && !userExercises.length ? 'No custom exercises' : 'No results'}</p>}
+          </section>
         </div>
       </div>
-
-      {/* Create form modal */}
+      {filtersExpanded && <BottomSheet title="Filters" onClose={() => setFiltersExpanded(false)}>
+        <div className="lib-options">
+          <h3>Muscle group</h3><ChipRow label="Exercise category" options={CATEGORIES} labels={CATEGORY_LABELS} active={category} onSelect={setCategory}/>
+          <h3>Equipment</h3><ChipRow label="Equipment" options={EQUIPMENT_OPTIONS} labels={EQUIPMENT_LABELS} active={equipment} onSelect={setEquipment}/>
+          <button className="today-primary" onClick={() => setFiltersExpanded(false)}>Show {list.length} {list.length === 1 ? 'exercise' : 'exercises'}</button>
+          <button className="pl-start" onClick={() => { setCategory('all'); setEquipment('all') }}>Reset filters</button>
+        </div>
+      </BottomSheet>}
       {showForm && (
         <CreateExerciseForm
           mode={formExercise ? 'edit' : 'create'}

@@ -1,12 +1,13 @@
-import { Link, useNavigate } from 'react-router-dom'
-import { ChevronRight, Download, Mail } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { ArrowUpRight, ChevronLeft, Download, LogOut, Pencil, Upload } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
 import BottomSheet from '../components/BottomSheet'
 import { deleteAccount } from '../lib/accountDeletionService'
 import { getAuthErrorMessage } from '../lib/auth'
 import { useWorkoutStore } from '../store/workoutStore'
 import { FEEDBACK_EMAIL, feedbackMailto } from '../shared/feedbackMail'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type * as React from 'react'
 import { toast } from 'sonner'
 import { ProfileSaveNotConfirmedError, updateProfile, type PrimaryGoal, type Units } from '../lib/userProfile'
@@ -14,39 +15,45 @@ import { useProfileStore } from '../store/profileStore'
 import { useAuthStore } from '../store/authStore'
 import { Button, Input } from '../components/ui'
 import { pluralize } from '../lib/pluralize'
-import { getFirstWorkoutStartedAt, getRecentWorkouts, getWorkoutHistory } from '../lib/workoutService'
+import { getFirstWorkoutAt, getRecentWorkouts, getWorkoutHistory } from '../lib/workoutService'
 import { historyCsv } from '../shared/historyCsv'
 import { getRecords } from '../lib/progressService'
 import { trainingSinceLabel } from '../shared/workoutDisplay'
-
-const GOALS: { value: PrimaryGoal; label: string }[] = [
-  { value: 'strength', label: 'Strength' },
-  { value: 'hypertrophy', label: 'Muscle growth' },
-  { value: 'endurance', label: 'Endurance' },
-  { value: 'weight_loss', label: 'Fat loss' },
-]
+import { TrainingPreferences } from './TrainingPreferences'
 
 const STATS_WORKOUTS = 50
 
+type Settings = { displayName: string; primaryGoal: PrimaryGoal; weeklyGoal: number; units: Units }
+
 export default function ProfilePage() {
-  const navigate = useNavigate()
   const { user } = useAuthStore()
+  return user && <ProfileSettings key={user.uid} uid={user.uid} email={user.email} />
+}
+
+function ProfileSettings({ uid, email }: { uid: string; email: string | null }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [account, setAccount] = useState(false)
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
   const { profile, setProfile } = useProfileStore()
 
-  const [displayName, setDisplayName] = useState(profile?.displayName ?? '')
-  const [deleting, setDeleting] = useState(false)
-  const [primaryGoal, setPrimaryGoal] = useState<PrimaryGoal>(profile?.primaryGoal ?? 'hypertrophy')
-  const [weeklyGoal, setWeeklyGoal] = useState(profile?.weeklyGoal ?? 3)
-  const [units, setUnits] = useState<Units>(profile?.units ?? 'kg')
+  const [draft, setDraft] = useState<Partial<Settings>>({})
+  const [deleting, setDeleting] = useState<'pending' | 'open' | null>(null)
+  const saved: Settings = {
+    displayName: profile?.displayName ?? '',
+    primaryGoal: profile?.primaryGoal ?? 'hypertrophy',
+    weeklyGoal: profile?.weeklyGoal ?? 3,
+    units: profile?.units ?? 'kg',
+  }
+  const { displayName, primaryGoal, weeklyGoal, units } = { ...saved, ...draft }
   const [saving, setSaving] = useState(false)
   const [nameError, setNameError] = useState('')
   const [stats, setStats] = useState<{ workouts: number; records: number } | null>(null)
   const [firstWorkoutAt, setFirstWorkoutAt] = useState<number | null>(null)
   const [exporting, setExporting] = useState(false)
-  const uid = user?.uid
 
   async function exportHistory() {
-    if (!uid) return
     setExporting(true)
     try {
       const { workouts, truncated } = await getWorkoutHistory(uid, 250, 20_000)
@@ -66,15 +73,6 @@ export default function ProfilePage() {
   }
 
   useEffect(() => {
-    if (!profile) return
-    setDisplayName(profile.displayName ?? '')
-    setPrimaryGoal(profile.primaryGoal ?? 'hypertrophy')
-    setWeeklyGoal(profile.weeklyGoal ?? 3)
-    setUnits(profile.units ?? 'kg')
-  }, [profile])
-
-  useEffect(() => {
-    if (!uid) return
     let live = true
     Promise.all([getRecentWorkouts(uid, STATS_WORKOUTS), getRecords(uid)])
       .then(([workouts, { records }]) => {
@@ -82,26 +80,44 @@ export default function ProfilePage() {
         setStats({ workouts: workouts.length, records: records.length })
       })
       .catch(() => {})
-    getFirstWorkoutStartedAt(uid).then((at) => { if (live) setFirstWorkoutAt(at) }).catch(() => {})
+    getFirstWorkoutAt(uid, 'startedAt').then((at) => { if (live) setFirstWorkoutAt(at) }).catch(() => {})
     return () => { live = false }
   }, [uid])
 
-  const changed = !!profile && (displayName.trim() !== (profile.displayName ?? '') || primaryGoal !== (profile.primaryGoal ?? 'hypertrophy')
-    || weeklyGoal !== (profile.weeklyGoal ?? 3) || units !== (profile.units ?? 'kg'))
+  const changed = displayName !== saved.displayName || primaryGoal !== saved.primaryGoal
+    || weeklyGoal !== saved.weeklyGoal || units !== saved.units
+  const guard = useUnsavedChangesGuard(changed || saving)
+  const leavePending = guard.blocked || deleting === 'pending'
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (!user || !profile) return
-    if (!displayName.trim()) { setNameError('Enter your name'); return }
-    setNameError('')
+  useEffect(() => {
+    if (guard.blocked && !changed && !saving) guard.proceed()
+  }, [guard, changed, saving])
+
+  function keepEditing() {
+    if (saving) return
+    guard.reset()
+    setDeleting(null)
+  }
+
+  function discard() {
+    setDraft({})
+    if (deleting === 'pending' && !guard.blocked) setDeleting('open')
+  }
+
+  async function saveProfile() {
+    if (saving || !changed || !displayName.trim() || !profile) return
     setSaving(true)
     const updated = { displayName: displayName.trim(), primaryGoal, weeklyGoal, units }
     try {
-      await updateProfile(user.uid, updated).catch((error: unknown) => {
+      await updateProfile(uid, updated).catch((error: unknown) => {
         // Firestore keeps the queued write and sends it once connected, so this counts as saved
         if (!(error instanceof ProfileSaveNotConfirmedError)) throw error
       })
-      setProfile(user.uid, { ...profile, ...updated })
+      const latest = useProfileStore.getState()
+      if (latest.profileUid !== uid || !latest.profile) return
+      setProfile(uid, { ...latest.profile, ...updated })
+      setDraft({})
+      if (deleting === 'pending') setDeleting('open')
       toast.success('Profile saved')
     } catch {
       toast.error('Could not save. Try again.')
@@ -110,159 +126,89 @@ export default function ProfilePage() {
     }
   }
 
+  function changeSection(next: boolean) {
+    if (account === next) return
+    setAccount(next)
+    window.scrollTo(0, 0)
+  }
+
   return (
-    <div className="workbench-page">
-      <header className="profile-head">
-        <span className="profile-avatar" aria-hidden="true">{(profile?.displayName ?? '?').charAt(0).toUpperCase()}</span>
-        <div>
-          <h1 id="profile-title" className="progress-visually-hidden">Profile</h1>
-          <p className="profile-name">{profile?.displayName ?? ' '}</p>
-          {profile?.createdAt ? <p className="profile-since">{trainingSinceLabel(profile.createdAt, firstWorkoutAt)}</p> : null}
-          {stats && (
-            <p className="profile-since">
-              {stats.workouts >= STATS_WORKOUTS ? `${STATS_WORKOUTS}+` : stats.workouts} {pluralize(stats.workouts, 'workout', 'workouts')} · {stats.records} {pluralize(stats.records, 'record', 'records')}
-            </p>
-          )}
-        </div>
+    <div className="settings-page">
+      <header className="settings-bar">
+        <button type="button" className="settings-back" aria-label="Back" onClick={() => location.state?.returnTo ? navigate(-1) : navigate('/dashboard')}>
+          <ChevronLeft size={24} strokeWidth={1.75} />
+        </button>
+        <nav aria-label="Settings">
+          <button type="button" aria-current={!account ? 'page' : undefined} onClick={() => changeSection(false)}>Profile</button>
+          <button type="button" aria-current={account ? 'page' : undefined} onClick={() => changeSection(true)}>Account</button>
+        </nav>
+        {changed && <button type="button" className="settings-save" aria-label="Save changes" disabled={saving} onClick={() => void saveProfile()}>{saving ? 'Saving…' : 'Save'}</button>}
       </header>
-
-      <div className="profile-settings-shell">
-        <section className="profile-form-panel" aria-labelledby="profile-title">
-          <form onSubmit={handleSubmit} className="flex flex-col">
-            <div
-              className="flex flex-col gap-2 py-4"
-            >
-              <label htmlFor="profile-display-name" className="text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                Name
-              </label>
-              <Input
-                id="profile-display-name"
-                name="displayName"
-                type="text"
-                placeholder="E.g. Alex"
-                value={displayName}
-                maxLength={80}
-                onChange={(e) => setDisplayName(e.target.value)}
-                autoComplete="name"
-                error={nameError}
-              />
-            </div>
-
-            <fieldset
-              className="m-0 min-w-0 border-0 pt-0 pb-4"
-            >
-              <legend className="mb-2 pt-4 text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                Primary goal
-              </legend>
-              <div
-                className="profile-goal-grid"
-              >
-                {GOALS.map((g) => (
-                  <button
-                    key={g.value}
-                    type="button"
-                    onClick={() => setPrimaryGoal(g.value)}
-                    aria-pressed={primaryGoal === g.value}
-                    className="profile-goal-choice"
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-
-            <div
-              className="grid gap-5 py-4"
-            >
-              <div className="flex min-w-0 flex-col gap-2">
-                <div className="flex items-baseline justify-between gap-4">
-                  <label htmlFor="profile-weekly-goal" className="text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                    Workouts per week
-                  </label>
-                  <output
-                    htmlFor="profile-weekly-goal"
-                    className="text-sm font-semibold tabular-nums"
-                    style={{ color: 'var(--accent-text)' }}
-                    aria-live="polite"
-                  >
-                    {weeklyGoal} {pluralize(weeklyGoal, 'workout', 'workouts')}
-                  </output>
-                </div>
-                <input
-                  id="profile-weekly-goal"
-                  name="weeklyGoal"
-                  type="range"
-                  min={1}
-                  max={7}
-                  value={weeklyGoal}
-                  aria-valuetext={`${weeklyGoal} ${pluralize(weeklyGoal, 'workout', 'workouts')}`}
-                  onChange={(e) => setWeeklyGoal(Number(e.target.value))}
-                  className="readiness-slider w-full"
-                />
-                <div className="flex justify-between text-xs" style={{ color: 'var(--muted)' }} aria-hidden="true">
-                  <span>1</span><span>7</span>
-                </div>
-              </div>
-
-              <fieldset className="m-0 min-w-0 border-0 p-0">
-                <legend className="mb-2 text-sm font-semibold" style={{ color: 'var(--text-strong)' }}>
-                  Units
-                </legend>
-                <div className="profile-unit-grid">
-                  {(['kg', 'lbs'] as Units[]).map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => setUnits(u)}
-                      aria-pressed={units === u}
-                      className="profile-unit-choice"
-                    >
-                      {u}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-
-            <div className="pt-5 sm:pt-6">
-              <Button
-                type="submit"
-                disabled={saving || !changed}
-                aria-busy={saving || undefined}
-                className="w-full sm:w-auto sm:min-w-52"
-              >
-                {saving ? 'Saving…' : 'Save changes'}
-              </Button>
-            </div>
-          </form>
-
-          <nav className="plans-links profile-data-links" aria-label="Your data">
-            <Link to="/history/import">Import history<ChevronRight size={16} aria-hidden="true" /></Link>
-            <button type="button" disabled={exporting} onClick={() => { void exportHistory() }}>
-              {exporting ? 'Preparing the file…' : 'Export history'}
-              <Download size={16} aria-hidden="true" />
+      {!account ? <section className="settings-profile">
+        <div className="settings-identity">
+          <h1 aria-label="Profile">
+            <button type="button" aria-label="Edit name" disabled={saving} onClick={() => { setNameError(''); setNameDraft(displayName) }}>
+              <span>{displayName}</span><Pencil size={17} strokeWidth={1.75} />
             </button>
-          </nav>
-
-          <nav className="plans-links profile-data-links" aria-label="Help and privacy">
-            <a href={feedbackMailto({ platform: 'Web', system: navigator.userAgent, version: typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev', date: new Date() })}>
-              Send feedback<Mail size={16} aria-hidden="true" />
-            </a>
-            {/* A missing mail app cannot be detected, so the address is always there to copy. */}
-            <span className="profile-feedback-address">{FEEDBACK_EMAIL}</span>
-            <Link to="/privacy">Privacy policy<ChevronRight size={16} aria-hidden="true" /></Link>
-          </nav>
-
-          <button type="button" className="profile-sign-out" onClick={() => navigate('/logout')}>
-            Sign out
+          </h1>
+          <p>
+            {profile?.createdAt && <span className="profile-since">{trainingSinceLabel(profile.createdAt, firstWorkoutAt, true)}</span>}
+            {stats && <span>{stats.workouts >= STATS_WORKOUTS ? `${STATS_WORKOUTS}+` : stats.workouts} {pluralize(stats.workouts, 'workout', 'workouts')} · {stats.records} {pluralize(stats.records, 'record', 'records')}</span>}
+          </p>
+        </div>
+        <TrainingPreferences primaryGoal={primaryGoal} weeklyGoal={weeklyGoal} units={units}
+          disabled={saving} onChange={patch => setDraft({ ...draft, ...patch })} />
+      </section> : <section className="settings-account">
+        <div className="settings-identity">
+          <p>Signed in as</p>
+          <h1>{email}</h1>
+        </div>
+        <h2 id="account-history">Workout history</h2>
+        <nav className="settings-list" aria-labelledby="account-history">
+          <Link to="/history/import">Import history<Upload size={18} /></Link>
+          <button type="button" disabled={exporting} onClick={() => void exportHistory()}>
+            {exporting ? 'Preparing the file…' : 'Export history'}<Download size={18} />
           </button>
-          <button type="button" className="profile-delete" onClick={() => setDeleting(true)}>
+        </nav>
+        <div className="settings-help">
+          <h2 id="account-help">Help &amp; privacy</h2>
+          <nav className="settings-list" aria-labelledby="account-help">
+            <a href={feedbackMailto({ platform: 'Web', system: navigator.userAgent, version: typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : 'dev', date: new Date() })}>
+              <span>Send feedback<small>{FEEDBACK_EMAIL}</small></span><ArrowUpRight size={18} />
+            </a>
+            <Link to="/privacy">Privacy policy<ArrowUpRight size={18} /></Link>
+          </nav>
+        </div>
+        <div className="settings-list">
+          <button type="button" onClick={() => navigate('/logout')}>Sign out<LogOut size={18} /></button>
+          <button type="button" className="settings-delete" disabled={saving} onClick={() => setDeleting(changed ? 'pending' : 'open')}>
             Delete account
           </button>
-        </section>
-      </div>
+        </div>
+      </section>}
+      {nameDraft !== null && <BottomSheet title="Your name" initialFocusRef={nameInput} onClose={() => setNameDraft(null)}>
+        <form className="settings-name-form" onSubmit={event => {
+          event.preventDefault()
+          if (!nameDraft.trim()) { setNameError('Enter your name'); return }
+          setDraft({ ...draft, displayName: nameDraft.trim() })
+          setNameDraft(null)
+        }}>
+          <input ref={nameInput} aria-label="Name" value={nameDraft} autoComplete="name" maxLength={80}
+            aria-invalid={!!nameError} onFocus={event => event.currentTarget.select()}
+            onChange={event => { setNameDraft(event.target.value); setNameError('') }} />
+          {nameError && <p role="alert" className="ui-field-error">{nameError}</p>}
+          <Button type="submit" className="w-full">Done</Button>
+        </form>
+      </BottomSheet>}
+      {leavePending && changed && <BottomSheet title="Save changes?" onClose={keepEditing}>
+        <div className="grid gap-2">
+          <Button loading={saving} onClick={() => void saveProfile()}>Save and continue</Button>
+          <Button variant="ghost" disabled={saving} onClick={discard}>Discard changes</Button>
+          <Button variant="ghost" disabled={saving} onClick={keepEditing}>Keep editing</Button>
+        </div>
+      </BottomSheet>}
       <AnimatePresence>
-        {deleting && <DeleteAccountSheet onClose={() => setDeleting(false)} />}
+        {deleting === 'open' && <DeleteAccountSheet onClose={() => setDeleting(null)} />}
       </AnimatePresence>
     </div>
   )

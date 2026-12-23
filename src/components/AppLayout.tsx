@@ -45,6 +45,7 @@ export default function AppLayout() {
   const mainRef = useRef<HTMLElement>(null)
   const section = sectionFromPath(location.pathname)
   const workoutFocusShell = isWorkoutFocusShell(location.pathname)
+  const importing = location.pathname === '/templates/new' && typeof location.state?.planText === 'string'
   const uid = useAuthStore((state) => state.user?.uid)
   // The route whose content has finished coming in; the first one is already there.
   const [settled, setSettled] = useState(location.pathname)
@@ -60,13 +61,13 @@ export default function AppLayout() {
 
   return (
     <MobileInteractionProvider>
-      <div className="app-sticky-header">
-        <div className={workoutFocusShell ? 'top-nav-workout-mobile-shell' : undefined}>
+      {!importing && <div className="app-sticky-header">
+        <div className={workoutFocusShell || section === 'profile' ? 'top-nav-workout-mobile-shell' : undefined}>
           <TopNav current={section} />
         </div>
         {/* Workout detail hides the tab bar, so the way back to the session moves up here. */}
         {location.pathname.startsWith('/workout/') && <ActiveWorkoutReturnBar />}
-      </div>
+      </div>}
       <main ref={mainRef} className="page-shell" tabIndex={-1}>
         <div className={section === 'dashboard' || section === 'progress' || workoutFocusShell ? 'page-container' : 'page-container page-container--column'}>
           <div className="min-w-0">
@@ -82,7 +83,7 @@ export default function AppLayout() {
           </div>
         </div>
       </main>
-      <BottomNav key={location.pathname} />
+      {!importing && <BottomNav key={location.pathname} />}
     </MobileInteractionProvider>
   )
 }

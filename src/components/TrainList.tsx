@@ -1,4 +1,4 @@
-import { useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Check, ChevronRight } from 'lucide-react'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
@@ -18,6 +18,7 @@ interface Row {
   name: string
   // The current set, on a second line under the name, so the numbers column keeps its width.
   note?: string
+  countLabel?: string
   sets: ReactNode
   kg: string | null
   state?: 'done' | 'cut'
@@ -37,7 +38,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
     const cells = (
       <>
         <span className="train-fill-name">{letter && <span className="train-fill-letter">{letter}</span>}{item.name}{item.note && <b className="train-fill-note">{item.note}</b>}</span>
-        <span className="train-fill-sets">{item.sets}</span>
+        <span className="train-fill-sets" role={item.countLabel ? 'img' : undefined} aria-label={item.countLabel}>{item.sets}</span>
         <span className="train-fill-kg">{item.kg}</span>
         {item.state === 'done'
           ? <><Check size={16} aria-hidden="true" /><span className="sr-only">Done</span></>
@@ -45,7 +46,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
       </>
     )
     return item.onOpen ? (
-      <motion.button layout="position" layoutId={list + item.key} transition={reflow} key={item.key} type="button" className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
+      <motion.button layout="position" layoutId={list + item.key} transition={reflow} key={item.key} type="button" aria-label={item.countLabel ? [letter, item.name, item.countLabel, item.kg].filter(Boolean).join(' ') : undefined} className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
         {cells}
       </motion.button>
     ) : (
@@ -94,8 +95,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
   )
 }
 
-// The day Start launches: a changed set count in bold, cut exercises struck under the red line.
-export function TodayList({ template, dayIndex, today, best, units, held = false, quiet, onOpen }: {
+export function TodayList({ template, dayIndex, today, best, units, quiet, onOpen }: {
   template: WorkoutTemplate
   dayIndex: number
   // Null shows the day as written in the plan.
@@ -103,36 +103,34 @@ export function TodayList({ template, dayIndex, today, best, units, held = false
   // The last best set per exercise; null while it loads, so no weight is shown yet.
   best: TemplateExerciseHistoryMap | null
   units: Units
-  // A held list keeps its shape while the Shorten sheet covers it, then rearranges once.
-  held?: boolean
   quiet?: boolean
   // Without it the list is a preview: no links.
   onOpen?: (exercise: TemplateExercise) => void
 }) {
   const exercises = template.days[dayIndex]?.exercises ?? []
   const blocks = today?.compression.blocks ?? exercises.map((exercise, index) => ({ items: [{ index, sets: exercise.sets }] }))
-  const signature = blocks.map((block) => block.items.map((item) => `${item.index}:${item.sets}`).join('+')).join('|')
-  const [shown, setShown] = useState({ signature, blocks })
-  if (!held && shown.signature !== signature) setShown({ signature, blocks })
-
   const toRow = (index: number, sets: number): Row | null => {
     const exercise = exercises[index]
     if (!exercise) return null
+    const changed = sets > 0 && sets < exercise.sets
     return {
       key: `${exercise.exerciseSource}:${exercise.exerciseId}:${index}`,
       name: exercise.name,
-      sets: sets > 0 && sets < exercise.sets ? <><b>{sets}</b> × {exercise.targetReps}</> : `${exercise.sets} × ${exercise.targetReps}`,
+      countLabel: changed ? `${sets} of ${exercise.sets} sets, ${exercise.targetReps} reps` : undefined,
+      sets: changed ? (
+        <span aria-hidden="true"><span className="today-previous-sets">{exercise.sets}</span><b>{sets}</b> × {exercise.targetReps}</span>
+      ) : `${exercise.sets} × ${exercise.targetReps}`,
       kg: best ? weightLabel(templateStartWeight(exercise, best.get(templateExerciseKey(exercise.exerciseId, exercise.exerciseSource))), units) : null,
       state: sets === 0 ? 'cut' : undefined,
       onOpen: sets > 0 && onOpen ? () => onOpen(exercise) : undefined,
     }
   }
-  const kept = shown.blocks.flatMap((block): (Row | Group)[] => {
+  const kept = blocks.flatMap((block): (Row | Group)[] => {
     const live = block.items.filter((item) => item.sets > 0)
     const members = live.flatMap((item) => toRow(item.index, item.sets) ?? [])
     return members.length > 1 ? [{ key: `group:${members[0]!.key}`, members }] : members
   })
-  const cut = shown.blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
+  const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
   return <Rows kept={kept} cut={cut} quiet={quiet} preview={!onOpen} />

@@ -6,7 +6,7 @@ import type { WorkoutSummary } from '../lib/workoutService'
 
 const SESSION_LIMIT = 40
 
-export function WorkoutSteps({ uid, workout, units }: { uid: string, workout: WorkoutSummary, units: WeightUnits }) {
+export function WorkoutSteps({ uid, workout, units, expanded }: { uid: string, workout: WorkoutSummary, units: WeightUnits, expanded: boolean }) {
   const exercise = mainExercise(workout)
   const exerciseId = exercise?.exerciseId
   const source = exercise?.exerciseSource ?? 'global'
@@ -24,12 +24,13 @@ export function WorkoutSteps({ uid, workout, units }: { uid: string, workout: Wo
   }, [exerciseId, key, source, uid])
 
   if (!exerciseId) return null
-  if (loaded?.key !== key) return <div className="workout-steps" aria-hidden="true" />
+  if (loaded?.key !== key) return null
 
   const steps = workoutSteps(workout, loaded.sessions)
   if (!steps) return null
 
   const formatWeight = (kg: number) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`
+  if (!expanded) return steps.best ? <p className="recap-record">New best +{formatWeight(steps.delta)}</p> : null
   return (
     <section className="workout-steps" aria-label={`${steps.exerciseName} progress`}>
       <div className="workout-steps-head">

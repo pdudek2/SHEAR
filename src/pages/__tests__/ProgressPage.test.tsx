@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { Children, isValidElement, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { loadProgressData, type ProgressLoadResult } from '../../lib/progressLoadService'
 import { formatCountChange, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../lib/progressService'
-import ProgressPage, { DarkTooltip } from '../ProgressPage'
+import ProgressPage from '../ProgressPage'
 import { useProfileStore } from '../../store/profileStore'
 import type { WorkoutSummary } from '../../lib/workoutService'
 
@@ -37,45 +37,10 @@ vi.mock('../../lib/progressService', async () => {
   }
 })
 
-vi.mock('framer-motion', async () => {
-  const { createElement } = await vi.importActual<typeof import('react')>('react')
-
-  return {
-    motion: new Proxy({}, {
-      get: (_target, tag: string | symbol) => {
-        if (typeof tag !== 'string') return undefined
-
-        return ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-          const domProps = { ...props }
-          delete domProps.initial
-          delete domProps.animate
-          delete domProps.transition
-          return createElement(tag, domProps, children)
-        }
-      },
-    }),
-  }
-})
-
-vi.mock('@number-flow/react', () => ({
-  default: ({ value }: { value: number }) => <span>{value}</span>,
-}))
-
-vi.mock('recharts', () => ({
-  ResponsiveContainer: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  AreaChart: ({ children }: { children?: ReactNode }) => <div data-testid="area-chart">{children}</div>,
-  BarChart: () => <div data-testid="bar-chart" />,
-  Area: ({ dataKey, name }: { dataKey?: string; name?: string }) => (
-    <span data-testid="strength-line" data-data-key={dataKey} data-name={name} />
-  ),
-  Bar: () => null,
-  ReferenceLine: () => null,
-  CartesianGrid: () => null,
-  Cell: () => null,
-  Tooltip: () => null,
-  XAxis: () => null,
-  YAxis: () => null,
-}))
+function choosePeriod(label: string) {
+  fireEvent.click(within(screen.getByRole('group', { name: 'Date range' })).getByRole('button'))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: label }))
+}
 
 const NOW = Date.UTC(2026, 6, 10, 12)
 const DAY_MS = 86_400_000
@@ -173,6 +138,7 @@ describe('ProgressPage', () => {
   })
 
   afterEach(() => {
+    window.history.replaceState(null, '')
     consoleError.mockRestore()
     dateNow.mockRestore()
   })
@@ -197,7 +163,7 @@ describe('ProgressPage', () => {
     await waitFor(() => expect(initialPage).toHaveAttribute('aria-busy', 'false'))
     expect(workoutCount()).toBe('2')
 
-    fireEvent.click(screen.getByRole('button', { name: '30 days' }))
+    choosePeriod('30 days')
 
     expect(screen.getByTestId('progress-page')).toBe(initialPage)
     expect(initialPage).toHaveAttribute('aria-busy', 'false')
@@ -215,8 +181,8 @@ describe('ProgressPage', () => {
     await screen.findByRole('region', { name: 'All exercises' })
     const expected = summarizeAllExercises(sessions, 90, NOW)
     expect(expected.averageVolume).not.toBeNull()
-    expect(heroText()).toMatch(/avg of \d+ training\sweeks/)
-    expect(heroText()).toContain('kg / week')
+    expect(heroText()).toContain('Avg. weekly volume')
+    expect(heroText()).toContain(Math.round(expected.averageVolume!).toLocaleString('en-US') + 'kg')
     expect(workoutCount()).toBe(String(expected.workouts))
 
     if (hasPreviousPeriod) {
@@ -240,13 +206,15 @@ describe('ProgressPage', () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: [workout('a', 3), workout('b', 8), workout('c', 9), workout('d', 10)] }))
     const first = render(<ProgressPage />)
     const overview = await screen.findByRole('region', { name: 'All exercises' })
-    expect(within(overview).getByRole('heading', { name: 'This week' })).toBeInTheDocument()
+    expect(within(overview).getByRole('button', { name: /^This week/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^This week/ }))
     expect(tiles()).toEqual(['Workouts1 of 3−2 compared with last week', 'Strong dayTue3 sets', 'Average session45 min'])
     first.unmount()
 
     mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: [] }))
     const empty = render(<ProgressPage />)
     await screen.findByRole('region', { name: 'All exercises' })
+    fireEvent.click(screen.getByRole('button', { name: /^This week/ }))
     expect(tiles()).toEqual(['Workouts0 of 3No change compared with last week'])
     empty.unmount()
 
@@ -254,13 +222,14 @@ describe('ProgressPage', () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: [workout('a', 1, 0), workout('b', 3, 0)] }))
     const bodyweight = render(<ProgressPage />)
     await screen.findByRole('region', { name: 'All exercises' })
+    fireEvent.click(screen.getByRole('button', { name: /^This week/ }))
     expect(tiles().at(-1)).toBe('Average session45 min')
     bodyweight.unmount()
 
     mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, recentWorkouts: null, freshness: 'uncertain' }))
     render(<ProgressPage />)
     await screen.findByRole('region', { name: 'All exercises' })
-    expect(screen.queryByRole('heading', { name: 'This week' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^This week/ })).not.toBeInTheDocument()
   })
 
   it('averages the training week after a break and says so to a screen reader', async () => {
@@ -269,12 +238,11 @@ describe('ProgressPage', () => {
     render(<ProgressPage />)
 
     await screen.findByRole('region', { name: 'All exercises' })
-    expect(heroText()).toContain('avg of 1 training\u00a0week')
-    expect(heroText()).toContain('9,000kg / week')
+    expect(heroText()).toContain('9,000kg')
     expect(heroText()).not.toContain('vs previous')
     expect(heroText()).toContain('Workouts1−9')
-    expect(screen.getByRole('img', { name: /Weekly volume/ })).toHaveAccessibleName(/12 full weeks, 1 with training\. Average .* per training week\./)
-    expect(screen.getByText('avg / training week')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: /Weekly volume/ })).toHaveAccessibleName(/12 full weeks, 1 with training\. Average .* per training week\./)
+    expect(screen.getByRole('button', { name: 'Avg. weekly volume' })).toBeVisible()
   })
 
   it('keeps the workout change when there is no volume to compare', async () => {
@@ -292,7 +260,7 @@ describe('ProgressPage', () => {
     render(<ProgressPage />)
 
     await screen.findByRole('region', { name: 'All exercises' })
-    expect(heroText()).toContain('no full training week—Workouts1')
+    expect(heroText()).toContain('Weekly volume—Workouts1')
   })
 
   it('presents the weekly volume and best sets in lbs', async () => {
@@ -311,11 +279,12 @@ describe('ProgressPage', () => {
 
     await screen.findByRole('region', { name: 'All exercises' })
     // No full training week yet, so the headline counts this week: 1,560 kg is 3,439 lbs.
-    expect(heroText()).toContain('this week so far')
-    expect(heroText()).toContain('3,440lbs')
+    expect(heroText()).toContain('Volume this week')
+    expect(heroText()).toContain('3,439lbs')
+    fireEvent.click(screen.getByRole('button', { name: 'Exercises' }))
     const row = screen.getByRole('button', { name: /Wyciskanie sztangi/ })
-    expect(row).toHaveTextContent('143.3 × 5')
-    expect(screen.getByRole('img', { name: /Weekly volume/ })).toHaveAccessibleName(/This week so far 3,439 lbs/)
+    expect(row).toHaveTextContent('143.3 lbs × 5')
+    expect(row).toHaveTextContent('No change')
   })
 
   it('compares workout counts only when the first workout came before the period before', async () => {
@@ -344,20 +313,20 @@ describe('ProgressPage', () => {
     await screen.findByRole('region', { name: 'All exercises' })
     expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 90)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Year' }))
+    choosePeriod('Year')
     expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365)
     expect(screen.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByText('Loading progress')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'All exercises' })).not.toBeInTheDocument()
 
     await act(async () => annual.resolve(successfulLoad({
-      sessions: [session('recent', 10), session('old-current-year', 200), session('previous-year', 400)],
+      sessions: [session('recent', 10), session('old-current-year', 200, { bestSetWeight: 60 }), session('previous-year', 400)],
       records: [record('record-1')],
     })))
     expect(workoutCount()).toBe('2')
-    expect(screen.getByText('best set · vs previous year')).toBeInTheDocument()
+    expect(screen.getByText('First vs latest session · Year')).toBeInTheDocument()
     expect(screen.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'false')
-    fireEvent.click(screen.getByRole('button', { name: '90 days' }))
+    choosePeriod('90 days')
     expect(workoutCount()).toBe('1')
     expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
   })
@@ -369,14 +338,14 @@ describe('ProgressPage', () => {
       .mockReturnValueOnce(annual.promise)
     render(<ProgressPage />)
     await screen.findByRole('region', { name: 'All exercises' })
-    fireEvent.click(screen.getByRole('button', { name: 'Year' }))
+    choosePeriod('Year')
 
     await act(async () => annual.resolve({
       ...successfulLoad({ records: [record('record-2')] }),
       sessions: { status: 'error', error: new Error('annual sessions unavailable') },
     }))
     expect(screen.queryByRole('region', { name: 'All exercises' })).not.toBeInTheDocument()
-    expect(screen.queryByText('No data', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('No workouts yet', { exact: true })).not.toBeInTheDocument()
     expect(screen.getByText('Could not refresh workout data.')).toBeInTheDocument()
 
     mockLoadProgressData.mockResolvedValueOnce(successfulLoad({ sessions: [session('older', 200)] }))
@@ -394,7 +363,7 @@ describe('ProgressPage', () => {
       .mockReturnValueOnce(nextAccount.promise)
     const view = render(<ProgressPage />)
     await screen.findAllByText('Account A record')
-    fireEvent.click(screen.getByRole('button', { name: 'Year' }))
+    choosePeriod('Year')
     authUser.uid = 'user-2'
     view.rerender(<ProgressPage />)
     expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-2', 90)
@@ -402,7 +371,7 @@ describe('ProgressPage', () => {
     await act(async () => annual.resolve(successfulLoad({ sessions: [session('stale-account', 200)], records: [record('stale-record')] })))
     expect(screen.queryByRole('region', { name: 'All exercises' })).not.toBeInTheDocument()
     await act(async () => nextAccount.resolve(successfulLoad()))
-    expect(screen.getByText('No data', { exact: true })).toBeInTheDocument()
+    expect(screen.getByText('No workouts yet', { exact: true })).toBeInTheDocument()
     expect(screen.queryByText('Wyciskanie sztangi')).not.toBeInTheDocument()
   })
 
@@ -420,12 +389,12 @@ describe('ProgressPage', () => {
     expect(consoleError).toHaveBeenCalledTimes(1)
     expect(consoleError).toHaveBeenCalledWith('[ProgressPage] records load failed', recordsError)
 
-    // Without sessions the records decide between "No data" and an empty range, so the failure shows.
+    // Without sessions the records decide between "No workouts yet" and an empty range, so the failure shows.
     view.unmount()
     mockLoadProgressData.mockResolvedValue({ ...successfulLoad(), records: { status: 'error', error: recordsError } })
     render(<ProgressPage />)
     expect(await screen.findByText('Could not refresh workout data.')).toBeInTheDocument()
-    expect(screen.queryByText('No data', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('No workouts yet', { exact: true })).not.toBeInTheDocument()
   })
 
   it('shows a sessions-unavailable notice without analytics when sessions fail', async () => {
@@ -439,7 +408,7 @@ describe('ProgressPage', () => {
 
     expect((await screen.findByText('Could not refresh workout data.')).closest('[role="status"]')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'All exercises' })).not.toBeInTheDocument()
-    expect(screen.queryByText('No data', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('No workouts yet', { exact: true })).not.toBeInTheDocument()
     expect(consoleError).toHaveBeenCalledTimes(1)
     expect(consoleError).toHaveBeenCalledWith('[ProgressPage] sessions load failed', sessionsError)
   })
@@ -476,14 +445,14 @@ describe('ProgressPage', () => {
     render(<ProgressPage />)
 
     expect(await screen.findByRole('region', { name: 'All exercises' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '30 days' }))
+    choosePeriod('30 days')
 
     const emptyStatus = screen.getByRole('status')
     expect(emptyStatus).toHaveTextContent('No workouts in this date range')
     expect(screen.queryByText('0 sessions in range')).not.toBeInTheDocument()
     fireEvent.click(within(emptyStatus).getByRole('button', { name: 'Show year' }))
 
-    expect(screen.getByRole('button', { name: 'Year' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('group', { name: 'Date range' })).toHaveTextContent('Year')
     expect(await screen.findByRole('region', { name: 'All exercises' })).toBeInTheDocument()
     expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
     expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365)
@@ -495,7 +464,7 @@ describe('ProgressPage', () => {
     render(<ProgressPage />)
 
     expect((await screen.findByText('No workouts in this date range')).closest('[role="status"]')).toBeInTheDocument()
-    expect(screen.queryByText('No data', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('No workouts yet', { exact: true })).not.toBeInTheDocument()
   })
 
   it('announces truncation and uncertain freshness with one retry action', async () => {
@@ -515,7 +484,7 @@ describe('ProgressPage', () => {
       return settledNotice
     })
     expect(notice).toHaveTextContent('Workout analytics include the 5,000 most recent entries.')
-    expect(notice).not.toHaveTextContent('record')
+    expect(notice).toHaveTextContent('1,000 records')
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
   })
 
@@ -536,7 +505,7 @@ describe('ProgressPage', () => {
     })
     expect(notice).toHaveTextContent('Data range has been limited')
     expect(notice).toHaveTextContent('Workout analytics include the 5,000 most recent entries.')
-    expect(notice).not.toHaveTextContent('record')
+    expect(notice).toHaveTextContent('1,000 records')
     expect(within(notice).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
@@ -593,36 +562,18 @@ describe('ProgressPage', () => {
 
     render(<ProgressPage />)
 
-    expect(await screen.findByRole('img', { name: /Weekly volume/ })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: /Weekly volume/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     const page = screen.getByTestId('progress-page')
     await waitFor(() => expect(page).toHaveAttribute('aria-busy', 'false'))
     expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('img', { name: /Weekly volume/ })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: /Weekly volume/ })).toBeInTheDocument()
     expect(workoutCount()).toBe('1')
     expect(screen.queryByText('No workouts in this date range.')).not.toBeInTheDocument()
   })
 
-  it('uses data keys to distinguish tooltip rows with the same strength display name', () => {
-    const tooltip = DarkTooltip({
-      active: true,
-      payload: [
-        { name: 'Wyciskanie sztangi', dataKey: 'global:bench', value: 80 },
-        { name: 'Wyciskanie sztangi', dataKey: 'user:bench', value: 60 },
-      ],
-    })
-    const rows = Children.toArray(tooltip?.props.children).slice(1).filter(isValidElement)
-
-    expect(rows).toHaveLength(2)
-    expect(new Set(rows.map((row) => row.key)).size).toBe(2)
-    expect(rows.map((row) => String(row.key))).toEqual(expect.arrayContaining([
-      expect.stringContaining('global'),
-      expect.stringContaining('user'),
-    ]))
-  })
-
-  it('counts sets per muscle as whole numbers for this week until a full week exists', async () => {
+  it('counts primary and assisting sets for this week until a full week exists', async () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [
         session('chest', 2, { exerciseSource: 'user', muscleGroups: ['chest', 'triceps'], totalSets: 3 }),
@@ -632,11 +583,12 @@ describe('ProgressPage', () => {
 
     render(<ProgressPage />)
 
-    const block = (await screen.findByRole('heading', { name: 'Sets per muscle group' })).closest('section')!
-    expect(within(block).getByText('this week')).toBeInTheDocument()
-    const rows = Array.from(block.querySelectorAll('.progress-muscle-row'), (row) => row.textContent)
-    expect(rows).toEqual(['Back4', 'Chest3', 'Triceps2'])
-    expect(within(block).getByText('Assisting muscles count half.')).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Muscles' }))
+    const block = await screen.findByRole('region', { name: 'Sets per muscle group' })
+    const rows = Array.from(block.querySelectorAll('.muscle-row'), row => row.textContent)
+    expect(rows).toEqual(['Back4', 'Chest3', 'Triceps1.5'])
+    fireEvent.click(within(block).getByRole('button', { name: /Triceps/ }))
+    expect(screen.getByText('Assisting · 3 sets × ½')).toBeInTheDocument()
   })
 
   it('lists each exercise best set and opens its exercise page from the row', async () => {
@@ -654,14 +606,15 @@ describe('ProgressPage', () => {
 
     render(<ProgressPage />)
 
-    expect(await screen.findByRole('button', { name: /Wyciskanie sztangi/ })).toHaveTextContent('80 × 5+5 kg')
-    expect(screen.getByRole('button', { name: /Dipy/ })).toHaveTextContent('10 repssame')
-    expect(screen.getByText('best set · vs previous 90 days')).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: 'Chart exercise' })).not.toBeInTheDocument()
-
+    fireEvent.click(await screen.findByRole('button', { name: /Unchanged/ }))
+    expect(screen.getByRole('button', { name: /Wyciskanie sztangi/ })).toHaveTextContent('80 kg × 5No change')
+    expect(screen.queryByRole('button', { name: /Dipy/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Unchanged' }))
+    expect(screen.getByRole('button', { name: /Dipy/ })).toHaveTextContent('10 reps')
     fireEvent.click(screen.getByRole('button', { name: /Wiosłowanie/ }))
-    expect(navigate).toHaveBeenLastCalledWith('/exercises/global/row', { state: { from: 'progress' } })
-    fireEvent.click(screen.getByRole('button', { name: /Dipy/ }))
-    expect(navigate).toHaveBeenLastCalledWith('/exercises/user/dip', { state: { from: 'progress' } })
+    expect(screen.getByRole('heading', { name: 'Wiosłowanie' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Add to plan' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'View workout' }))
+    expect(navigate).toHaveBeenLastCalledWith('/workout/workout-row-1', { state: { from: 'progress' } })
   })
 })

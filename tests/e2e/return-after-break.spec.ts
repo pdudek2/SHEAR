@@ -16,7 +16,7 @@ test.describe('Return after a break', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await page.getByLabel('Name').fill('Return E2E')
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
     return (await signUp.json()).localId as string
   }
@@ -40,26 +40,24 @@ test.describe('Return after a break', () => {
     await expect(page.getByRole('heading', { name: '1 workout imported' })).toBeVisible({ timeout: 30_000 })
 
     await page.goto('/dashboard')
-    await page.getByRole('button', { name: 'Use the starter plan' }).click()
+    await page.getByRole('button', { name: /Try a starter plan/ }).click()
+    await page.getByRole('button', { name: 'Use this plan' }).click()
     const main = page.getByRole('main')
     await expect(main.getByText(/^\d+ days since your last workout · fewer sets today$/)).toBeVisible({ timeout: 15_000 })
     await expect(main.getByText(/First set is a test/)).toHaveCount(0)
     const dock = page.getByRole('region', { name: 'Start' })
 
-    // Full sets sits in the time button's sheet; the reason stays under the title.
-    await dock.getByRole('button', { name: /^~?\d+ min, Change$/ }).click()
-    const sheet = page.getByRole('dialog', { name: 'Shorten' })
-    const line = sheet.getByRole('status')
+    const line = main.locator('.today-count')
     const [kept, planned] = (await line.textContent())!.match(/(\d+) of (\d+) sets/)!.slice(1).map(Number)
     expect(kept).toBeLessThan(planned!)
-    const fullSets = sheet.getByRole('switch', { name: 'Full sets' })
+    const fullSets = main.getByRole('switch', { name: 'Full sets' })
     await fullSets.check()
     await expect(main.getByText(/^\d+ days since your last workout$/)).toBeVisible()
-    await expect(sheet.getByText(`${kept} of ${planned} sets`, { exact: false })).toHaveCount(0)
+    await expect(main.getByText(`${kept} of ${planned} sets`, { exact: false })).toHaveCount(0)
     await fullSets.uncheck()
     await expect(line).toContainText(`${kept} of ${planned} sets`)
 
-    await sheet.getByRole('button', { name: 'Start Day A' }).click()
+    await dock.getByRole('button', { name: 'Start workout · Day A' }).click()
     await page.waitForURL('/workout/new', { timeout: 15_000 })
     expect(Number((await launchedCompression(request, uid)).breakDays.integerValue)).toBeGreaterThanOrEqual(40)
   })

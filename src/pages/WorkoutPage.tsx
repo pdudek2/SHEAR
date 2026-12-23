@@ -2,7 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useWorkoutStore, type WorkoutExercise } from '../store/workoutStore'
 import { useAuthStore } from '../store/authStore'
@@ -22,20 +22,20 @@ import { ActionFeedback } from '../components/ActionFeedback'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import WorkoutExerciseLedgerItem from '../components/workout/WorkoutExerciseLedgerItem'
 import { CollapsedExercise, CollapsedGroup, GroupBlock, SessionTimeLine } from '../components/workout/SessionList'
-import { MEMBER_LETTERS } from '../components/workout/sessionHelpers'
+import { MEMBER_LETTERS, planPositions } from '../components/workout/sessionHelpers'
 import ExercisePicker from '../components/ExercisePicker'
 import BottomSheet from '../components/BottomSheet'
-import { TodayList } from '../components/TrainList'
 import { useDayHistory } from '../hooks/useDayHistory'
 import { planDayIndex, planDayName } from '../shared/planDay'
 import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
 import RollingNumber from '../components/RollingNumber'
-import { SPRING } from '../shared/motion'
+import SetProgress from '../components/workout/SetProgress'
+import OverloadHint from '../components/OverloadHint'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
 import { readProgressionSessions } from '../lib/overloadService'
-import { getTemplate, type WorkoutTemplate } from '../lib/templateService'
+import { getTemplate, templateExerciseKey, type WorkoutTemplate } from '../lib/templateService'
 import { getReadiness } from '../lib/readinessService'
 import { computeReadinessScore, todayKey } from '../shared/readiness'
 import { buildProgression, planTarget, sessionHint, type ProgressionSession } from '../shared/progression'
@@ -52,7 +52,7 @@ import {
 import { useMobileInteraction } from '../components/MobileInteractionProvider'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, parseWeight, parseReps, backLabel, backTarget, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, sessionBlocks, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
+import { WORKOUT_LABELS, parseWeight, parseReps, backLabel, backTarget, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, restLeftMs, sessionBlocks, templateStartWeight, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
@@ -80,8 +80,7 @@ function RestTimerBar({ rest, onAddTime, onSkip, variant = 'full', label }: Rest
     return () => window.clearInterval(interval)
   }, [rest.startedAt, rest.totalSec])
 
-  const restEndsAt = rest.startedAt + rest.totalSec * 1000
-  const restRemainingMs = Math.max(0, restEndsAt - now)
+  const restRemainingMs = restLeftMs(rest, now)
   const restRemainingSec = Math.ceil(restRemainingMs / 1000)
   const restProgress = restRemainingMs / (rest.totalSec * 1000)
 
@@ -177,8 +176,55 @@ function getExerciseClientId(exercise: WorkoutExercise, exerciseIndex: number): 
 }
 
 // The plan's day as written, whatever Shorten did to the session, with the weights Train starts from.
-function PlanDay({ uid, plan, dayIndex, units }: { uid: string | undefined; plan: WorkoutTemplate; dayIndex: number; units: Units }) {
-  return <TodayList template={plan} dayIndex={dayIndex} today={null} best={useDayHistory(uid, plan, dayIndex)} units={units} />
+function PlanDay({ uid, plan, dayIndex, units, exercises, positions, current, rest }: {
+  uid?: string
+  plan: WorkoutTemplate
+  dayIndex: number
+  units: Units
+  exercises: WorkoutExercise[]
+  positions: number[]
+  current: number
+  rest: RestTimerBarProps['rest'] | null
+}) {
+  const best = useDayHistory(uid, plan, dayIndex)
+  const day = plan.days[dayIndex]!
+  return (
+    <div className="session-plan">
+      {rest && <PlanRest rest={rest} />}
+      {day.exercises.map((target, index) => {
+        const key = templateExerciseKey(target.exerciseId, target.exerciseSource)
+        const weight = best && templateStartWeight(target, best.get(key))
+        const at = positions.indexOf(index)
+        const sets = exercises[at]?.sets ?? []
+        const now = current === at && at >= 0
+        const next = sets.findIndex(set => !set.done)
+        const complete = sets.length > 0 && next < 0
+        return (
+          <div className="session-plan-item" key={index} aria-current={now || undefined} data-complete={complete || undefined}>
+            <span className="plan-track" aria-hidden="true">
+              {Array.from({ length: target.sets }, (_, i) => <i key={i} data-logged={sets[i]?.done || undefined} data-next={now && next === i || undefined} />)}
+            </span>
+            <div className="train-fill-row">
+              <strong>{target.name}</strong>
+              <span>{target.sets} × {target.targetReps || '—'}</span>
+              {!!weight && <span className="plan-weight">{kgToDisplayWeight(weight, units)} {units}</span>}
+            </div>
+            {complete ? <Check size={18} aria-label="Done" /> : now && <b>Now</b>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function PlanRest({ rest }: { rest: RestTimerBarProps['rest'] }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
+  const seconds = Math.ceil(restLeftMs(rest, now) / 1000)
+  return seconds > 0 && <span className="plan-rest">Rest <strong>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</strong></span>
 }
 
 function WorkoutLoadingSkeleton() {
@@ -194,27 +240,50 @@ function WorkoutLoadingSkeleton() {
   )
 }
 
-// Reports the current set row while it is hidden under the sticky header (top: 0) or the set panel; both can change size.
-function CurrentRowWatch({ rowKey, blockKey, onHidden }: { rowKey: string; blockKey: string | null; onHidden: (rowKey: string | null) => void }) {
+function scrollWorkoutBlock(block: Element, animate: boolean) {
+  const smooth = animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  block.scrollIntoView?.({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+}
+
+function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | null; blockKey: string; onHidden: (rowKey: string | null) => void }) {
   const { viewportBottomInset } = useMobileInteraction()
+  const previous = useRef<{ key: string; offset: number } | null>(null)
   useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') return
     const header = document.querySelector('.workout-session-top')
     const panel = document.querySelector('.workout-set-panel')
+    const block = document.querySelector('.workout-block')
+    const stack = block?.parentElement
+    const shell = header?.closest<HTMLElement>('.workout-focus-shell')
+    if (!header || !shell || !block || !stack) return
     let observer: IntersectionObserver | null = null
     const watch = () => {
       observer?.disconnect()
-      const row = document.querySelector('.workout-set-row[data-current]')
-      if (!row) return
-      const top = header?.getBoundingClientRect().height ?? 0
+      const top = header.getBoundingClientRect().height
       const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
+      const offset = block.getBoundingClientRect().top - stack.getBoundingClientRect().top
+      shell.style.setProperty('--session-top', `${top}px`)
+      shell.style.setProperty('--session-bottom', `${bottom}px`)
+      stack.style.setProperty('--block-offset', `${offset}px`)
+
+      const last = previous.current
+      previous.current = { key: blockKey, offset }
+      if (last?.key !== blockKey) {
+        if (last || offset > 0) scrollWorkoutBlock(block, !!last)
+      } else if (last.offset !== offset && Math.abs(window.scrollY - last.offset) <= 1) {
+        // History can resize preceding rows. Only follow the block if the user hasn't scrolled away.
+        scrollWorkoutBlock(block, false)
+      }
+
+      const row = block.querySelector('.workout-set-row[data-current]')
+      if (!row || !rowKey || typeof IntersectionObserver === 'undefined') return
       observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
       observer.observe(row)
     }
+    watch()
     // The provider moves the panel by a CSS variable it sets after this effect runs.
     const frame = requestAnimationFrame(watch)
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
-    for (const node of [header, panel]) if (node) resized?.observe(node)
+    for (const node of [header, panel, stack.firstElementChild]) if (node) resized?.observe(node)
     window.addEventListener('resize', watch)
     window.visualViewport?.addEventListener('resize', watch)
     return () => {
@@ -360,8 +429,8 @@ export default function WorkoutPage() {
   useEffect(() => {
     if (!ready || (!shouldStartFromRoute && !justLaunched && !cutFromRoute)) return
     navigate(location.pathname, { replace: true, state: null })
-    if (shouldStartFromRoute && !active) void startNewSession()
-  }, [active, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
+    if (shouldStartFromRoute && !active && closureState === 'idle') void startNewSession()
+  }, [active, closureState, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
     flushSync(() => {
@@ -410,12 +479,14 @@ export default function WorkoutPage() {
       if (unweighted) toast('No weight entered. Log this set without weight?', {
         id: 'log-without-weight',
         duration: Infinity,
+        className: 'session-question',
         action: { label: 'Log without weight', onClick: logAnyway },
         cancel: { label: 'Enter weight', onClick: enterWeight },
       })
       else if (slip) toast(`${slip.title} ${slip.message}`, {
         id: 'log-weight-slip',
         duration: Infinity,
+        className: 'session-question',
         action: { label: 'Log anyway', onClick: logAnyway },
         cancel: { label: 'Fix', onClick: enterWeight },
       })
@@ -663,6 +734,7 @@ export default function WorkoutPage() {
       toast('No weight entered. Log this set without weight?', {
         id: LOG_ALL_QUESTION,
         duration: Infinity,
+        className: 'session-question',
         action: { label: 'Log without weight', onClick: () => handleLogAllAndFinish(true) },
         cancel: { label: 'Enter weight', onClick: () => focusSetWeight(exerciseKey, setKey) },
       })
@@ -896,274 +968,8 @@ export default function WorkoutPage() {
     return <WorkoutLoadingSkeleton />
   }
 
-  if (staleSession && !confirming) {
-    return (
-      <div className="mx-auto max-w-lg">
-        <div className="surface-panel rounded-[var(--radius-xl)] p-6">
-          <p className="eyebrow mb-2" style={{ color: 'var(--accent)' }}>Active session</p>
-          <h1 className="section-title">Resume an old session?</h1>
-          <p className="mt-3 text-sm leading-6" style={{ color: 'var(--muted)' }}>
-            You have an active session from {staleSession.ageLabel} ago. Resume your exercises with a refreshed timer, or discard the session and start again.
-          </p>
-          <div className="mt-6 grid gap-3 sm:grid-cols-2">
-            <motion.button
-              type="button"
-              onClick={() => { void handleContinueStaleSession() }}
-              disabled={handlingStaleSession}
-              className="rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold disabled:opacity-50"
-              style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-              whileTap={{ scale: 0.97 }}
-            >
-              Continue
-            </motion.button>
-            <motion.button
-              type="button"
-              onClick={() => { void handleDiscardStaleSession() }}
-              disabled={handlingStaleSession}
-              className="rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold disabled:opacity-50"
-              style={{ background: 'rgba(255,255,255,0.04)', color: 'var(--muted)', border: '1px solid var(--border)' }}
-              whileTap={{ scale: 0.97 }}
-            >
-              Discard and start again
-            </motion.button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  if (!active) {
-    return (
-      <section
-        className="workout-session-entry"
-        style={{ maxWidth: '32rem' }}
-        aria-labelledby="workout-session-entry-title"
-      >
-        <h1 id="workout-session-entry-title" className="section-title">New workout</h1>
-        {activeSessionSyncStatus === 'failed' && (
-          <p role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>
-            Could not start the workout. Check your connection and try again.
-          </p>
-        )}
-        <motion.button
-          type="button"
-          onClick={() => { void startNewSession() }}
-          className="workout-primary-action"
-          style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
-          whileTap={{ scale: 0.97 }}
-        >
-          Start a new session
-        </motion.button>
-      </section>
-    )
-  }
-
-  const exerciseCatalog = new Map([...exerciseDb, ...userExercises].map((exercise) => [exercise.id, exercise]))
-  const menuExercise = exerciseMenu ? active.exercises.find((exercise) => exercise.clientId === exerciseMenu) ?? null : null
-  const replacing = replacingClientId ? active.exercises.find((exercise) => exercise.clientId === replacingClientId) ?? null : null
-  const loggableSets = loggableSetCount(active.exercises)
-  const totalSets = active.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
-  const unfinishedSets = active.exercises.reduce((sum, exercise) => (
-    sum + exercise.sets.filter((set) => !set.done).length
-  ), 0)
-  const completedSets = active.exercises.reduce((sum, exercise) => (
-    sum + exercise.sets.filter((set) => set.done && parseReps(set.reps) > 0).length
-  ), 0)
-  const totalVolume = workoutVolume(active.exercises.map((exercise) => ({
-    ...exercise,
-    sets: exercise.sets.filter((set) => set.done).map((set) => ({ weight: parseWeight(set.weight), reps: parseReps(set.reps) })),
-  })))
-  const strongestSet = active.exercises.reduce((top, exercise) => {
-    const next = exercise.sets.reduce((currentTop, set) => (
-      set.done ? Math.max(currentTop, parseWeight(set.weight)) : currentTop
-    ), 0)
-    return Math.max(top, next)
-  }, 0)
-  const activeLabel = active.label?.trim() || 'Session in progress'
-
-  const focusedIndex = focusExerciseIndex(active.exercises)
-  const manualIndex = active.exercises.findIndex((exercise, index) => getExerciseClientId(exercise, index) === manualExerciseClientId)
-  const panelIndex = manualIndex >= 0 ? manualIndex : focusedIndex
-  const panelExercise = panelIndex >= 0 ? active.exercises[panelIndex] ?? null : null
-  const currentExerciseClientId = panelExercise ? getExerciseClientId(panelExercise, panelIndex) : null
-  const selectedSetId = selectedSet?.exerciseId === currentExerciseClientId ? selectedSet?.setId ?? null : null
-  const currentSetIndex = panelExercise ? panelSetIndex(panelExercise.sets, selectedSetId) : -1
-  const queue = upNextQueue(active.exercises, panelIndex)
-  const nextExerciseIndex = queue[0] ?? -1
-  const blocks = sessionBlocks(active.exercises)
-  const currentBlock = blocks.find((block) => block.kind === 'group' ? block.indices.includes(panelIndex) : block.index === panelIndex)
-  const currentBlockKey = currentBlock ? currentBlock.kind === 'group' ? `group:${currentBlock.group}` : currentExerciseClientId : null
-  // A newly current exercise or group is brought just under the header; the first one only when it is not at the top.
-  const currentBlockRef = (node: HTMLDivElement | null) => {
-    if (!node || scrolledBlockRef.current === currentBlockKey) return
-    const first = scrolledBlockRef.current === null
-    scrolledBlockRef.current = currentBlockKey
-    if (!first || blocks[0] !== currentBlock) node.scrollIntoView?.({ block: 'start', behavior: first ? 'auto' : 'smooth' })
-  }
-  const goToExercise = (index: number) => {
-    const exercise = active.exercises[index]
-    if (!exercise) return
-    setManualExerciseClientId(getExerciseClientId(exercise, index))
-    setSelectedSet(null)
-    setLastLogged((logged) => logged && { ...logged, draw: false })
-  }
-  const selectMemberSet = (index: number, setIndex: number) => {
-    const exercise = active.exercises[index]
-    const set = exercise?.sets[setIndex]
-    if (!exercise || !set) return
-    const clientId = getExerciseClientId(exercise, index)
-    setManualExerciseClientId(clientId)
-    setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
-  }
-  const userExerciseMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
-  const panelSet = (currentSetIndex >= 0 ? panelExercise?.sets[currentSetIndex] : null) ?? null
-  const currentRowKey = panelSet ? `${currentExerciseClientId}:${panelSet.clientId ?? currentSetIndex}` : null
-  const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
-    currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
-    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
-  const back = panelExercise ? backTarget(active.exercises, panelIndex) : null
-  const setPanel = panelExercise && (
-    <WorkoutSetPanel
-      exerciseIndex={panelIndex}
-      exerciseName={panelExercise.name}
-      title={panelTitle}
-      set={panelSet}
-      setIndex={currentSetIndex}
-      units={units}
-      backTo={back && backLabel(back.setIndex, currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(back.exerciseIndex)] ?? '?' : null)}
-      nextExercise={nextExerciseIndex >= 0
-        ? { index: nextExerciseIndex, name: active.exercises[nextExerciseIndex]?.name ?? '' }
-        : null}
-      finishing={saving}
-      rest={rest !== null ? (
-        <RestTimerBar
-          rest={rest}
-          onAddTime={handleAddRestTime}
-          onSkip={handleSkipRest}
-          variant={isDesktop ? 'full' : mobileRestVariant}
-          label={setPanelRestLabel(panelSet, currentSetIndex)}
-        />
-      ) : null}
-      onAdjustSet={handleAdjustSet}
-      onUpdateSet={handleUpdateSet}
-      onToggleSet={handleToggleSet}
-      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelectedSet(null))}
-      onGoToExercise={goToExercise}
-      onFinish={handleFinish}
-    />
-  )
-  const progressionHint = (exercise: WorkoutExercise) => {
-    const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
-    const historyKey = `${exercise.exerciseSource}:${exercise.exerciseId}`
-    const hint = sessionHint(
-      histories[historyKey] && lowReadiness !== null && (!templateId || sessionTemplate?.id === templateId) ? buildProgression({
-        sessions: histories[historyKey],
-        target: planTarget(templateId ? sessionTemplate?.template : null, exercise.exerciseId, exercise.exerciseSource, active?.planDayId),
-        equipment: exerciseMeta?.equipment,
-        category: exerciseMeta?.category,
-        units,
-        lowReadiness,
-        now: Date.now(),
-      }) : null,
-      exercise.sets,
-      units,
-      exerciseMeta?.equipment,
-    )
-    // The hint can change after the first set; dismissing one must not hide the next.
-    return { hint, hintKey: `${historyKey}|${hint?.label ?? ''}` }
-  }
-  const ledgerItem = (exercise: WorkoutExercise, index: number) => {
-    const clientId = getExerciseClientId(exercise, index)
-    const { hint, hintKey } = progressionHint(exercise)
-    return (
-      <WorkoutExerciseLedgerItem
-        key={clientId}
-        exerciseClientId={clientId}
-        exerciseIndex={index}
-        fallbackExercise={exerciseSnapshotByClientId.get(clientId) ?? exercise}
-        panelSetIndex={currentSetIndex}
-        inlinePanel={isDesktop ? setPanel : undefined}
-        hintDismissed={dismissedHints.has(hintKey)}
-        hintKey={hintKey}
-        suggestion={hint}
-        units={units}
-        userId={user?.uid}
-        onAddSet={handleAddSet}
-        onApplySuggestion={handleApplySuggestion}
-        onDismissSuggestion={handleDismissSuggestion}
-        drawnSetIndex={lastLogged?.draw && lastLogged.exerciseId === clientId ? lastLogged.setIndex : null}
-        onRemoveExercise={handleRemoveExercise}
-        onRemoveSet={handleRemoveSet}
-        onSelectSet={(setIndex) => {
-          const set = exercise.sets[setIndex]
-          if (set) setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
-        }}
-        onToggleSet={handleToggleSet}
-      />
-    )
-  }
-  const sessionPlan = templateId && sessionTemplate?.id === templateId ? sessionTemplate.template : null
-  const planDayAt = sessionPlan ? planDayIndex(sessionPlan, active.planDayId) : -1
-  const sessionHeader = (
-    <div className="workout-session-header">
-      <button
-        type="button"
-        className="workout-back"
-        onClick={() => navigate('/dashboard')}
-        disabled={closureLocked}
-        aria-label="Back to Train"
-        aria-describedby="workout-back-help"
-      >
-        <ChevronLeft size={20} aria-hidden="true" />
-      </button>
-      <span id="workout-back-help" className="sr-only">Your workout keeps running</span>
-      <span className="workout-session-title">
-        <strong>{activeLabel}</strong>
-        <small className="tabular-nums">
-          <ElapsedSessionTimer startedAt={active.startedAt} minutes />
-          {totalSets > 0 && <> · <RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}
-        </small>
-      </span>
-      {planDayAt >= 0 && (
-        <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
-          Plan
-        </button>
-      )}
-      <button
-        type="button"
-        className="workout-mobile-options-trigger"
-        onClick={() => setSessionSheet('options')}
-        aria-label="More workout options"
-        aria-haspopup="dialog"
-      >
-        <Ellipsis size={20} aria-hidden="true" />
-      </button>
-      <motion.button
-        type="button"
-        className="workout-desktop-finish"
-        onClick={handleFinish}
-        disabled={saving}
-        whileTap={{ scale: 0.95 }}
-      >
-        {saving ? '...' : 'Finish'}
-      </motion.button>
-    </div>
-  )
-
-  return (
-    <div
-      className="workout-focus-shell"
-      role="region"
-      aria-label={`Active session: ${activeLabel}`}
-      data-panel={setPanel && !isDesktop ? true : undefined}
-    >
-      {closureState !== 'active_session_changed' && (
-        <ActiveSessionSyncStatus
-          status={activeSessionSyncStatus}
-          onRetry={() => { void retryActiveSessionSync() }}
-          onReload={() => { void reloadCurrentSession() }}
-        />
-      )}
+  const closureFeedback = (
+    <>
       {closureState === 'active_session_changed' && (
         <div className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4" role="alert" ref={revealClosureAlert} tabIndex={-1} style={{ borderColor: 'var(--danger)' }}>
           <p className="text-sm font-semibold text-white">The session changed on another device.</p>
@@ -1276,18 +1082,325 @@ export default function WorkoutPage() {
         </div>
       )}
 
+      {(recoveryPending || (saving && (!active || closureIntent?.action === 'finish'))) && (
+        <div className="session-saving" role="status">{recoveryPending ? 'Checking saved workout…' : closureIntent?.action === 'discard' ? 'Discarding workout…' : 'Saving workout…'}</div>
+      )}
+    </>
+  )
+  if (!active && closureLocked) return closureFeedback
+
+  if (staleSession && !confirming) {
+    return (
+      <div className="mx-auto max-w-lg">
+        <div className="surface-panel rounded-[var(--radius-xl)] p-6">
+          <p className="eyebrow mb-2" style={{ color: 'var(--accent)' }}>Active session</p>
+          <h1 className="section-title">Resume an old session?</h1>
+          <p className="mt-3 text-sm leading-6" style={{ color: 'var(--muted)' }}>
+            You have an active session from {staleSession.ageLabel} ago. Resume your exercises with a refreshed timer, or discard the session and start again.
+          </p>
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            <motion.button
+              type="button"
+              onClick={() => { void handleContinueStaleSession() }}
+              disabled={handlingStaleSession}
+              className="rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold disabled:opacity-50"
+              style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+              whileTap={{ scale: 0.97 }}
+            >
+              Continue
+            </motion.button>
+            <motion.button
+              type="button"
+              onClick={() => { void handleDiscardStaleSession() }}
+              disabled={handlingStaleSession}
+              className="rounded-[var(--radius-lg)] px-4 py-3 text-sm font-semibold disabled:opacity-50"
+              style={{ background: 'rgba(255,255,255,0.04)', color: 'var(--muted)', border: '1px solid var(--border)' }}
+              whileTap={{ scale: 0.97 }}
+            >
+              Discard and start again
+            </motion.button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (!active) {
+    return (
+      <section
+        className="workout-session-entry"
+        style={{ maxWidth: '32rem' }}
+        aria-labelledby="workout-session-entry-title"
+      >
+        <h1 id="workout-session-entry-title" className="section-title">New workout</h1>
+        {activeSessionSyncStatus === 'failed' && (
+          <p role="alert" className="text-sm" style={{ color: 'var(--danger)' }}>
+            Could not start the workout. Check your connection and try again.
+          </p>
+        )}
+        <motion.button
+          type="button"
+          onClick={() => { void startNewSession() }}
+          className="workout-primary-action"
+          style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
+          whileTap={{ scale: 0.97 }}
+        >
+          Start a new session
+        </motion.button>
+      </section>
+    )
+  }
+
+  const exerciseCatalog = new Map([...exerciseDb, ...userExercises].map((exercise) => [exercise.id, exercise]))
+  const menuExercise = exerciseMenu ? active.exercises.find((exercise) => exercise.clientId === exerciseMenu) ?? null : null
+  const replacing = replacingClientId ? active.exercises.find((exercise) => exercise.clientId === replacingClientId) ?? null : null
+  const loggableSets = loggableSetCount(active.exercises)
+  const totalSets = active.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
+  const unfinishedSets = active.exercises.reduce((sum, exercise) => (
+    sum + exercise.sets.filter((set) => !set.done).length
+  ), 0)
+  const completedSets = active.exercises.reduce((sum, exercise) => (
+    sum + exercise.sets.filter((set) => set.done && parseReps(set.reps) > 0).length
+  ), 0)
+  const totalVolume = workoutVolume(active.exercises.map((exercise) => ({
+    ...exercise,
+    sets: exercise.sets.filter((set) => set.done).map((set) => ({ weight: parseWeight(set.weight), reps: parseReps(set.reps) })),
+  })))
+  const strongestSet = active.exercises.reduce((top, exercise) => {
+    const next = exercise.sets.reduce((currentTop, set) => (
+      set.done ? Math.max(currentTop, parseWeight(set.weight)) : currentTop
+    ), 0)
+    return Math.max(top, next)
+  }, 0)
+  const activeLabel = active.label?.trim() || 'Session in progress'
+
+  const focusedIndex = focusExerciseIndex(active.exercises)
+  const manualIndex = active.exercises.findIndex((exercise, index) => getExerciseClientId(exercise, index) === manualExerciseClientId)
+  const panelIndex = manualIndex >= 0 ? manualIndex : focusedIndex
+  const panelExercise = panelIndex >= 0 ? active.exercises[panelIndex] ?? null : null
+  const currentExerciseClientId = panelExercise ? getExerciseClientId(panelExercise, panelIndex) : null
+  const selectedSetId = selectedSet?.exerciseId === currentExerciseClientId ? selectedSet?.setId ?? null : null
+  const currentSetIndex = panelExercise ? panelSetIndex(panelExercise.sets, selectedSetId) : -1
+  const queue = upNextQueue(active.exercises, panelIndex)
+  const nextExerciseIndex = queue[0] ?? -1
+  const blocks = sessionBlocks(active.exercises)
+  const currentBlock = blocks.find((block) => block.kind === 'group' ? block.indices.includes(panelIndex) : block.index === panelIndex)
+  const currentBlockKey = currentBlock ? currentBlock.kind === 'group' ? `group:${currentBlock.group}` : currentExerciseClientId : null
+  const currentBlockRef = (node: HTMLDivElement | null) => {
+    if (!isDesktop || !node || scrolledBlockRef.current === currentBlockKey) return
+    const first = scrolledBlockRef.current === null
+    scrolledBlockRef.current = currentBlockKey
+    if (!first || blocks[0] !== currentBlock) scrollWorkoutBlock(node, !first)
+  }
+  const goToExercise = (index: number) => {
+    const exercise = active.exercises[index]
+    if (!exercise) return
+    setManualExerciseClientId(getExerciseClientId(exercise, index))
+    setSelectedSet(null)
+    setLastLogged((logged) => logged && { ...logged, draw: false })
+  }
+  const selectMemberSet = (index: number, setIndex: number) => {
+    const exercise = active.exercises[index]
+    const set = exercise?.sets[setIndex]
+    if (!exercise || !set) return
+    const clientId = getExerciseClientId(exercise, index)
+    setManualExerciseClientId(clientId)
+    setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
+  }
+  const userExerciseMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
+  const panelSet = (currentSetIndex >= 0 ? panelExercise?.sets[currentSetIndex] : null) ?? null
+  const currentRowKey = panelSet ? `${currentExerciseClientId}:${panelSet.clientId ?? currentSetIndex}` : null
+  const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
+    currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
+    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
+  const back = panelExercise ? backTarget(active.exercises, panelIndex) : null
+  const sessionPlan = templateId && sessionTemplate?.id === templateId ? sessionTemplate.template : null
+  const planDayAt = sessionPlan ? planDayIndex(sessionPlan, active.planDayId) : -1
+  const progressionHint = (exercise: WorkoutExercise) => {
+    const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
+    const historyKey = `${exercise.exerciseSource}:${exercise.exerciseId}`
+    const hint = sessionHint(
+      histories[historyKey] && lowReadiness !== null && (!templateId || sessionTemplate?.id === templateId) ? buildProgression({
+        sessions: histories[historyKey],
+        target: planTarget(templateId ? sessionTemplate?.template : null, exercise.exerciseId, exercise.exerciseSource, active?.planDayId),
+        equipment: exerciseMeta?.equipment,
+        category: exerciseMeta?.category,
+        units,
+        lowReadiness,
+        now: Date.now(),
+      }) : null,
+      exercise.sets,
+      units,
+      exerciseMeta?.equipment,
+    )
+    // The hint can change after the first set; dismissing one must not hide the next.
+    return { hint, hintKey: `${historyKey}|${hint?.label ?? ''}` }
+  }
+  const targets = sessionPlan?.days[planDayAt]?.exercises
+  const plannedSets = targets?.reduce((sum, item) => sum + item.sets, 0) ?? 0
+  const positions = targets ? planPositions(targets, active.exercises) : []
+  const sessionTargets = positions.map(index => targets?.[index])
+  const panelTarget = sessionTargets[panelIndex]
+  const firstTime = panelExercise && histories[`${panelExercise.exerciseSource}:${panelExercise.exerciseId}`]?.length === 0
+  const { hint, hintKey } = panelExercise ? progressionHint(panelExercise) : { hint: null, hintKey: '' }
+  const visibleHint = hint && !dismissedHints.has(hintKey) ? {
+    suggestion: hint,
+    onApply: () => handleApplySuggestion(panelIndex, hintKey, { weight: hint.weight, reps: hint.reps }),
+    onDismiss: () => handleDismissSuggestion(hintKey),
+  } : null
+  const setPanel = panelExercise && (
+    <WorkoutSetPanel
+      exerciseIndex={panelIndex}
+      exerciseName={panelExercise.name}
+      title={panelTitle}
+      set={panelSet}
+      setIndex={currentSetIndex}
+      units={units}
+      backTo={back && backLabel(back.setIndex, currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(back.exerciseIndex)] ?? '?' : null)}
+      nextExercise={nextExerciseIndex >= 0
+        ? { index: nextExerciseIndex, name: active.exercises[nextExerciseIndex]?.name ?? '' }
+        : null}
+      finishing={saving}
+      hint={!isDesktop && visibleHint && (
+        <OverloadHint
+          hint={visibleHint.suggestion}
+          onApply={visibleHint.onApply}
+          onDismiss={visibleHint.onDismiss}
+          trial={firstTime && panelTarget?.targetReps && !panelTarget.targetWeight && exerciseCatalog.get(panelExercise.exerciseId)?.equipment !== 'dumbbell'
+            ? { reps: panelTarget.targetReps, units } : undefined}
+        />
+      )}
+      rest={rest !== null ? (
+        <RestTimerBar
+          rest={rest}
+          onAddTime={handleAddRestTime}
+          onSkip={handleSkipRest}
+          variant={isDesktop ? 'full' : mobileRestVariant}
+          label={setPanelRestLabel(panelSet, currentSetIndex)}
+        />
+      ) : null}
+      onAdjustSet={handleAdjustSet}
+      onUpdateSet={handleUpdateSet}
+      onToggleSet={handleToggleSet}
+      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelectedSet(null))}
+      onGoToExercise={goToExercise}
+      onFinish={handleFinish}
+    />
+  )
+  const ledgerItem = (exercise: WorkoutExercise, index: number) => {
+    const clientId = getExerciseClientId(exercise, index)
+    return (
+      <WorkoutExerciseLedgerItem
+        key={clientId}
+        exerciseClientId={clientId}
+        exerciseIndex={index}
+        fallbackExercise={exerciseSnapshotByClientId.get(clientId) ?? exercise}
+        panelSetIndex={currentSetIndex}
+        inlinePanel={isDesktop ? setPanel : undefined}
+        hintDismissed={dismissedHints.has(hintKey)}
+        hintKey={hintKey}
+        target={panelTarget}
+        suggestion={isDesktop ? hint : null}
+        units={units}
+        userId={user?.uid}
+        onAddSet={handleAddSet}
+        onApplySuggestion={handleApplySuggestion}
+        onDismissSuggestion={handleDismissSuggestion}
+        drawnSetIndex={lastLogged?.draw && lastLogged.exerciseId === clientId ? lastLogged.setIndex : null}
+        onRemoveExercise={handleRemoveExercise}
+        onRemoveSet={handleRemoveSet}
+        onSelectSet={(setIndex) => {
+          const set = exercise.sets[setIndex]
+          if (set) setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
+        }}
+        onToggleSet={handleToggleSet}
+      />
+    )
+  }
+  const position = currentBlock?.kind === 'group'
+    ? `${currentBlock.indices.length === 2 ? 'Superset' : 'Circuit'} · Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
+    : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
+  const sessionHeader = (
+    <div className="workout-session-header">
+      <button
+        type="button"
+        className="workout-back"
+        onClick={() => navigate('/dashboard')}
+        disabled={closureLocked}
+        aria-label="Back to Train"
+        aria-describedby="workout-back-help"
+      >
+        <ChevronLeft size={20} aria-hidden="true" />
+      </button>
+      <span id="workout-back-help" className="sr-only">Your workout keeps running</span>
+      <span className="workout-session-title">
+        <strong>{activeLabel}</strong>
+        <small className="tabular-nums">
+          <ElapsedSessionTimer startedAt={active.startedAt} minutes />
+          {panelExercise && <> <span className="session-slash">/</span> {panelSet ? position : 'All sets done'}</>}
+        </small>
+      </span>
+      <motion.button
+        type="button"
+        className="workout-desktop-finish"
+        onClick={handleFinish}
+        disabled={saving}
+        whileTap={{ scale: 0.95 }}
+      >
+        {saving ? '...' : 'Finish'}
+      </motion.button>
+    </div>
+  )
+
+  return (
+    <div
+      className="workout-focus-shell session"
+      data-first={firstTime && panelTarget ? true : undefined}
+      data-rest={rest !== null || undefined}
+      data-compact={compactFixedUi || undefined}
+      role="region"
+      aria-label={`Active session: ${activeLabel}`}
+      data-panel={setPanel && !isDesktop ? true : undefined}
+    >
+      {closureState !== 'active_session_changed' && (
+        <ActiveSessionSyncStatus
+          status={activeSessionSyncStatus}
+          onRetry={() => { void retryActiveSessionSync() }}
+          onReload={() => { void reloadCurrentSession() }}
+        />
+      )}
+      {closureFeedback}
       <div className="contents" inert={closureLocked || confirming ? true : undefined}>
 
       <div className="workout-session-top">
         {sessionHeader}
-        {active.exercises.length > 0 && (
-          <>
-            <div className="workout-progress" aria-hidden="true">
-              <motion.i style={{ originX: 0 }} initial={false} animate={{ scaleX: totalSets ? completedSets / totalSets : 0 }} transition={{ type: 'spring', ...SPRING.layout }} />
-            </div>
-            <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />
-          </>
+        {!isDesktop && panelExercise && (
+          <div className="session-focus">
+            <h1>{panelExercise.name}</h1>
+            <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
+              <Ellipsis size={21} aria-hidden="true" />
+            </button>
+          </div>
         )}
+        <div className="session-info">
+          {planDayAt >= 0 && (
+            <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
+              Plan
+            </button>
+          )}
+          <span className="session-count">{totalSets > 0 && <><RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}</span>
+          {active.exercises.length > 0 && <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />}
+          <button
+            type="button"
+            className="workout-mobile-options-trigger"
+            onClick={() => setSessionSheet('options')}
+            aria-label="More workout options"
+            aria-haspopup="dialog"
+          >
+            <SlidersHorizontal size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {totalSets > 0 && <SetProgress segments={active.exercises.map(({ sets }) => ({ total: sets.length, done: sets.filter(set => set.done).length }))} />}
       </div>
 
       <div className="workout-session-grid">
@@ -1341,11 +1454,10 @@ export default function WorkoutPage() {
             <div className="workout-exercise-stack">
               {blocks.map((block) => {
                 if (block.kind === 'group' && !block.indices.includes(panelIndex)) {
-                  return <CollapsedGroup key={`group:${block.group}`} session={active} indices={block.indices} onOpen={goToExercise} />
+                  return <CollapsedGroup key={`group:${block.group}`} session={active} indices={block.indices} upNext={block.indices.includes(nextExerciseIndex)} onOpen={goToExercise} />
                 }
                 if (block.kind === 'group') {
                   const key = `group:${block.group}`
-                  const { hint, hintKey } = panelExercise ? progressionHint(panelExercise) : { hint: null, hintKey: '' }
                   return (
                     <div key={key} className="workout-block" ref={key === currentBlockKey ? currentBlockRef : undefined}>
                       <GroupBlock
@@ -1357,11 +1469,8 @@ export default function WorkoutPage() {
                         userId={user?.uid}
                         userExercises={userExerciseMeta}
                         inlinePanel={isDesktop ? setPanel : undefined}
-                        hint={hint && !dismissedHints.has(hintKey) ? {
-                          suggestion: hint,
-                          onApply: () => handleApplySuggestion(panelIndex, hintKey, { weight: hint.weight, reps: hint.reps }),
-                          onDismiss: () => handleDismissSuggestion(hintKey),
-                        } : null}
+                        targets={sessionTargets}
+                        hint={isDesktop ? visibleHint : null}
                         drawnSetId={lastLogged?.draw ? active.exercises.find((exercise, index) => getExerciseClientId(exercise, index) === lastLogged.exerciseId)?.sets[lastLogged.setIndex]?.clientId ?? null : null}
                         onSelect={selectMemberSet}
                         onToggle={handleToggleSet}
@@ -1380,12 +1489,13 @@ export default function WorkoutPage() {
                 return block.index === panelIndex ? (
                   <div key={clientId} className="workout-block" ref={currentBlockRef}>{ledgerItem(exercise, block.index)}</div>
                 ) : (
-                  <CollapsedExercise key={clientId} exercise={exercise} units={units} onOpen={() => goToExercise(block.index)} />
+                  <CollapsedExercise key={clientId} exercise={exercise} units={units} upNext={block.index === nextExerciseIndex && !firstTime} onOpen={() => goToExercise(block.index)} />
                 )
               })}
               <button ref={addExerciseRef} type="button" className="workout-list-add" onClick={() => setShowPicker(true)}>
-                <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+                {isDesktop && <Plus size={15} strokeWidth={2.4} aria-hidden="true" />}
                 Add exercise
+                {!isDesktop && <ChevronRight size={18} aria-hidden="true" />}
               </button>
             </div>
           )}
@@ -1393,17 +1503,20 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
-      {!isDesktop && currentRowKey && <CurrentRowWatch rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
+      {!isDesktop && currentBlockKey && <MobileSessionLayout rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
         {sessionSheet === 'plan' && sessionPlan && planDayAt >= 0 && (
           <BottomSheet
             key="plan-sheet"
             title={planDayName(sessionPlan, planDayAt)}
-            description={sessionPlan.days.length > 1 ? `${sessionPlan.name} · Day ${planDayAt + 1} of ${sessionPlan.days.length}` : undefined}
+            description={<>
+              Original plan <span className="session-slash">/</span> {plannedSets} {pluralize(plannedSets, 'set', 'sets')}
+              {sessionPlan.days.length > 1 && <span className="session-plan-day">{sessionPlan.name} · Day {planDayAt + 1} of {sessionPlan.days.length}</span>}
+            </>}
             onClose={() => setSessionSheet(null)}
           >
-            <PlanDay uid={user?.uid} plan={sessionPlan} dayIndex={planDayAt} units={units} />
+            <PlanDay exercises={active.exercises} positions={positions} current={panelIndex} rest={rest} uid={user?.uid} plan={sessionPlan} dayIndex={planDayAt} units={units} />
           </BottomSheet>
         )}
         {sessionSheet && sessionSheet !== 'plan' && (

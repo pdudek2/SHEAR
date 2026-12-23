@@ -239,6 +239,12 @@ export type ClosureState =
   }
   | { status: ClosureFailureState; intent: ClosureIntent; locked: boolean }
 
+// The session deletion can arrive before the server acknowledges the closure.
+export function emptySessionView(state: ClosureState) {
+  if (state.status === 'ready') return 'empty'
+  return state.status === 'submitting' ? 'saving' : 'notice'
+}
+
 export function isClosureLocked(state: ClosureState): boolean {
   return 'locked' in state ? state.locked : state.status !== 'ready'
 }

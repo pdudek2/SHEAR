@@ -1,0 +1,132 @@
+import { exercises } from '../../data/exercises'
+import { getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
+import { progressExtras, summarizeLifts, formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
+import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
+import { matchesLift } from './workoutHistory'
+
+export const sections = ['Overview', 'Exercises', 'Muscles'] as const
+export const changes = ['Improved', 'Unchanged', 'Declined'] as const
+export type Change = typeof changes[number]
+export type Section = typeof sections[number]
+export type Sort = 'Recent' | 'A–Z' | 'Biggest gain'
+export const sortOptions = (comparable: boolean) => [
+  { key: 'Recent', label: 'Recent' }, { key: 'A–Z', label: 'A–Z' },
+  { key: 'Biggest gain', label: 'Biggest gain', disabled: !comparable },
+] as const
+
+export interface ResultsView {
+  section: Section
+  search: string
+  sort: Sort
+  filter: Change | null
+  exercise: string | null
+  metric: 'load' | 'volume'
+  open: string[] | null
+  muscle: string | null
+  week: number | null
+}
+
+export const initialView: ResultsView = {
+  section: 'Overview', sort: 'Recent', search: '', filter: null, exercise: null, metric: 'load', open: null,
+  muscle: null, week: null,
+}
+
+export const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+export const volumeNumber = (kg: number, units: WeightUnits) => kgToDisplayWeight(kg, units).toLocaleString('en-US', { maximumFractionDigits: 2 })
+
+export function measureSet(best: BestSet, units: WeightUnits, assisted: boolean) {
+  if (!best.weight && !assisted) return best.reps === null ? '—' : `${best.reps} ${best.reps === 1 ? 'rep' : 'reps'}`
+  return `${kgToDisplayWeight(best.weight, units)} ${units}${assisted ? ' assist' : ''}${best.reps === null ? '' : ' × ' + best.reps}`
+}
+
+function gain(row: ExerciseSummaryRow) {
+  return row.change ? row.change.value * (row.assisted && row.change.unit === 'kg' ? -1 : 1) : null
+}
+
+export function classify(row: ExerciseSummaryRow): Change | null {
+  const delta = gain(row)
+  return delta === null ? null : delta > 0 ? 'Improved' : delta < 0 ? 'Declined' : 'Unchanged'
+}
+
+export function changeCounts(rows: ExerciseSummaryRow[]) {
+  return changes.map(label => ({ label, count: rows.filter(row => classify(row) === label).length }))
+}
+
+export function changeSegments(groups: ReturnType<typeof changeCounts>) {
+  // Beyond 30 exercises the gaps would crowd out the segments on narrow phones.
+  const individual = groups.reduce((sum, group) => sum + group.count, 0) <= 30
+  return groups.flatMap(({ label, count }) => Array.from({ length: individual ? count : Number(count > 0) },
+    (_, index) => ({ label, key: label + index, size: individual ? 1 : count })))
+}
+
+export function visibleLifts(rows: ExerciseSummaryRow[], view: ResultsView) {
+  const filtered = rows.filter(row => (!view.filter || classify(row) === view.filter) && (!view.search.trim()
+    || matchesLift({ ...row, name: row.exerciseName }, view.search)))
+  if (view.sort === 'A–Z') filtered.sort((a, b) => a.exerciseName.localeCompare(b.exerciseName, 'en-US'))
+  if (view.sort === 'Biggest gain') filtered.sort((a, b) => {
+    if (!a.change || !b.change) return Number(!!b.change) - Number(!!a.change)
+    if (a.change.unit !== b.change.unit) return a.change.unit === 'kg' ? -1 : 1
+    return gain(b)! - gain(a)!
+  })
+  return filtered
+}
+
+export function describeChange(change: ExerciseSummaryRow['change'], units: WeightUnits) {
+  return change?.value === 0 ? 'No change' : formatSetChange(change, units)
+}
+
+const byId = new Map(exercises.map(exercise => [exercise.id, exercise]))
+export function liftDetail(row: ExerciseSummaryRow, metric: ResultsView['metric'], units: WeightUnits) {
+  const last = row.history.at(-1)!
+  const meta = row.exerciseSource === 'global' ? byId.get(row.exerciseId) : undefined
+  const muscles = (meta?.muscles ?? last.muscleGroups).map((muscle, index) => index ? getMuscleLabel(muscle).toLowerCase() : getMuscleLabel(muscle))
+  const subtitle = [getEquipmentLabel(meta?.equipment ?? last.equipment ?? ''), muscles.join(', ')].filter(Boolean).join(' · ')
+  const reps = !row.assisted && row.history.every(s => !s.best.weight)
+  const volume = metric === 'volume' && !row.assisted && !reps
+  const name = reps ? 'Reps' : row.assisted ? 'Assistance' : 'Weight'
+  const value = (s: LiftSession) => volume ? `${volumeNumber(s.totalVolume, units)} ${units}` : measureSet(s.best, units, row.assisted)
+  const delta = (first: LiftSession, latest: LiftSession) => describeChange(volume
+    ? { unit: 'kg', value: Math.round((latest.totalVolume - first.totalVolume) * 10000) / 10000 }
+    : setChange(first.best, latest.best), units)
+  const trend = row.history.map(s => volume ? kgToDisplayWeight(s.totalVolume, units) : reps ? s.best.reps : kgToDisplayWeight(s.best.weight, units))
+  const first = row.history[0]!
+  const difference = row.sessions > 1 ? delta(first, last) : ''
+  return {
+    subtitle, name, volume, hasVolume: !row.assisted && !reps, value: value(last),
+    difference: difference ? `${difference} since ${shortDate(first.finishedAt)}` : '',
+    trend: trend.length > 1 && trend.every(v => v !== null) ? trend as number[] : [],
+    start: shortDate(first.finishedAt), end: shortDate(last.finishedAt),
+    sessions: row.history.map((session, index) => ({
+      ...session, date: shortDate(session.finishedAt), value: value(session),
+      difference: index ? delta(row.history[index - 1]!, session) : '',
+    })).reverse(),
+  }
+}
+
+export function chartPoints(values: number[], width: number, height: number, whole = false) {
+  const { lo, hi, ticks } = strengthChartScale(values, 3, whole)
+  const y = (value: number) => height - (value - lo) / (hi - lo || 1) * height
+  const points = values.map((value, i) => ({ x: i * width / (values.length - 1 || 1), y: y(value) }))
+  return { points, line: points.map(p => `${p.x},${p.y}`).join(' '), ticks: ticks.map(value => ({ value, y: y(value) })) }
+}
+
+export function barCeiling(values: number[]) {
+  const max = Math.max(1, ...values)
+  const step = 10 ** Math.floor(Math.log10(max))
+  return Math.ceil(max / step) * step
+}
+
+type CatalogueSession = {
+  id: string; workoutId: string; startedAt: number; finishedAt?: number; label: string | null
+  bestSetWeight: number; bestSetReps: number; totalSets: number; totalVolume: number; sets: { weight: number; reps: number }[]
+}
+
+export function catalogueLift(exerciseId: string, exerciseSource: 'global' | 'user', exerciseName: string,
+  meta: { equipment?: string; muscles?: readonly string[] } | null | undefined, sessions: CatalogueSession[], days: number, now = Date.now()) {
+  const cutoff = now - days * 86_400_000
+  return summarizeLifts(sessions.filter(s => (s.finishedAt ?? s.startedAt) >= cutoff).map(s => ({
+    ...s, ...progressExtras({ ...s, bestSetReps: s.bestSetReps || undefined },exerciseId,exerciseSource),
+    exerciseId, exerciseSource, exerciseName, finishedAt: s.finishedAt ?? s.startedAt, label: s.label ?? undefined,
+    muscleGroups: [...meta?.muscles ?? []], equipment: meta?.equipment,
+  })))[0]
+}

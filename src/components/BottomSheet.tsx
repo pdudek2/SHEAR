@@ -11,11 +11,12 @@ interface BottomSheetProps {
   onClose: () => void
   description?: ReactNode
   tall?: boolean
+  suspended?: boolean
   initialFocusRef?: RefObject<HTMLElement | null>
   children: ReactNode
 }
 
-export default function BottomSheet({ title, description, onClose, tall = false, initialFocusRef, children }: BottomSheetProps) {
+export default function BottomSheet({ title, description, onClose, tall = false, suspended = false, initialFocusRef, children }: BottomSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const drag = useDragControls()
@@ -28,10 +29,10 @@ export default function BottomSheet({ title, description, onClose, tall = false,
 
   const present = useIsPresent()
 
-  useDialogA11y({ containerRef: panelRef, onClose, initialFocusRef, active: present })
+  useDialogA11y({ containerRef: panelRef, onClose, initialFocusRef, active: present && !suspended })
 
   return createPortal(
-    <div className="bottom-sheet-layer" inert={!present || undefined} aria-hidden={!present || undefined}>
+    <div className="bottom-sheet-layer" inert={!present || suspended || undefined} aria-hidden={!present || undefined}>
       <motion.div
         className="bottom-sheet-scrim"
         initial={{ opacity: 0 }}

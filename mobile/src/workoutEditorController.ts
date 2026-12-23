@@ -3,7 +3,8 @@ import type { WeightUnits } from '../../src/shared/weightUnits'
 import { newWorkoutDraft, normalizeWorkoutDraft, workoutDraftDirty, type WorkoutDraft, type WorkoutPendingOperation } from './workoutEditor'
 import type { WorkoutEditorJournal } from './workoutEditorJournal'
 interface Dependencies {
-  uid: string; workoutId: string; owner: string; units: WeightUnits; newId: () => string; journal: WorkoutEditorJournal
+  uid: string; workoutId: string; owner: string; newId: () => string; journal: WorkoutEditorJournal
+  readUnits(uid: string): Promise<WeightUnits>
   read(operationId?: string): Promise<WorkoutMutationState>
   send(operation: WorkoutPendingOperation): Promise<void>
 }
@@ -33,10 +34,10 @@ export class WorkoutEditorController {
       const existing = await d.journal.open(d.uid, d.workoutId, d.owner)
       if (!current()) return
       if (existing) { this.publish({ draft: existing, phase: existing.pending ? 'unknown' : 'editing' }); return }
-      const state = await d.read()
+      const [state, units] = await Promise.all([d.read(), d.readUnits(d.uid)])
       if (!current()) return
       if (!state.workout || !state.baseline) { this.publish({ phase: 'gone' }); return }
-      const draft = newWorkoutDraft(state.workout, state.baseline, d.units, d.newId)
+      const draft = newWorkoutDraft(state.workout, state.baseline, units, d.newId)
       if (!await d.journal.save(d.uid, d.owner, draft, null)) throw new Error('Another editor opened this workout. Reopen it.')
       if (current()) this.publish({ draft, phase: 'editing' })
     } catch (error) { if (current()) this.error(error) }

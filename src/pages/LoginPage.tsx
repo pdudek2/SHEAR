@@ -2,8 +2,11 @@ import { useState } from 'react'
 import type * as React from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getAuthErrorMessage, loginUser, resetPassword } from '../lib/auth'
+import { PasswordField } from '../components/PasswordField'
 import AuthShell from '../components/AuthShell'
 import { Button, Input } from '../components/ui'
+
+const resetSent = 'If an account exists, we have sent a password reset link.'
 
 type LoginField = 'email' | 'password'
 
@@ -23,6 +26,7 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (loading || resetLoading) return
     setError(null)
     setResetNotice('')
     setLoading(true)
@@ -48,9 +52,12 @@ export default function LoginPage() {
     setResetLoading(true)
     try {
       await resetPassword(normalizedEmail)
-      setResetNotice('If an account exists, we have sent a password reset link.')
+      setResetNotice(resetSent)
     } catch (err) {
-      console.error('[password reset error]', err)
+      if (err && typeof err === 'object' && 'code' in err && err.code === 'auth/user-not-found') {
+        setResetNotice(resetSent)
+        return
+      }
       setError({ field: 'email', message: 'Could not send the link. Check your email and try again.' })
     } finally {
       setResetLoading(false)
@@ -60,18 +67,14 @@ export default function LoginPage() {
   const describedBy = resetNotice ? 'login-reset-notice' : undefined
 
   return (
-    <AuthShell
-      title="Sign in"
-      subtitle="Every set builds on the last."
-    >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4" aria-describedby={describedBy}>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="login-email" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>Email</label>
+    <AuthShell title="Welcome back" login>
+      <form onSubmit={handleSubmit} className="entry-auth" aria-describedby={describedBy}>
+        <div className="entry-field">
+          <label htmlFor="login-email">Email</label>
           <Input
             id="login-email"
             name="email"
             type="email"
-            placeholder="email@example.com"
             value={email}
             onChange={(e) => {
               setEmail(e.target.value)
@@ -83,39 +86,20 @@ export default function LoginPage() {
           />
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label htmlFor="login-password" className="text-xs font-medium" style={{ color: 'var(--muted)' }}>Password</label>
-          <Input
-            id="login-password"
-            name="password"
-            type="password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value)
-              if (error?.field === 'password') setError(null)
-            }}
-            error={error?.field === 'password' ? error.message : undefined}
-            autoComplete="current-password"
-            required
-          />
-          <button
-            type="button"
-            onClick={() => void handlePasswordReset()}
-            disabled={loading || resetLoading}
-            className="auth-password-reset -my-1 self-end px-1 text-xs font-semibold transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {resetLoading ? 'Sending...' : 'Forgot password?'}
-          </button>
-        </div>
+        <PasswordField value={password} onChange={value => {
+          setPassword(value)
+          if (error?.field === 'password') setError(null)
+        }} error={error?.field === 'password' ? error.message : undefined}
+          reset={<button type="button" onClick={handlePasswordReset} disabled={loading || resetLoading}>
+            {resetLoading ? 'Sending…' : 'Forgot password?'}
+          </button>} />
 
         {resetNotice && <p id="login-reset-notice" role="status" className="text-sm" style={{ color: 'var(--success)' }}>{resetNotice}</p>}
 
-        <Button type="submit" loading={loading} disabled={resetLoading} className="auth-submit mt-2 w-full">
+        <Button type="submit" loading={loading} disabled={resetLoading} className="entry-submit">
           Sign in
         </Button>
-        <Link to="/register" className="auth-alt">
-          Create account
-        </Link>
+        <div className="entry-alt">New to SHEAR? <Link to="/register">Create account</Link></div>
       </form>
     </AuthShell>
   )

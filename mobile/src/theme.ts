@@ -18,6 +18,7 @@ export const colors = {
   mutedSoft: palette.mutedSoft,
   accent: palette.bone, // fills, borders, indicators
   seam: palette.seam, // the mark, thin progress lines, the cut
+  secondary: palette.bone + 'cc',
   accentText: palette.text, // accent-coloured text and icons
   choiceSelected: palette.selected, // selected range, unit, goal, Coach tab
   primaryStart: palette.bone,

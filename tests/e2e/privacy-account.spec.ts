@@ -1,3 +1,4 @@
+import { freshAccount } from './support/trainFixture'
 import { test, expect } from './fixtures'
 
 test.describe('Privacy and account deletion', () => {
@@ -10,6 +11,33 @@ test.describe('Privacy and account deletion', () => {
     await expect(page.getByText(/SHEAR is run by Patryk Dudek/)).toBeVisible()
 
     await page.goto('/register')
+    await page.getByLabel('Email').fill('draft@example.com')
+    await page.getByLabel('Password', { exact: true }).fill('draft-only')
+    await page.getByRole('link', { name: 'Privacy policy' }).click()
+    await expect(page).toHaveURL('/privacy')
+    await page.goBack()
+    await expect(page.getByLabel('Email')).toHaveValue('draft@example.com')
+    const password = page.getByLabel('Password', { exact: true })
+    await expect(password).toHaveValue('draft-only')
+    await expect(password).toHaveAttribute('type', 'password')
+  })
+
+  test('signing out with changes does not carry a profile into the next account', async ({ page, request }) => {
+    test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs fresh emulator accounts')
+    await freshAccount(page, request, 'profile-a')
+    await page.goto('/profile')
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await button('7').click()
+    await button('Account').click()
+    await expect(page.getByRole('heading', { name: /^profile-a-.*@ironlog.local$/ })).toBeVisible()
+    await button('Sign out').click()
+    await button('Save and continue').click()
+    await expect(page).toHaveURL(/\/login/)
+    await freshAccount(page, request, 'profile-b')
+    await page.goto('/profile')
+    await expect(button('3')).toHaveAttribute('aria-pressed', 'true')
+    await button('Account').click()
+    await expect(page.getByRole('heading', { name: /^profile-b-.*@ironlog.local$/ })).toBeVisible()
     await page.getByRole('link', { name: 'Privacy policy' }).click()
     await expect(page).toHaveURL('/privacy')
   })
@@ -28,19 +56,28 @@ test.describe('Privacy and account deletion', () => {
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL('/onboarding', { timeout: 20_000 })
     await page.getByLabel('Name').fill('Delete E2E')
-    await page.getByRole('button', { name: 'Save profile' }).click()
+    await page.getByRole('button', { name: 'Continue' }).click()
     await page.waitForURL('/dashboard', { timeout: 20_000 })
-    await page.getByRole('button', { name: 'Use the starter plan' }).click()
-    await expect(page.getByRole('button', { name: 'Start Day A' })).toBeVisible({ timeout: 15_000 })
+    await page.getByRole('button', { name: /Try a starter plan/ }).click()
+    await page.getByRole('button', { name: 'Use this plan' }).click()
+    await expect(page.getByRole('button', { name: 'Start workout · Day A' })).toBeVisible({ timeout: 15_000 })
     await page.evaluate((id) => {
       localStorage.setItem(`ironlog:workout-closure:${id}`, '{}')
       localStorage.setItem('ironlog:workout-closure:someone-else', '{}')
     }, uid)
 
     await page.goto('/profile')
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
     await expect(page.getByRole('link', { name: /Send feedback/ })).toHaveAttribute('href', /^mailto:shear\.app@proton\.me\?subject=SHEAR%20feedback/)
     await page.getByRole('button', { name: 'Delete account' }).click()
     const sheet = page.getByRole('dialog', { name: 'Delete account' })
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toBeHidden()
+    await page.getByRole('button', { name: 'Profile', exact: true }).click()
+    await page.getByRole('button', { name: '7', exact: true }).click()
+    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete account' }).click()
+    await page.getByRole('button', { name: 'Discard changes' }).click()
     await sheet.getByLabel('Password').fill('wrong-password')
     await expectedBrowserDiagnostics.allowing(
       'the wrong password refused on purpose',
@@ -55,7 +92,9 @@ test.describe('Privacy and account deletion', () => {
     await sheet.getByLabel('Password').fill(password)
     await expectedBrowserDiagnostics.allowing(
       'deletion stops Firestore and closes its channel',
-      (entry) => entry.kind === 'requestfailed' && entry.message.includes('Firestore/Listen/channel'),
+      (entry) => entry.kind === 'requestfailed' && entry.message === 'net::ERR_ABORTED'
+        && entry.url?.startsWith('http://127.0.0.1:8080/google.firestore.v1.Firestore/Listen/channel?') === true
+        && new URL(entry.url).searchParams.get('TYPE') === 'terminate',
       async () => {
         await sheet.getByRole('button', { name: 'Delete account' }).click()
         await expect(page).toHaveURL(/\/login\?deleted=1$/, { timeout: 30_000 })

@@ -1,14 +1,16 @@
 import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
 import type { SessionHint } from '../shared/progression'
+import { kgToDisplayWeight, type WeightUnits } from '../shared/weightUnits'
 
 interface Props {
+  trial?: { reps: number; units: WeightUnits }
   hint: SessionHint
   onApply: () => void
   onDismiss: () => void
 }
 
-export default function OverloadHint({ hint, onApply, onDismiss }: Props) {
+export default function OverloadHint({ trial, hint, onApply, onDismiss }: Props) {
   return (
     <motion.div
       className="overload-hint"
@@ -17,7 +19,11 @@ export default function OverloadHint({ hint, onApply, onDismiss }: Props) {
       exit={{ opacity: 0, y: -6 }}
       transition={{ duration: 0.18 }}
     >
-      <span className="overload-hint-copy">{hint.label}</span>
+      <span className="overload-hint-copy">
+        {trial && hint.weight !== undefined
+          ? <>Try <strong>{kgToDisplayWeight(hint.weight, trial.units)} {trial.units}</strong> for {trial.reps} {trial.reps === 1 ? 'rep' : 'reps'}</>
+          : hint.label}
+      </span>
       {(hint.weight !== undefined || hint.reps !== undefined) && (
         <button
           type="button"

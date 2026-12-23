@@ -622,7 +622,7 @@ describe('WorkoutDetailPage delete action', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Reps, Wyciskanie, set 1' }), {
       target: { value: '' },
     })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     expect(mocks.updateWorkout).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
@@ -634,7 +634,7 @@ describe('WorkoutDetailPage delete action', () => {
     renderPage()
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]) })
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Weight, Wyciskanie, set 1, kg' }), { target: { value: '200' } })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(mocks.toast).toHaveBeenCalledWith('200 kg? Before 80 kg', expect.anything())
     expect(mocks.updateWorkout).not.toHaveBeenCalled()
 
@@ -651,7 +651,7 @@ describe('WorkoutDetailPage delete action', () => {
     renderPage([{ pathname: '/workout/workout-1', state: { workoutPreview: twoSets, previewUid: 'user-1' } }])
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]!) })
     fireEvent.click(screen.getByRole('button', { name: 'Remove set 1' }))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(mocks.updateWorkout).toHaveBeenCalledTimes(1))
     expect(mocks.toast).not.toHaveBeenCalled()
   })
@@ -661,6 +661,11 @@ describe('WorkoutDetailPage delete action', () => {
 
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]) })
     fireEvent.change(screen.getByLabelText('Session type'), { target: { value: 'Pull' } })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    const discard = await screen.findByRole('dialog', { name: 'Leave this edit?' })
+    fireEvent.click(within(discard).getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByLabelText('Session type')).toHaveValue('Pull')
+
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'History' })[0]) })
 
     const dialog = await screen.findByRole('dialog', { name: 'Leave this edit?' })
@@ -680,7 +685,7 @@ describe('WorkoutDetailPage delete action', () => {
     fireEvent.change(screen.getByLabelText('Session type'), {
       target: { value: 'Pull' },
     })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     expect(await screen.findByRole('heading', { name: 'Pull' })).toBeInTheDocument()
     expect(screen.queryByText(/Save error/)).not.toBeInTheDocument()
@@ -754,7 +759,7 @@ describe('WorkoutDetailPage delete action', () => {
     expect(screen.getByRole('cell', { name: '176.4' })).toBeInTheDocument()
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]) })
     expect(screen.getByRole('spinbutton', { name: 'Weight, Wyciskanie, set 1, lbs' })).toHaveValue('176.4')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => expect(mocks.updateWorkout).toHaveBeenCalledOnce())
     expect(mocks.updateWorkout.mock.calls[0]?.[1].exercises[0].sets[0].weight).toBe(80)
@@ -770,7 +775,7 @@ describe('WorkoutDetailPage delete action', () => {
     const weightInput = screen.getByRole('spinbutton', { name: 'Weight, Wyciskanie, set 1, lbs' })
 
     fireEvent.change(weightInput, { target: { value: '100' } })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Save error: offline'))
     expect(mocks.updateWorkout.mock.calls[0]?.[1].exercises[0].sets[0].weight).toBeCloseTo(45.3592, 4)
@@ -785,7 +790,7 @@ describe('WorkoutDetailPage delete action', () => {
     mocks.updateWorkout.mockRejectedValueOnce(new Error('lost response'))
     renderPage()
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]) })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Save error: lost response'))
     fireEvent.click(screen.getAllByRole('button', { name: 'Check and retry' })[0])
     await screen.findAllByRole('button', { name: 'Edit workout' })

@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { showLoginLight } from '../shared/entry'
+import './entry.css'
 import BrandMark from './BrandMark'
 
 interface AuthShellProps {
   title: string
-  subtitle: string
+  login?: boolean
+  action?: ReactNode
   children: ReactNode
 }
 
@@ -19,23 +22,15 @@ export function BrandLink() {
   )
 }
 
-export default function AuthShell({ title, subtitle, children }: AuthShellProps) {
-  return (
-    <div className="auth-shell">
-      <header className="landing-bar">
-        <BrandLink />
-      </header>
-
-      <main className="auth-main">
-        <div className="auth-head">
-          <h1>{title}</h1>
-          <p>{subtitle}</p>
-          <i className="auth-seam" aria-hidden="true" />
-        </div>
-        <div className="auth-panel">
-          {children}
-        </div>
-      </main>
-    </div>
-  )
+export default function AuthShell({ title, login, action, children }: AuthShellProps) {
+  return <div className="entry">
+    <main className={login && showLoginLight ? 'entry-light' : undefined}>
+      <div className="entry-header">
+        <Link to="/" className="entry-brand"><BrandMark />SHEAR</Link>
+        {action}
+      </div>
+      <h1>{title}</h1>
+      {children}
+    </main>
+  </div>
 }

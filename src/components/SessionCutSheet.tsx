@@ -65,6 +65,14 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
           </p>
         ) : null}
 
+        {!plan && !passed && (
+          <div className="session-cut-scope">
+            {session.exercises.map(({ name, sets, clientId }, index) => (
+              <div key={clientId ?? index}><span>{name}</span><span>{sets.length} {pluralize(sets.length, 'set', 'sets')}</span></div>
+            ))}
+            <p>Counts include logged sets. Weights stay the same.</p>
+          </div>
+        )}
         {plan?.changed && plan.openAfter > 0 && <CutList session={session} plan={plan} />}
 
         {canMerge && (
@@ -75,7 +83,7 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
         )}
 
         {shorter.length > 0 && <div className="train-dock-time" role="radiogroup" aria-label="Time left">
-          {shorter.map((left) => (
+          {[...shorter].reverse().map((left) => (
             <button key={left} type="button" role="radio" aria-checked={pick?.kind === 'left' && pick.min === left} onClick={() => setPick({ kind: 'left', min: left })}>
               {left} min
             </button>
@@ -99,7 +107,7 @@ export default function SessionCutSheet({ session, userExercises, disabled, onCu
             <button type="button" className="workout-set-panel-action" data-quiet disabled={disabled} onClick={() => { onClose(); onFinish() }}>Finish</button>
           )}
           <button type="button" className="workout-set-panel-action" onClick={apply} disabled={disabled || !plan?.changed}>
-            {plan?.changed && plan.openAfter === 0 ? 'End here' : 'Shorten the rest'}
+            {!pick ? 'Choose a time' : plan?.changed && plan.openAfter === 0 ? 'End here' : 'Shorten the rest'}
           </button>
         </div>
       </div>

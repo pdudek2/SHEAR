@@ -55,13 +55,13 @@ export default function ActiveWorkoutReturnBar({ onRequestExit, top = false, div
     style={({ pressed }) => [styles.row, (divided || top) && styles.divided, top && styles.rowTop, pressed && styles.pressed]}>
     {restLeft > 0 && rest && <View style={[styles.restLine, { width: `${(restLeft / (rest.totalSec * 1000)) * 100}%` }]} />}
     <Text numberOfLines={1} style={styles.title}>{label}{session && <Text style={styles.meta}>  {elapsed}{restLeft > 0 ? ` · rest ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''}</Text>}</Text>
-    <Text style={styles.returnText}>Return</Text>
+    <Text style={styles.returnText}>Resume</Text>
     <Icon name="chevron-right" size={16} color={colors.text} />
   </Pressable>
 }
 
 const styles = StyleSheet.create({
-  row: { alignItems: 'center', flexDirection: 'row', gap: 6, height: 52, paddingHorizontal: 16 },
+  row: { backgroundColor: colors.surfaceRaised, alignItems: 'center', flexDirection: 'row', gap: 6, height: 52, paddingHorizontal: 16 },
   rowTop: { backgroundColor: colors.surface },
   divided: { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
   restLine: { backgroundColor: colors.seam, height: 2, left: 0, position: 'absolute', top: -1 },

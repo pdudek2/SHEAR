@@ -76,3 +76,11 @@ export function activePlanDay(plans: Plan[], workouts: Done[], stored: ActivePla
 export const rejectedByRules = (error: unknown) => (
   typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' && error.code.endsWith('permission-denied')
 )
+
+export function planListTarget(plans: Plan[], history: Done[] | undefined | null, active: ActivePlan | null) {
+  if (history) return activePlanDay(plans, history, active, 0).target
+  const plan = active && usablePlan(plans, active.templateId)
+  if (!plan) return null
+  const index = planDayIndex(plan, active.dayId)
+  return { templateId: plan.id, dayIndex: plan.days[index]?.exercises.length ? index : -1 }
+}

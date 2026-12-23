@@ -48,14 +48,15 @@ test.describe('Phase 3 navigation accessibility', () => {
     const start = nav.locator('button[aria-label="Train"]')
     await expect(nav).not.toHaveAttribute('aria-hidden', 'true')
 
-    await page.getByLabel('Name').focus()
+    await page.getByRole('button', { name: 'Edit name' }).click()
+    await expect(page.getByRole('textbox', { name: 'Name' })).toBeFocused()
     await expect(nav).toHaveAttribute('aria-hidden', 'true')
     await expect.poll(() => nav.evaluate((element) => (element as HTMLElement).inert)).toBe(true)
 
     await start.evaluate((element) => element.focus())
     await expect(start).not.toBeFocused()
 
-    await page.getByRole('main').focus()
+    await page.keyboard.press('Escape')
     await expect(nav).not.toHaveAttribute('aria-hidden', 'true')
     await start.focus()
     await expect(start).toBeFocused()
@@ -178,10 +179,12 @@ test('attaches route accessibility snapshots for manual review', async ({ page }
     await page.goto(route)
     await expectAppReady(page, route)
 
+    const navigation = route === '/templates/new'
+      ? page.locator('.pe-header').filter({ has: page.getByRole('button', { name: 'Plans', exact: true }) })
+      : page.getByRole('navigation', { name: testInfo.project.name === 'mobile' ? 'Bottom navigation' : 'Main navigation' })
+    await expect(navigation).toBeVisible()
     const regions = {
-      navigation: testInfo.project.name === 'mobile'
-        ? page.locator('nav.bottom-nav')
-        : page.getByRole('navigation', { name: 'Main navigation' }),
+      navigation,
       main: page.getByRole('main'),
     }
 

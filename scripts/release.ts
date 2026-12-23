@@ -79,6 +79,7 @@ export function commonSteps({ sha, worktree }: { sha: string; worktree: string }
     { name: 'Web e2e', env: e2e, cmd: emulators('auth,firestore', 'npx playwright test') },
     { name: 'Web e2e with CSP', env: { ...e2e, E2E_CSP: 'true' }, cmd: emulators('auth,firestore', 'npx playwright test tests/e2e/csp.spec.ts --project=desktop --retries=0') },
     { name: 'Update the Android worktree', cwd: worktree, cmd: ['git', 'merge', '--ff-only', sha] },
+    { name: 'Install the root dependencies', cwd: worktree, cmd: ['npm', 'ci'] },
     { name: 'Install the native dependencies', cwd: mobile, cmd: ['npm', 'ci'] },
     { name: 'Native tests', cwd: mobile, cmd: ['npm', 'test'] },
     { name: 'Native typecheck', cwd: mobile, cmd: ['npm', 'run', 'typecheck'] },

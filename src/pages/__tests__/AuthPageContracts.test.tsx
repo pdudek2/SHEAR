@@ -31,6 +31,12 @@ describe('authentication page contracts', () => {
     )
 
     const password = screen.getByLabelText('Password')
+    fireEvent.change(password, { target: { value: 'sample' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(password).toHaveAttribute('type', 'text')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(password).toHaveAttribute('type', 'password')
+    expect(password).toHaveValue('sample')
     const reset = screen.getByRole('button', { name: 'Forgot password?' })
     const controls = Array.from(document.querySelectorAll('a, input, button'))
 
@@ -71,6 +77,16 @@ describe('authentication page contracts', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
 
+  it('does not disclose whether the reset address exists', async () => {
+    mocks.resetPassword.mockRejectedValueOnce({ code: 'auth/user-not-found' }).mockResolvedValueOnce(undefined)
+    render(<MemoryRouter><LoginPage /></MemoryRouter>)
+    for (const email of ['new@example.com', 'known@example.com']) {
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } })
+      fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+      expect(await screen.findByRole('status')).toHaveTextContent('If an account exists')
+    }
+  })
+
   it('keeps account switching as one clear secondary action', () => {
     const { rerender } = render(
       <MemoryRouter>
@@ -87,7 +103,7 @@ describe('authentication page contracts', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login')
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
     expect(screen.queryByText('Masz konto?')).not.toBeInTheDocument()
   })
 })

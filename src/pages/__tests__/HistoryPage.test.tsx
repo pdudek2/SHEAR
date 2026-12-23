@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   toastError: vi.fn(),
   user: { uid: 'user-1' },
+  visit: '',
 }))
 
 vi.mock('../../store/authStore', () => ({
@@ -32,7 +33,7 @@ vi.mock('../../data/exercises', () => ({
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
-  return { ...actual, useNavigate: () => mocks.navigate }
+  return { ...actual, useNavigate: () => mocks.navigate, useLocation: () => ({ key: mocks.visit }) }
 })
 
 vi.mock('sonner', () => ({
@@ -51,6 +52,7 @@ function deferred<T>() {
 
 describe('HistoryPage range state', () => {
   beforeEach(() => {
+    mocks.visit = crypto.randomUUID()
     mocks.getWorkoutHistory.mockReset()
     mocks.getUserExercises.mockReset()
     mocks.navigate.mockReset()
@@ -86,7 +88,7 @@ describe('HistoryPage range state', () => {
     fireEvent.click(action)
 
     expect(screen.getByText('Starsza session')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'All' })).toBeVisible()
   })
 
   it('keeps workout history visible while a failed user catalog remains retryable', async () => {
@@ -149,7 +151,8 @@ describe('HistoryPage range state', () => {
 
     render(<HistoryPage />)
 
-    const categories = await screen.findByRole('group', { name: 'Exercise categories' })
+    fireEvent.click(await screen.findByRole('button', { name: 'All muscles' }))
+    const categories = await screen.findByRole('dialog', { name: 'Exercise categories' })
     expect(within(categories).getByRole('button', { name: 'Back' })).toBeInTheDocument()
   })
 
