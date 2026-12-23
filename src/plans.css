@@ -157,6 +157,7 @@ body:has(.lib-detail:not(.lib-embedded)) .app-sticky-header { display:none; }
 .pe-moving { font-size:25px; letter-spacing:-.04em; font-weight:600; overflow-wrap:anywhere; }
 .pe-position { font-size:14px; color:var(--muted); margin:18px 0 4px; }
 .pe-moving ~ div .pe-option { border-bottom:1px solid var(--border); min-height:54px; }
+.pe-moving + div > .pe-option:first-child { margin-top:12px; }
 .pe-moving ~ div .pe-option:disabled { background:var(--surface-3); padding:0 10px; border-radius:12px; opacity:1; font-weight:500; }
 .pe-moving ~ div svg { margin-left:auto; }
 .pe-option small,.pe-target small { color:var(--muted); font-size:14px; font-weight:400; }

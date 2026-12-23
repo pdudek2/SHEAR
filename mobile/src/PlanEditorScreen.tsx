@@ -416,7 +416,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         {(panel === 'move' ? draft.days : day.exercises).map((item,i) => <View key={item.rowId}>
           {i === 0 && moveIndex > 0 && <Text style={styles.position}>Place before</Text>}
           {i === moveIndex + 1 && <Text style={styles.position}>Place after</Text>}
-          <Pressable accessibilityRole="button" style={[styles.option,i === moveIndex ? styles.current : c.line]}
+          <Pressable accessibilityRole="button" style={[styles.option,i === moveIndex ? styles.current : c.line,moveIndex === 0 && i === 0 && { marginTop:12 }]}
             disabled={i === moveIndex} onPress={() => dismiss(() => {
               if (panel === 'move') change(current => ({ ...current, days: move(current.days,at,i) }))
               else changeDay(current => ({ ...current, exercises: move(current.exercises,panel,i) }))
