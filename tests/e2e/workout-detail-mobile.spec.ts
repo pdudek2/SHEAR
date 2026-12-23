@@ -49,9 +49,12 @@ test('saved workout editor keeps the active set between its labels and the botto
   await page.goto(`/workout/${WORKOUT_ID}`)
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
+    const date = await page.locator('.recap-hero > p').innerText()
     await page.getByRole('button', { name: 'Edit workout' }).click()
     const editor = page.getByRole('dialog', { name: 'Edit workout' })
     const cancel = editor.getByRole('button', { name: 'Cancel' })
+    const editorDate = editor.locator('time')
+    await expect(editorDate).toHaveText(date)
     await expect(cancel).toBeInViewport({ ratio: 1 })
     expect(await editor.locator('button, input, select').evaluateAll(nodes =>
       nodes.filter(node => node.clientWidth < 44 || node.clientHeight < 44).map(node => node.outerHTML),
@@ -61,6 +64,11 @@ test('saved workout editor keeps the active set between its labels and the botto
     await last.focus()
     if (mobile) await page.setViewportSize({ width, height: height - 290 })
     await expectFieldBetweenLabelsAndSave(last, editor)
+    await expect(editorDate).toBeInViewport({ ratio: 1 })
+    const dateBox = await editorDate.boundingBox()
+    const listBox = await editor.locator('.saved-workout-edit').boundingBox()
+    if (!dateBox || !listBox) throw new Error('Editor lost its date or set list')
+    expect(dateBox.y + dateBox.height).toBeLessThanOrEqual(listBox.y)
     if (mobile) await page.setViewportSize({ width, height })
     await editor.getByRole('button', { name: '+ Add exercise' }).click()
     await expect(page.getByRole('dialog', { name: 'Add exercise' })).toBeVisible()

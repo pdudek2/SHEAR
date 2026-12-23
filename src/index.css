@@ -2190,7 +2190,13 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 
 .bottom-sheet:has(.saved-workout-edit) .bottom-sheet-grab {
   flex: none;
-  padding-top: 1rem;
+  padding-block: 0.5rem 0.375rem;
+}
+
+.bottom-sheet:has(.saved-workout-edit) .bottom-sheet-grab p {
+  margin-top: 0;
+  font-size: 0.8125rem;
+  line-height: 1rem;
 }
 
 .bottom-sheet:has(.saved-workout-edit) .bottom-sheet-grab::before {
@@ -2200,7 +2206,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 .bottom-sheet:has(.saved-workout-edit) .bottom-sheet-grab h2 {
   font-size: 1.5rem;
   font-weight: 720;
-  line-height: 1.25;
+  line-height: 1.75rem;
   letter-spacing: -0.035em;
 }
 

@@ -3,7 +3,7 @@ import { ApiRejectedError } from '../lib/authedApi'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
 import { mainExercise } from '../shared/workoutMoments'
-import { savedBest } from '../shared/workoutHistory'
+import { formatSavedWorkoutDate, savedBest } from '../shared/workoutHistory'
 import { countsTowardVolume } from '../shared/progress'
 import { acceptSetInput, weightSlip } from '../shared/setInput'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -643,7 +643,7 @@ export default function WorkoutDetailPage() {
   const heroLabel = workoutTitle(workout)
   // A labelled session already names its focus; the top muscle only helps an unlabelled one.
   const focusLabel = topFocus && !workout.label?.trim() ? EXERCISE_CATEGORY_LABELS[topFocus[0]] : undefined
-  const date = new Date(displayedWorkout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const date = formatSavedWorkoutDate(displayedWorkout.startedAt)
   const duration = hasRecordedDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt)
     ? formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) : null
   const origin = (location.state as { from?: string } | null)?.from
@@ -835,7 +835,7 @@ export default function WorkoutDetailPage() {
         )}
       </div>
       {isEditing && (
-        <BottomSheet title="Edit workout" tall onClose={requestCloseEditor} suspended={showPicker || discardOpen || leaveGuard.blocked}>
+        <BottomSheet title="Edit workout" description={<time>{date}</time>} tall onClose={requestCloseEditor} suspended={showPicker || discardOpen || leaveGuard.blocked}>
           <div className="saved-workout-edit" ref={editorRef} onFocus={revealSet}>
             <select
               aria-label="Session type"

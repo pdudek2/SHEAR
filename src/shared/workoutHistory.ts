@@ -24,6 +24,10 @@ export function groupWorkoutsByMonth<T extends { workout: { startedAt: number } 
   return groups
 }
 
+export function formatSavedWorkoutDate(startedAt: number): string {
+  return new Date(startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export function formatHistoryDate(timestamp: number): string {
   const date = new Date(timestamp)
   const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']

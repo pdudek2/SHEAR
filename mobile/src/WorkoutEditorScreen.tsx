@@ -1,4 +1,5 @@
 import { SelectOnFocusInput } from './SelectOnFocusInput'
+import { formatSavedWorkoutDate } from '../../src/shared/workoutHistory'
 import { WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { workoutVolume } from '../../src/shared/progress'
 import { formatCompactVolume } from '../../src/shared/weightUnits'
@@ -96,7 +97,10 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
   return <HeaderScreen>
     <HistoryHeader hideBrand onRequestAction={(_, go) => leave(go)}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.remove} onPress={() => leave(() => exitAfter(false))}><Icon name="chevron-left" size={20} /></Pressable>
-      <Text accessibilityRole="header" style={styles.title}>Edit workout</Text>
+      <View style={styles.heading}>
+        <Text accessibilityRole="header" style={styles.title}>Edit workout</Text>
+        {draft && <Text style={styles.date}>{formatSavedWorkoutDate(draft.startedAt)}</Text>}
+      </View>
     </HistoryHeader>
     <ActiveWorkoutReturnBar top onRequestExit={leave} />
     <View style={styles.screen}>
@@ -173,7 +177,9 @@ function Action({ title, onPress, disabled, primary }: { title: string; onPress:
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   content: { paddingHorizontal: 20, paddingBottom: 16 },
-  title: { flexShrink: 1, color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 24, letterSpacing: -.65 },
+  heading: { flexShrink: 1 },
+  date: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 },
+  title: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 24, letterSpacing: -.65 },
   session: { paddingTop: 4, paddingBottom: 8 },
   input: { minHeight: 44, color: colors.text, backgroundColor: colors.background, borderRadius: 8, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, paddingHorizontal: 12, paddingVertical: 6, fontVariant: ['tabular-nums'] },
   labelInput: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },

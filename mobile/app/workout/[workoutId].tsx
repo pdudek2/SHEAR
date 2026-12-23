@@ -10,7 +10,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 
 import { exercises as exerciseCatalog } from '../../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../../../src/lib/exerciseLabels'
-import { savedBest } from '../../../src/shared/workoutHistory'
+import { formatSavedWorkoutDate, savedBest } from '../../../src/shared/workoutHistory'
 import { mainExercise } from '../../../src/shared/workoutMoments'
 import { countsTowardVolume, workoutVolume } from '../../../src/shared/progress'
 import { kgToDisplayWeight } from '../../../src/shared/weightUnits'
@@ -130,8 +130,8 @@ export default function SavedWorkoutScreen() {
             <View style={[styles.hero, !resultIsValid && styles.archive]}>
               <Image source={resultIsValid ? galleryLight : archiveLight} style={resultIsValid ? styles.room : [styles.archiveRoom, { width }]} resizeMode={resultIsValid ? 'cover' : 'stretch'} />
               <View style={[StyleSheet.absoluteFill, resultIsValid ? styles.fade : styles.archiveFade]} />
-              {resultIsValid && <View style={styles.byline}><BrandMark width={23} /><Text style={styles.date}>{new Date(workout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</Text></View>}
-              <Text style={styles.complete}>{resultIsValid ? 'Workout complete' : new Date(workout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + (focusLabel ? ' · ' + focusLabel : '')}</Text>
+              {resultIsValid && <View style={styles.byline}><BrandMark width={23} /><Text style={styles.date}>{formatSavedWorkoutDate(workout.startedAt)}</Text></View>}
+              <Text style={styles.complete}>{resultIsValid ? 'Workout complete' : formatSavedWorkoutDate(workout.startedAt) + (focusLabel ? ' · ' + focusLabel : '')}</Text>
               <View style={styles.resultHeading}>
                 <Text accessibilityRole="header" style={styles.resultName}>{heroLabel}</Text>
                 {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
