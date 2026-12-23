@@ -4,7 +4,7 @@ import SessionCutSheet from '../SessionCutSheet'
 import { TrainTimeControl } from '../TimeControl'
 import { buildNextSessionRecommendation, type TodayOptions } from '../../shared/nextSessionRecommendation'
 import { pickBudget } from '../../shared/sessionCut'
-import { todayScale, finishTime } from '../../shared/todayScale'
+import { todayPick, todayScale, finishTime } from '../../shared/todayScale'
 import type { ActiveWorkout } from '../../store/workoutStore'
 
 const NOW = new Date(2026, 10, 26, 12).getTime()
@@ -25,6 +25,26 @@ describe('TrainTimeControl', () => {
     expect(todayScale(12, 12, 12)).toEqual([12])
   })
 
+  it('ends at the whole plan after a break, with the lighter day as a point that an own time never replaces', () => {
+    expect(todayScale(14, 64, 44, 44)).toEqual([14, 20, 30, 44, 64])
+    expect(todayScale(14, 64, 50, 44)).toEqual([14, 20, 44, 50, 64])
+    expect(todayScale(14, 40, 29, 29)).toEqual([14, 20, 29, 40])
+    expect(todayScale(12, 30, 12, 12)).toEqual([12, 30])
+    expect(todayScale(12, 30, 8, 12)).toEqual([8, 12, 30])
+  })
+
+  it('cuts from the lighter day up to its length and from the whole plan above it', () => {
+    const left = (min: number) => ({ kind: 'left' as const, min })
+    const clock = { kind: 'clock' as const, at: NOW + 50 * 60_000 }
+    expect(todayPick(left(30), NOW, 44, 64)).toEqual({ pick: left(30), fullSets: false })
+    expect(todayPick(left(44), NOW, 44, 64)).toEqual({ pick: null, fullSets: false })
+    expect(todayPick(left(50), NOW, 44, 64)).toEqual({ pick: left(50), fullSets: true })
+    expect(todayPick(left(64), NOW, 44, 64)).toEqual({ pick: null, fullSets: true })
+    expect(todayPick(left(90), NOW, 64, 64)).toEqual({ pick: null, fullSets: true })
+    expect(todayPick(clock, NOW, 44, 64)).toEqual({ pick: clock, fullSets: true })
+    expect(todayPick(clock, NOW, 54, 64)).toEqual({ pick: clock, fullSets: false })
+  })
+
   it('accepts a deadline after midnight within the four-hour launch limit', () => {
     const now = new Date(2026, 10, 26, 23, 45).getTime()
     expect(pickBudget(finishTime('00:15', now), now)).toBe(30)
@@ -34,8 +54,8 @@ describe('TrainTimeControl', () => {
 
   it('edits a duration without applying a cancelled or invalid budget', () => {
     const onPick = vi.fn()
-    render(<TrainTimeControl today={today()} minimum={14} now={NOW} pick={null} grouped={false} canMerge={false} fullSets={false}
-      onPick={onPick} onFullSets={vi.fn()} />)
+    render(<TrainTimeControl today={today()} minimum={14} usual={54} full={54} selected={54} now={NOW} pick={null} grouped={false} canMerge={false}
+      onPick={onPick} />)
     const open = screen.getByRole('button', { name: 'Edit 54 minutes' })
     fireEvent.click(open)
     const input = screen.getByRole('textbox')

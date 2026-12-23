@@ -47,7 +47,7 @@ import { latestRecord, recordLine } from '../shared/workoutMoments'
 import { getGreeting, weekMeasure, weekdayLabel, workoutToday } from '../shared/week'
 import { activePlanDay, choiceStamp } from '../shared/activePlan'
 import FirstToday from '../components/FirstToday'
-import { MAX_BUDGET, prepareTodayStart, proposalMode } from '../shared/todayScale'
+import { MAX_BUDGET, prepareTodayStart, proposalMode, todayPick } from '../shared/todayScale'
 import { TrainSubNav } from '../components/TrainSubNav'
 
 interface TemplatesResource {
@@ -488,10 +488,15 @@ export default function DashboardPage() {
   const budgetMin = pickBudget(choice.pick, clock)
   const passed = choice.pick?.kind === 'clock' && choice.pick.at <= clock
   const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
-  const minimum = todayPlan ? Math.ceil((planToday(1, choice.straight, choice.fullSets)!.compression.estimateSec) / 60) : 0
+  const lengthOf = (budget: number | null, straight: boolean, fullSets: boolean) => todayPlan ? Math.ceil(planToday(budget, straight, fullSets)!.compression.estimateSec / 60) : 0
+  const minimum = lengthOf(1, choice.straight, false)
+  const usual = lengthOf(null, true, false)
+  const full = lengthOf(null, true, true)
+  const selectedMin = budgetMin ?? (choice.fullSets ? full : usual)
   const tooShort = passed || todayPlan?.compression.fits === false
-  function chooseTime(pick: CutPick, keepSeparate: boolean, fullSets = choice.fullSets) {
+  function chooseTime(asked: CutPick, keepSeparate: boolean) {
     const now = Date.now()
+    const { pick, fullSets } = asked === null || asked === choice.pick ? choice : todayPick(asked, now, usual, full)
     const straight = keepSeparate || !merges(pick, fullSets, now)
     const budget = pickBudget(pick, now)
     setClock(now)
@@ -604,8 +609,7 @@ export default function DashboardPage() {
     ? 'Plans'
     : active || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
   const count = todayPlan?.compression.sets.reduce((sum, sets) => sum + sets, 0) ?? 0
-  const full = Math.ceil((todayPlan?.compression.fullEstimateSec ?? 0) / 60)
-  const fraction = budgetMin === null ? 1 : (budgetMin - minimum) / Math.max(1, full - minimum)
+  const fraction = selectedMin >= full ? 1 : (selectedMin - minimum) / Math.max(1, full - minimum)
   const light = fraction >= 0.75 ? 'full' : fraction >= 0.28 ? 'short' : fraction > 0.05 ? 'brief' : 'minimum'
   const first = !active && noPlans && !unavailable
   const openEmpty = () => {
@@ -641,7 +645,7 @@ export default function DashboardPage() {
                 {skipping ? 'Skipping…' : 'Skip today'}
               </button>
               <button type="button" className="workout-set-panel-action" disabled={skipping}
-                onClick={() => chooseTime(minimum >= full || minimum > MAX_BUDGET ? null : { kind: 'left', min: minimum }, choice.straight)}>
+                onClick={() => chooseTime({ kind: 'left', min: minimum > MAX_BUDGET ? full : minimum }, choice.straight)}>
                 {minimum > MAX_BUDGET ? 'Use full time' : `Use ${minimum} min`}
               </button>
             </>
@@ -713,7 +717,7 @@ export default function DashboardPage() {
                         </p>
                       )
                       : todayControls && todayPlan.breakDays !== null
-                        ? <p className="train-meta train-state">{todayPlan.breakDays} days since your last workout{choice.fullSets ? '' : ' · fewer sets today'}</p>
+                        ? <p className="train-meta train-state">{todayPlan.breakDays} days since your last workout{todayPlan.exercises.some((exercise) => exercise.setsDelta < 0) && ' · fewer sets today'}</p>
                         : !quickTemplate && supportLine && <p className="train-meta">{supportLine}</p>}
                 {!plansLoading && (active ? (
                   linePlan && linePlan.days.length > 1 && <button type="button" className="train-plan-line" onClick={() => navigate('/templates')}>
@@ -741,9 +745,9 @@ export default function DashboardPage() {
                   <>
                     {(doneToday || weekClosed) && <h2 className="train-next-head"><span>Next</span> {quickTemplateDayName}</h2>}
                     <TrainTimeControl key={dayKey} today={todayPlan} pick={choice.pick} now={clock} minimum={minimum}
-                      grouped={!choice.straight} canMerge={canMerge} fullSets={choice.fullSets}
-                      onPick={(pick, grouped = !choice.straight) => chooseTime(pick, !grouped)}
-                      onFullSets={fullSets => chooseTime(choice.pick, choice.straight, fullSets)} />
+                      usual={usual} full={full} selected={selectedMin}
+                      grouped={!choice.straight} canMerge={canMerge}
+                      onPick={(pick, grouped = !choice.straight) => chooseTime(pick, !grouped)} />
                   </>
                 )}
               </header>

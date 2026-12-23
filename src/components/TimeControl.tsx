@@ -39,40 +39,38 @@ interface TimeProps {
   pick: CutPick
   now: number
   minimum: number
+  usual: number
+  full: number
+  selected: number
   canMerge: boolean
   grouped: boolean
-  fullSets: boolean
-  onFullSets: (full: boolean) => void
   onPick: (pick: CutPick, grouped?: boolean) => void
 }
 
-export function TrainTimeControl({ today, minimum, pick, now, grouped, canMerge, fullSets, onPick, onFullSets }: TimeProps) {
+export function TrainTimeControl({ today, minimum, usual, full, selected, pick, now, grouped, canMerge, onPick }: TimeProps) {
   const [editing, setEditing] = useState(false)
   const drag = useRef<{ x: number; index: number } | null>(null)
   const { compression } = today
   const clock = pick?.kind === 'clock'
-  const full = Math.ceil(compression.fullEstimateSec / 60)
-  const chosen = pickBudget(pick, now) ?? full
-  const points = todayScale(minimum, full, chosen)
-  const index = points.indexOf(chosen)
+  const points = todayScale(minimum, full, selected, usual)
+  const index = points.indexOf(selected)
   const passed = clock && pick.at <= now
   const warning = passed || !compression.fits
   const estimate = Math.round(compression.estimateSec / 60)
-  const canRestore = today.breakDays !== null || today.tone === 'low'
-  const duration = (min: number): CutPick => min >= full ? null : { kind: 'left', min }
+  const blocked = (min: number) => min > MAX_BUDGET && (clock || (min !== full && min !== usual))
   function select(min: number) {
-    if (min <= MAX_BUDGET || (!clock && min === full)) onPick(clock ? asClock(min) : duration(min))
+    if (!blocked(min)) onPick(clock ? asClock(min) : { kind: 'left', min })
   }
-  const label = (min: number) => clock ? clockLabel(min === chosen ? pick.at : deadline(now, min)) : String(min)
+  const label = (min: number) => clock ? clockLabel(min === selected ? pick.at : deadline(now, min)) : String(min)
   return (
     <>
       <div className="today-mode">
-        <button type="button" disabled={!clock && chosen > MAX_BUDGET} onClick={() => onPick(clock ? duration(chosen) : asClock(chosen))}
+        <button type="button" disabled={!clock && selected > MAX_BUDGET} onClick={() => onPick(clock ? { kind: 'left', min: selected } : asClock(selected))}
           aria-label={clock ? 'Finish by, switch to duration' : 'Duration, switch to finish time'}>
           {clock ? 'Finish by' : 'Duration'} <ArrowRightLeft size={15} aria-hidden />
         </button>
         <span role="status" data-warning={warning}>
-          {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - chosen) > 1 ? `~${estimate} min` : null}
+          {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - selected) > 1 ? `~${estimate} min` : null}
         </span>
       </div>
       <div className="today-scale" role="group" aria-label="Training time" data-clock={clock}
@@ -95,7 +93,7 @@ export function TrainTimeControl({ today, minimum, pick, now, grouped, canMerge,
           const text = label(min)
           return (
             <button type="button" key={i} aria-pressed={active}
-              disabled={min > MAX_BUDGET && (clock || min !== full)}
+              disabled={blocked(min)}
               aria-label={`${active ? 'Edit' : 'Select'} ${clock ? 'finish time ' + text : text + ' minutes'}`}
               onClick={() => active ? setEditing(true) : select(min)}>
               <span>{text}</span>{active && !clock && <small>min</small>}
@@ -104,15 +102,14 @@ export function TrainTimeControl({ today, minimum, pick, now, grouped, canMerge,
           )
         })}
       </div>
-      {(canRestore || grouped) && (
+      {grouped && (
         <div className="today-options">
-          {grouped && <button type="button" onClick={() => onPick(pick, false)}>Undo supersets</button>}
-          {canRestore && <label className="train-time-switch">Full sets<input type="checkbox" role="switch" checked={fullSets} onChange={event => onFullSets(event.target.checked)} /></label>}
+          <button type="button" onClick={() => onPick(pick, false)}>Undo supersets</button>
         </div>
       )}
-      {editing && <TimeEditor now={now} canMerge={canMerge} grouped={grouped} clock={clock} initial={label(chosen)} minimum={minimum} onClose={() => setEditing(false)}
+      {editing && <TimeEditor now={now} canMerge={canMerge} grouped={grouped} clock={clock} initial={label(selected)} minimum={minimum} onClose={() => setEditing(false)}
         onApply={(value, merge) => {
-          onPick(value.kind === 'left' ? duration(value.min) : value, merge)
+          onPick(value, merge)
           setEditing(false)
         }} />}
     </>

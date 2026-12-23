@@ -188,7 +188,7 @@ describe("today's launch on the Upper day", () => {
     expect(buildNextSessionRecommendation(upper, 0, null, [{ ...history[0]!, compression: null }], NOW, 'kg', day).exercises[0]!.weightDelta).toBeGreaterThan(0)
   })
 
-  it('cuts the first workout after a break by its length, never twice with readiness, and Full sets keeps the plan after a break or a low check-in', () => {
+  it('cuts the first workout after a break by its length, never twice with readiness, and the whole plan stays available after a break or a low check-in', () => {
     const plan: [string, number][] = [['bench-press', 4], ['lat-pulldown', 3], ['seated-cable-row', 3], ['db-lateral-raise', 3], ['db-curl', 3], ['tricep-pushdown', 3]]
     const off = (days: number) => [done(NOW - days * 86_400_000 - 7_200_000, plan)]
     const today = (days: number, options: Parameters<typeof buildNextSessionRecommendation>[6] = {}, entry: ReadinessEntry | null = null) => buildNextSessionRecommendation(upper, 0, entry, off(days), NOW, 'kg', { ...day, ...options })

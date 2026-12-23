@@ -1028,7 +1028,7 @@ describe('Dashboard workout projection status', () => {
     )
   })
 
-  it('gives the break as the reason under the title and keeps Full sets available, also on a low check-in', async () => {
+  it('gives the break as the reason under the title and keeps the whole plan at the end of the scale, also on a low check-in', async () => {
     const template = {
       id: 'template-1', userId: 'user-1', name: 'Upper', createdAt: 1, updatedAt: 2,
       days: [{ name: 'Upper A', exercises: [
@@ -1044,20 +1044,22 @@ describe('Dashboard workout projection status', () => {
 
     const view = render(<DashboardPage />)
     expect(await screen.findByText(/^\d+ days since your last workout · fewer sets today$/)).toBeInTheDocument()
-    const time = () => screen.getByRole('button', { name: /^Edit .* minutes$/ }).textContent
-    const fewer = time()
-    fireEvent.click(screen.getByRole('switch', { name: 'Full sets' }))
+    const scale = () => within(screen.getByRole('group', { name: 'Training time' })).getAllByRole('button')
+    const chosen = () => scale().findIndex((point) => point.getAttribute('aria-pressed') === 'true')
+    const count = () => document.querySelector('.today-count')!.textContent
+    expect(chosen()).toBe(scale().length - 2)
+    expect(count()).toBe('5 of 7 sets')
+    fireEvent.click(scale().at(-1)!)
     expect(screen.getByText(/^\d+ days since your last workout$/)).toBeInTheDocument()
-    const full = time()
-    expect(full).not.toBe(fewer)
+    expect(chosen()).toBe(scale().length - 1)
+    expect(count()).toBe('7 sets')
     mocks.readinessEntry = { ...day, sleep: 2, mood: 2, soreness: 4 }
     view.rerender(<DashboardPage />)
     await waitFor(() => expect(mocks.reportedReadinessEntry).toBe(mocks.readinessEntry))
-    expect(screen.getByRole('switch', { name: 'Full sets' })).toBeChecked()
-    expect(time()).toBe(full)
+    expect(count()).toBe('7 sets')
     expect(screen.queryByText(/rough day/i)).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('switch', { name: 'Full sets' }))
-    expect(time()).not.toBe(full)
+    fireEvent.click(scale().at(-2)!)
+    expect(count()).toBe('5 of 7 sets')
   })
 
   it('stays on the active plan after another plan is edited, saving the plan it first settles on', async () => {
