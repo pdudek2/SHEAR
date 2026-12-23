@@ -72,5 +72,7 @@ test('new template editor empty state', async ({ page }, testInfo) => {
 
   await expect(page).toHaveScreenshot('template-editor-empty.png', {
     animations: 'disabled',
+    // The bar's text has two renderings on the same machine, 117 pixels apart.
+    maxDiffPixels: 150,
   })
 })
