@@ -316,7 +316,7 @@ test.describe('Train tasks on a phone', () => {
     expect(await weekCounts(page, '1 of 3')).toHaveLength(1)
     const taps = { count: 0 }
     await tap(page.getByRole('navigation', { name: 'Train sections' }).getByRole('button', { name: 'Plans', exact: true }), taps)
-    await expect(page).toHaveURL('/templates')
+    await expectAppReady(page, '/templates')
     expect(taps.count).toBe(1)
 
     await page.goto('/progress')
