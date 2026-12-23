@@ -11,6 +11,13 @@ test.describe('Landing', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test('shortens the example day by itself and stops when touched', async ({ page }) => {
+    // The clock below draws every frame it passes, and the light is slow to draw on a machine without a graphics card.
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, ...args: unknown[]) => unknown
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+        return args[0] === 'webgl' ? null : original.apply(this, args)
+      } as typeof HTMLCanvasElement.prototype.getContext
+    })
     await page.clock.install()
     await page.goto('/')
     const hero = page.getByRole('region', { name: 'Upper, today\'s version' })
