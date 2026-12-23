@@ -5,6 +5,7 @@ import { openExercisePicker } from './support/workoutActions'
 import {
   readCachedActiveSessionWrite,
   readLocalActiveSessionRecovery,
+  waitForActiveSessionWrite,
 } from './support/firestoreBrowserBridge'
 
 type WorkoutTerminalState = 'stale-session' | 'active-session' | 'empty-session' | 'ready-workout'
@@ -316,6 +317,7 @@ test.describe('Active workout shell reduction', () => {
     await expectBlockBelowWorkoutHeader(page)
 
     await page.setViewportSize({ width: 360, height: 780 })
+    await waitForActiveSessionWrite(page, 'Bench Press')
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Bench Press' })).toBeVisible()
     await expectBlockBelowWorkoutHeader(page)
