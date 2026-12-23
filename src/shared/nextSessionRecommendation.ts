@@ -218,7 +218,7 @@ export function buildNextSessionRecommendation(
     const weightDelta = progression?.change === 'weight' ? progression.delta : 0
 
     // Low readiness: one set less, the main lift never below 2 (Specyfikacja punktu 3); mid cuts nothing. A break cuts
-    // the same way or harder; the harder cut wins, the two never add up. Full sets undoes both.
+    // the same way or harder; the harder cut wins, the two never add up. The whole plan undoes both.
     const floor = roles[index] === 'main' ? Math.min(2, exercise.sets) : 1
     const afterReadiness = low ? Math.max(floor, exercise.sets - 1) : exercise.sets
     const sets = options.fullSets ? exercise.sets : Math.min(afterReadiness, breakSets(exercise.sets, roles[index]!, breakDays))
@@ -250,7 +250,7 @@ export function buildNextSessionRecommendation(
     dayExerciseIndex: item.index, sets: item.sets, weight: recommendedExercises[item.index]!.weight, reps: recommendedExercises[item.index]!.reps,
     ...(block.group && block.items.filter((other) => other.sets > 0).length > 1 ? { group: block.group } : {}),
   })))
-  // A low check-in keeps its record with Full sets: the session's rests and the pace calibration follow it.
+  // A low check-in keeps its record with the whole plan: the session's rests and the pace calibration follow it.
   const changed = budgetMin !== null || compression.mode !== 'full' || breakDays !== null || low || recommendedExercises.some((exercise) => exercise.setsDelta !== 0)
   const minutes = (sec: number) => Math.round(sec / 6) / 10
 

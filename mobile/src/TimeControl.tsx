@@ -19,20 +19,18 @@ function TimeChip({ label, action, disabled, onOpen }: { label: string; action: 
   </Pressable>
 }
 
-export function TrainTimeControl({ today, minimum, budgetMin, pick, now, passed, disabled, onOpen, onPick }: {
-  today: NextSessionRecommendation; minimum: number; budgetMin: number | null; pick: CutPick; now: number
+export function TrainTimeControl({ today, minimum, usual, full, selected, pick, now, passed, disabled, onOpen, onPick }: {
+  today: NextSessionRecommendation; minimum: number; usual: number; full: number; selected: number; pick: CutPick; now: number
   passed: boolean; disabled: boolean; onOpen: () => void; onPick: (next: CutPick) => void
 }) {
-  const full = Math.ceil(today.compression.fullEstimateSec / 60)
-  const selected = budgetMin ?? full
-  const values = todayScale(minimum, full, selected)
+  const values = todayScale(minimum, full, selected, usual)
   const gesture = useRef({ x: 0, y: 0, left: 0, width: 0 })
   const clock = pick?.kind === 'clock'
   const estimate = minutes(today.compression.estimateSec)
   const label = (min: number) => clock ? clockText(min === selected ? pick.at : deadline(now, min)) : String(min)
-  const blocked = (min: number) => disabled || (min > MAX_BUDGET && (clock || min !== full))
+  const blocked = (min: number) => disabled || (min > MAX_BUDGET && (clock || (min !== full && min !== usual)))
   const select = (min: number, asClock = clock) => {
-    if (!blocked(min)) onPick(asClock ? { kind: 'clock', at: deadline(Date.now(), min) } : min >= full ? null : { kind: 'left', min })
+    if (!blocked(min)) onPick(asClock ? { kind: 'clock', at: deadline(Date.now(), min) } : { kind: 'left', min })
   }
   const warning = passed || !today.compression.fits
   return <>

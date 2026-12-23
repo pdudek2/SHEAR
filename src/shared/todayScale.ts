@@ -4,10 +4,11 @@ import { pickBudget, type CutPick } from './sessionCut'
 
 export const MAX_BUDGET = 240
 
-export function todayScale(minimum: number, full: number, selected: number) {
-  const values = [...new Set([minimum, ...[20, 30].filter(m => m > minimum && m < full), full])]
+// `usual` is the day as suggested: the whole plan, or its lighter version after a break or a low check-in.
+export function todayScale(minimum: number, full: number, selected: number, usual = full) {
+  const values = [...new Set([minimum, ...[20, 30].filter(m => m > minimum && m < usual), usual, full])]
   if (!values.includes(selected)) {
-    const shorter = values.slice(0, -1)
+    const shorter = values.filter(m => m !== usual && m !== full)
     if (!shorter.length || selected > full) values.push(selected)
     else {
       const closest = shorter.reduce((a, b) => Math.abs(a - selected) <= Math.abs(b - selected) ? a : b)
@@ -15,6 +16,12 @@ export function todayScale(minimum: number, full: number, selected: number) {
     }
   }
   return values.sort((a, b) => a - b)
+}
+
+// Up to the usual length the day is cut from its suggested version, above it from the whole plan.
+export function todayPick(pick: NonNullable<CutPick>, now: number, usual: number, full: number): { pick: CutPick; fullSets: boolean } {
+  const min = pickBudget(pick, now)!
+  return { pick: pick.kind === 'left' && (min === usual || min >= full) ? null : pick, fullSets: min > usual }
 }
 
 export function finishTime(value: string, now: number): CutPick {

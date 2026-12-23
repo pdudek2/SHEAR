@@ -46,12 +46,12 @@ function Preview({ switches, children }: { switches: number; children: ReactNode
   return <ScrollView nestedScrollEnabled style={{ flexGrow: 0, maxHeight: Math.max(96, height * 0.7 - 240 - 52 * switches) }}>{children}</ScrollView>
 }
 
-export function TrainTimeSheet({ pick, minimum, full, grouped, canMerge, onApply, close }: {
-  pick: CutPick; minimum: number; full: number; grouped: boolean; canMerge: boolean
+export function TrainTimeSheet({ pick, minimum, selected, grouped, canMerge, onApply, close }: {
+  pick: CutPick; minimum: number; selected: number; grouped: boolean; canMerge: boolean
   onApply: (value: CutPick, grouped: boolean) => void; close: (after?: () => void) => void
 }) {
   const clock = pick?.kind === 'clock'
-  const [value, setValue] = useState(clock ? clockText(pick.at) : String(pick?.min ?? full))
+  const [value, setValue] = useState(clock ? clockText(pick.at) : String(selected))
   const [merge, setMerge] = useState(grouped)
   const read = (at: number): CutPick => clock ? finishTime(value, at)
     : /^\d{1,3}$/.test(value) && +value > 0 && +value <= MAX_BUDGET ? { kind: 'left', min: +value } : null
@@ -59,7 +59,7 @@ export function TrainTimeSheet({ pick, minimum, full, grouped, canMerge, onApply
   const valid = read(now)
   const apply = () => {
     const next = read(Date.now())
-    if (next) close(() => onApply(next.kind === 'left' && next.min >= full ? null : next, merge))
+    if (next) close(() => onApply(next, merge))
   }
   return <View style={styles.body}>
     <SelectOnFocusInput accessibilityLabel={clock ? 'Finish by' : 'Available minutes'} value={value} onChangeText={setValue}

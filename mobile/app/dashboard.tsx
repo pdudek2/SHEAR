@@ -3,7 +3,7 @@ import briefLight from '../../src/assets/today/brief.webp'
 import shortLight from '../../src/assets/today/short.webp'
 import fullLight from '../../src/assets/today/full.webp'
 import { FirstPlan, StarterPreview } from '../src/FirstToday'
-import { MAX_BUDGET, prepareTodayStart, proposalMode } from '../../src/shared/todayScale'
+import { MAX_BUDGET, prepareTodayStart, proposalMode, todayPick } from '../../src/shared/todayScale'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
@@ -14,7 +14,7 @@ import { ProfileMissingError } from '../src/profile'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { TrainTimeControl, SessionTimeLine } from '../src/TimeControl'
-import { Switch, TrainTimeSheet } from '../src/SessionCut'
+import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
@@ -292,8 +292,14 @@ export default function DashboardScreen() {
   const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
   const cutShown = savedCutShown(launch?.state, budgetMin)
   const savedVersion = saved && launch?.state.savedExercises && chosen ? savedStart(chosen.day.exercises, launch.state.savedExercises) : undefined
-  const chooseTime = (pick: CutPick, grouping: boolean, fullSets = choice.fullSets) => {
+  const lengthOf = (budget: number | null, straight: boolean, fullSets: boolean) => Math.ceil(((planToday(budget, straight, fullSets) ?? todayPlan)?.compression.estimateSec ?? 0) / 60)
+  const minimum = lengthOf(1, choice.straight, false)
+  const usual = lengthOf(null, true, false)
+  const full = lengthOf(null, true, true)
+  const selectedMin = budgetMin ?? (choice.fullSets ? full : usual)
+  const chooseTime = (asked: CutPick, grouping: boolean) => {
     const at = Date.now()
+    const { pick, fullSets } = asked === null || asked === choice.pick ? choice : todayPick(asked, at, usual, full)
     const straight = !merges(pick, fullSets, at) || grouping
     const budget = pickBudget(pick, at)
     setClock(at)
@@ -352,13 +358,11 @@ export default function DashboardScreen() {
     ? 'Plans'
     : session || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${(target?.dayIndex ?? 0) + 1} of ${linePlan.days.length}`
   const first = canOfferStart && !savedMissing && !plansPending && noPlans && !session && !weekClosed
-  const minimum = today ? Math.ceil((planToday(1, choice.straight, choice.fullSets) ?? today).compression.estimateSec / 60) : 0
-  const full = Math.ceil((today?.compression.fullEstimateSec ?? 0) / 60)
-  const fraction = budgetMin === null ? 1 : (budgetMin - minimum) / Math.max(1, full - minimum)
+  const fraction = selectedMin >= full ? 1 : (selectedMin - minimum) / Math.max(1, full - minimum)
   const light = fraction >= 0.75 ? fullLight : fraction >= 0.28 ? shortLight
     : fraction > 0.05 ? briefLight : minimumLight
   const tooShort = !saved && !!today && budgetMin !== null && (passed || !today.compression.fits)
-  const adjust = () => chooseTime(minimum >= full || minimum > MAX_BUDGET ? null : { kind: 'left', min: minimum }, choice.straight)
+  const adjust = () => chooseTime({ kind: 'left', min: minimum > MAX_BUDGET ? full : minimum }, choice.straight)
   const startLabel = starting ? 'Starting…' : tooShort ? minimum > MAX_BUDGET ? 'Use full time' : `Use ${minimum} min` : 'Start workout'
   const keptSets = (savedVersion?.blocks ?? today?.compression.blocks)?.reduce((sum, block) => sum + block.items.reduce((count, item) => count + item.sets, 0), 0) ?? plannedSets
   const showScale = today && cutShown && !plansPending
@@ -397,7 +401,7 @@ export default function DashboardScreen() {
           {plansPending ? <Text style={styles.meta}> </Text>
             : session ? <InProgress startedAt={session.startedAt} />
             : doneToday ? <View style={styles.done}><Icon name="check" size={15} color={colors.text} /><Text style={styles.doneText}>Done · {doneTodaySets} {pluralize(doneTodaySets, 'set', 'sets')}{doneMinutes !== null && ` · ${doneMinutes < 1 ? '< 1' : doneMinutes} min`}</Text></View>
-            : today && today.breakDays !== null ? <Text style={[styles.meta, styles.state]}>{today.breakDays} days since your last workout{choice.fullSets ? '' : ' · fewer sets today'}</Text>
+            : today && today.breakDays !== null ? <Text style={[styles.meta, styles.state]}>{today.breakDays} days since your last workout{today.exercises.some((exercise) => exercise.setsDelta < 0) && ' · fewer sets today'}</Text>
             : !chosen && history[0] && <Text style={styles.meta}>Last: {workoutTitle(history[0])} · {new Date(history[0].startedAt).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</Text>}
           {!emptyAccount && !plansPending && (session ? <Pressable accessibilityRole="button" onPress={() => router.navigate('/templates')} style={({ pressed }) => [styles.planLine, pressed && styles.pressed]}>
             <Text style={styles.planLineText}>{planLineName}</Text><Icon name="chevron-right" size={15} />
@@ -409,11 +413,9 @@ export default function DashboardScreen() {
             {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => setPickerOpen(true)} style={({ pressed }) => [styles.change, (pressed || locked) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
           </View>)}
           {doneToday && <View accessible accessibilityRole="header" style={styles.nextHead}><Text style={styles.nextLabel}>Next</Text><Text numberOfLines={1} style={styles.nextName}>{chosenName}</Text></View>}
-          {today && showScale && <TrainTimeControl today={today} now={pickAt} minimum={minimum} pick={choice.pick} budgetMin={budgetMin} passed={passed}
+          {today && showScale && <TrainTimeControl today={today} now={pickAt} minimum={minimum} usual={usual} full={full} selected={selectedMin} pick={choice.pick} passed={passed}
             disabled={locked || skipping} onOpen={() => setTimeOpen(true)} onPick={pick => chooseTime(pick, choice.straight)} />}
         </View>}
-        {today && showScale && !locked && (today.breakDays !== null || today.tone === 'low') &&
-          <Switch label="Full sets" checked={choice.fullSets} onChange={value => chooseTime(choice.pick, choice.straight, value)} />}
         {showScale && !locked && !choice.straight && <Pressable accessibilityRole="button" style={styles.retry} onPress={() => chooseTime(choice.pick, true)}><Text style={styles.changeText}>Undo supersets</Text></Pressable>}
         {state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cacheRow}>
           <Text style={styles.muted}>{cacheEmpty ? 'Could not confirm your saved workouts. This device has no copy to check offline.' : 'Showing data saved on this device.'}</Text>
@@ -460,7 +462,7 @@ export default function DashboardScreen() {
     </View>}
     </View>
     {timeOpen && !locked && today && chosen && <BottomSheet title={choice.pick?.kind === 'clock' ? 'Finish by' : 'Available minutes'} onClose={() => setTimeOpen(false)}>
-      {close => <TrainTimeSheet pick={choice.pick} minimum={minimum} full={full} grouped={!choice.straight} canMerge={canMerge}
+      {close => <TrainTimeSheet pick={choice.pick} minimum={minimum} selected={selectedMin} grouped={!choice.straight} canMerge={canMerge}
         onApply={(pick, grouped) => chooseTime(pick, !grouped)} close={close} />}
     </BottomSheet>}
     {preview && first && <StarterPreview action={starter} onClose={() => setPreview(false)} />}

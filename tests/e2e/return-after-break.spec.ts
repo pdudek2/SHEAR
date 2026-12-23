@@ -28,7 +28,7 @@ test.describe('Return after a break', () => {
     return (await session.json()).fields.compression.mapValue.fields
   }
 
-  test('the first workout after 40 days off starts with fewer sets, and Full sets keeps the plan', async ({ page, request }) => {
+  test('the first workout after 40 days off starts with fewer sets, and the end of the scale keeps the plan', async ({ page, request }) => {
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
     const uid = await freshAccount(page, request)
 
@@ -50,11 +50,13 @@ test.describe('Return after a break', () => {
     const line = main.locator('.today-count')
     const [kept, planned] = (await line.textContent())!.match(/(\d+) of (\d+) sets/)!.slice(1).map(Number)
     expect(kept).toBeLessThan(planned!)
-    const fullSets = main.getByRole('switch', { name: 'Full sets' })
-    await fullSets.check()
+    const points = main.getByRole('group', { name: 'Training time' }).getByRole('button')
+    const lighter = await points.count() - 2
+    await expect(points.nth(lighter)).toHaveAttribute('aria-pressed', 'true')
+    await points.last().click()
+    await expect(line).toHaveText(`${planned} sets`)
     await expect(main.getByText(/^\d+ days since your last workout$/)).toBeVisible()
-    await expect(main.getByText(`${kept} of ${planned} sets`, { exact: false })).toHaveCount(0)
-    await fullSets.uncheck()
+    await points.nth(lighter).click()
     await expect(line).toContainText(`${kept} of ${planned} sets`)
 
     await dock.getByRole('button', { name: 'Start workout · Day A' }).click()
