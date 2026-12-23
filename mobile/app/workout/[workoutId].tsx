@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
   archiveRoom: { ...StyleSheet.absoluteFill, height: 153 },
   archiveFade: { experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}00 55%, ${colors.background})` },
   archiveExercise: { paddingVertical: 8.5 },
-  archiveName: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, letterSpacing: -0.5 },
+  archiveName: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, lineHeight: 24, letterSpacing: -0.5 },
   archiveBest: { color: colors.secondary, fontFamily: 'InstrumentSans_500Medium', fontSize: 16 },
   hero: { marginHorizontal: -20, minHeight: 224, paddingHorizontal: 20, backgroundColor: colors.surface },
   room: { position: 'absolute', top: 64, width: '100%', height: 160, left: 0 },
