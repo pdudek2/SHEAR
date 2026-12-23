@@ -1,40 +1,35 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { motionValue } from 'framer-motion'
+import { expect, it, vi } from 'vitest'
 import LandingDemo from '../LandingDemo'
+import { MINUTES_LEFT, WORKOUT_SETS, timeAt } from '../landing/story'
 
-const ticked = () => screen.getAllByRole('button', { name: /^Unmark set/ }).length
-const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+it('takes minutes off with every logged set, by scroll and by hand, and never undoes a set on the way down', () => {
+  const scroll = motionValue(0)
+  const onMinutes = vi.fn()
+  render(<LandingDemo scroll={scroll} onMinutes={onMinutes} />)
 
-describe('LandingDemo', () => {
-  beforeEach(() => { vi.useFakeTimers() })
-  afterEach(() => { vi.useRealTimers() })
+  fireEvent.click(screen.getByRole('button', { name: 'Log set 1 for Bench Press' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Log set 2 for Bench Press' }))
+  expect(onMinutes).toHaveBeenLastCalledWith(MINUTES_LEFT[2])
 
-  it('logs the remaining sets on its own, rests between them and starts over', () => {
-    render(<LandingDemo />)
-    expect(ticked()).toBe(1)
+  act(() => scroll.set(0.19))
+  expect(onMinutes).toHaveBeenLastCalledWith(MINUTES_LEFT[2])
+  act(() => scroll.set(1))
+  expect(onMinutes).toHaveBeenLastCalledWith(0)
+  expect(screen.getByRole('button', { name: 'Finish workout' })).toBeTruthy()
+  act(() => scroll.set(0))
+  expect(onMinutes).toHaveBeenLastCalledWith(MINUTES_LEFT[0])
+})
 
-    advance(1600)
-    expect(ticked()).toBe(2)
-    expect(screen.getByText('Rest')).toBeInTheDocument()
+it('leaves less time after every set and none after the last', () => {
+  expect(MINUTES_LEFT).toHaveLength(WORKOUT_SETS + 1)
+  expect(MINUTES_LEFT.every((min, index) => index === 0 || min < MINUTES_LEFT[index - 1]!)).toBe(true)
+  expect(MINUTES_LEFT.at(-1)).toBe(0)
+})
 
-    advance(8000 + 250)
-    expect(screen.queryByText('Rest')).not.toBeInTheDocument()
-    advance(1600)
-    expect(ticked()).toBe(3)
-
-    advance(8000 + 250)
-    advance(2400)
-    expect(ticked()).toBe(1)
-    expect(screen.getByRole('figure')).toHaveTextContent('82.5 kg')
-  })
-
-  it('stops playing once the visitor takes over and charts the heavier set', () => {
-    render(<LandingDemo />)
-    fireEvent.click(screen.getByRole('button', { name: 'Adjust weight by 2.5' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Log set 2 for Bench Press' }))
-    expect(screen.getByRole('figure')).toHaveTextContent('85 kg')
-
-    advance(30_000)
-    expect(ticked()).toBe(2)
-  })
+it('holds on every time of the scale while the page scrolls', () => {
+  const times = [70, 30, 20, 15]
+  expect([0, 0.1, 0.35, 0.65, 0.9, 1].map((progress) => timeAt(progress, times))).toEqual([70, 70, 30, 20, 15, 15])
+  expect(timeAt(1.4 / 6.8, times)).toBeCloseTo(50)
 })
