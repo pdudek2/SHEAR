@@ -59,7 +59,15 @@ test.describe('Train tasks on a phone', () => {
       exerciseId: 'tricep-pushdown', exerciseSource: 'global', sets: 3, targetReps: 12, targetWeight: 20,
     })
     expect(saved.docs[0]!.get('days')[2].exercises).toHaveLength(4)
-    expect((await db.doc(`users/${uid}`).get()).get('activePlan.templateId')).toBe(saved.docs[0]!.id)
+    // Train opens on the new plan before the choice of plan is stored.
+    const chosen = await new Promise((resolve) => {
+      const stop = db.doc(`users/${uid}`).onSnapshot((user) => {
+        if (!user.get('activePlan')) return
+        stop()
+        resolve(user.get('activePlan.templateId'))
+      })
+    })
+    expect(chosen).toBe(saved.docs[0]!.id)
   })
 
   test('Push keeps the queue on skip and starts the previewed 9 sets without editing the plan', async ({ page, request, cleanup, context, expectedBrowserDiagnostics }) => {

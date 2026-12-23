@@ -1,0 +1,275 @@
+.landing {
+  --gutter: clamp(20px, 5.4vw, 48px);
+  --dim: color-mix(in srgb, var(--text) 36%, var(--muted));
+  --side: max(var(--gutter), (100% - 73rem) / 2);
+  --scene: 372px;
+  --drop: 40px;
+  --door: 21%;
+  /* On a narrow screen a list starts under the doorway. */
+  --floor: 252px;
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  color: var(--text);
+  letter-spacing: -.014em;
+}
+.landing-stage, .landing-end { padding-inline: calc(var(--side)); }
+
+/* As tall as the screen ever gets, so a browser bar that slides away does not resize the light. */
+.door-light { position: fixed; inset: 0 0 auto; height: 100lvh; z-index: -1; overflow: hidden; background: var(--bg); }
+.door-light canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 0 100%; }
+.door-light i { position: absolute; top: var(--drop); right: calc(var(--door)); height: var(--scene); }
+.door-light i[data-near] { --close: max(900vw, 230lvh); top: calc(100% - .5 * var(--close)); right: 50%; height: var(--close); }
+.door-light[data-failed] canvas, .door-light[data-failed] i[data-near] { display: none; }
+.door-light[data-failed] i { width: calc(var(--scene) * 1.572); translate: 39%; background: url('./assets/landing-light.webp') center / 100% 100%; mask: linear-gradient(90deg, transparent, #000 12% 88%, transparent) intersect, linear-gradient(transparent, #000 8% 56%, transparent 75%); }
+
+/* The parts lie over each other by one screen, so each comes and goes in place instead of sliding through the light. */
+.landing-scene { position: relative; height: calc(var(--stage, 100svh) + var(--hold) * 100svh); pointer-events: none; }
+.landing-scene + .landing-scene, .landing-close { margin-top: -100svh; }
+.landing-track { position: absolute; inset: 0 0 calc(var(--stage, 100svh) - var(--kept, 100svh)); pointer-events: none; }
+.landing-stage { position: sticky; top: min(0px, 100svh - var(--kept, 100svh)); display: grid; align-content: start; min-height: 100svh; transform-origin: 50% 45svh; will-change: opacity, scale; pointer-events: auto; }
+
+.landing-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin-top: calc(14px + env(safe-area-inset-top));
+}
+.landing-brand { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 20px; font-weight: 700; letter-spacing: -.04em; color: var(--text-strong); }
+.landing-brand svg { height: 23px; width: auto; }
+.landing-signin { display: flex; align-items: center; min-height: 44px; padding-inline: 12px; margin-right: -12px; font-size: 16px; font-weight: 550; color: var(--text-strong); text-shadow: 0 0 8px var(--bg), 0 0 3px var(--bg); }
+
+.landing-copy { display: contents; }
+.landing-copy h1 {
+  max-width: 7.2em;
+  margin: 26px 0 44px;
+  font-size: clamp(34px, 9.8vw, 42px);
+  font-weight: 650;
+  line-height: 1.03;
+  letter-spacing: -.05em;
+  color: var(--text-strong);
+  text-wrap: balance;
+}
+.landing-start { order: 2; margin-top: 18px; }
+.landing-start p { font-size: 16px; line-height: 1.45; color: var(--dim); text-wrap: pretty; }
+.landing-start .landing-action { width: 100%; margin-bottom: 16px; }
+.landing-start { display: flex; flex-direction: column-reverse; }
+.landing-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding-inline: 28px;
+  border-radius: 14px;
+  background: var(--puls-bone);
+  color: var(--puls-ink);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  transition: background-color .14s, scale .14s;
+}
+.landing-action:hover { background: var(--text-strong); }
+.landing-action:active { scale: .98; }
+
+.landing-today-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.landing-today-head h2 { font-size: 26px; font-weight: 650; letter-spacing: -.045em; color: var(--text-strong); text-shadow: 0 1px 6px var(--bg); }
+.landing-today-head p { font-size: 15px; color: var(--text); white-space: nowrap; text-shadow: 0 0 10px var(--bg), 0 0 4px var(--bg); }
+.landing-today-head strong { font-size: 19px; color: var(--text-strong); }
+.landing-scale { --scale-height: 66px; --rim: 0px; cursor: grab; }
+.landing-scale:active { cursor: grabbing; }
+.landing .landing-scale::before { inset-inline: 5px; }
+.landing-scale button { display: grid; justify-items: center; align-items: baseline; cursor: inherit; }
+.landing-scale button span { position: relative; grid-area: 1 / 1; margin-top: calc(var(--scale-height) * .32); transform-origin: 50% 80%; white-space: nowrap; }
+.landing-scale button span[data-large] { font-size: 36px; font-weight: 600; letter-spacing: -.028em; color: var(--puls-bone); }
+.landing-scale button small { position: absolute; left: calc(100% + 3px); bottom: .42em; font-weight: 400; letter-spacing: -.014em; }
+.landing-mark { position: absolute; inset: auto auto 0 0; display: grid; justify-items: center; width: calc(100% / var(--times)); pointer-events: none; }
+.landing-scale .landing-mark i { position: static; }
+.landing-today .train-fill {
+  --row: 44px;
+  --cut-row: min(44px, var(--row));
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-content: start;
+  margin-top: 6px;
+}
+.landing-today .train-fill { min-height: calc(var(--rows) * var(--row) + 14px); }
+/* Every row stands in the first one and is moved to its place, so a change of time moves nothing else on the page. */
+.landing-today :is(.train-fill-row, .train-fill-seam) { grid-row: 1; will-change: transform, opacity; }
+.landing-today .train-fill-row[data-state=cut] { min-height: var(--cut-row); align-self: start; }
+.landing-today .train-fill-seam { align-self: start; transform-origin: 0 50%; }
+.landing-today .today-previous-sets::after { animation: none; transform: rotate(-38deg) scaleX(var(--struck, 1)); }
+.landing-digit { display: inline-grid; justify-items: end; }
+.landing-digit > span { grid-area: 1 / 1; }
+.landing-today-head p { display: grid; justify-items: end; }
+.landing-today-head p > span { grid-area: 1 / 1; }
+
+.landing-plan { grid-template-rows: calc(var(--floor) - 56px) auto 1fr; padding-top: 56px; padding-bottom: 24px; }
+.landing-plan .landing-title { grid-area: 1 / 1; }
+.landing-paste-form { grid-area: 2 / 1; }
+.landing-about { grid-area: 3 / 1; }
+.landing-title h2, .landing-end h2 { font-size: clamp(30px, 8.4vw, 36px); font-weight: 650; line-height: 1.06; letter-spacing: -.048em; color: var(--text-strong); text-wrap: balance; }
+.landing-title h2 { max-width: 7.4em; }
+.landing-about { max-width: 30rem; margin-top: 20px; font-size: 17px; line-height: 1.45; color: var(--dim); text-wrap: pretty; }
+
+.landing-paste { display: contents; }
+.landing-paste-result { grid-area: 2 / 1 / span 2; align-self: start; }
+.landing-plan[data-long] .landing-paste-result { grid-area: 4 / 1; margin-top: 48px; }
+.landing-paste-form { display: grid; justify-items: start; align-content: start; }
+.landing-paste-form label { margin-bottom: 9px; font-size: 15px; font-weight: 500; color: var(--dim); }
+.landing-paste-form textarea {
+  width: 100%;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--puls-bone);
+  color: var(--puls-ink);
+  caret-color: var(--puls-ink);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+  min-height: 15rem;
+  max-height: 24rem;
+}
+.landing-paste-form textarea::selection { background: color-mix(in srgb, var(--puls-ink) 18%, transparent); }
+.landing-paste-form .ui-button { margin-top: 14px; min-height: 50px; padding-inline: 20px; border-radius: 13px; background: var(--surface-3); box-shadow: none; color: var(--text-strong); font-size: 16px; font-weight: 600; }
+.landing-paste-form .ui-button:hover { background: var(--puls-surface-3); filter: brightness(1.14); }
+.landing-paste-error { margin-top: 10px; color: var(--puls-warning); font-size: 15px; }
+.landing-paste-days { display: flex; gap: 22px; overflow-x: auto; margin-bottom: 14px; }
+.landing-paste-days button { min-height: 44px; flex: none; font-size: 16px; font-weight: 500; color: var(--dim); }
+.landing-paste-days button[aria-checked=true] { color: var(--text-strong); font-weight: 650; box-shadow: inset 0 -2px var(--puls-bone); }
+.landing-paste-note { margin-top: 10px; color: var(--dim); font-size: 14px; }
+.landing-paste-carry { display: inline-flex; align-items: center; min-height: 44px; margin-top: 10px; font-weight: 600; color: var(--text-strong); text-decoration: underline; text-underline-offset: .25em; text-decoration-thickness: 1px; }
+
+.landing-logging { grid-template-rows: calc(var(--floor) - 56px) auto; padding-top: 56px; }
+.landing-logging .landing-title { grid-area: 1 / 1; }
+.landing-left { grid-area: 1 / 1; align-self: end; margin-bottom: 26px; font-size: 17px; color: var(--dim); }
+.landing-left strong { font-size: 44px; font-weight: 650; letter-spacing: -.045em; color: var(--text-strong); }
+
+/* The last part is the lit room itself: the light fills the screen and the words are ink on it. */
+.landing-close { height: 300svh; }
+.landing-end {
+  position: sticky;
+  top: 0;
+  display: grid;
+  justify-items: start;
+  align-content: end;
+  min-height: 100svh;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  background: var(--puls-bone);
+  color: var(--puls-ink);
+  opacity: var(--end, 1);
+}
+.landing-end h2 { max-width: 8em; margin-bottom: 28px; font-size: clamp(38px, 11vw, 46px); line-height: 1; color: inherit; }
+.landing-end .landing-action { background: var(--puls-ink); color: var(--puls-bone); }
+.landing-end .landing-action:hover { background: var(--surface-3); }
+.landing-end small { margin-top: 18px; font-size: 15px; }
+.landing-privacy { display: flex; align-items: center; min-height: 44px; font-size: 15px; }
+.landing-privacy:hover { text-decoration: underline; }
+.landing-end :focus-visible { outline-color: var(--puls-ink); }
+
+@media (max-width: 1023px) and (max-height: 760px) {
+  .landing { --scene: 356px; --drop: 10px; --floor: 224px; }
+  .landing-bar { margin-top: calc(6px + env(safe-area-inset-top)); }
+  .landing-copy h1 { margin: 14px 0 26px; }
+  .landing-hero .landing-today .train-fill { --row: 37px; }
+  .landing-start { margin-top: 12px; }
+  .landing-logging { grid-template-rows: calc(var(--floor) - 34px) auto; padding-top: 34px; }
+  .landing-plan { grid-template-rows: calc(var(--floor) - 34px) auto 1fr; padding-top: 34px; }
+}
+@media (max-width: 359px) {
+  .landing-copy h1 { font-size: 32px; }
+}
+@media (min-width: 640px) {
+  .landing-start .landing-action { width: auto; align-self: flex-start; }
+}
+@media (min-width: 1024px) {
+  .landing {
+    /* The door stands clear of the list, however wide the page. */
+    --scene: clamp(700px, 72vw, 1040px);
+    --drop: 0px;
+    --door: var(--side) + 27rem + var(--scene) * .125;
+    --app-top: clamp(116px, 22dvh, 220px);
+    --floor: var(--app-top);
+  }
+  /* The app stands in the right column all the way down; the page talks on the left. */
+  .landing-stage { grid-template-columns: minmax(0, 1fr) 27rem; padding-top: var(--app-top); padding-bottom: 40px; }
+  .landing-bar { position: absolute; inset: 0 calc(var(--side)) auto; margin-top: 22px; }
+  .landing-copy { display: block; }
+  .landing-copy h1 { max-width: 6.6em; margin: 0; font-size: clamp(54px, 5.4vw, 80px); line-height: .98; }
+  .landing-start { margin-top: 30px; max-width: min(25rem, 100% - var(--scene) * .24); flex-direction: column; }
+  .landing-start p { font-size: 18px; margin-bottom: 28px; }
+  .landing-start .landing-action { margin: 0; }
+  .landing-hero .landing-today { --from: 270deg; --dark: 100%; --lit: 0%; }
+  .landing-today .train-fill { --row: clamp(30px, (100svh - var(--app-top) - 190px) / var(--rows), 54px); }
+  .landing-title h2 { font-size: clamp(44px, 4.2vw, 60px); line-height: 1; }
+  .landing-about { grid-area: 2 / 1; max-width: min(24rem, 100% - var(--scene) * .24); font-size: 18px; margin: 18px 0 32px; }
+  .landing-plan { grid-template-rows: auto auto 1fr; }
+  .landing-paste-form { grid-area: 3 / 1; }
+  .landing-paste-form { max-width: min(26rem, 100% - var(--scene) * .24); }
+  .landing-paste-result { grid-area: 1 / 2 / span 3; }
+  .landing-logging { grid-template-rows: auto 1fr; }
+  .landing-left { grid-area: 2 / 1; align-self: start; margin-top: 30px; font-size: 24px; }
+  .landing-left strong { font-size: 96px; line-height: 1; }
+  .landing-demo { grid-area: 1 / 2 / span 2; }
+  .landing-end { padding-block: 120px 56px; align-content: center; }
+  .landing-end h2 { font-size: clamp(68px, 7vw, 104px); margin-bottom: 40px; line-height: .96; }
+}
+@media (min-width: 1024px) {
+  .door-light[data-failed] i { mask: linear-gradient(90deg, transparent, #000 12% 88%, transparent) intersect, linear-gradient(transparent, #000 12% 88%, transparent); }
+}
+@media (min-width: 1024px) and (max-width: 1180px) {
+  .landing-start p { max-width: 16rem; }
+}
+@media (prefers-reduced-motion: reduce) and (max-width: 1023px) {
+  .landing-paste-result { grid-area: 4 / 1; margin-top: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-scene, .landing-close { height: auto; min-height: 0; }
+  .landing-scene + .landing-scene, .landing-close { margin-top: 0; }
+  .landing-stage, .landing-end { position: static; }
+}
+
+/* The opening door lights the first screen from its side: the headline from the right, a list beside the door from the left. */
+@media (prefers-reduced-motion: no-preference) {
+  .landing-hero :is(h1, .landing-start, .landing-today) { animation: landing-lit 1.7s .25s cubic-bezier(.3, 0, .2, 1) backwards; }
+  .landing-hero .landing-start { animation-delay: .45s; }
+}
+@keyframes landing-lit {
+  from { mask: linear-gradient(var(--from, 90deg), rgb(0 0 0 / .22) 34%, #000 66%) var(--dark, 0%) 0 / 300% 100% no-clip; }
+  to { mask: linear-gradient(var(--from, 90deg), rgb(0 0 0 / .22) 34%, #000 66%) var(--lit, 100%) 0 / 300% 100% no-clip; }
+}
+
+/* The session as it stands in the app: flat rows, the current set raised, the panel under the thumb. */
+.landing-demo { --row: 48px; }
+.landing-demo .workout-exercise-card { padding: 0; }
+.landing-demo .workout-exercise-card { position: relative; }
+.landing-demo .workout-exercise-name { margin-bottom: 18px; font-size: 36px; line-height: 1.1; font-weight: 700; letter-spacing: -.055em; color: var(--text-strong); }
+.landing-demo :is(.workout-set-header, .workout-set-row) { grid-template-columns: 60px minmax(0, 1.14fr) minmax(0, 1fr) 20px; min-height: var(--row); margin-inline: -10px; padding: 0; border: 0; }
+.landing-demo .workout-set-list { min-height: calc(2 * var(--row)); }
+.landing-demo .workout-set-header { min-height: 38px; font-size: 14px; color: var(--muted); }
+.landing-demo .workout-set-values { grid-template-columns: subgrid; min-height: var(--row); }
+.landing-demo .workout-set-previous { font-size: 16px; color: var(--dim); }
+.landing-demo .workout-set-today { font-size: 17px; font-weight: 500; }
+.landing-demo .workout-set-toggle { font-size: 16px; }
+.landing-demo .workout-set-row[data-current] { background: none; }
+.landing-demo .workout-set-list { position: relative; isolation: isolate; }
+.landing-set-mark { position: absolute; z-index: -1; inset: 0 -10px auto; height: var(--row); border-radius: 9px; background: var(--surface-2); transition: transform .42s cubic-bezier(.3, 0, .1, 1), opacity .3s; }
+.landing-demo .workout-set-row[data-current] .workout-set-today { font-size: 22px; font-weight: 700; letter-spacing: -.035em; color: var(--text-strong); }
+.landing-demo .workout-set-panel { position: relative; margin: 20px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
+.landing-demo .workout-set-panel-status { min-height: 44px; }
+.landing-demo .workout-set-panel-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.landing-demo .workout-set-panel-row { display: block; }
+.landing-demo .workout-set-panel-nums > i, .landing-demo .step-delta { display: none; }
+.landing-demo .step-symbol { display: inline; }
+.landing-demo .workout-set-num { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; min-height: 69px; gap: 0; background: var(--surface-2); border-radius: 12px; }
+.landing-demo .workout-set-step { width: 100%; height: 100%; background: none; box-shadow: none; font-size: 27px; font-weight: 400; color: var(--dim); }
+.landing-demo .workout-set-num input { font-size: 27px; font-weight: 700; letter-spacing: -.035em; }
+.landing-demo .workout-set-num small { font-size: 14px; border: 0; }
+.landing-demo .workout-set-panel-action { width: 100%; height: 54px; border-radius: 14px; box-shadow: none; font-size: 17px; letter-spacing: -.02em; }
+.landing-demo .rest-timer-progress { position: absolute; top: -1px; left: 0; right: auto; width: 100%; }
+.landing-demo .rest-timer-progress-fill { height: 2px; background: var(--seam); }
+.landing-demo .rest-timer-content { padding: 0; min-height: 44px; }
+.landing-demo .rest-timer-value { font-size: 35px; font-weight: 700; letter-spacing: -.045em; }
+.landing-demo .workout-set-list .workout-set-row .workout-set-today { visibility: visible; opacity: 1; }

@@ -1,204 +1,144 @@
-import { Fragment, useEffect, useState } from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
+import { useCallback, useEffect, useState } from 'react'
+import { AnimatePresence, motion, motionValue, useMotionValueEvent, type MotionValue } from 'framer-motion'
 import { Check } from 'lucide-react'
+import RollingNumber from './RollingNumber'
 import WorkoutSetPanel from './workout/WorkoutSetPanel'
 import type { WorkoutSet } from '../store/workoutStore'
 import { backLabel, formatPreviousSet, setPairLabel, setPanelRestLabel, setPanelStatus } from '../shared/workoutDisplay'
+import { MINUTES_LEFT, WORKOUT, WORKOUT_SETS } from './landing/story'
 
+const still = motionValue(0)
 const REST_MS = 8000
-const LAST = [{ weight: 80, reps: 8 }, { weight: 80, reps: 8 }, { weight: 80, reps: 7 }]
-const START: WorkoutSet[] = [
-  { weight: '82.5', reps: '8', done: true },
-  { weight: '82.5', reps: '8', done: false },
-  { weight: '82.5', reps: '7', done: false },
-]
-const WEEKS = [72.5, 75, 75, 77.5, 80]
-
-function BestSetChart({ today }: { today: number | null }) {
-  const values = today === null ? WEEKS : [...WEEKS, today]
-  const lo = 70
-  const hi = Math.max(85, ...values) + 2.5
-  const x = (i: number) => 8 + (i * 284) / WEEKS.length
-  const y = (v: number) => 100 - ((v - lo) / (hi - lo)) * 88
-  const line = values.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join(' ')
-  const last = values.length - 1
-
-  return (
-    <figure className="landing-demo-chart">
-      <figcaption>
-        <span>Best set · 6 weeks · example data</span>
-        <strong className="tabular-nums">{values[last]} kg</strong>
-      </figcaption>
-      <svg viewBox="0 0 300 108" role="img" aria-label={`Bench Press best set over six weeks, now ${values[last]} kg`}>
-        <defs>
-          <linearGradient id="landing-chart-fade" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="var(--accent)" stopOpacity={0.16} />
-            <stop offset="1" stopColor="var(--accent)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        {[0.25, 0.5, 0.75].map((f) => (
-          <line key={f} x1="0" x2="300" y1={12 + f * 88} y2={12 + f * 88} stroke="rgba(244,241,242,0.05)" />
-        ))}
-        <path d={`${line} L${x(last)},108 L${x(0)},108 Z`} fill="url(#landing-chart-fade)" />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinejoin="round" />
-        {values.map((v, i) => (
-          <motion.circle
-            key={i}
-            cx={x(i)}
-            r={i === last ? 4 : 2.5}
-            fill="var(--accent)"
-            initial={false}
-            animate={{ cy: y(v) }}
-            transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
-          />
-        ))}
-      </svg>
-    </figure>
-  )
+const START: WorkoutSet[][] = WORKOUT.map(({ sets, weight, reps }) => Array.from({ length: sets }, () => ({ weight: String(weight), reps: String(reps), done: false })))
+const logged = (all: WorkoutSet[][]) => all.flat().filter((set) => set.done).length
+// The first `count` sets of the workout done, the rest open; typed numbers stay.
+const logTo = (all: WorkoutSet[][], count: number) => {
+  let position = 0
+  return all.map((sets) => sets.map((set) => ({ ...set, done: position++ < count })))
 }
 
-export default function LandingDemo() {
-  const reduceMotion = useReducedMotion()
-  const [sets, setSets] = useState(START)
-  const [selected, setSelected] = useState<number | null>(null)
-  const [restEndsAt, setRestEndsAt] = useState<number | null>(null)
-  const [now, setNow] = useState(() => Date.now())
-  const [touched, setTouched] = useState(false)
-
-  const openSetIndex = sets.findIndex((set) => !set.done)
-  const current = selected ?? openSetIndex
-  const panelSet = sets[current] ?? null
-  const restLeft = restEndsAt === null ? 0 : Math.max(0, restEndsAt - now)
-  const doneWeights = sets.filter((set) => set.done).map((set) => Number(set.weight)).filter((weight) => weight > 0)
-  const today = doneWeights.length ? Math.max(...doneWeights) : null
-
+function Rest({ label, onEnd }: { label: string; onEnd: () => void }) {
+  const [left, setLeft] = useState(REST_MS / 1000)
   useEffect(() => {
-    if (restEndsAt === null) return
-    const interval = window.setInterval(() => {
-      setNow(Date.now())
-      if (Date.now() >= restEndsAt) setRestEndsAt(null)
-    }, 250)
-    return () => window.clearInterval(interval)
-  }, [restEndsAt])
-
-  const toggleSet = (index: number) => {
-    const done = !sets[index].done
-    setSets((prev) => prev.map((set, i) => (i === index ? { ...set, done } : set)))
-    setSelected(null)
-    setNow(Date.now())
-    setRestEndsAt(done ? Date.now() + REST_MS : null)
-  }
-  const reset = () => {
-    setSets(START)
-    setSelected(null)
-    setRestEndsAt(null)
-  }
-  const byHand = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => {
-    setTouched(true)
-    action(...args)
-  }
-
-  useEffect(() => {
-    if (touched || reduceMotion || restEndsAt !== null) return
-    const timer = window.setTimeout(() => (openSetIndex < 0 ? reset() : toggleSet(openSetIndex)), openSetIndex < 0 ? 2400 : 1600)
+    const timer = window.setTimeout(() => (left > 1 ? setLeft(left - 1) : onEnd()), 1000)
     return () => window.clearTimeout(timer)
-  })
-
-  const updateSet = (index: number, field: 'weight' | 'reps', value: string) =>
-    setSets((prev) => prev.map((set, i) => (i === index ? { ...set, [field]: value } : set)))
-  const adjustSet = (index: number, field: 'weight' | 'reps', delta: number) => {
-    const value = Math.max(0, Number(sets[index][field]) + delta)
-    updateSet(index, field, String(value))
-  }
-
-  const restSeconds = Math.ceil(restLeft / 1000)
-  const rest = restLeft > 0 ? (
+  }, [left, onEnd])
+  return (
     <div className="rest-timer-bar" data-variant="full" role="status" aria-live="off">
       <div className="rest-timer-progress" aria-hidden="true">
-        <div className="rest-timer-progress-fill" style={{ width: `${(restLeft / REST_MS) * 100}%` }} />
+        <motion.div className="rest-timer-progress-fill" initial={{ width: '100%' }} animate={{ width: '0%' }} transition={{ duration: REST_MS / 1000, ease: 'linear' }} />
       </div>
       <div className="rest-timer-content">
         <div className="rest-timer-label">
-          <span style={{ color: 'var(--muted)' }}>{setPanelRestLabel(panelSet, current)}</span>
-          <span className="rest-timer-value tabular-nums">0:{String(restSeconds).padStart(2, '0')}</span>
+          <span style={{ color: 'var(--muted)' }}>{label}</span>
+          <span className="rest-timer-value tabular-nums">0:{String(left).padStart(2, '0')}</span>
         </div>
-        <button type="button" className="rest-timer-action" onClick={byHand(() => setRestEndsAt(null))} aria-label="Skip rest">
-          Skip
-        </button>
+        <button type="button" className="rest-timer-action" onClick={onEnd} aria-label="Skip rest">Skip</button>
       </div>
     </div>
-  ) : null
-
-  const panel = (
-    <WorkoutSetPanel
-      exerciseIndex={0}
-      exerciseName="Bench Press"
-      set={panelSet}
-      title={setPanelStatus(panelSet, current, sets.length)}
-      setIndex={current}
-      units="kg"
-      rest={rest}
-      backTo={openSetIndex >= 0 ? backLabel(openSetIndex, null) : null}
-      nextExercise={null}
-      finishing={false}
-      onAdjustSet={byHand((_, index, field, delta) => adjustSet(index, field, delta))}
-      onUpdateSet={byHand((_, index, field, value) => updateSet(index, field, value))}
-      onToggleSet={byHand((_, index) => toggleSet(index))}
-      onClearSelection={byHand(() => setSelected(null))}
-      onGoToExercise={() => {}}
-      onFinish={byHand(reset)}
-    />
   )
+}
+
+// The 30-minute workout from the first screen, logged. The scroll logs a set at a time and so does the button; going down
+// never takes a set back, going up never logs one.
+export default function LandingDemo({ scroll = still, onMinutes }: { scroll?: MotionValue<number>; onMinutes: (min: number) => void }) {
+  const [workout, setWorkout] = useState(START)
+  const [selected, setSelected] = useState<{ exercise: number; set: number } | null>(null)
+  // Which rest is running; 0 for none.
+  const [resting, setResting] = useState(0)
+  const endRest = useCallback(() => setResting(0), [])
+
+  const done = logged(workout)
+  const open = workout.findIndex((sets) => sets.some((set) => !set.done))
+  const exercise = selected?.exercise ?? (open < 0 ? WORKOUT.length - 1 : open)
+  const sets = workout[exercise]!
+  const openSet = sets.findIndex((set) => !set.done)
+  const current = selected?.set ?? openSet
+  const panelSet = sets[current] ?? null
+  const { name, last } = WORKOUT[exercise]!
+  const left = MINUTES_LEFT[done]!
+
+  const apply = (next: WorkoutSet[][]) => {
+    setWorkout(next)
+    onMinutes(MINUTES_LEFT[logged(next)]!)
+    setSelected(null)
+    setResting(0)
+  }
+
+  useMotionValueEvent(scroll, 'change', (progress) => {
+    // The ends hold still, so the stage is read before the first set and after the last.
+    const exact = Math.min(1, Math.max(0, (progress - 0.16) / 0.66)) * WORKOUT_SETS
+    const count = Math.round(exact)
+    const down = progress > (scroll.getPrevious() ?? 0)
+    const now = down ? Math.max(done, count) : Math.min(done, count)
+    if (now !== done) apply(logTo(workout, count))
+    // Between two sets the light keeps narrowing with the scroll.
+    if (now !== count) return
+    const [from, to] = [MINUTES_LEFT[Math.floor(exact)]!, MINUTES_LEFT[Math.ceil(exact)]!]
+    onMinutes(from + (to - from) * (exact % 1))
+  })
+
+  const change = (index: number, set: Partial<WorkoutSet>) =>
+    workout.map((all, i) => (i === exercise ? all.map((old, j) => (j === index ? { ...old, ...set } : old)) : all))
+  const toggle = (index: number) => {
+    const next = change(index, { done: !sets[index]!.done })
+    apply(next)
+    if (sets[index]!.done || logged(next) === WORKOUT_SETS) return
+    setResting(resting + 1)
+  }
 
   return (
-    <section className="landing-demo workout-focus-shell" aria-label="Try the set panel">
-      <div className="workout-exercise-card">
-        <div className="workout-exercise-head">
-          <div className="min-w-0">
-            <h2 className="workout-exercise-name">Bench Press</h2>
-            <p className="workout-exercise-meta">Chest · Barbell</p>
-          </div>
-        </div>
-
-        <div className="workout-set-header">
-          <span>Set</span>
-          <span>Last</span>
-          <span>Today</span>
-          <span />
-        </div>
-
-        <div className="workout-set-list">
-          {sets.map((set, index) => (
-            <Fragment key={index}>
-              <div className="workout-set-row" data-done={set.done || undefined} data-current={index === current || undefined}>
-                <button
-                  type="button"
-                  className="workout-set-toggle"
-                  onClick={byHand(() => toggleSet(index))}
-                  aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${index + 1}`}
-                >
-                  {set.done ? <Check size={16} /> : index + 1}
-                </button>
-                <button
-                  type="button"
-                  className="workout-set-values tabular-nums"
-                  onClick={byHand(() => setSelected(index))}
-                  aria-pressed={index === current}
-                  aria-label={`Edit set ${index + 1}: last ${formatPreviousSet(LAST[index], 'kg')}, today ${setPairLabel(set, 'kg')}`}
-                >
-                  <span className="workout-set-previous">{formatPreviousSet(LAST[index], 'kg')}</span>
-                  <span className="workout-set-today">{setPairLabel(set, 'kg')}</span>
-                </button>
-                <span />
+    <>
+      <p className="landing-left tabular-nums"><strong>{left > 0 && '~'}<RollingNumber value={left} /></strong> min left</p>
+      <section className="landing-demo workout-focus-shell" aria-label="Try logging a set">
+        <div className="workout-exercise-card">
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.div key={exercise} className="landing-log-exercise" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.28, delay: 0.1 } }} exit={{ opacity: 0, transition: { duration: 0.14 } }}>
+              <h3 className="workout-exercise-name">{name}</h3>
+              <div className="workout-set-header"><span>Set</span><span>Last</span><span>Today</span><span /></div>
+              <div className="workout-set-list">
+                <i className="landing-set-mark" style={{ transform: `translateY(${Math.max(0, current < 0 ? sets.length - 1 : current) * 100}%)`, opacity: current < 0 ? 0 : 1 }} />
+                {sets.map((set, index) => (
+                  <div key={index} className="workout-set-row" data-done={set.done || undefined} data-current={index === current || undefined}>
+                    <button type="button" className="workout-set-toggle" onClick={() => toggle(index)} aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${index + 1}`}>
+                      {set.done ? <Check size={16} /> : index + 1}
+                    </button>
+                    <button
+                      type="button"
+                      className="workout-set-values tabular-nums"
+                      onClick={() => setSelected({ exercise, set: index })}
+                      aria-pressed={index === current}
+                      aria-label={`Edit set ${index + 1}: last ${formatPreviousSet(last, 'kg')}, today ${setPairLabel(set, 'kg')}`}
+                    >
+                      <span className="workout-set-previous">{formatPreviousSet(last, 'kg')}</span>
+                      <span className="workout-set-today">{setPairLabel(set, 'kg')}</span>
+                    </button>
+                    <span />
+                  </div>
+                ))}
               </div>
-              {index === current && <div>{panel}</div>}
-            </Fragment>
-          ))}
-          {current < 0 && <div>{panel}</div>}
+            </motion.div>
+          </AnimatePresence>
+          <WorkoutSetPanel
+            exerciseIndex={exercise}
+            exerciseName={name}
+            set={panelSet}
+            title={setPanelStatus(panelSet, current, sets.length)}
+            setIndex={current}
+            units="kg"
+            rest={resting > 0 ? <Rest key={resting} label={setPanelRestLabel(panelSet, current)} onEnd={endRest} /> : null}
+            backTo={openSet >= 0 ? backLabel(openSet, null) : null}
+            nextExercise={null}
+            finishing={false}
+            onAdjustSet={(_, index, field, delta) => setWorkout(change(index, { [field]: String(Math.max(0, Number(sets[index]![field]) + delta)) }))}
+            onUpdateSet={(_, index, field, value) => setWorkout(change(index, { [field]: value }))}
+            onToggleSet={(_, index) => toggle(index)}
+            onClearSelection={() => setSelected(null)}
+            onGoToExercise={() => {}}
+            onFinish={() => apply(START)}
+          />
         </div>
-      </div>
-
-      <BestSetChart today={today} />
-    </section>
+      </section>
+    </>
   )
 }
