@@ -77,6 +77,20 @@ interface WorkoutDeleteOperation {
 }
 
 
+function revealSet() {
+  const input = document.activeElement
+  const editor = input?.closest('.saved-workout-edit')
+  const header = input?.closest('section')?.querySelector('header')
+  if (!(input instanceof HTMLInputElement) || !editor || !header) return
+
+  const field = input.getBoundingClientRect()
+  const viewport = editor.getBoundingClientRect()
+  const top = viewport.top + header.offsetHeight + 4
+  const bottom = viewport.bottom - 4
+  if (field.top < top) editor.scrollTop += field.top - top
+  else if (field.bottom > bottom) editor.scrollTop += field.bottom - bottom
+}
+
 function formatDate(ts: number): string {
   return new Date(ts).toLocaleDateString('en-US', {
     weekday: 'long',
@@ -208,6 +222,7 @@ export default function WorkoutDetailPage() {
   useEffect(() => { latestSave.current = handleSave })
   const pendingEdit = useRef<{ guard: WorkoutMutationGuard; label: string | null; exercises: WorkoutSummary['exercises'] } | null>(null)
   const deleteGuard = useRef<WorkoutMutationGuard | null>(null)
+  const [discardOpen, setDiscardOpen] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [showEditErrors, setShowEditErrors] = useState(false)
   const [showPicker, setShowPicker] = useState(false)
@@ -218,11 +233,20 @@ export default function WorkoutDetailPage() {
   const [openExercises, setOpenExercises] = useState<number[]>([])
   const editDirty = isEditing && editOpenedWith !== JSON.stringify({ label: editedLabel, exercises: editedExercises })
   const leaveGuard = useUnsavedChangesGuard(editDirty)
+  const editorRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => revealSet())
+    observer.observe(editor)
+    return () => observer.disconnect()
+  }, [isEditing])
   if (!ownsWorkoutResource) {
     setWorkoutResource({ uid: user?.uid ?? null, workoutId: id, status: 'loading', workout: null })
     setIsEditing(false)
     setShowPicker(false)
     setConfirmDeleteOpen(false)
+    setDiscardOpen(false)
     setProjectionRetry('idle')
   }
   useEffect(() => {
@@ -299,7 +323,14 @@ export default function WorkoutDetailPage() {
     finally { if (scope === deleteScopeRef.current) setSaving(false) }
   }
 
+  function requestCloseEditor() {
+    if (saving || pendingEdit.current) return
+    if (editDirty) setDiscardOpen(true)
+    else handleCancelEditing()
+  }
+
   function handleCancelEditing() {
+    setDiscardOpen(false)
     if (!workout || pendingEdit.current) return
     editBaseline.current = null
     setEditedLabel(workout.label ?? '')
@@ -564,45 +595,25 @@ export default function WorkoutDetailPage() {
     ? { ...workout, label: editedLabel || null, exercises: editedExercises }
     : workout
   const exerciseCatalog = new Map([...exerciseDb, ...userExercises].map((exercise) => [exercise.id, exercise]))
-  const progressExercise = !isEditing && workout.materialized ? mainExercise(workout) : null
+  const progressExercise = workout.materialized ? mainExercise(workout) : null
   const volume = calcVolume(displayedWorkout)
   const totalSets = displayedWorkout.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
   const totalReps = displayedWorkout.exercises.reduce((sum, exercise) => (
     sum + exercise.sets.reduce((innerSum, set) => innerSum + set.reps, 0)
   ), 0)
-  const focusEntries = Object.entries(displayedWorkout.exercises.reduce<Record<string, number>>((acc, exercise) => {
+  const focusEntries = Object.entries(workout.exercises.reduce<Record<string, number>>((acc, exercise) => {
     const category = exercise.exerciseId ? exerciseCatalog.get(exercise.exerciseId)?.category : null
     if (!category) return acc
     acc[category] = (acc[category] ?? 0) + 1
     return acc
   }, {})).sort((a, b) => b[1] - a[1])
   const topFocus = focusEntries[0]
-  const mobileEditGrid = 'grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,1fr)_1.75rem] lg:grid-cols-[1.5rem_1fr_1fr_1fr_1.25rem]'
   const isDeleting = deleteOperation?.status === 'pending'
   const isWorkoutUnavailable = isDeleting || (deleteOperation?.status === 'cleanup_pending' || deleteOperation?.status === 'unknown')
   const deleteFeedbackId = `workout-detail-delete-feedback-${workout.id}`
 
-  const actionButtons = isEditing ? (
-    <div className="workout-detail-session-actions">
-      <motion.button
-        onClick={handleCancelEditing}
-        disabled={saving || !!pendingEdit.current}
-        className="workout-detail-action workout-detail-action-secondary disabled:opacity-40"
-        whileTap={{ scale: 0.97 }}
-      >
-        Cancel
-      </motion.button>
-      <motion.button
-        onClick={() => void handleSave()}
-        disabled={saving}
-        className="workout-detail-action workout-detail-action-primary disabled:opacity-40"
-        whileTap={{ scale: 0.97 }}
-      >
-        {saving ? 'Saving...' : pendingEdit.current ? 'Check and retry' : 'Save'}
-      </motion.button>
-    </div>
-  ) : (
-    <div className="workout-detail-session-actions">
+  const actions = (
+    <div className="workout-detail-session-actions" role="group" aria-label="Workout actions">
       <motion.button
         onClick={handleStartEditing}
         disabled={isWorkoutUnavailable || saving}
@@ -629,23 +640,42 @@ export default function WorkoutDetailPage() {
   )
 
   // History, Dashboard and native name a workout the same way; the main category is only a small eyebrow.
-  const heroLabel = workoutTitle(displayedWorkout)
+  const heroLabel = workoutTitle(workout)
   // A labelled session already names its focus; the top muscle only helps an unlabelled one.
-  const focusLabel = topFocus && !displayedWorkout.label?.trim() ? EXERCISE_CATEGORY_LABELS[topFocus[0]] : undefined
+  const focusLabel = topFocus && !workout.label?.trim() ? EXERCISE_CATEGORY_LABELS[topFocus[0]] : undefined
   const date = new Date(displayedWorkout.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
   const duration = hasRecordedDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt)
     ? formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) : null
   const origin = (location.state as { from?: string } | null)?.from
   const backLabel = origin === 'exercise' ? 'Exercise' : origin === 'train' ? 'Train' : origin === 'progress' ? 'Progress' : 'History'
   const volumeValue = kgToDisplayWeight(volume, units).toLocaleString('en-US')
-  const actions = (
-    <div className="workout-detail-desktop-actions" data-editing={isEditing || undefined} role="group" aria-label="Workout actions">
-      {actionButtons}
-    </div>
+  const summary = (
+    <dl className="workout-summary-panel workout-detail-session-facts" aria-label="Workout summary">
+      {isEditing && duration && (
+        <div>
+          <dt>Time</dt>
+          <dd>{duration}</dd>
+        </div>
+      )}
+      <div>
+        <dt>{pluralize(totalSets, 'Set', 'Sets')}</dt>
+        <dd>{totalSets}</dd>
+      </div>
+      <div>
+        <dt aria-label={pluralize(totalReps, 'Rep', 'Reps')}>{pluralize(totalReps, 'Rep', 'Reps')}</dt>
+        <dd>{totalReps}</dd>
+      </div>
+      <div>
+        <dt>Volume{!isEditing && <span aria-hidden="true"> · {units}</span>}</dt>
+        <dd>{isEditing ? formatCompactVolume(volume, units) : (
+          <><span className="sr-only">{volumeValue} {units}</span><span aria-hidden="true">{volumeValue}</span></>
+        )}</dd>
+      </div>
+    </dl>
   )
   return (
     <>
-      <div className="workout-detail-page workout-detail-content" data-recap={isEditing ? undefined : workoutResult ? 'complete' : 'archive'}>
+      <div className="workout-detail-page workout-detail-content" data-recap={workoutResult ? 'complete' : 'archive'}>
         <div className="recap-bar">
           <motion.button
             onClick={handleBack}
@@ -658,19 +688,14 @@ export default function WorkoutDetailPage() {
           {workoutResult ? <time>{date}</time> : !isEditing && actions}
         </div>
 
-        <header className={isEditing ? 'workout-detail-session-head' : 'recap-hero'}>
-          {!isEditing && (workoutResult
+        <header className="recap-hero">
+          {workoutResult
             ? <h2 aria-label="Workout saved">Workout complete</h2>
-            : <p>{date}{focusLabel && ` · ${focusLabel}`}</p>)}
+            : <p>{date}{focusLabel && ` · ${focusLabel}`}</p>}
           <div className="min-w-0">
             <h1>{heroLabel}</h1>
-            {isEditing ? (
-              <p className="workout-detail-session-kicker">
-                {formatDate(displayedWorkout.startedAt)}{focusLabel ? ` · ${focusLabel}` : ''}
-              </p>
-            ) : duration && <strong>{duration}</strong>}
+            {duration && <strong>{duration}</strong>}
           </div>
-          {isEditing && actions}
         </header>
 
         {/* A refresh over data already on screen is announced, not inserted above it. */}
@@ -684,9 +709,9 @@ export default function WorkoutDetailPage() {
           />
         )}
 
-        {(isEditing || deleteOperation || otherDeleteRecoveryId) && <WorkoutDetailMobileActions>
+        {(deleteOperation || otherDeleteRecoveryId) && <WorkoutDetailMobileActions>
           <motion.div
-            className={`workout-detail-mobile-action-panel${deleteOperation || otherDeleteRecoveryId ? ' has-feedback' : ''}`}
+            className="workout-detail-mobile-action-panel has-feedback"
             initial={false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.18 }}
@@ -719,37 +744,11 @@ export default function WorkoutDetailPage() {
                 className="workout-detail-delete-feedback"
               />
             )}
-            {isEditing && (
-              <div className={deleteOperation ? 'workout-detail-mobile-action-controls mt-3' : 'workout-detail-mobile-action-controls'}>
-                {actionButtons}
-              </div>
-            )}
           </motion.div>
         </WorkoutDetailMobileActions>}
 
-        <dl className="workout-summary-panel workout-detail-session-facts" aria-label="Workout summary">
-          {isEditing && duration && (
-            <div>
-              <dt>Time</dt>
-              <dd>{duration}</dd>
-            </div>
-          )}
-          <div>
-            <dt>{pluralize(totalSets, 'Set', 'Sets')}</dt>
-            <dd>{totalSets}</dd>
-          </div>
-          <div>
-            <dt aria-label={pluralize(totalReps, 'Rep', 'Reps')}>{pluralize(totalReps, 'Rep', 'Reps')}</dt>
-            <dd>{totalReps}</dd>
-          </div>
-          <div>
-            <dt>Volume{!isEditing && <span aria-hidden="true"> · {units}</span>}</dt>
-            <dd>{isEditing ? formatCompactVolume(volume, units) : (
-              <><span className="sr-only">{volumeValue} {units}</span><span aria-hidden="true">{volumeValue}</span></>
-            )}</dd>
-          </div>
-        </dl>
-        {!isEditing && <SetProgress segments={displayedWorkout.exercises.map(({ sets }) => ({ total: sets.length, done: sets.length }))} />}
+        {!isEditing && summary}
+        <SetProgress segments={workout.exercises.map(({ sets }) => ({ total: sets.length, done: sets.length }))} />
 
         {!displayedWorkout.materialized && !isWorkoutUnavailable && (
           <WorkoutProjectionStatus
@@ -758,28 +757,8 @@ export default function WorkoutDetailPage() {
           />
         )}
 
-        {isEditing && (
-          <section className="workout-detail-label-editor">
-            <label htmlFor="workout-detail-label">Session type</label>
-            <select
-              id="workout-detail-label"
-              value={editedLabel}
-              disabled={saving || !!pendingEdit.current}
-              onChange={(event) => setEditedLabel(event.target.value)}
-            >
-              <option value="">No label</option>
-              {editedLabel && !WORKOUT_LABELS.some((label) => label === editedLabel) && (
-                <option value={editedLabel}>{editedLabel}</option>
-              )}
-              {WORKOUT_LABELS.map((label) => (
-                <option key={label} value={label}>{label}</option>
-              ))}
-            </select>
-          </section>
-        )}
-
         <div className="workout-exercise-list">
-          {displayedWorkout.exercises.map((exercise, exerciseIndex) => {
+          {workout.exercises.map((exercise, exerciseIndex) => {
             const exerciseData = exerciseCatalog.get(exercise.exerciseId ?? '') ?? exerciseMap.get(exercise.exerciseId ?? '')
             const categoryLabel = exerciseData?.category
               ? (EXERCISE_CATEGORY_LABELS[exerciseData.category] ?? exerciseData.category)
@@ -801,44 +780,27 @@ export default function WorkoutDetailPage() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.18 }}
               >
-                {isEditing ? (
-                  <header className="workout-exercise-header">
-                    <div className="workout-exercise-title-row">
-                      <h2 id={exerciseHeadingId}>{exercise.name}</h2>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveExercise(exerciseIndex)}
-                        className="workout-exercise-remove mobile-touch-target"
-                        aria-label={`Remove exercise ${exercise.name}`}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                    {taxonomy && <p className="workout-exercise-taxonomy">{taxonomy}</p>}
-                  </header>
-                ) : (
-                  <button
-                    type="button"
-                    className="workout-exercise-row"
-                    aria-expanded={exerciseOpen}
-                    onClick={() => setOpenExercises(exerciseOpen
-                      ? openExercises.filter((index) => index !== exerciseIndex)
-                      : [...openExercises, exerciseIndex])}
-                  >
-                    <span>
-                      <strong id={exerciseHeadingId}>{exercise.name}</strong>
-                      <small>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}{exerciseOpen && taxonomy ? ` · ${taxonomy}` : !workoutResult && exercise.sets.length > 1 ? ' · Best set' : ''}</small>
-                    </span>
-                    <span className="workout-exercise-row-value tabular-nums">{best}</span>
-                    <ChevronDown size={16} aria-hidden="true" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="workout-exercise-row"
+                  aria-expanded={exerciseOpen}
+                  onClick={() => setOpenExercises(exerciseOpen
+                    ? openExercises.filter((index) => index !== exerciseIndex)
+                    : [...openExercises, exerciseIndex])}
+                >
+                  <span>
+                    <strong id={exerciseHeadingId}>{exercise.name}</strong>
+                    <small>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}{exerciseOpen && taxonomy ? ` · ${taxonomy}` : !workoutResult && exercise.sets.length > 1 ? ' · Best set' : ''}</small>
+                  </span>
+                  <span className="workout-exercise-row-value tabular-nums">{best}</span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </button>
 
                 {user && exercise === progressExercise && countsTowardVolume(exercise.exerciseId, exercise.exerciseSource) && (
                   <WorkoutSteps uid={user.uid} workout={workout} units={units} expanded={exerciseOpen} />
                 )}
                 <div className="workout-exercise-body">
-                  {!isEditing ? exerciseOpen && (
+                  {exerciseOpen && (
                     <table className="workout-detail-set-table" aria-label={`Sets: ${exercise.name}`}>
                       <thead>
                         <tr>
@@ -859,74 +821,6 @@ export default function WorkoutDetailPage() {
                         ))}
                       </tbody>
                     </table>
-                  ) : (
-                    <div className="workout-detail-set-editor">
-                      <div className={`workout-detail-set-editor-head grid ${mobileEditGrid} gap-1.5`}>
-                        <span>#</span>
-                        <span>{units}</span>
-                        <span>Reps</span>
-                        <span className="hidden lg:block">Vol.</span>
-                        <span aria-hidden="true" />
-                      </div>
-
-                      {exercise.sets.map((set, setIndex) => (
-                        <div
-                          key={setIndex}
-                          className={`workout-detail-set-editor-row grid ${mobileEditGrid} gap-1.5`}
-                        >
-                          <span className="workout-detail-set-index">{setIndex + 1}</span>
-                          <WeightInput
-                            units={units}
-                            value={set.weight === 0 ? '' : String(kgToDisplayWeight(set.weight, units))}
-                            onValueChange={(value) => handleSetChange(
-                              exerciseIndex,
-                              setIndex,
-                              'weight',
-                              displayWeightStringToKg(value, units),
-                            )}
-                            placeholder="0"
-                            onFocus={(event) => event.currentTarget.select()}
-                            aria-label={`Weight, ${exercise.name}, set ${setIndex + 1}, ${units}`}
-                          />
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            step="1"
-                            min="0"
-                            value={set.reps === 0 ? '' : set.reps}
-                            onChange={(event) => { if (acceptSetInput(event.target.value, set.reps === 0 ? '' : String(set.reps), 'reps', units)) handleSetChange(exerciseIndex, setIndex, 'reps', event.target.value) }}
-                            placeholder="0"
-                            onFocus={(event) => event.currentTarget.select()}
-                            {...selectOnRetap}
-                            aria-invalid={showEditErrors && set.reps <= 0 ? true : undefined}
-                            aria-label={`Reps, ${exercise.name}, set ${setIndex + 1}`}
-                          />
-                          <span className="hidden lg:block">
-                            {countsTowardVolume(exercise.exerciseId, exercise.exerciseSource) ? kgToDisplayWeight(set.weight * set.reps, units).toLocaleString('en-US') : '—'}
-                          </span>
-                          {exercise.sets.length > 1 ? (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveSet(exerciseIndex, setIndex)}
-                              className="workout-detail-remove-set mobile-touch-target"
-                              aria-label={`Remove set ${setIndex + 1}`}
-                            >
-                              <X size={14} aria-hidden="true" />
-                            </button>
-                          ) : (
-                            <span aria-hidden="true" />
-                          )}
-                        </div>
-                      ))}
-
-                      <button
-                        type="button"
-                        onClick={() => handleAddSet(exerciseIndex)}
-                        className="workout-detail-add-set"
-                      >
-                        + Set
-                      </button>
-                    </div>
                   )}
                 </div>
               </motion.section>
@@ -934,23 +828,123 @@ export default function WorkoutDetailPage() {
           })}
         </div>
 
-        {isEditing && (
-          <motion.button
-            type="button"
-            onClick={() => setShowPicker(true)}
-            className="workout-detail-add-exercise"
-            whileTap={{ scale: 0.97 }}
-          >
-            + Add exercise
-          </motion.button>
-        )}
-
         {workoutResult && !isEditing && (
           <button type="button" className="planner-primary-action workout-result-done" onClick={handleBack}>
             Done
           </button>
         )}
       </div>
+      {isEditing && (
+        <BottomSheet title="Edit workout" tall onClose={requestCloseEditor} suspended={showPicker || discardOpen || leaveGuard.blocked}>
+          <div className="saved-workout-edit" ref={editorRef} onFocus={revealSet}>
+            <select
+              aria-label="Session type"
+              value={editedLabel}
+              disabled={saving || !!pendingEdit.current}
+              onChange={(event) => setEditedLabel(event.target.value)}
+            >
+              <option value="">No label</option>
+              {editedLabel && !WORKOUT_LABELS.some((label) => label === editedLabel) && (
+                <option value={editedLabel}>{editedLabel}</option>
+              )}
+              {WORKOUT_LABELS.map((label) => (
+                <option key={label} value={label}>{label}</option>
+              ))}
+            </select>
+            {editedExercises.map((exercise, exerciseIndex) => (
+              <section key={`${exercise.exerciseSource}-${exercise.exerciseId}-${exerciseIndex}`} aria-label={exercise.name}>
+                <header>
+                  <div className="workout-exercise-title-row">
+                    <h3>{exercise.name}</h3>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveExercise(exerciseIndex)}
+                      aria-label={`Remove exercise ${exercise.name}`}
+                    >
+                      <Trash2 size={18} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="workout-detail-set-editor-head">
+                    <span>Set</span>
+                    <span>{units}</span>
+                    <span>Reps</span>
+                    <span className="hidden lg:block">Vol.</span>
+                  </div>
+                </header>
+                {exercise.sets.map((set, setIndex) => (
+                  <div
+                    key={setIndex}
+                    className="workout-detail-set-editor-row"
+                  >
+                    <span className="tabular-nums">{setIndex + 1}</span>
+                    <WeightInput
+                      units={units}
+                      value={set.weight === 0 ? '' : String(kgToDisplayWeight(set.weight, units))}
+                      onValueChange={(value) => handleSetChange(
+                        exerciseIndex,
+                        setIndex,
+                        'weight',
+                        displayWeightStringToKg(value, units),
+                      )}
+                      placeholder="0"
+                      onFocus={(event) => event.currentTarget.select()}
+                      aria-label={`Weight, ${exercise.name}, set ${setIndex + 1}, ${units}`}
+                    />
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      step="1"
+                      min="0"
+                      value={set.reps === 0 ? '' : set.reps}
+                      onChange={(event) => { if (acceptSetInput(event.target.value, set.reps === 0 ? '' : String(set.reps), 'reps', units)) handleSetChange(exerciseIndex, setIndex, 'reps', event.target.value) }}
+                      placeholder="0"
+                      onFocus={(event) => event.currentTarget.select()}
+                      {...selectOnRetap}
+                      aria-invalid={showEditErrors && set.reps <= 0 ? true : undefined}
+                      aria-label={`Reps, ${exercise.name}, set ${setIndex + 1}`}
+                    />
+                    <span className="hidden lg:block">
+                      {countsTowardVolume(exercise.exerciseId, exercise.exerciseSource) ? kgToDisplayWeight(set.weight * set.reps, units).toLocaleString('en-US') : '—'}
+                    </span>
+                    {exercise.sets.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSet(exerciseIndex, setIndex)}
+                        className="workout-detail-remove-set"
+                        aria-label={`Remove set ${setIndex + 1}`}
+                      >
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
+                  </div>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => handleAddSet(exerciseIndex)}
+                  className="workout-detail-add-set"
+                >
+                  + Set
+                </button>
+              </section>
+            ))}
+            <button type="button" onClick={() => setShowPicker(true)} className="workout-detail-add-exercise">
+              + Add exercise
+            </button>
+            {summary}
+          </div>
+          <div className="saved-workout-actions">
+            <button type="button" onClick={() => void handleSave()} disabled={saving}>
+              {saving ? 'Saving…' : pendingEdit.current ? 'Check and retry' : 'Save changes'}
+            </button>
+            <button type="button" onClick={requestCloseEditor} disabled={saving || !!pendingEdit.current}>
+              Cancel
+            </button>
+          </div>
+        </BottomSheet>
+      )}
       <ExercisePicker
         open={showPicker}
         onSelect={handleAddExercise}
@@ -987,15 +981,15 @@ export default function WorkoutDetailPage() {
         />
       )}
 
-      {leaveGuard.blocked && (
+      {(leaveGuard.blocked || discardOpen) && (
         <ConfirmDialog
           title="Leave this edit?"
           message="Your changes have not been saved to the workout."
           confirmLabel="Discard changes"
           cancelLabel="Keep editing"
           danger
-          onConfirm={leaveGuard.proceed}
-          onCancel={leaveGuard.reset}
+          onConfirm={leaveGuard.blocked ? leaveGuard.proceed : handleCancelEditing}
+          onCancel={leaveGuard.blocked ? leaveGuard.reset : () => setDiscardOpen(false)}
         />
       )}
     </>

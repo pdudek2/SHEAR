@@ -181,7 +181,7 @@ test.describe('training stabilization', () => {
     await visibleEdit.click()
     const weightInput = page.getByRole('spinbutton', { name: 'Weight, Bench Press, set 1, lbs' })
     await expect(weightInput).toHaveValue('143.3')
-    await page.locator('button:visible').filter({ hasText: /^Save$/ }).first().click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(weightInput).toHaveCount(0)
     expect((await readLifecycleWorkout(sessionId))?.exercises?.[0]?.sets?.[0]?.weight).toBe(65)
 
@@ -190,7 +190,7 @@ test.describe('training stabilization', () => {
     await fractionalWeight.fill('')
     await fractionalWeight.pressSequentially('100.5')
     await expect(fractionalWeight).toHaveValue('100.5')
-    await page.locator('button:visible').filter({ hasText: /^Save$/ }).first().click()
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(fractionalWeight).toHaveCount(0)
     const storedWeight = (await readLifecycleWorkout(sessionId))?.exercises?.[0]?.sets?.[0]?.weight
     expect(storedWeight).toBeCloseTo(100.5 / 2.2046226218, 4)
