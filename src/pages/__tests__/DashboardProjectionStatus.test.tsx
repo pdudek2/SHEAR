@@ -1018,6 +1018,7 @@ describe('Dashboard workout projection status', () => {
     const dock = await screen.findByRole('region', { name: 'Start' })
     const starts = screen.getAllByRole('button', { name: /^Start / })
     expect(starts).toHaveLength(1)
+    await waitFor(() => expect(mocks.reportedReadinessEntry).toBe(mocks.readinessEntry))
     fireEvent.click(within(dock).getByRole('button', { name: 'Start workout · Upper / Lower' }))
 
     expect(mocks.requestTemplateLaunch).toHaveBeenCalledWith(
