@@ -113,6 +113,8 @@ test('active ledger pending and completed controls', async ({ page, cleanup }, i
   await expectAppReady(page, '/workout/new')
   await settle(page)
   await page.screenshot({ path: info.outputPath('ledger.png'), fullPage: true })
+  // Cleanup deletes the session; a save still on its way would then be refused.
+  const saved = page.waitForResponse((response) => response.url().includes('/documents:commit') && response.ok())
   await page.getByRole('button', { name: 'Unmark set 1 for Phase 1 Bench Press', exact: true }).click()
   const pending = page.getByRole('button', { name: 'Mark set 1 for Phase 1 Bench Press', exact: true })
   await expect(pending).toBeVisible()
@@ -123,6 +125,7 @@ test('active ledger pending and completed controls', async ({ page, cleanup }, i
   await expect(page.getByRole('dialog', { name: 'Add exercise' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog', { name: 'Add exercise' })).toHaveCount(0)
+  await saved
 })
 
 async function settle(page: import('@playwright/test').Page) {
