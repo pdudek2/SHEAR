@@ -68,7 +68,7 @@ export function PlanLift({ uid, row, units, open, locked, toggle, update, move, 
         </View>
       })}</View>
       <View style={c.row}>
-        {move && <Action disabled={locked} onPress={move}>Move</Action>}
+        {move && <Action disabled={locked} onPress={move}><Icon name="arrow-up-down" size={15} color={colors.text}/><Text style={c.label}>Move</Text></Action>}
         {!row.unmatched && <Action disabled={locked} onPress={replace}>Replace</Action>}
         <Action disabled={locked || !Number(row.weight)} onPress={() => update({ weight: '', check: null })}>Auto weight</Action>
       </View>

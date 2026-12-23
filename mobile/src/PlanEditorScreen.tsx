@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
   selected: { borderBottomWidth:2, borderColor:colors.text },
   muted: { color:colors.muted },
   position: { ...c.note, marginTop:20, marginBottom:6 },
-  current: { backgroundColor:colors.surfaceRaised, borderRadius:10, marginHorizontal:-10, paddingHorizontal:10 },
+  current: { backgroundColor:colors.surfaceHigh, borderRadius:12, paddingHorizontal:10 },
   option: { flexDirection:'row', alignItems:'center', gap:14, minHeight:58 },
   last: { borderTopWidth:1, borderColor:colors.line },
   rename: { flexDirection:'row', alignItems:'center', gap:8, minHeight:44, marginBottom:12 },
