@@ -1249,7 +1249,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         {replacementLocked && <View accessibilityRole="alert" style={styles.syncNotice}><Text style={styles.syncCopy}>{launch?.state.message ?? 'Replacing workout…'}</Text>{launch?.state.status !== 'starting' && <Pressable accessibilityRole="button" onPress={() => void launch?.retry()} style={styles.syncAction}><Text style={styles.syncActionText}>Check replacement</Text></Pressable>}</View>}
         <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
           {state.stale && !syncProblem && (
-            <Delayed ms={1500}><View style={styles.staleNotice}>
+            <Delayed ms={1500}><View style={[styles.staleNotice, compact && styles.compactStaleNotice]}>
               <Text style={styles.staleTitle}>Saved on this device</Text>
               <Text style={styles.staleCopy}>This may be out of date. Reconnect to confirm the workout is still active.</Text>
             </View></Delayed>
@@ -1563,6 +1563,7 @@ const styles = StyleSheet.create({
   lookupAction: { minHeight: 44, justifyContent: 'center' },
   setCellDone: { opacity: 0.7 },
   staleNotice: { backgroundColor: colors.surface, borderColor: colors.lineStrong, borderWidth: 1, borderRadius: 16, marginHorizontal: 16, marginTop: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  compactStaleNotice: { marginTop: 4, paddingVertical: 6 },
   staleTitle: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 13 },
   staleCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 17, marginTop: 3 },
   syncNotice: { borderBottomColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth, marginHorizontal: 16, paddingHorizontal: 4, paddingVertical: 10 },
