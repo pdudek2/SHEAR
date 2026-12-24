@@ -20,6 +20,19 @@ describe('browser diagnostics classification', () => {
     expect(isBlockingConsole('error', '[DashboardPage] extension lookup failed')).toBe(true)
   })
 
+  it('ignores a listen channel the SDK closed before its first read, but no other bad request', () => {
+    const refused = 'Failed to load resource: the server responded with a status of 400 (Bad Request)'
+    const firstRead = 'http://127.0.0.1:8080/google.firestore.v1.Firestore/Listen/channel?VER=8&database=x&RID=rpc&SID=s&AID=0&CI=0&TYPE=xmlhttp&t=1'
+
+    expect(isBlockingConsole('error', refused, firstRead)).toBe(false)
+    expect(isBlockingConsole('error', refused.replace('400 (Bad Request)', '403 (Forbidden)'), firstRead)).toBe(true)
+    expect(isBlockingConsole('error', refused, firstRead.replace('AID=0', 'AID=3'))).toBe(true)
+    expect(isBlockingConsole('error', refused, firstRead.replace('RID=rpc', 'RID=100'))).toBe(true)
+    expect(isBlockingConsole('error', refused, firstRead.replace('/Listen/', '/Write/'))).toBe(true)
+    expect(isBlockingConsole('error', refused, 'http://127.0.0.1:8080/v1/projects/x/documents:commit')).toBe(true)
+    expect(isBlockingConsole('error', refused)).toBe(true)
+  })
+
   it('blocks failed requests except cancelled document navigation', () => {
     expect(isBlockingRequestFailure('fetch', 'net::ERR_FAILED')).toBe(true)
     expect(isBlockingRequestFailure('document', 'net::ERR_ABORTED')).toBe(false)
