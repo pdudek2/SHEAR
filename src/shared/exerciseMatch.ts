@@ -1,4 +1,4 @@
-import { exercises as catalogue, normalizeExerciseName, type Exercise, type MuscleGroup } from '../../data/exercises'
+import { exercises as catalogue, muscleOfWord, normalizeExerciseName, type Exercise, type MuscleGroup } from '../../data/exercises'
 
 export interface ExerciseRef { exerciseId: string; exerciseSource: 'global' | 'user'; name: string }
 export interface MatchCandidate extends ExerciseRef { muscles?: readonly string[]; aliases?: readonly string[]; equipment?: string }
@@ -26,7 +26,7 @@ const EQUIPMENT_WORDS: [RegExp, string][] = [
   [/^(?:db|dbs|dumbbells?|hantl\w*|hantel\w*)$/, 'dumbbell'], [/^(?:bb|barbell|sztang\w*)$/, 'barbell'],
   [/^(?:cable|cables|wyciag\w*|link\w*)$/, 'cable'], [/^(?:machine|maszyn\w*)$/, 'machine'], [/^smith$/, 'smith'], [/^(?:kb|kettlebells?|kettl\w*)$/, 'kettlebell'],
 ]
-const equipmentOf = (word: string) => EQUIPMENT_WORDS.find(([pattern]) => pattern.test(word))?.[1]
+export const equipmentOf = (word: string) => EQUIPMENT_WORDS.find(([pattern]) => pattern.test(word))?.[1]
 const otherEquipment = (candidate: MatchCandidate, variant: string | null) => normalizeExerciseName(variant ?? '').split(' ')
   .some((word) => { const equipment = equipmentOf(word); return Boolean(equipment && candidate.equipment && equipment !== candidate.equipment) })
 const matched = (candidate: MatchCandidate, via: 'name' | 'variant' | 'typo', variant: string | null): NameMatch => ({
@@ -130,6 +130,13 @@ export function matchExerciseName(raw: string, userExercises: MatchCandidate[] =
   if (best && best.typo <= allowed && (!runnerUp || runnerUp.typo > best.typo)) {
     return matched(best.candidate, 'typo', variantInParens)
   }
-  const ranked = nearest(name, all).filter((entry) => entry.rank <= Math.max(3, name.length / 2)).slice(0, 6)
-  return { status: 'unknown', suggestions: ranked.map((entry) => toRef(entry.candidate)) }
+  const ranked = nearest(name, all).filter((entry) => entry.rank <= Math.max(3, name.length / 2))
+  // A line naming a muscle gets that muscle's exercises, the named equipment first, not names that merely look alike.
+  const muscles = words.map(muscleOfWord)
+  const tools = words.map(equipmentOf)
+  const forMuscle = all
+    .filter((candidate) => candidate.muscles?.[0] && muscles.includes(candidate.muscles[0] as MuscleGroup))
+    .sort((a, b) => Number(tools.includes(b.equipment)) - Number(tools.includes(a.equipment)))
+  const close = ranked.filter((entry) => entry.word || !forMuscle.length).map((entry) => entry.candidate)
+  return { status: 'unknown', suggestions: [...new Set([...close, ...forMuscle])].slice(0, 6).map(toRef) }
 }

@@ -45,6 +45,25 @@ test('offline edit survives a full reload through Dashboard and can finish', asy
   expect(await readLifecycleActiveSession()).toBeNull()
 })
 
+test('finish without a network says so in view and finishes once it is back', async ({ page, context, expectedBrowserDiagnostics }, testInfo) => {
+  await page.goto('/workout/new')
+  await expectAppReady(page, '/workout/new')
+  await expectedBrowserDiagnostics.during('intentional offline finish', isExpectedFirestoreOfflineDiagnostic, async () => {
+    await context.setOffline(true)
+    try {
+      await page.getByRole('button', { name: 'Finish', exact: true }).click()
+      await expect(page.getByRole('alert').filter({ hasText: 'Could not finish the workout.' })).toBeInViewport()
+      await page.screenshot({ path: testInfo.outputPath('finish-offline.png') })
+      expect(await readLifecycleActiveSession()).not.toBeNull()
+    } finally {
+      await context.setOffline(false)
+    }
+  })
+  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(page).toHaveURL(/\/workout\/phase-1-recovery$/, { timeout: 30_000 })
+  expect(await readLifecycleActiveSession()).toBeNull()
+})
+
 test('navigation before debounce saves the last edit and resumes without a false conflict', async ({ page }, testInfo) => {
   await page.goto('/workout/new')
   await expectAppReady(page, '/workout/new')

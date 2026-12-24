@@ -59,8 +59,8 @@ export const exercises: Exercise[] = [
   { id: 'hip-abduction', name: 'Hip Abduction', category: 'legs', equipment: 'machine', muscles: ['glutes'], aliases: ['odwodzenie', 'odwodzenie nóg', 'odwodzenie ud', 'odwodziciele na maszynie', 'maszyna odwodziciele', 'abductor machine', 'hip abductor'] },
   { id: 'lunge', name: 'Lunge', category: 'legs', equipment: 'dumbbell', muscles: ['quads', 'glutes'], aliases: ['wykroki', 'wypady', 'wykroki z hantlami', 'lunges', 'walking lunge'] },
   { id: 'step-up', name: 'Step-up', category: 'legs', equipment: 'dumbbell', muscles: ['quads', 'glutes'], aliases: ['wejścia na skrzynię', 'wchodzenie na skrzynię', 'wejścia na ławkę', 'step ups'] },
-  { id: 'calf-raise', name: 'Calf Raise', category: 'legs', equipment: 'machine', muscles: ['calves'], aliases: ['wspięcia na palce', 'wspięcia na palce stojąc', 'wspięcia', 'standing calf raise', 'calf raises'] },
-  { id: 'seated-calf-raise', name: 'Seated Calf Raise', category: 'legs', equipment: 'machine', muscles: ['calves'], aliases: ['wspięcia na palce siedząc', 'seated calf raises'] },
+  { id: 'calf-raise', name: 'Calf Raise', category: 'legs', equipment: 'machine', muscles: ['calves'], aliases: ['wspięcia na palce', 'wspięcia na palce stojąc', 'wspięcia', 'łydki stojąc', 'łydki na stojąco', 'standing calf raise', 'calf raises'] },
+  { id: 'seated-calf-raise', name: 'Seated Calf Raise', category: 'legs', equipment: 'machine', muscles: ['calves'], aliases: ['wspięcia na palce siedząc', 'łydki siedząc', 'łydki na siedząco', 'seated calf raises'] },
   { id: 'kettlebell-swing', name: 'Kettlebell Swing', category: 'legs', equipment: 'kettlebell', muscles: ['glutes', 'hamstrings'], aliases: ['swing', 'swingi', 'wymachy kettlebell', 'kb swing', 'kettlebell swings'] },
 
   { id: 'ohp', name: 'Overhead Press', category: 'shoulders', equipment: 'barbell', muscles: ['shoulders', 'triceps'], aliases: ['ohp', 'wyciskanie żołnierskie', 'wyciskanie sztangi nad głowę', 'wyciskanie nad głowę', 'military press'] },
@@ -114,8 +114,15 @@ export function normalizeExerciseName(value: string): string {
 
 type Searchable = { name: string; aliases?: readonly string[]; muscles?: readonly string[]; category?: string; equipment?: string }
 
-// Other words people search a muscle by.
-const SEARCH_SYNONYMS: Record<string, string> = { abs: 'core', brzuch: 'core' }
+// Muscle names people type, the Polish ones in any case ending ("klatę", "łydek"), after normalizeExerciseName.
+const MUSCLE_WORDS: [RegExp, MuscleGroup][] = [
+  [/^(?:klat\w*|chest)$/, 'chest'], [/^plec\w*$/, 'back'], [/^(?:bark\w*|shoulders?)$/, 'shoulders'],
+  [/^(?:lyd(?:k\w*|ek)|calf|calves)$/, 'calves'], [/^(?:brzuch\w*|abs|core)$/, 'core'], [/^(?:poslad\w*|odwodzi\w*|glutes?)$/, 'glutes'],
+  [/^biceps\w*$/, 'biceps'], [/^triceps\w*$/, 'triceps'], [/^(?:przedrami\w*|forearms?)$/, 'forearms'],
+  [/^(?:czworoglow\w*|quads?)$/, 'quads'], [/^(?:dwuglowe|hamstrings?)$/, 'hamstrings'], [/^(?:przywodzi\w*|adductors?)$/, 'adductors'],
+]
+export const muscleOfWord = (word: string): MuscleGroup | undefined => MUSCLE_WORDS.find(([pattern]) => pattern.test(word))?.[1]
+const searchSynonym = (word: string): string | undefined => word === 'nogi' ? 'legs' : muscleOfWord(word)
 
 // 0 when the name or an alias holds every word of the query, 1 when the main muscle, category or equipment complete it
 // ("biceps curl", "barbell squat"), 2 when a secondary muscle does, null when a word is missing. A query of other
@@ -126,7 +133,10 @@ export function exerciseQueryRank(exercise: Searchable, query: string): 0 | 1 | 
   const names = [exercise.name, ...(exercise.aliases ?? [])].map(normalizeExerciseName)
   const holds = (texts: string[]) => {
     const text = texts.join(' | ')
-    return words.every((word) => text.includes(word) || (SEARCH_SYNONYMS[word] !== undefined && text.includes(SEARCH_SYNONYMS[word]!)))
+    return words.every((word) => {
+      const synonym = searchSynonym(word)
+      return text.includes(word) || (synonym !== undefined && text.includes(synonym))
+    })
   }
   if (names.some((name) => holds([name]))) return 0
   const [main, ...secondary] = (exercise.muscles ?? []).map(normalizeExerciseName)
