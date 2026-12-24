@@ -31,10 +31,14 @@ async function expectFirstSetTest(page: Page, exercise: string): Promise<void> {
   await expect(panel.getByRole('button', { name: new RegExp(`^Log set 1 for ${exercise}`) })).toBeVisible()
   await panel.getByRole('spinbutton', { name: /^Weight,/ }).fill('60')
   await panel.getByRole('spinbutton', { name: /^Reps,/ }).fill('8')
+  // Leaving before the logged set is saved lets that save race the cleanup's discard, and the emulator refuses it.
+  const saved = page.waitForResponse((response) => response.url().includes('/documents:commit') && response.ok()
+    && response.request().postData()?.includes('"done":{"booleanValue":true}') === true)
   await panel.getByRole('button', { name: new RegExp(`^Log set 1 for ${exercise}`) }).click()
   // The next set already carries the first set's weight, so no note repeats it.
   await expect(panel.getByRole('spinbutton', { name: /^Weight,/ })).toHaveValue('60')
   await expect(page.getByText(/^From your first set: \d/)).toHaveCount(0)
+  await saved
 }
 
 test.describe('Plan from text', () => {
