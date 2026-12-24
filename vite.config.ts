@@ -42,7 +42,7 @@ export default defineConfig(() => {
   const cspMode = process.env.E2E_CSP === 'true'
 
   // Shown in the feedback mail so a report names the build it came from.
-  const build = `${new Date().toISOString().slice(0, 10)} ${process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? 'local'}`
+  const build = `${new Date().toISOString().slice(0, 10)} ${(process.env.SHEAR_COMMIT || process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 7)}`
 
   return {
     define: { __APP_BUILD__: JSON.stringify(build) },

@@ -93,7 +93,8 @@ export function releaseSteps({ sha, versionCode, testers, notes, worktree, finge
   const commit = { EXPO_PUBLIC_COMMIT: sha.slice(0, 7) }
   const deploy: ReleaseStep[] = [
     { name: 'Deploy the Firestore rules and indexes', cmd: [...firebaseCli, 'deploy', '--only', 'firestore:rules,firestore:indexes', '--project', FIREBASE_PROJECT] },
-    { name: 'Deploy the web', cmd: ['vercel', 'deploy', '--prod', '--yes'] },
+    // A deploy from the CLI has no VERCEL_GIT_COMMIT_SHA, so the build gets its commit here.
+    { name: 'Deploy the web', cmd: ['vercel', 'deploy', '--prod', '--yes', '--build-env', `SHEAR_COMMIT=${sha.slice(0, 7)}`] },
     { name: 'Check the live site', cmd: ['npx', 'tsx', 'scripts/check-live.ts'] },
   ]
   // The update goes out after the web, so new JS never calls an API that is not live yet or does not load.
