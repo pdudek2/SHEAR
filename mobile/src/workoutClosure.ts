@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import { classifyClosureFailure, type ClosureFailureState } from '../../src/lib/activeSessionSyncPolicy'
 import type { ActiveWorkout } from './session'
 
@@ -530,7 +531,7 @@ async function post(dependencies: ClosureRequestDependencies, path: string, body
   try {
     response = await dependencies.fetch(`${dependencies.apiBaseUrl}${path}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: controller.signal,
     })

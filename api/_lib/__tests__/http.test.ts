@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream'
 import type { ServerResponse } from 'node:http'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../errors.js'
 import { readJsonBody, sendApiError, type ApiRequest, type ApiResponse } from '../http.js'
@@ -84,12 +84,19 @@ describe('sendApiError', () => {
     expect(captured.body()).toEqual({ error: 'Niepoprawny request.' })
   })
 
-  it('treats an unknown failure as a server error by default', () => {
+  it('treats an unknown failure as a server error by default and logs the client build', () => {
     const captured = captureResponse()
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    Object.assign(captured.res, { req: { headers: { 'x-shear-client': `web 2026-12-24 abc1234${'x'.repeat(100)}` } } })
 
     sendApiError(captured.res, new Error('Firestore unavailable'), {
       fallbackMessage: 'Operacja nie powiodła się.',
     })
+
+    const { client } = logged.mock.calls[0]![1] as { client: string }
+    logged.mockRestore()
+    expect(client).toMatch(/^web 2026-12-24 abc1234/)
+    expect(client).toHaveLength(60)
 
     expect(captured.res.statusCode).toBe(500)
     expect(captured.body()).toEqual({ error: 'Operacja nie powiodła się.' })

@@ -11,6 +11,7 @@ import replaceSessionHandler from '../api/replace-session.ts'
 import saveTemplateHandler from '../api/save-template.ts'
 import createExerciseHandler from '../api/create-exercise.ts'
 import updateWorkoutHandler from '../api/update-workout.ts'
+import { CLIENT_HEADER } from '../src/shared/clientHeader.ts'
 import { sendJson, type ApiRequest, type ApiResponse } from '../api/_lib/http.ts'
 
 type RouteHandler = (req: ApiRequest, res: ApiResponse) => Promise<void>
@@ -40,7 +41,7 @@ function applyCors(req: ApiRequest, res: ApiResponse) {
   if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Vary', 'Origin')
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+    res.setHeader('Access-Control-Allow-Headers', `Authorization, Content-Type, ${CLIENT_HEADER}`)
     res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
     res.setHeader('Access-Control-Expose-Headers', 'X-IronLog-AI-Context, X-IronLog-AI-Quota')
   }

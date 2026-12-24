@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import { parseAiContextHeader, type AiContextMetadata } from '../../src/lib/aiContext'
 import { readChatStream } from '../../src/lib/chatStreamProtocol'
 import { AI_QUOTA_HEADER, parseQuotaHeader, resetTimeLabel, type CoachQuotaUsage } from '../../src/shared/coachQuota'
@@ -33,7 +34,7 @@ export async function coachPost(baseUrl: string, path: 'ai-chat' | 'ai-models', 
   let response: Response
   try {
     response = await transport(`${baseUrl}/api/${path}`, { method: 'POST', signal,
-      headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body })
+      headers: { ...clientHeaders, Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body })
   } catch { throw new Error('Could not connect to AI Coach. Check your connection and retry.') }
   if (!response.ok) {
     const payload = await boundedJson(response, signal, 16 * 1024).catch(() => null) as { code?: unknown; resetAt?: unknown } | null

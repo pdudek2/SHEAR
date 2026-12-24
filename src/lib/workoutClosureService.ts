@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import { auth } from './firebase'
 
 export type WorkoutClosureErrorKind = 'ambiguous' | 'definitive'
@@ -73,6 +74,7 @@ async function callClosureEndpoint(path: string, body: unknown): Promise<unknown
     response = await fetch(path, {
       method: 'POST',
       headers: {
+        ...clientHeaders,
         Authorization: `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },

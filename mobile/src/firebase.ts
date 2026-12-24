@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import type { StepSession } from '../../src/shared/workoutMoments'
 import type { LaunchAttempt } from './launchJournal'
 import { parseActivePlan, type ActivePlan } from '../../src/shared/activePlan'
@@ -162,7 +163,7 @@ export async function deleteAccountOnServer(uid: string, password: string): Prom
     let response: Response
     try {
       response = await fetch(`${apiBaseUrl}/api/delete-account`, {
-        method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        method: 'POST', headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ deleteAccount: true }), signal: controller.signal,
       })
     } catch {
@@ -393,7 +394,7 @@ export async function savePlan(uid: string, request: PlanSaveRequest): Promise<W
   const timeout = setTimeout(() => controller.abort(), 15_000)
   try {
     const response = await fetch(`${apiBaseUrl}/api/save-template`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(request), signal: controller.signal,
     })
     const raw = await response.text()
@@ -458,7 +459,7 @@ export async function isLaunchSessionClosed(uid: string, sessionId: string): Pro
   try {
     const response = await fetch(`${apiBaseUrl}/api/session-launch-outcome`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }), signal: controller.signal,
     })
     if (!response.ok) throw new Error('Could not confirm the session outcome.')
@@ -565,7 +566,7 @@ export async function retryProgressMaterialization(uid: string, workoutId: strin
   const timeout = setTimeout(() => controller.abort(), 15_000)
   try {
     const response = await fetch(`${apiBaseUrl}/api/materialize-workout`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ workoutId }), signal: controller.signal,
     })
     if (!response.ok) throw new Error('Could not confirm recent workout data.')
@@ -627,7 +628,7 @@ export async function replaceActiveSession(uid: string, attempt: LaunchAttempt):
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 15_000)
   try {
-    const response = await fetch(`${apiBaseUrl}/api/replace-session`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(attempt), signal: controller.signal })
+    const response = await fetch(`${apiBaseUrl}/api/replace-session`, { method: 'POST', headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(attempt), signal: controller.signal })
     const result = await response.json().catch(() => null)
     if ([400, 403, 409].includes(response.status) && result?.error) throw new ReplacementRejectedError('The session or plan changed. Keep your current workout and review the plan before trying again.')
     if (!response.ok || result?.status !== 'replaced' || result?.sessionId !== attempt.candidate.sessionId) throw new Error('Could not confirm replacement.')
