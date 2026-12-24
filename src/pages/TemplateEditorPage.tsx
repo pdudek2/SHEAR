@@ -13,6 +13,7 @@ import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../comp
 import ExercisePicker from '../components/ExercisePicker'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
+import { startExerciseInput } from '../shared/exerciseDraft'
 import TemplateSaveDock, { type TemplateSaveState } from '../components/TemplateSaveDock'
 import { Bone, PageSkeleton } from '../components/ui'
 import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
@@ -756,7 +757,7 @@ export default function TemplateEditorPage() {
       />
 
       {customName !== null && <CreateExerciseForm mode="create"
-        initialValue={{ name:customName, category:'chest', equipment:'barbell', muscles:[] }}
+        initialValue={startExerciseInput(customName)}
         onClose={() => setCustomName(null)} onSubmit={async input => {
           const created = await createFromPicker(input)
           addExercisesToDay(selectedDayIndex,[{ exerciseId:created.id, name:created.name, source:'user' }])
@@ -765,7 +766,7 @@ export default function TemplateEditorPage() {
       {resolving?.mode === 'create' && resolvingRow && (
         <CreateExerciseForm
           mode="create"
-          initialValue={{ name: resolvingRow.name, category: 'chest', equipment: 'barbell', muscles: [] }}
+          initialValue={startExerciseInput(resolvingRow.name)}
           onSubmit={createForRow}
           onClose={() => setResolving(null)}
         />

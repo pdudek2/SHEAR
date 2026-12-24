@@ -982,6 +982,22 @@ describe('useActiveSession snapshot authority', () => {
     consoleError.mockRestore()
   })
 
+  it('refuses a finish without a network at once instead of waiting for the save to give up', async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    act(() => useWorkoutStore.getState().hydrateFromDoc(remoteSession))
+    saveActiveSession.mockClear()
+    let intent: WorkoutClosureIntent | null = null
+    act(() => { intent = result.current.beginClosure('finish', remoteSession) })
+    await act(async () => { await result.current.prepareFinishClosure(intent!) })
+
+    expect(saveActiveSession).not.toHaveBeenCalled()
+    expect(result.current.closureState).toBe('idle')
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(result.current.activeSessionSyncStatus).toBe('failed')
+    onLine.mockRestore()
+  })
+
   it('ignores a finish preparation completed after a newer closure supersedes it', async () => {
     const preparation = createDeferred<{ sessionRevision: string }>()
     saveActiveSession.mockReturnValueOnce(preparation.promise)

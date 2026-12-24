@@ -3,6 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Exercise } from '../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
+import { chooseCategory, startExerciseInput } from '../../src/shared/exerciseDraft'
 import { categories, equipmentOptions, muscleOptions, validateExerciseInput, type ExerciseInput, type ExerciseMutation } from './exerciseCatalogue'
 import { createSessionRevision } from './firebase'
 import { confirmExerciseMutation, ExerciseCreateConflictError, ExerciseNotSubmittedError, writeCustomExercise } from './nativeExercises'
@@ -13,13 +14,12 @@ import { Icon } from './icons'
 import { KeyboardLift } from './KeyboardLift'
 import { forgetReads } from './scopedRead'
 
-const initial: ExerciseInput = { name: '', category: 'chest', equipment: 'barbell', muscles: [] }
 export default function ExerciseForm({ uid, exercise, initialName, initialCategory, onClose, onSaved }: {
   uid: string; exercise: Exercise | null; initialName?: string; initialCategory?: ExerciseInput['category']; onClose: () => void
   // A confirmed create passes the new exercise; a reload after a conflict passes nothing.
   onSaved: (created?: { id: string; name: string }, deleted?: boolean) => void
 }) {
-  const baseline = useRef<ExerciseInput>(exercise ?? { ...initial, name: initialName ?? '', category: initialCategory ?? initial.category })
+  const baseline = useRef<ExerciseInput>(exercise ?? startExerciseInput(initialName, initialCategory))
   const [input, setInput] = useState<ExerciseInput>(baseline.current)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -116,7 +116,7 @@ export default function ExerciseForm({ uid, exercise, initialName, initialCatego
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View style={styles.group}><Text style={styles.label}>Name</Text><TextInput ref={nameField} accessibilityLabel="Exercise name" {...fieldColors} value={input.name} editable={!locked} maxLength={120} onChangeText={name => { setInput({ ...input, name }); setError(null) }} placeholder="E.g. Banded Pull-apart" placeholderTextColor={colors.mutedSoft} style={styles.input} /></View>
           <View style={styles.pair}>
-            <Select label="Category" value={input.category} options={categories} getLabel={value => EXERCISE_CATEGORY_LABELS[value]!} disabled={locked} onChange={category => setInput({ ...input, category })} />
+            <Select label="Category" value={input.category} options={categories} getLabel={value => EXERCISE_CATEGORY_LABELS[value]!} disabled={locked} onChange={category => setInput(chooseCategory(input, category))} />
             <Select label="Equipment" value={input.equipment} options={equipmentOptions} getLabel={getEquipmentLabel} disabled={locked} onChange={equipment => setInput({ ...input, equipment })} />
           </View>
           <View style={styles.group}><Text style={styles.label}>Muscle groups</Text><View style={styles.chips}>{muscleOptions.map(muscle => <Pressable key={muscle} accessibilityRole="button" accessibilityState={{ selected: input.muscles.includes(muscle), disabled: locked }} disabled={locked} onPress={() => setInput({ ...input, muscles: input.muscles.includes(muscle) ? input.muscles.filter(value => value !== muscle) : [...input.muscles, muscle] })} style={[styles.chip, input.muscles.includes(muscle) && styles.selectedChip]}><Text style={[styles.chipText, input.muscles.includes(muscle) && styles.selectedChipText]}>{getMuscleLabel(muscle)}</Text></Pressable>)}</View></View>

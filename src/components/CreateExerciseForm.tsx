@@ -5,6 +5,7 @@ import type { Category, Equipment, MuscleGroup } from '../data/exercises'
 import { CATEGORY_LABELS, EQUIPMENT_LABELS, MUSCLE_LABELS } from '../lib/exerciseFormOptions'
 // Own exercises keep the muscle list Firestore rules accept; adductors is catalogue-only.
 import { muscleOptions } from '../shared/exerciseInput'
+import { chooseCategory } from '../shared/exerciseDraft'
 import type { UserExerciseInput } from '../lib/userExercisesService'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 
@@ -111,7 +112,11 @@ export default function CreateExerciseForm({ mode, initialValue, onSubmit, onDel
             <div className="exercise-form-field">
               <label htmlFor={categoryInputId}>Category</label>
               <span className="exercise-form-select">
-                <select id={categoryInputId} value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+                <select id={categoryInputId} value={category} onChange={(e) => {
+                  const next = chooseCategory({ name, category, equipment, muscles }, e.target.value as Category)
+                  setCategory(next.category)
+                  setMuscles(next.muscles)
+                }}>
                   {(Object.keys(CATEGORY_LABELS) as (Category | 'all')[])
                     .filter((c) => c !== 'all')
                     .map((c) => (

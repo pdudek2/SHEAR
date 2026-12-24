@@ -544,6 +544,8 @@ describe('WorkoutPage stale-session feedback', () => {
     renderStaleSessionPage()
     expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent(/data is preserved/)
+    expect(screen.queryByRole('button', { name: 'Finish workout' })).not.toBeInTheDocument()
+    if (present) expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Start a new session' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -777,6 +779,27 @@ describe('WorkoutPage stale-session feedback', () => {
 
     expect(mocks.reloadCurrentSession).toHaveBeenCalledOnce()
     expect(mocks.prepareFinishClosure).not.toHaveBeenCalled()
+    expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
+  })
+
+  it('brings an unsaved finish into view and finishes again from there', async () => {
+    const session: ActiveWorkout = {
+      sessionId: 'session-offline', startedAt: Date.now(), templateId: null, label: 'Push',
+      exercises: [{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: [{ weight: '80', reps: '5', done: true }] }],
+    }
+    mocks.active = session
+    mocks.staleSession = null
+    mocks.activeSessionSyncStatus = 'failed'
+    mocks.beginClosure.mockReturnValue({ action: 'finish', session, createdAt: Date.now() })
+    mocks.prepareFinishClosure.mockResolvedValue({ status: 'failed' })
+    renderStaleSessionPage()
+    expect(screen.getByRole('alert')).not.toHaveFocus()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus())
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not finish the workout.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(mocks.prepareFinishClosure).toHaveBeenCalledTimes(2))
     expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
   })
 

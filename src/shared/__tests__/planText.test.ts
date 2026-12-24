@@ -334,6 +334,16 @@ describe('matchExerciseName', () => {
     expect(matchExerciseName('Wiosłowanie').status).toBe('unknown')
   })
 
+  it('knows Polish calf raises and offers the named muscle for a machine nobody else has', () => {
+    const suggested = (name: string) => (matchExerciseName(name) as { suggestions: { exerciseId: string }[] }).suggestions.map(({ exerciseId }) => exerciseId)
+    expect(matchedId('Łydki stojąc 4x15')).toBe('calf-raise')
+    expect(matchedId('Łydki siedząc 4x15')).toBe('seated-calf-raise')
+    expect(suggested('Łydki na suwnicy')).toEqual(['calf-raise', 'seated-calf-raise'])
+    const chest = suggested('maszyna przy oknie na klatę')
+    expect(chest.slice(0, 2)).toEqual(['chest-press', 'pec-deck'])
+    expect(chest).not.toContain('hip-adduction')
+  })
+
   it('suggests whole-word matches before names that only contain the word', () => {
     const row = (matchExerciseName('Row') as { suggestions: { exerciseId: string }[] }).suggestions.map(({ exerciseId }) => exerciseId)
     expect(row).toContain('barbell-row')

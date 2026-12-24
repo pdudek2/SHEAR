@@ -19,6 +19,10 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
   useEffect(() => {
     if (!uid || !enabled) return
 
+    // After a restart the server copy lacks what this device logged offline, and offline there is no server copy.
+    const kept = readActiveSessionBackupRecord(uid)
+    if (kept?.unsynced && !useWorkoutStore.getState().active) hydrateFromDoc(kept.session)
+
     return subscribeToActiveSession(uid, ({ session, sessionRevision, fromCache, hasPendingWrites }) => {
       const authoritative = isAuthoritativeActiveSessionSnapshot({ fromCache, hasPendingWrites })
       const decision = decideRemoteSessionSync({

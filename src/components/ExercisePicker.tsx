@@ -8,6 +8,7 @@ import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../
 import type { RecentExercisePick } from '../shared/recentExercises'
 import type { ExerciseRef } from '../shared/exerciseMatch'
 import { togglePick, type ExercisePick } from '../shared/exercisePicks'
+import { startExerciseInput } from '../shared/exerciseDraft'
 import type { DataState } from '../types/dataState'
 import { ActionFeedback } from './ActionFeedback'
 import BottomSheet from './BottomSheet'
@@ -137,7 +138,7 @@ function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany
     return createPortal(
       <CreateExerciseForm
         mode="create"
-        initialValue={{ name: creating, category: category === 'all' ? 'chest' : category, equipment: 'barbell', muscles: [] }}
+        initialValue={startExerciseInput(creating, category === 'all' ? undefined : category)}
         onSubmit={async (input) => {
           const created = await onCreate(input)
           setCreating(null)

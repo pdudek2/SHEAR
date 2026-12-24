@@ -1,12 +1,17 @@
+import type { Ref } from 'react'
+
 export type ActiveSessionSyncStatusValue = 'idle' | 'retrying' | 'failed' | 'conflict'
 
 interface ActiveSessionSyncStatusProps {
   status: ActiveSessionSyncStatusValue
+  // The save that failed was the one Finish needs, so the retry finishes the workout.
+  finishFailed?: boolean
+  alertRef?: Ref<HTMLDivElement>
   onRetry: () => void
   onReload: () => void
 }
 
-export function ActiveSessionSyncStatus({ status, onRetry, onReload }: ActiveSessionSyncStatusProps) {
+export function ActiveSessionSyncStatus({ status, finishFailed = false, alertRef, onRetry, onReload }: ActiveSessionSyncStatusProps) {
   if (status === 'idle') return null
 
   const conflict = status === 'conflict'
@@ -15,17 +20,21 @@ export function ActiveSessionSyncStatus({ status, onRetry, onReload }: ActiveSes
     <div
       className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4"
       role="alert"
+      ref={alertRef}
+      tabIndex={-1}
       style={{ borderColor: 'var(--danger)' }}
     >
       <p className="text-sm font-semibold text-white">
         {conflict
           ? 'The session changed on another device.'
-          : 'Could not sync the active session.'}
+          : finishFailed ? 'Could not finish the workout.' : 'Could not sync the active session.'}
       </p>
       <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
         {conflict
           ? 'A newer version is available on the server. Loading it will replace unsaved changes on this device.'
-          : 'Your data is saved on this device. Retry saving or wait for the server to sync.'}
+          : finishFailed
+            ? 'Your sets are saved on this device. Check your connection and try again.'
+            : 'Your data is saved on this device. Retry saving or wait for the server to sync.'}
       </p>
       <button
         type="button"
@@ -34,7 +43,7 @@ export function ActiveSessionSyncStatus({ status, onRetry, onReload }: ActiveSes
         className="mt-3 rounded-[var(--radius-lg)] px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
         style={{ background: 'var(--primary-gradient)', color: 'var(--accent-foreground)' }}
       >
-        {conflict ? 'Load newer version' : retrying ? 'Syncing…' : 'Retry sync'}
+        {conflict ? 'Load newer version' : retrying ? 'Syncing…' : finishFailed ? 'Try again' : 'Retry sync'}
       </button>
     </div>
   )

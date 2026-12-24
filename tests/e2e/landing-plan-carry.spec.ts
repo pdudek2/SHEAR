@@ -5,12 +5,17 @@ const PLAN = 'Push\nBench press 4x6 80\nOverhead press 3x8 40\n\nPull\nDeadlift 
 test.describe('Plan pasted on the landing', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
-  test('goes with the visitor into the new account and is saved after review', async ({ page }) => {
+  test('goes with the visitor into the new account and is saved after review', async ({ page, isMobile }) => {
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
     await page.goto('/')
     await expect(page.getByRole('link', { name: 'Create an account with this plan' })).toHaveCount(0)
     await page.getByLabel('Your plan', { exact: true }).fill(PLAN)
+    // On a phone the page travels to the short day; a click on the way makes Playwright scroll past it.
+    const arrived = isMobile && page.evaluate(() => new Promise<void>((resolve) => {
+      addEventListener('scrollend', () => { if (document.querySelector('.landing-paste-carry')) resolve() })
+    }))
     await page.getByRole('button', { name: 'Show my short day' }).click()
+    await arrived
     await page.getByRole('link', { name: 'Create an account with this plan' }).click()
 
     await expect(page).toHaveURL('/register')

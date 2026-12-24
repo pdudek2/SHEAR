@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { FileUp } from 'lucide-react'
 import ExercisePicker from '../components/ExercisePicker'
 import CreateExerciseForm from '../components/CreateExerciseForm'
+import { startExerciseInput } from '../shared/exerciseDraft'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { callAuthedApi } from '../lib/authedApi'
 import { pluralize } from '../lib/pluralize'
@@ -307,7 +308,7 @@ export default function HistoryImportPage() {
       {resolving?.mode === 'create' && (
         <CreateExerciseForm
           mode="create"
-          initialValue={{ name: resolving.name, category: 'chest', equipment: 'barbell', muscles: [] }}
+          initialValue={startExerciseInput(resolving.name)}
           onSubmit={createForName}
           onClose={() => setResolving(null)}
         />

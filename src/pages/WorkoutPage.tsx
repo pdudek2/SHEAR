@@ -665,6 +665,8 @@ export default function WorkoutPage() {
   }, [user, active?.exercises.length])
 
   const saving = closureState === 'submitting'
+  const [finishFailed, setFinishFailed] = useState(false)
+  if (finishFailed && activeSessionSyncStatus === 'idle') setFinishFailed(false)
   const closureLocked = closureState !== 'idle' && closureState !== 'closure_rejected'
 
   async function handleClosureError(error: unknown): Promise<void> {
@@ -681,11 +683,15 @@ export default function WorkoutPage() {
 
   async function submitFinish(intent: WorkoutClosureIntent, uid = user?.uid) {
     if (!uid || intent.action !== 'finish') return
+    setFinishFailed(false)
     try {
       const prepared = intent.sessionRevision
         ? { status: 'ready', sessionRevision: intent.sessionRevision } as const
         : await prepareFinishClosure(intent)
-      if (prepared.status === 'failed') return
+      if (prepared.status === 'failed') {
+        setFinishFailed(true)
+        return
+      }
 
       const result = await finishWorkoutLifecycle({
         uid,
@@ -1248,7 +1254,7 @@ export default function WorkoutPage() {
     onApply: () => handleApplySuggestion(panelIndex, hintKey, { weight: hint.weight, reps: hint.reps }),
     onDismiss: () => handleDismissSuggestion(hintKey),
   } : null
-  const setPanel = panelExercise && (
+  const setPanel = panelExercise && (saving || !closureLocked) && (
     <WorkoutSetPanel
       exerciseIndex={panelIndex}
       exerciseName={panelExercise.name}
@@ -1344,7 +1350,7 @@ export default function WorkoutPage() {
         type="button"
         className="workout-desktop-finish"
         onClick={handleFinish}
-        disabled={saving}
+        disabled={closureLocked}
         whileTap={{ scale: 0.95 }}
       >
         {saving ? '...' : 'Finish'}
@@ -1365,7 +1371,9 @@ export default function WorkoutPage() {
       {closureState !== 'active_session_changed' && (
         <ActiveSessionSyncStatus
           status={activeSessionSyncStatus}
-          onRetry={() => { void retryActiveSessionSync() }}
+          finishFailed={finishFailed}
+          alertRef={finishFailed ? revealClosureAlert : undefined}
+          onRetry={() => { if (finishFailed) handleFinish(); else void retryActiveSessionSync() }}
           onReload={() => { void reloadCurrentSession() }}
         />
       )}

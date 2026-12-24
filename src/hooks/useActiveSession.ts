@@ -309,6 +309,18 @@ export function useActiveSession(uid: string | null) {
       return { status: 'failed' }
     }
 
+    const unlockUnsent = () => {
+      clearWorkoutClosureIntent(uid)
+      setPendingIntent(null)
+      setClosureState('idle')
+    }
+    // The SDK keeps retrying an offline transaction for about 20 s before it fails.
+    if (!navigator.onLine) {
+      unlockUnsent()
+      setActiveSessionSyncStatus('failed')
+      return { status: 'failed' }
+    }
+
     const write = captureSessionWrite(
       intent.session.sessionId,
       sessionWriteGenerationRef.current,
@@ -341,9 +353,7 @@ export function useActiveSession(uid: string | null) {
           confirmedClosedSessionIdsRef.current,
         )
       ) return { status: 'failed' }
-      clearWorkoutClosureIntent(uid)
-      setPendingIntent(null)
-      setClosureState('idle')
+      unlockUnsent()
       reportSessionSaveFailure(error, '[prepare workout closure error]')
       return { status: 'failed' }
     }
