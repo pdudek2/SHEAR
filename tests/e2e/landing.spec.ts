@@ -75,6 +75,17 @@ test.describe('Landing', () => {
     await expect(page).toHaveURL('/register')
   })
 
+  test('on a phone the first swipe already shortens the day and nothing is cut off at the top', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 })
+    await page.goto('/')
+    const hero = page.getByRole('region', { name: 'Upper, today\'s version' })
+    await expect(hero.getByRole('radio', { name: '30 minutes' })).toBeChecked({ timeout: 15_000 })
+    await page.evaluate(() => window.scrollTo(0, window.innerHeight * 0.45))
+    await expect(hero.getByRole('radio', { name: '20 minutes' })).toBeChecked()
+    await expect(page.getByRole('link', { name: 'SHEAR' })).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.landing-hero').getByRole('link', { name: 'Create account' })).toBeInViewport({ ratio: 1 })
+  })
+
   test('shows a still picture while the graphics are gone and draws the room again after', async ({ page }) => {
     await page.goto('/')
     const room = page.locator('.door-light')

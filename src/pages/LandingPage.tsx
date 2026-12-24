@@ -78,7 +78,7 @@ export default function LandingPage() {
     }
     if (reduceMotion) return
     const passed = (box: Span) => ramp(0.4, -0.35, box.top / height)
-    zoom.set(1 + 0.4 * cutting.get() - 0.2 * passed(planBox) + 0.25 * passed(logBox) + 0.55 * logging.get())
+    zoom.set(1 + (wide ? 0.4 : 0) * cutting.get() - (wide ? 0.2 : -0.25) * passed(planBox) + (wide ? 0.25 : 0.1) * passed(logBox) + 0.55 * logging.get())
 
     // On a narrow screen the first stage is longer than the screen, so its last lines are read before it goes.
     const late = wide ? 0 : 0.2
@@ -98,8 +98,9 @@ export default function LandingPage() {
       [cutStage, 1, leave(cutBox, late)],
       [planStage, enter(planBox, late), leave(planBox)],
       [logStage, enter(logBox), leave(logBox)],
-      ...[...planStage.querySelectorAll<HTMLElement>('.landing-title, .landing-about, .landing-paste-form')].map((element): [HTMLElement, number, number] => [element, 1, swapping ? ramp(1.08, 0.8, swap) : 1]),
-      [result, swapping ? ramp(1.02, 1.3, swap) : 1, 1],
+      // The title stays over the result, unless a short screen has already moved it past the edge.
+      ...[...planStage.querySelectorAll<HTMLElement>('.landing-title, .landing-about, .landing-paste-form')].map((element): [HTMLElement, number, number] => [element, 1, swapping && (lift > 24 || !element.matches('.landing-title')) ? ramp(0.92, 0.65, swap) : 1]),
+      [result, swapping ? ramp(0.87, 1.15, swap) : 1, 1],
     ]
     const shown = !result ? 0 : long ? ramp(0.9, 0.3, result.getBoundingClientRect().top / height) : ramp(24, 84, lift - room) * shades.at(-1)![1]
     const lifted = wide ? 0 : Math.max(shown * shades[1]![2], ...[cutStage, logStage].map((stage, i) => ramp(24, 84, -stage.getBoundingClientRect().top) * shades[i * 2]![2]))
@@ -138,14 +139,14 @@ export default function LandingPage() {
     const scene = event.target.closest<HTMLElement>('.landing-scene')
     const faded = event.target.closest<HTMLElement>('.landing-paste-result, .landing-paste-form')
     if (reduceMotion || !scene || (Number((scene.lastElementChild as HTMLElement).style.opacity || 1) > 0.5 && Number(faded?.style.opacity || 1) > 0.5)) return
-    settle(scene, scene === cut.current ? 0 : faded?.matches('.landing-paste-result') && window.innerWidth < 1024 ? 1.4 : 0.6, 'instant')
+    settle(scene, scene === cut.current ? 0 : faded?.matches('.landing-paste-result') && window.innerWidth < 1024 ? 1.22 : 0.6, 'instant')
   }
   const showPlan = () => {
     look()
     const result = plan.current!.querySelector<HTMLElement>('.landing-paste-result')!
     if (reduceMotion) result.scrollIntoView({ block: 'nearest' })
     else if (result.matches('[data-long] *')) window.scrollTo({ top: window.scrollY + plan.current!.getBoundingClientRect().top + result.offsetTop - 24, behavior: 'smooth' })
-    else if (window.innerWidth < 1024) settle(plan.current!, 1.4, 'smooth')
+    else if (window.innerWidth < 1024) settle(plan.current!, 1.22, 'smooth')
   }
   // The door opens as the page does.
   useEffect(() => {
@@ -157,7 +158,7 @@ export default function LandingPage() {
     <div className="landing">
       <DoorLight open={open} glow={softGlow} near={near} zoom={softZoom} alive={!reduceMotion} />
       <main onFocus={reach}>
-        <Scene part={cut} track={cutTrack} className="landing-hero" hold={2.2}>
+        <Scene part={cut} track={cutTrack} className="landing-hero" hold={[1.25, 2.2]}>
           <header className="landing-bar">
             <Link to="/" className="landing-brand"><BrandMark />SHEAR</Link>
             <Link to="/login" className="landing-signin">Sign in</Link>
@@ -172,13 +173,13 @@ export default function LandingPage() {
           <LandingCompression day={EXAMPLE_DAY} playing="loop" scroll={reduceMotion ? undefined : cutting} onMinutes={cutMinutes} />
         </Scene>
 
-        <Scene part={plan} track={planTrack} className="landing-plan" hold={2.6} labelledBy="landing-plan-title">
+        <Scene part={plan} track={planTrack} className="landing-plan" hold={[1.65, 2.6]} labelledBy="landing-plan-title">
           <div className="landing-title"><h2 id="landing-plan-title">Try it on your own plan</h2></div>
           <p className="landing-about">Paste it from Notes or a spreadsheet, in English or Polish. Nothing is saved until you create an account.</p>
           <LandingPaste seen={planSeen} onMinutes={planMinutes} onShow={showPlan} onPlan={keepPlan} />
         </Scene>
 
-        <Scene part={log} track={logTrack} className="landing-logging" hold={2.7} labelledBy="landing-log-title">
+        <Scene part={log} track={logTrack} className="landing-logging" hold={[1.9, 2.7]} labelledBy="landing-log-title">
           <div className="landing-title"><h2 id="landing-log-title">Then log it set by set</h2></div>
           <LandingDemo scroll={reduceMotion ? undefined : logging} onMinutes={logMinutes} />
         </Scene>

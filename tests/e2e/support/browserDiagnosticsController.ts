@@ -100,7 +100,7 @@ export function createBrowserDiagnosticsController(): BrowserDiagnosticsControll
           kind: 'console',
           message: text,
           url: sourceUrl || page.url(),
-          blocking: isBlockingConsole(message.type(), text),
+          blocking: isBlockingConsole(message.type(), text, sourceUrl),
         })
       }
       const onRequestFailed = (request: Request) => {

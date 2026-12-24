@@ -10,8 +10,8 @@ const n = (value: number) => value.toFixed(4)
 
 export const FRAGMENT = `
 precision highp float;
-uniform vec2 size, door, rest;
-uniform float scene, p, glow, flood, eye;
+uniform vec2 size, door;
+uniform float rest, scene, p, glow, flood, eye;
 uniform sampler2D grain;
 
 const float H = ${n(ROOM.head)}, T = ${n(ROOM.thick)}, SX = ${n(ROOM.sunX)}, SY = ${n(ROOM.sunY)};
@@ -62,8 +62,8 @@ void main() {
   // Text stands on the two sides, so the light keeps to the middle.
   float x = q.x / 1.572 + .606, h = .511 - q.y;
   float keep = (1. - .55 * soft((.56 - x) * 4.) * soft((.55 - h) * 5.)) * (1. - .7 * soft((x - .66) * 5.)) * soft((.90 - h) * 3.6) * soft((x + .02) * 2.4);
-  // On a phone the text runs across the whole width: the light is gone by rest.y and does not reach the header above rest.x.
-  keep *= mix(soft((px.y / rest.x - .5) * 2.), 1., min(1., flood * 50.)) * (1. - soft((px.y - rest.y) / (rest.y - door.y - .511 * scene) * 1.25 + 1.));
+  // On a phone the list lies on the lit floor: from rest down the light is only as strong as its text allows.
+  keep *= mix(1., mix(mix(.25, .1, soft((px.y / size.y - .45) * 2.)), 1., min(1., flood * 40.)), soft((px.y - rest) / (rest - door.y - .511 * scene) * 1.1 + 1.));
   float amount = mix(keep * glow, 1., flood);
   if (amount < .003) { gl_FragColor = vec4(pow(base, vec3(1. / 2.2)), 1.); return; }
 

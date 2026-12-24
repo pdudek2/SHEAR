@@ -5,8 +5,8 @@ interface Props {
   // Its scroll, start to end, is the time the stage stays in place.
   track: RefObject<HTMLElement | null>
   className: string
-  // How long the stage stays in place, in heights of the screen.
-  hold: number
+  // How long the stage stays in place on a narrow and on a wide screen, in heights of the screen.
+  hold: readonly [number, number]
   labelledBy?: string
   children: ReactNode
 }
@@ -27,7 +27,7 @@ export default function Scene({ part, track, className, hold, labelledBy, childr
     return () => observer.disconnect()
   }, [])
   return (
-    <section ref={part} className="landing-scene" style={{ '--hold': hold } as CSSProperties} aria-labelledby={labelledBy}>
+    <section ref={part} className="landing-scene" style={{ '--hold-narrow': hold[0], '--hold-wide': hold[1] } as CSSProperties} aria-labelledby={labelledBy}>
       <i ref={track} className="landing-track" aria-hidden="true" />
       <div ref={stage} className={`landing-stage ${className}`}>{children}</div>
     </section>

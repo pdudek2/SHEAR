@@ -158,6 +158,7 @@ export default function LandingCompression({ day, playing: play, ready = true, s
 
   // The day may already stand shorter when the scroll begins; it waits there until the scroll gets as far.
   const ahead = useRef<number | null>(null)
+  const first = useRef(whole)
   useMotionValueEvent(scroll ?? still, 'change', (progress) => {
     if (progress <= 0.01) {
       if (ahead.current !== null) go(whole, 0.4)
@@ -165,12 +166,16 @@ export default function LandingCompression({ day, playing: play, ready = true, s
       setScrolled(false)
       return
     }
-    const min = timeAt(progress, [...points].reverse())
+    if (ahead.current === null) {
+      ahead.current = aim.get()
+      // On a narrow screen the scroll goes on from the time the list shows, so the first swipe already moves it.
+      first.current = window.innerWidth < 1024 ? Math.max(1, Math.round(aim.get())) : whole
+    }
+    const min = timeAt(first.current < whole ? 0.1 + 0.9 * progress : progress, points.slice(0, first.current + 1).reverse())
     const high = Math.max(1, points.findIndex((point) => point >= min))
     const index = whole ? high - 1 + (min - points[high - 1]!) / (points[high]! - points[high - 1]!) : 0
     setScrolled(true)
     aim.stop()
-    ahead.current ??= aim.get()
     if (index <= ahead.current) ahead.current = whole
     aim.set(Math.min(index, ahead.current))
   })
