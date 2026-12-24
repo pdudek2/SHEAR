@@ -24,7 +24,7 @@
 .door-light[data-failed] i { width: calc(var(--scene) * 1.572); translate: 39%; background: url('./assets/landing-light.webp') center / 100% 100%; mask: linear-gradient(90deg, transparent, #000 12% 88%, transparent) intersect, linear-gradient(transparent, #000 8% 56%, transparent 75%); }
 
 /* The parts lie over each other by one screen, so each comes and goes in place instead of sliding through the light. */
-.landing-scene { position: relative; height: calc(var(--stage, 100svh) + var(--hold) * 100svh); pointer-events: none; }
+.landing-scene { --hold: var(--hold-narrow); position: relative; height: calc(var(--stage, 100svh) + var(--hold) * 100svh); pointer-events: none; }
 .landing-scene + .landing-scene, .landing-close { margin-top: -100svh; }
 .landing-track { position: absolute; inset: 0 0 calc(var(--stage, 100svh) - var(--kept, 100svh)); pointer-events: none; }
 .landing-stage { position: sticky; top: min(0px, 100svh - var(--kept, 100svh)); display: grid; align-content: start; min-height: 100svh; transform-origin: 50% 45svh; will-change: opacity, scale; pointer-events: auto; }
@@ -148,7 +148,7 @@
 .landing-left strong { font-size: 44px; font-weight: 650; letter-spacing: -.045em; color: var(--text-strong); }
 
 /* The last part is the lit room itself: the light fills the screen and the words are ink on it. */
-.landing-close { height: 300svh; }
+.landing-close { height: 230svh; }
 .landing-end {
   position: sticky;
   top: 0;
@@ -169,22 +169,43 @@
 .landing-privacy:hover { text-decoration: underline; }
 .landing-end :focus-visible { outline-color: var(--puls-ink); }
 
+/* On a phone each part fills the screen: a pasted day spreads its rows, the panel stands at the bottom as in the app. */
+@media (max-width: 1023px) {
+  .landing-scene:has([data-long]) { --hold: .6; }
+  .landing-paste-result .train-fill { --row: clamp(44px, (100svh - var(--floor) - 160px - var(--extra, 0px)) / var(--rows), 56px); }
+  .landing-paste-result:has(.landing-paste-carry) { --extra: 54px; }
+  .landing-paste-result:has(.landing-paste-days) { --extra: 112px; }
+  .landing-logging { grid-template-rows: calc(var(--floor) - 56px) 1fr; padding-bottom: 24px; }
+}
 @media (max-width: 1023px) and (max-height: 760px) {
-  .landing { --scene: 356px; --drop: 10px; --floor: 224px; }
+  .landing { --scene: 300px; --drop: 39px; --floor: 224px; }
   .landing-bar { margin-top: calc(6px + env(safe-area-inset-top)); }
   .landing-copy h1 { margin: 14px 0 26px; }
-  .landing-hero .landing-today .train-fill { --row: 37px; }
+  .landing-hero .landing-today .train-fill { --row: clamp(33px, (100svh - 407px) / var(--rows), 37px); }
+  .landing-paste-form textarea { padding-block: 13px; font-size: 17px; line-height: 1.5; min-height: 0; }
   .landing-start { margin-top: 12px; }
-  .landing-logging { grid-template-rows: calc(var(--floor) - 34px) auto; padding-top: 34px; }
+  .landing-logging { grid-template-rows: calc(var(--floor) - 34px) 1fr; padding-top: 34px; }
   .landing-plan { grid-template-rows: calc(var(--floor) - 34px) auto 1fr; padding-top: 34px; }
 }
 @media (max-width: 359px) {
   .landing-copy h1 { font-size: 32px; }
 }
+@media (max-width: 1023px) and (max-height: 620px) {
+  .landing { --scene: 230px; --drop: 22px; --floor: 166px; }
+  .landing-copy h1 { margin: 4px 0 10px; font-size: 30px; }
+  .landing-hero .landing-scale { --scale-height: 58px; }
+  .landing-hero .landing-today .train-fill { --row: 29px; }
+  .landing-title h2 { font-size: 28px; }
+  .landing-about { margin-top: 14px; font-size: 16px; }
+  .landing-left { margin-bottom: 14px; }
+  .landing-left strong { font-size: 34px; }
+}
 @media (min-width: 640px) {
   .landing-start .landing-action { width: auto; align-self: flex-start; }
 }
 @media (min-width: 1024px) {
+  .landing-scene { --hold: var(--hold-wide); }
+  .landing-close { height: 300svh; }
   .landing {
     /* The door stands clear of the list, however wide the page. */
     --scene: clamp(700px, 72vw, 1040px);
@@ -273,3 +294,18 @@
 .landing-demo .rest-timer-content { padding: 0; min-height: 44px; }
 .landing-demo .rest-timer-value { font-size: 35px; font-weight: 700; letter-spacing: -.045em; }
 .landing-demo .workout-set-list .workout-set-row .workout-set-today { visibility: visible; opacity: 1; }
+@media (max-width: 639px) {
+  /* The unit of the last time ends with the rows under it. */
+  .landing-scale button:last-of-type span[data-large] { translate: -8px; }
+  .landing-demo, .landing-demo .workout-exercise-card { display: flex; flex-direction: column; }
+  .landing-demo .workout-exercise-card { flex: 1; }
+  .landing-demo .workout-set-panel { margin-top: auto; }
+  .landing-demo .workout-set-list { margin-bottom: 20px; }
+  .landing-demo { --row: clamp(48px, 7.4svh, 58px); }
+  .landing-demo .workout-set-header { color: var(--dim); }
+  .landing-demo .rest-timer-value { line-height: 1; }
+}
+@media (max-width: 1023px) and (max-height: 620px) {
+  .landing-demo .workout-exercise-name { margin-bottom: 6px; font-size: 30px; }
+  .landing-demo .workout-set-list { margin-bottom: 10px; }
+}

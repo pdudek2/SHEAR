@@ -82,9 +82,9 @@ function start(canvas: HTMLCanvasElement) {
     const foot = at.y + 0.511 * at.tall
     if (width < 1024) {
       const walk = Math.max(0.02, 1 - view.near * 3.5)
-      gl.uniform2f(rest, 66 * ratio, (foot + 90 / walk ** 4) * ratio)
+      gl.uniform1f(rest, (foot + 105 / walk ** 4) * ratio)
     }
-    else gl.uniform2f(rest, 0.01, 1e5)
+    else gl.uniform1f(rest, 1e5)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 }
