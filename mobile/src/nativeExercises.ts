@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, where } from '@react-native-firebase/firestore'
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto'
 import { apiBaseUrl, currentIdToken, getServices, readUnits } from './firebase'
@@ -18,7 +19,7 @@ async function requestExerciseCreate(uid: string, operation: Extract<ExerciseMut
   const timeout = setTimeout(() => controller.abort(), 15_000)
   try {
     const response = await fetch(`${apiBaseUrl}/api/create-exercise`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: operation.id, operationId: operation.id, source: operation.source, input }), signal: controller.signal,
     })
     const raw: unknown = await response.json()

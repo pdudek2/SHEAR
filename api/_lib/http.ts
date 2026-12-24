@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
+import { CLIENT_HEADER } from '../../src/shared/clientHeader.js'
 import { ApiError, isApiError } from './errors.js'
 
 export interface ApiRequest extends IncomingMessage {
@@ -26,12 +27,17 @@ export function sendJson(res: ApiResponse, status: number, body: unknown): void 
   res.end(JSON.stringify(body))
 }
 
+function clientOf(res: ApiResponse): string {
+  const value = res.req?.headers[CLIENT_HEADER.toLowerCase()]
+  return typeof value === 'string' ? value.slice(0, 60) : 'unknown'
+}
+
 export function sendApiError(
   res: ApiResponse,
   error: unknown,
   { fallbackMessage, fallbackStatus = 500 }: SendApiErrorOptions,
 ): void {
-  if (!isApiError(error) || error.status >= 500) console.error('[api] request failed', error)
+  if (!isApiError(error) || error.status >= 500) console.error('[api] request failed', { client: clientOf(res) }, error)
   if (isApiError(error)) {
     sendJson(res, error.status, error.code
       ? { error: error.message, code: error.code }

@@ -42,6 +42,7 @@ describe('workout closure service', () => {
       headers: {
         Authorization: 'Bearer id-token',
         'Content-Type': 'application/json',
+        'X-Shear-Client': 'web dev',
       },
     }))
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({

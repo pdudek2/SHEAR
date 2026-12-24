@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import { auth } from './firebase'
 
 export class ApiRejectedError extends Error {
@@ -29,6 +30,7 @@ export async function callAuthedApi<T>(path: string, body: unknown, expectedUid?
     response = await fetch(path, {
       method: 'POST',
       headers: {
+        ...clientHeaders,
         Authorization: `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },

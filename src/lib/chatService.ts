@@ -1,3 +1,4 @@
+import { clientHeaders } from './clientHeader'
 import { auth } from './firebase'
 import { getOpenRouterModel } from './aiKeyStorage'
 import { isAbortError, readChatStream } from './chatStreamProtocol'
@@ -134,6 +135,7 @@ export async function streamChatReply({
       method: 'POST',
       signal,
       headers: {
+        ...clientHeaders,
         Authorization: `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },
@@ -195,6 +197,7 @@ export async function generateTrainingPlan({
     response = await fetch(chatApiUrl, {
       method: 'POST',
       headers: {
+        ...clientHeaders,
         Authorization: `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },
@@ -255,7 +258,7 @@ async function requestCoachQuota(): Promise<CoachQuota> {
   const idToken = await getAuthenticatedUserToken()
   const response = await fetch(getModelsApiUrl(), {
     method: 'POST',
-    headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+    headers: { ...clientHeaders, Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ quota: true }),
     signal: AbortSignal.timeout(10_000),
   })
@@ -274,6 +277,7 @@ export async function fetchAvailableOpenRouterModels(apiKey: string): Promise<Op
     response = await fetch(url, {
       method: 'POST',
       headers: {
+        ...clientHeaders,
         Authorization: `Bearer ${idToken}`,
         'Content-Type': 'application/json',
       },

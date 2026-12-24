@@ -94,8 +94,9 @@ export function releaseSteps({ sha, versionCode, testers, notes, worktree, finge
   const deploy: ReleaseStep[] = [
     { name: 'Deploy the Firestore rules and indexes', cmd: [...firebaseCli, 'deploy', '--only', 'firestore:rules,firestore:indexes', '--project', FIREBASE_PROJECT] },
     { name: 'Deploy the web', cmd: ['vercel', 'deploy', '--prod', '--yes'] },
+    { name: 'Check the live site', cmd: ['npx', 'tsx', 'scripts/check-live.ts'] },
   ]
-  // The update goes out after the web, so new JS never calls an API that is not live yet.
+  // The update goes out after the web, so new JS never calls an API that is not live yet or does not load.
   if (!nativeBuild) {
     return [...deploy, {
       name: UPDATE_STEP, cwd: mobile, env: { ...runtime, ...commit },
