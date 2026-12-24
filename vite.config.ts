@@ -41,13 +41,16 @@ export default defineConfig(() => {
   const emulatorMode = process.env.E2E_BACKEND === 'emulator'
   const cspMode = process.env.E2E_CSP === 'true'
 
-  // Shown in the feedback mail so a report names the build it came from.
+  // Shown in the feedback mail so a report names the build it came from; the release reads it from the page.
   const build = `${new Date().toISOString().slice(0, 10)} ${(process.env.SHEAR_COMMIT || process.env.VERCEL_GIT_COMMIT_SHA || 'local').slice(0, 7)}`
 
   return {
     define: { __APP_BUILD__: JSON.stringify(build) },
     envDir: emulatorMode ? 'tests/e2e/env' : undefined,
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), {
+      name: 'build-in-page',
+      transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'shear-build', content: build }, injectTo: 'head' as const }],
+    }],
     preview: cspMode
       ? {
           headers: {

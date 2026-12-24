@@ -67,6 +67,7 @@ describe('releaseSteps', () => {
     expect(ota.env).toHaveProperty('IRONLOG_MOBILE_API_URL', undefined)
     expect(at(update, 'Deploy the web')).toBeGreaterThan(at(update, 'Deploy the Firestore rules and indexes'))
     expect(step(update, 'Deploy the web').cmd).toContain('SHEAR_COMMIT=abc1234')
+    expect(step(update, 'Check the live site').cmd.at(-1)).toBe('abc1234')
     for (const steps of [update, build]) expect(at(steps, 'Check the live site')).toBe(at(steps, 'Deploy the web') + 1)
     expect(at(update, 'Check the live site')).toBeLessThan(update.length - 1)
     for (const name of ['Android prebuild', 'Build the release APK', 'Send the APK to testers', 'Tag the native build']) expect(at(update, name)).toBe(-1)
