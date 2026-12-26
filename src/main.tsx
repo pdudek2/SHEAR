@@ -9,8 +9,10 @@ import './results.css'
 import './coach.css'
 import AppRouter from './router'
 import { initAuthListener } from './lib/auth'
+import { retireDeadFirestoreTab } from './lib/firestoreLease'
 
-initAuthListener()
+// Firestore starts with the first signed-in read.
+void retireDeadFirestoreTab().finally(initAuthListener)
 
 if (import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true') {
   void import('./lib/emulatorTestBridge').then(({ installEmulatorTestBridge }) => {

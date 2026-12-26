@@ -51,6 +51,7 @@ export default defineConfig({
       '**/workout-detail-mobile.spec.ts',
       '**/workout-lifecycle.spec.ts',
       '**/session-recovery.spec.ts',
+      '**/cold-resume.spec.ts',
     ]),
   ],
   fullyParallel: false,
