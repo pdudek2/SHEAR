@@ -413,6 +413,9 @@ export default function WorkoutPage() {
     && closureIntent?.action === 'finish' && closureIntent.session.sessionId === recoveredFinish.session.sessionId
     && closureIntent.sessionRevision === recoveredFinish.sessionRevision
   const recoveryClaimedRef = useRef(false)
+  useEffect(() => {
+    if (activeSessionSyncStatus === 'unsaved' || displaced) toast.dismiss('workout-not-synced')
+  }, [activeSessionSyncStatus, displaced])
   const retryRecoveredFinish = useEffectEvent(() => {
     if (recoveryClaimedRef.current) return
     recoveryClaimedRef.current = true
