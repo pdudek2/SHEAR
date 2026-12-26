@@ -653,7 +653,6 @@ export function useActiveSession(uid: string | null) {
       setReady(true)
     }
     if (intentAtMount) {
-      applyingRemoteRef.current = true
       hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish' && !intentAtMount.sessionRevision
         && (backupAtMount?.unsynced || !backupMatchesSession(backupAtMount, intentAtMount.session))
       activeRef.current = intentAtMount.session
@@ -754,6 +753,13 @@ export function useActiveSession(uid: string | null) {
         }
         const currentSerialized = serializeActiveWorkout(current)
         const nextSerialized = serializeActiveWorkout(session)
+        // The pre-save snapshot still matches an undo until the first write lands.
+        if (authoritative && current && hasUnsyncedLocalChangesRef.current && currentSerialized === nextSerialized
+          && sessionRevision === activeSessionRevisionRef.current.value
+          && pendingSaveRevision(currentUid, current.sessionId, activeSessionRevisionRef.current)) {
+          setReady(true)
+          return
+        }
         const preserveLocalBaseRevision = Boolean(
           authoritative
           && current?.sessionId === session?.sessionId

@@ -811,7 +811,7 @@ describe('useActiveSession snapshot authority', () => {
     expect(readActiveSessionBackupRecord('user-1')).toMatchObject({ baseRevision: 'confirmed', unsynced: false })
   })
 
-  it.each(['same set', 'later edit', 'offline'] as const)('leaves during a pending save with %s', async scenario => {
+  it.each(['same set', 'later edit', 'undo', 'offline'] as const)('leaves during a pending save with %s', async scenario => {
     vi.useFakeTimers()
     const { unmount } = openEditableSession()
     const reply = createDeferred<{ sessionRevision: string }>()
@@ -819,6 +819,10 @@ describe('useActiveSession snapshot authority', () => {
     logSet()
     await act(async () => { await vi.advanceTimersByTimeAsync(400) })
     if (scenario === 'later edit') act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '8'))
+    if (scenario === 'undo') {
+      act(() => useWorkoutStore.getState().toggleSetDone(0, 0))
+      act(() => listener.current?.(initialSnapshot))
+    }
     unmount()
     await act(async () => {
       if (scenario === 'offline') reply.reject(new Error('offline'))
@@ -827,6 +831,7 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession).toHaveBeenCalledTimes(scenario === 'same set' ? 1 : 2)
     const saved = readActiveSessionBackupRecord('user-1')
     expect(saved?.unsynced).toBe(false)
+    expect(saved?.session.exercises[0].sets[0].done).toBe(scenario !== 'undo')
     expect(saved?.session.exercises[0].sets[0].reps).toBe(scenario === 'later edit' ? '8' : '5')
     expect(saved?.baseRevision).toBe(scenario === 'same set' ? 'confirmed' : 'revision-saved')
   })
@@ -1090,8 +1095,8 @@ describe('useActiveSession snapshot authority', () => {
   })
 
   it('drops a closure the server rejected so the stored request cannot lock the workout again', async () => {
-    writeWorkoutClosureIntent('user-1', { action: 'finish', session: editableRemoteSession, createdAt: 1 })
-    const { result } = renderHook(() => useActiveSession('user-1'))
+    writeWorkoutClosureIntent('user-1', { action: 'finish', session: editableRemoteSession, createdAt: 1, sessionRevision: 'revision-initial' })
+    const { result, unmount } = openEditableSession()
     expect(result.current.closureState).toBe('closure_unconfirmed')
 
     const rejection = Object.assign(new Error('Invalid set reps.'), { kind: 'definitive', status: 400 })
@@ -1100,6 +1105,11 @@ describe('useActiveSession snapshot authority', () => {
     expect(result.current.closureState).toBe('closure_rejected')
     expect(result.current.closureIntent).toBeNull()
     expect(readWorkoutClosureIntent('user-1')).toBeNull()
+
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '7'))
+    expect(readActiveSessionBackupRecord('user-1')?.unsynced).toBe(true)
+    await act(async () => unmount())
+    expect(readActiveSessionBackupRecord('user-1')?.session.exercises[0].sets[0].reps).toBe('7')
   })
 
   it('reports failure without unlocking an unconfirmed empty session', async () => {
