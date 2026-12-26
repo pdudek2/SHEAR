@@ -26,7 +26,7 @@ export function ActiveRuntimeProvider({ uid, children }: { uid: string | null; c
 }
 
 export function ClosureRuntimeProvider({ uid, children }: { uid: string; children: ReactNode }) {
-  const closure = useWorkoutClosure(uid)
+  const closure = useWorkoutClosure(uid, useActiveRuntime().state)
   return <ClosureContext.Provider value={closure}>{children}</ClosureContext.Provider>
 }
 

@@ -247,6 +247,31 @@ test('an initial intent write failure makes no API call and offers a safe return
   assert.equal(lastState(h.states).status, 'ready')
 })
 
+test('a close request the device could not store is sent again only for the session it was made for', async () => {
+  for (const action of ['finish', 'discard'] as const) {
+    // Null: a set logged since then has not reached the server, which would close the session without it.
+    for (const saved of [session('session-a', 'revision-b'), session('session-b'), null]) {
+      const h = harness()
+      await h.controller.start()
+      h.slots.failWrite = true
+      await h.controller.startClosure(action, session())
+      h.slots.failWrite = false
+      void h.controller.retry(saved)
+      await wait()
+      assert.deepEqual(h.calls, [])
+      assert.equal(lastState(h.states).status, 'ready')
+    }
+    const h = harness()
+    await h.controller.start()
+    h.slots.failWrite = true
+    await h.controller.startClosure(action, session())
+    h.slots.failWrite = false
+    void h.controller.retry(session())
+    await wait()
+    assert.equal(h.calls[0]?.sessionRevision, 'revision-a')
+  }
+})
+
 test('a recovered ambiguous intent stays locked when retry persistence fails', async () => {
   const slots = new MemorySlots()
   const h = harness('user-a', slots)

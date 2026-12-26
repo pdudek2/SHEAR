@@ -317,10 +317,17 @@ export class WorkoutClosureController {
     return this.submit(intent, true)
   }
 
-  retry(): Promise<void> {
+  /** `saved` is the session as the server holds it now, or null while local edits are not there yet. */
+  retry(saved: ActiveWorkout | null = null): Promise<void> {
     if (this.disposed || this.inFlight) return Promise.resolve()
     if (this.state.status === 'read_failed' || this.state.status === 'corrupt') return this.readIntent()
-    if (this.state.status === 'intent_storage_failed') return this.submit(this.state.intent, true)
+    if (this.state.status === 'intent_storage_failed') {
+      // Never sent, and editing went on: a session edited since is closed by a new Finish or Discard, not by this intent.
+      const { intent } = this.state
+      if (saved?.sessionId === intent.sessionId && saved.sessionRevision === intent.sessionRevision) return this.submit(intent, true)
+      this.dismiss()
+      return Promise.resolve()
+    }
     if (this.state.status === 'retry_storage_failed') return this.submit(this.state.intent, false)
     if (this.state.status === 'resolution_storage_failed' && this.resolution) return this.retryResolution()
     const pendingIntent = this.pendingIntent()

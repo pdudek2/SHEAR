@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'expo-router'
 
+import type { ActiveSessionState } from './activeSessionController'
 import { closureIntentStorage } from './fileSessionJournal'
 import { apiBaseUrl, currentIdToken } from './firebase'
 import { forgetReads } from './scopedRead'
@@ -18,7 +19,7 @@ export type { ClosureState } from './workoutClosure'
 
 const initialState: ClosureState = { status: 'loading' }
 
-export function useWorkoutClosure(uid: string) {
+export function useWorkoutClosure(uid: string, active: ActiveSessionState) {
   const pathname = usePathname()
   const router = useRouter()
   const [owned, setOwned] = useState<{ uid: string | null; state: ClosureState; completed: ClosureResult | null }>({
@@ -55,7 +56,7 @@ export function useWorkoutClosure(uid: string) {
     handingOff: !!current.completed && pathname === '/' && controller.finishNavigationPending(),
     canEdit: () => controller.canEdit(),
     start: (action: ClosureAction, session: ActiveWorkout) => controller.startClosure(action, session),
-    retry: () => controller.retry(),
+    retry: () => controller.retry(active.status === 'ready' && !active.stale && active.syncStatus === 'saved' ? active.session : null),
     dismiss: () => controller.dismiss(),
   }
 }
