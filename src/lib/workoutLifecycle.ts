@@ -1,9 +1,5 @@
 import type { ActiveWorkout } from '../store/workoutStore'
-import {
-  clearWorkoutClosureIntent,
-  writeWorkoutClosureIntent,
-  type WorkoutClosureIntent,
-} from './workoutClosureIntent'
+import { clearWorkoutClosureIntent } from './workoutClosureIntent'
 import {
   discardWorkoutSession,
   WorkoutClosureError,
@@ -17,21 +13,20 @@ export interface ClosureUnconfirmedResult {
   error: WorkoutClosureError
 }
 
-interface ClosureDependencies<T> {
+// The caller has already stored the intent; nothing here may fail between that and the request.
+interface ClosureDependencies {
   uid: string
-  session: ActiveWorkout
   storage?: Storage
-  now?: () => number
-  request?: () => Promise<T>
   clearConfirmed(): void | Promise<void>
 }
 
-interface FinishWorkoutDependencies extends ClosureDependencies<FinalizeWorkoutResult> {
-  sessionRevision: string
+interface FinishWorkoutDependencies extends ClosureDependencies {
   request(): Promise<FinalizeWorkoutResult>
 }
-interface DiscardWorkoutDependencies extends ClosureDependencies<DiscardWorkoutResult> {
+interface DiscardWorkoutDependencies extends ClosureDependencies {
+  session: ActiveWorkout
   sessionRevision: string | null
+  request?(): Promise<DiscardWorkoutResult>
 }
 
 interface DiscardStaleSessionDependencies extends DiscardWorkoutDependencies {
@@ -42,14 +37,13 @@ interface DiscardStaleSessionDependencies extends DiscardWorkoutDependencies {
 export async function finishWorkoutLifecycle(
   dependencies: FinishWorkoutDependencies,
 ): Promise<FinalizeWorkoutResult | ClosureUnconfirmedResult> {
-  return runClosure({ action: 'finish', sessionRevision: dependencies.sessionRevision }, dependencies, dependencies.request)
+  return runClosure(dependencies, dependencies.request)
 }
 
 export async function discardWorkoutLifecycle(
   dependencies: DiscardWorkoutDependencies,
 ): Promise<DiscardWorkoutResult | ClosureUnconfirmedResult> {
   return runClosure(
-    { action: 'discard', discardRevision: dependencies.sessionRevision },
     dependencies,
     dependencies.request ?? (() => discardWorkoutSession(dependencies.session.sessionId, dependencies.sessionRevision)),
   )
@@ -67,17 +61,9 @@ export async function discardStaleSessionLifecycle(
 }
 
 async function runClosure<T>(
-  closure: { action: 'finish'; sessionRevision: string } | { action: 'discard'; discardRevision: string | null },
-  dependencies: ClosureDependencies<T>,
+  dependencies: ClosureDependencies,
   request: () => Promise<T>,
 ): Promise<T | ClosureUnconfirmedResult> {
-  const intent: WorkoutClosureIntent = {
-    ...closure,
-    session: dependencies.session,
-    createdAt: (dependencies.now ?? Date.now)(),
-  }
-  writeWorkoutClosureIntent(dependencies.uid, intent, dependencies.storage)
-
   let result: T
   try {
     result = await request()

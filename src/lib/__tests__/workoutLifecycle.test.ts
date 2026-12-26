@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ActiveWorkout } from '../../store/workoutStore'
 import { WorkoutClosureError } from '../workoutClosureService'
-import { readWorkoutClosureIntent } from '../workoutClosureIntent'
+import { readWorkoutClosureIntent, writeWorkoutClosureIntent } from '../workoutClosureIntent'
 import {
   discardStaleSessionLifecycle,
   discardWorkoutLifecycle,
@@ -29,34 +29,29 @@ const session: ActiveWorkout = {
   }],
 }
 
+const finishIntent = { action: 'finish' as const, session, createdAt: 100, sessionRevision: 'revision-finish' }
+const discardIntent = { action: 'discard' as const, session, createdAt: 100, discardRevision: 'revision-stale' }
+
 describe('finishWorkoutLifecycle', () => {
-  it('persists intent before request and clears recovery only after confirmed success', async () => {
+  it('keeps the stored intent through the request and clears it only after confirmed success', async () => {
     const order: string[] = []
     const storage = new MemoryStorage()
-    const originalSetItem = storage.setItem.bind(storage)
-    storage.setItem = vi.fn((key, value) => { order.push('prepare-intent'); originalSetItem(key, value) })
+    writeWorkoutClosureIntent('user-1', finishIntent, storage)
+    storage.setItem = () => { throw new Error('storage full') }
 
     const result = await finishWorkoutLifecycle({
       uid: 'user-1',
-      session,
-      sessionRevision: 'revision-finish',
       storage,
       request: vi.fn(async () => {
-        expect(readWorkoutClosureIntent('user-1', storage)).toEqual({
-          action: 'finish',
-          session,
-          createdAt: 100,
-          sessionRevision: 'revision-finish',
-        })
+        expect(readWorkoutClosureIntent('user-1', storage)).toEqual(finishIntent)
         order.push('request')
         return { workoutId: 'session-1', status: 'materialized' as const }
       }),
-      now: () => 100,
       clearConfirmed: vi.fn(async () => { order.push('confirmed-clear') }),
     })
 
     expect(result).toEqual({ workoutId: 'session-1', status: 'materialized' })
-    expect(order).toEqual(['prepare-intent', 'request', 'confirmed-clear'])
+    expect(order).toEqual(['request', 'confirmed-clear'])
     expect(storage.length).toBe(0)
   })
 
@@ -64,13 +59,11 @@ describe('finishWorkoutLifecycle', () => {
     const order: string[] = []
     const storage = new MemoryStorage()
     const clearConfirmed = vi.fn()
+    writeWorkoutClosureIntent('user-1', finishIntent, storage)
 
     const result = await finishWorkoutLifecycle({
       uid: 'user-1',
-      session,
-      sessionRevision: 'revision-finish',
       storage,
-      now: () => 100,
       request: vi.fn(async () => {
         order.push('request-fails')
         throw new WorkoutClosureError('ambiguous', 'No acknowledgement')
@@ -81,22 +74,15 @@ describe('finishWorkoutLifecycle', () => {
     expect(result.status).toBe('closure_unconfirmed')
     expect(order).toEqual(['request-fails'])
     expect(clearConfirmed).not.toHaveBeenCalled()
-    expect(storage.length).toBe(1)
-    expect(readWorkoutClosureIntent('user-1', storage)).toEqual({
-      action: 'finish',
-      session,
-      createdAt: 100,
-      sessionRevision: 'revision-finish',
-    })
+    expect(readWorkoutClosureIntent('user-1', storage)).toEqual(finishIntent)
   })
 })
 
 describe('discardWorkoutLifecycle', () => {
-  it('uses the same prepare-request-confirmed-clear ordering', async () => {
+  it('uses the same request-confirmed-clear ordering', async () => {
     const order: string[] = []
     const storage = new MemoryStorage()
-    const originalSetItem = storage.setItem.bind(storage)
-    storage.setItem = vi.fn((key, value) => { order.push('prepare-intent'); originalSetItem(key, value) })
+    writeWorkoutClosureIntent('user-1', discardIntent, storage)
 
     const result = await discardWorkoutLifecycle({
       uid: 'user-1',
@@ -108,7 +94,8 @@ describe('discardWorkoutLifecycle', () => {
     })
 
     expect(result).toEqual({ status: 'discarded' })
-    expect(order).toEqual(['prepare-intent', 'request', 'confirmed-clear'])
+    expect(order).toEqual(['request', 'confirmed-clear'])
+    expect(storage.length).toBe(0)
   })
 })
 
@@ -141,6 +128,7 @@ describe('discardStaleSessionLifecycle', () => {
   it('does not create a replacement after an ambiguous discard', async () => {
     const storage = new MemoryStorage()
     const startReplacement = vi.fn()
+    writeWorkoutClosureIntent('user-1', discardIntent, storage)
 
     const result = await discardStaleSessionLifecycle({
       uid: 'user-1',
@@ -155,7 +143,6 @@ describe('discardStaleSessionLifecycle', () => {
 
     expect(result).toMatchObject({ status: 'closure_unconfirmed', replacement: null })
     expect(startReplacement).not.toHaveBeenCalled()
-    expect(storage.length).toBe(1)
-    expect(readWorkoutClosureIntent('user-1', storage)).toMatchObject({ action: 'discard', discardRevision: 'revision-stale' })
+    expect(readWorkoutClosureIntent('user-1', storage)).toEqual(discardIntent)
   })
 })

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { stripWorkoutClientIds, useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
 import {
   ActiveSessionConflictError,
@@ -43,6 +44,7 @@ import type { ActiveSessionSyncStatusValue } from '../components/workout/ActiveS
 export type ClosureUiState =
   | 'idle'
   | 'submitting'
+  | 'storage_unreadable'
   | ClosureFailureState
 
 export type StaleSessionOperationResult =
@@ -114,6 +116,29 @@ function isSessionWriteGenerationCurrent(
   return generation === currentGeneration
 }
 
+// Only guards the last save on leaving. When storage cannot answer, the edit still goes out: the server checks its
+// revision, while holding it back would lose the set.
+function hasStoredClosure(uid: string): boolean {
+  try {
+    return readWorkoutClosureIntent(uid) !== null
+  } catch {
+    return false
+  }
+}
+
+function storeClosureIntent(uid: string, intent: WorkoutClosureIntent, repeated = false): boolean {
+  try {
+    writeWorkoutClosureIntent(uid, intent)
+    return true
+  } catch (error) {
+    console.error('[workout closure storage error]', error)
+    toast.error(repeated
+      ? 'This browser could not store the retry, so it was not sent. The earlier request may still go through.'
+      : 'This browser could not store the request, so nothing was sent. Your workout is still open.', { id: 'closure-not-stored' })
+    return false
+  }
+}
+
 export function useActiveSession(uid: string | null) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeSessionRevisionRef = useRef<RevisionLineage>({ value: null })
@@ -129,6 +154,7 @@ export function useActiveSession(uid: string | null) {
   const sessionWriteOperationRef = useRef(0)
   const startingSessionRef = useRef(false)
   const [ready, setReady] = useState(uid === null)
+  const [closureReadAttempt, setClosureReadAttempt] = useState(0)
   const [staleSession, setStaleSession] = useState<{ ageLabel: string } | null>(null)
   const [closureIntent, setClosureIntent] = useState<WorkoutClosureIntent | null>(null)
   const [closureState, setClosureState] = useState<ClosureUiState>('idle')
@@ -157,7 +183,7 @@ export function useActiveSession(uid: string | null) {
         && useAuthStore.getState().user?.uid === currentUid
         && useWorkoutStore.getState().active?.sessionId === snapshot.sessionId
         && backup?.session.sessionId === snapshot.sessionId
-        && !readWorkoutClosureIntent(currentUid)
+        && !hasStoredClosure(currentUid)
       if ((!currentGeneration && !validFinalWrite)
         || isConfirmedClosedSessionId(snapshot.sessionId, confirmedClosedSessionIdsRef.current)) {
         throw new Error('Active session write superseded.')
@@ -276,7 +302,6 @@ export function useActiveSession(uid: string | null) {
     session = activeRef.current,
   ): WorkoutClosureIntent | null {
     if (!uid || !session) return null
-    cancelPendingPersistence()
     const existing = closureIntentRef.current
     const intent = existing
       && existing.action === action
@@ -285,7 +310,8 @@ export function useActiveSession(uid: string | null) {
       : action === 'discard'
         ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value }
         : { action, session, createdAt: Date.now() }
-    writeWorkoutClosureIntent(uid, intent)
+    if (!storeClosureIntent(uid, intent, intent === existing)) return null
+    cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
     staleSessionRef.current = null
@@ -340,10 +366,13 @@ export function useActiveSession(uid: string | null) {
         )
       ) return { status: 'failed' }
       const preparedIntent = { ...intent, sessionRevision: saved.sessionRevision }
-      writeWorkoutClosureIntent(uid, preparedIntent)
-      setPendingIntent(preparedIntent)
       hasUnsyncedLocalChangesRef.current = false
       setActiveSessionSyncStatus('idle')
+      if (!storeClosureIntent(uid, preparedIntent)) {
+        unlockUnsent()
+        return { status: 'failed' }
+      }
+      setPendingIntent(preparedIntent)
       return { status: 'ready', sessionRevision: saved.sessionRevision }
     } catch (error) {
       if (
@@ -433,6 +462,11 @@ export function useActiveSession(uid: string | null) {
     }
   }
 
+  function retryClosureRead() {
+    setReady(false)
+    setClosureReadAttempt((attempt) => attempt + 1)
+  }
+
   const startNewSession = useCallback(async (): Promise<void> => {
     if (!uid || closureIntentRef.current || startingSessionRef.current) return
     if (useWorkoutStore.getState().active) {
@@ -509,7 +543,17 @@ export function useActiveSession(uid: string | null) {
     const currentUid = uid
     const currentAtMount = useWorkoutStore.getState().active
     const backupAtMount = readActiveSessionBackupRecord(currentUid)
-    const intentAtMount = readWorkoutClosureIntent(currentUid)
+    let intentAtMount: WorkoutClosureIntent | null
+    try {
+      intentAtMount = readWorkoutClosureIntent(currentUid)
+    } catch (error) {
+      console.error('[workout closure storage error]', error)
+      closureIntentRef.current = null
+      setClosureIntent(null)
+      setClosureState('storage_unreadable')
+      setReady(true)
+      return
+    }
     closureIntentRef.current = intentAtMount
     setClosureIntent(intentAtMount)
     setClosureState(intentAtMount ? 'closure_unconfirmed' : 'idle')
@@ -800,7 +844,7 @@ export function useActiveSession(uid: string | null) {
         sessionWriteGenerationRef.current += 1
       }
     }
-  }, [uid])
+  }, [uid, closureReadAttempt])
 
   async function continueStaleSession(): Promise<StaleSessionOperationResult> {
     if (!uid || !staleSessionRef.current || closureIntentRef.current) {
@@ -860,7 +904,6 @@ export function useActiveSession(uid: string | null) {
         uid,
         session: intent.session,
         sessionRevision: intent.discardRevision ?? null,
-        now: () => intent.createdAt,
         clearConfirmed: () => {
           if (!isSessionWriteGenerationCurrent(
             sessionWriteGeneration,
@@ -994,6 +1037,7 @@ export function useActiveSession(uid: string | null) {
     reloadCurrentSession,
     reloadAuthentication,
     retryActiveSessionSync,
+    retryClosureRead,
     startNewSession,
     staleSession,
   }

@@ -156,6 +156,16 @@ function RestTimerBar({ rest, onAddTime, onSkip, variant = 'full', label }: Rest
     </motion.div>
   )
 }
+
+function readRecoveredFinish(uid: string | undefined) {
+  try {
+    const stored = uid ? readWorkoutClosureIntent(uid) : null
+    return stored?.action === 'finish' && stored.sessionRevision ? stored : null
+  } catch {
+    return null // useActiveSession reports the unreadable storage
+  }
+}
+
 // Finish works from any scroll position, but the closure banners sit at the top of the page.
 function revealClosureAlert(alert: HTMLDivElement | null) {
   alert?.scrollIntoView?.({ block: 'center' })
@@ -386,15 +396,13 @@ export default function WorkoutPage() {
     reloadAuthentication,
     reloadCurrentSession,
     retryActiveSessionSync,
+    retryClosureRead,
     startNewSession,
     staleSession,
   } = useActiveSession(user?.uid ?? null)
   // A finish left pending by a reload is sent again once on its own, but only with its revision: the server then
   // refuses it if the session changed meanwhile and answers a repeat with the same workout. Discards stay manual.
-  const [recoveredFinish] = useState(() => {
-    const stored = user ? readWorkoutClosureIntent(user.uid) : null
-    return stored?.action === 'finish' && stored.sessionRevision ? stored : null
-  })
+  const [recoveredFinish, setRecoveredFinish] = useState(() => readRecoveredFinish(user?.uid))
   const [recoveryTried, setRecoveryTried] = useState(false)
   // Until that one attempt has run, the "could not confirm" alert would only flash and take focus.
   const recoveryPending = !recoveryTried && closureState === 'closure_unconfirmed' && recoveredFinish !== null
@@ -730,9 +738,6 @@ export default function WorkoutPage() {
 
       const result = await finishWorkoutLifecycle({
         uid,
-        session: intent.session,
-        sessionRevision: prepared.sessionRevision,
-        now: () => intent.createdAt,
         request: () => finalizeWorkout(intent.session.sessionId, prepared.sessionRevision),
         clearConfirmed: confirmClosure,
       })
@@ -916,7 +921,6 @@ export default function WorkoutPage() {
         uid: user.uid,
         session: intent.session,
         sessionRevision: intent.discardRevision ?? null,
-        now: () => intent.createdAt,
         clearConfirmed: confirmClosure,
       })
       if (result.status === 'closure_unconfirmed') {
@@ -980,6 +984,21 @@ export default function WorkoutPage() {
       return
     }
     await submitDiscard(closureIntent.session)
+  }
+
+  if (closureState === 'storage_unreadable') {
+    return (
+      <div className="mx-auto max-w-lg">
+        <ActionFeedback
+          status="error"
+          message="Could not read your workout from this browser’s storage. Allow site data and try again."
+          onRetry={() => {
+            setRecoveredFinish(readRecoveredFinish(user?.uid))
+            retryClosureRead()
+          }}
+        />
+      </div>
+    )
   }
 
   const confirming = !ready && justLaunched && active !== null

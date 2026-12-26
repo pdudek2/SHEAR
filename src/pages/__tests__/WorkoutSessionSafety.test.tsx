@@ -1,13 +1,15 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { User } from 'firebase/auth'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Toaster } from 'sonner'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MobileInteractionProvider from '../../components/MobileInteractionProvider'
-import { subscribeToActiveSession } from '../../lib/activeSessionService'
+import { saveActiveSession, subscribeToActiveSession } from '../../lib/activeSessionService'
 import { getReadiness } from '../../lib/readinessService'
 import { MAX_ACTIVE_SESSION_AGE_MS } from '../../lib/sessionDuration'
 import * as templates from '../../lib/templateService'
+import { readWorkoutClosureIntent, writeWorkoutClosureIntent, type WorkoutClosureIntent } from '../../lib/workoutClosureIntent'
+import { discardWorkoutSession, finalizeWorkout, WorkoutClosureError } from '../../lib/workoutClosureService'
 import { ROUGH_DAY, todayKey } from '../../shared/readiness'
 import { useAuthStore } from '../../store/authStore'
 import { useWorkoutStore, type ActiveWorkout } from '../../store/workoutStore'
@@ -16,10 +18,12 @@ import WorkoutPage from '../WorkoutPage'
 vi.mock('../../lib/firebase', () => ({ auth: {}, db: {} }))
 vi.mock('../../lib/activeSessionService', () => ({
   subscribeToActiveSession: vi.fn(() => () => {}),
-  saveActiveSession: async () => ({ sessionRevision: 'saved' }),
+  saveActiveSession: vi.fn(),
 }))
-vi.mock('../../lib/workoutClosureService', () => ({
-  finalizeWorkout: async (workoutId: string) => ({ workoutId, status: 'materialized' }),
+vi.mock('../../lib/workoutClosureService', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../lib/workoutClosureService')>(),
+  discardWorkoutSession: vi.fn(),
+  finalizeWorkout: vi.fn(),
 }))
 vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
 vi.mock('../../lib/userExercisesService', () => ({ getUserExercises: async () => [] }))
@@ -44,9 +48,16 @@ async function receive(workout: ActiveWorkout, fromCache = false) {
 beforeEach(async () => {
   vi.useFakeTimers()
   localStorage.clear()
+  vi.mocked(saveActiveSession).mockReset().mockImplementation(async (_uid, workout) => ({ session: workout, sessionRevision: 'saved' }) as never)
+  vi.mocked(finalizeWorkout).mockReset().mockImplementation(async (workoutId) => ({ workoutId, status: 'materialized' }))
+  vi.mocked(discardWorkoutSession).mockReset().mockResolvedValue({ status: 'discarded' })
   vi.mocked(getReadiness).mockReset().mockResolvedValue(null)
   useWorkoutStore.getState().clearWorkout()
   useAuthStore.getState().setUser({ uid: 'user-1' } as User)
+  await openWorkout()
+})
+
+async function openWorkout() {
   await act(async () => {
     render(
       <MemoryRouter initialEntries={['/workout/new']}>
@@ -61,7 +72,7 @@ beforeEach(async () => {
       </MemoryRouter>,
     )
   })
-})
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -199,4 +210,137 @@ it('does not carry a raise into a new session on a low-readiness day', async () 
   vi.mocked(getReadiness).mockImplementationOnce(async (uid, date) => uid === entry.userId && date === entry.date ? entry : null)
   await receive({ ...first, startedAt: Date.now(), sessionId: 'new-day' })
   expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+})
+
+describe('when the browser refuses the closure request storage', () => {
+  const logged = { ...session, exercises: [{ ...bench, sets: [{ weight: '100', reps: '8', done: true }] }] }
+  const pendingFinish: WorkoutClosureIntent = { action: 'finish', session: logged, createdAt: 1, sessionRevision: 'sent-revision' }
+
+  function refuse(method: 'getItem' | 'setItem' | 'removeItem', when: (value?: string) => boolean = () => true) {
+    const original = Storage.prototype[method] as (...args: string[]) => string | null
+    return vi.spyOn(Storage.prototype, method).mockImplementation(function (this: Storage, ...args: string[]) {
+      if (args[0].startsWith('ironlog:workout-closure:') && when(args[1])) throw new DOMException('refused', 'QuotaExceededError')
+      return original.apply(this, args) as never
+    })
+  }
+
+  async function press(name: string) {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+    await act(async () => { vi.advanceTimersByTime(0) })
+  }
+
+  const edit = (reps: string) => act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', reps))
+  const savedReps = () => vi.mocked(saveActiveSession).mock.calls.map(([, workout]) => workout.exercises[0].sets[0].reps)
+
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined) })
+
+  it.each([
+    ['finish', logged, ['Finish']],
+    ['discard', session, ['Finish', 'Discard session']],
+  ])('sends no %s, says why and still saves the last edit', async (_action, workout, buttons) => {
+    writeWorkoutClosureIntent('user-2', pendingFinish)
+    await receive(workout)
+    edit('9')
+    const storage = refuse('setItem')
+    for (const name of buttons) await press(name)
+
+    expect(finalizeWorkout).not.toHaveBeenCalled()
+    expect(discardWorkoutSession).not.toHaveBeenCalled()
+    await act(async () => { vi.advanceTimersByTime(400) })
+    expect(savedReps()).toEqual(['9'])
+    expect(screen.getByText(/nothing was sent/)).toBeInTheDocument()
+    expect(screen.queryByText('Could not confirm session closure.')).not.toBeInTheDocument()
+    edit('10')
+    await act(async () => { vi.advanceTimersByTime(400) })
+    expect(savedReps()).toEqual(['9', '10'])
+    expect(readWorkoutClosureIntent('user-2')).toEqual(pendingFinish)
+
+    storage.mockRestore()
+    for (const name of buttons) await press(name)
+    expect(vi.mocked(finalizeWorkout).mock.calls.length + vi.mocked(discardWorkoutSession).mock.calls.length).toBe(1)
+  })
+
+  it('returns to editing when the saved revision cannot be stored before the first finish', async () => {
+    await receive(logged)
+    const storage = refuse('setItem', (value) => value!.includes('sessionRevision'))
+    await press('Finish')
+
+    expect(finalizeWorkout).not.toHaveBeenCalled()
+    expect(screen.getByText(/nothing was sent/)).toBeInTheDocument()
+    expect(screen.queryByText('Could not finish the workout.')).not.toBeInTheDocument()
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    edit('9')
+    await act(async () => { vi.advanceTimersByTime(400) })
+    expect(savedReps()).toEqual(['8', '9'])
+
+    storage.mockRestore()
+    vi.mocked(finalizeWorkout).mockImplementation(async (workoutId, sessionRevision) => {
+      expect(readWorkoutClosureIntent('user-1')).toMatchObject({ action: 'finish', sessionRevision })
+      return { workoutId, status: 'materialized' }
+    })
+    await press('Finish')
+    expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
+  })
+
+  it('repeats an unresolved finish with its stored revision, and never without a stored copy', async () => {
+    cleanup()
+    writeWorkoutClosureIntent('user-1', pendingFinish)
+    vi.mocked(finalizeWorkout).mockRejectedValue(new WorkoutClosureError('ambiguous', 'No answer'))
+    refuse('setItem')
+    await openWorkout()
+    await receive(logged)
+    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
+
+    localStorage.removeItem('ironlog:workout-closure:user-1')
+    await press('Try again')
+    expect(finalizeWorkout).toHaveBeenCalledOnce()
+    expect(screen.getByText(/earlier request may still go through/)).toBeInTheDocument()
+    expect(screen.getByText('Could not confirm session closure.')).toBeVisible()
+    expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps the choice about an old session when its discard cannot be stored', async () => {
+    await receive({ ...logged, startedAt: Date.now() - MAX_ACTIVE_SESSION_AGE_MS - 1 })
+    refuse('setItem')
+    await press('Discard and start again')
+
+    expect(discardWorkoutSession).not.toHaveBeenCalled()
+    expect(screen.getByText(/nothing was sent/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+  })
+
+  it('does not take an unreadable request for a missing one', async () => {
+    cleanup()
+    writeWorkoutClosureIntent('user-1', pendingFinish)
+    useWorkoutStore.getState().hydrateFromDoc(logged)
+    const storage = refuse('getItem')
+    await openWorkout()
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read')
+    expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument()
+    await press('Try again')
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read')
+    expect(finalizeWorkout).not.toHaveBeenCalled()
+
+    storage.mockRestore()
+    await press('Try again')
+    await receive(logged)
+    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
+    expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
+  })
+
+  it('sends the last edit on leaving when the request can no longer be read', async () => {
+    await receive(logged)
+    edit('9')
+    refuse('getItem')
+    await press('Back to Train')
+    expect(savedReps()).toEqual(['9'])
+  })
+
+  it('opens the confirmed workout when the finished request cannot be removed', async () => {
+    await receive(logged)
+    refuse('removeItem')
+    await press('Finish')
+    expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
+    expect(useWorkoutStore.getState().active).toBeNull()
+  })
 })
