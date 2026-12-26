@@ -81,9 +81,16 @@ const IGNORED_STALE_SESSION_OPERATION = { status: 'ignored' } as const
 const FAILED_STALE_SESSION_SYNC_OPERATION = { status: 'sync_failed' } as const
 const ACTIVE_SESSION_READY_TIMEOUT_MS = 8_000
 
+function canFlushEdit(edit: ActiveWorkout, revision: RevisionLineage, backup: ActiveSessionBackupRecord | null) {
+  if (!backup || sameBackup(revision.backup, backup)) return true
+  // Another tab can cache our first commit before the queued edit gets its turn.
+  return !backup.unsynced && !backup.displaced && backup.session.sessionId === edit.sessionId
+    && backup.baseRevision !== null
+    && (backup.baseRevision === revision.value || revision.unanswered?.includes(backup.baseRevision) === true)
+}
+
 function isPendingNavigationEdit(save: SessionSave | undefined, backup: ActiveSessionBackupRecord | null) {
-  // A refused write can leave the last known backup on disk, even from a previous session.
-  return Boolean(save?.edit && (!backup || sameBackup(save.revision.backup, backup))
+  return Boolean(save?.edit && canFlushEdit(save.edit, save.revision, backup)
     && serializeActiveWorkout(useWorkoutStore.getState().active) === serializeActiveWorkout(save.edit))
 }
 
@@ -973,7 +980,7 @@ export function useActiveSession(uid: string | null) {
       if (finalWrite && useAuthStore.getState().user?.uid !== currentUid) return
       const known = activeSessionRevisionRef.current.backup
       const backup = readActiveSessionBackupRecord(currentUid)
-      if (backup && !sameBackup(known, backup)) return
+      if (!canFlushEdit(snapshot, activeSessionRevisionRef.current, backup)) return
       if (known?.session !== snapshot && (backup || !known)) {
         writeSessionBackup(currentUid, snapshot, hasUnsyncedLocalChangesRef.current, backup ? 'replace' : 'if-empty')
       }

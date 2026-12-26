@@ -49,14 +49,16 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
         authoritative,
       })
       const pending = pendingSessionSave(uid, session?.sessionId)
-      if (current && authoritative && session?.sessionId === current.sessionId && volatileSessionEdit(current)?.uid === uid) {
-        if (serializeActiveWorkout(current) !== serializeActiveWorkout(session)) return
+      const held = volatileSessionEdit(current)
+      if (current && authoritative && session?.sessionId === current.sessionId && held?.uid === uid) {
+        if (serializeActiveWorkout(current) !== serializeActiveWorkout(session)
+          || (pending && sessionRevision === held.revision.value)) return
         if (pending?.edit === current) pending.edit = null
         confirmVolatileSessionEdit(uid, current)
       }
       const backup = readActiveSessionBackupRecord(uid)
       if (authoritative && current && current.sessionId !== session?.sessionId
-        && (volatileSessionEdit(current)?.uid === uid || (backup?.unsynced && backupMatchesSession(backup, current)))
+        && (held?.uid === uid || (backup?.unsynced && backupMatchesSession(backup, current)))
         && !hasStoredClosure(uid, intent => (intent.action === 'discard' || !!intent.sessionRevision)
           && serializeActiveWorkout(intent.session) === serializeActiveWorkout(current))) {
         keepDisplacedWorkout(uid, current, session ? 'replaced' : 'closed')

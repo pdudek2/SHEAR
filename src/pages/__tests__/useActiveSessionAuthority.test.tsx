@@ -629,28 +629,43 @@ describe('useActiveSession snapshot authority', () => {
     expect(readActiveSessionBackupRecord('user-2')).toBeNull()
   })
 
-  it.each(['success', 'lost answer'])('sends the last set from Today after an earlier save returns %s with storage full', async (outcome) => {
+  it.each([
+    ['edit', 'saved', false],
+    ['edit', 'lost answer', false],
+    ['undo', 'saved', false],
+    ['undo', 'saved', true],
+    ['undo', 'lost answer', true],
+  ] as const)('sends the last %s from Today with full storage (previous save: %s, seen by another tab: %s)', async (change, outcome, seen) => {
     vi.useFakeTimers()
-    refuseBackupWrites()
+    const blocked = refuseBackupWrites()
     const pending = createDeferred<{ sessionRevision: string }>()
     saveActiveSession.mockReturnValueOnce(pending.promise)
     const { unmount } = openEditableSession()
-    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '9'))
+    if (change === 'undo') logSet()
+    else act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '9'))
+    const submitted = useWorkoutStore.getState().active!
     await act(async () => { await vi.advanceTimersByTimeAsync(400) })
-    const logged = logSet()
+    const lastEdit = logSet()
     unmount()
     renderHook(() => usePassiveActiveSessionSync('user-1'))
     act(() => listener.current?.({
       session: editableRemoteSession, sessionRevision: 'revision-initial', fromCache: false, hasPendingWrites: false,
     }))
     expect(saveActiveSession).toHaveBeenCalledTimes(1)
+    const lost = outcome === 'lost answer'
+    if (seen) {
+      blocked.mockRestore()
+      const baseRevision = lost ? 'revision-lost-answer' : 'revision-first'
+      writeActiveSessionBackup('user-1', submitted, { baseRevision, unsynced: false })
+      refuseBackupWrites()
+    }
     await act(async () => {
-      if (outcome === 'success') pending.resolve({ sessionRevision: 'revision-first' })
-      else pending.reject(new Error('offline'))
+      if (lost) pending.reject(new Error('offline'))
+      else pending.resolve({ sessionRevision: 'revision-first' })
     })
-    expect(saveActiveSession.mock.calls[1]).toEqual(outcome === 'success'
-      ? ['user-1', logged, 'revision-first']
-      : ['user-1', logged, 'revision-initial', ['revision-lost-answer']])
+    expect(saveActiveSession.mock.calls[1]).toEqual(lost
+      ? ['user-1', lastEdit, 'revision-initial', ['revision-lost-answer']]
+      : ['user-1', lastEdit, 'revision-first'])
   })
 
   it.each(['available', 'full'])('serializes a remount behind the pending navigation write with %s storage', async (storage) => {
