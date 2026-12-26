@@ -48,8 +48,8 @@ function hold(chunk: Mock) {
   return { release, fail }
 }
 
-async function open(path: string, initialUid?: string | null) {
-  window.history.replaceState(null, '', path)
+async function open(path: string, initialUid?: string | null, state: unknown = null) {
+  window.history.replaceState(state, '', path)
   const { useAuthStore } = await import('../../store/authStore')
   function identify(uid?: string | null) {
     useAuthStore.setState({ user: uid ? { uid } as User : null, loading: uid === undefined })
@@ -104,9 +104,11 @@ it.each(['loaded', 'failed'])('keeps new login input after sign-out when the pre
 
 it('opens login on a private link even when the dashboard cannot load, then resumes after sign-in', async () => {
   const dashboard = hold(chunks.dashboard)
-  const identify = await open('/dashboard')
+  const identify = await open('/dashboard', undefined, { idx: 2, key: 'old', usr: { planText: 'private' } })
   await identify(null)
   expect.soft(window.location.pathname).toBe('/login')
+  expect(window.history.state.idx).toBe(2)
+  expect(window.history.state.usr).toBeUndefined()
   expect.soft(screen.queryByRole('textbox')).toBeInTheDocument()
   expect(chunks.session).not.toHaveBeenCalled()
   expect(chunks.dashboard).not.toHaveBeenCalled()
@@ -114,6 +116,7 @@ it('opens login on a private link even when the dashboard cannot load, then resu
   await act(async () => dashboard.release())
   await act(() => vi.dynamicImportSettled())
   expect(screen.getByText('Dashboard')).toBeInTheDocument()
+  expect(window.history.state.idx).toBe(2)
 })
 
 it('can start loading the dashboard for a returning user without granting access on a stale hint', async () => {

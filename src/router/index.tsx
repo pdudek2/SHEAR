@@ -216,7 +216,8 @@ function startRouter() {
   // React Router starts lazy imports before the first guard renders, including on the installed app's /dashboard.
   if (!user && matchRoutes(routes, window.location)?.some(match => match.route.id === 'private')) {
     if (loading && !mayHaveSavedSession()) return null
-    if (!loading) window.history.replaceState(null, '', '/login')
+    // A blocked Back uses the distance between entries. Retain the position while dropping the previous account's state.
+    if (!loading) window.history.replaceState({ idx: window.history.state?.idx }, '', '/login')
   }
   return createBrowserRouter(routes)
 }
