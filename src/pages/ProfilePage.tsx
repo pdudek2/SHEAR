@@ -180,7 +180,7 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
           </nav>
         </div>
         <div className="settings-list">
-          <button type="button" onClick={() => navigate('/logout')}>Sign out<LogOut size={18} /></button>
+          <button type="button" onClick={() => navigate('/logout', { state: { logoutUid: uid } })}>Sign out<LogOut size={18} /></button>
           <button type="button" className="settings-delete" disabled={saving} onClick={() => setDeleting(changed ? 'pending' : 'open')}>
             Delete account
           </button>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { User } from 'firebase/auth'
 import type { createBrowserRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest'
@@ -20,11 +20,21 @@ const chunks = vi.hoisted(() => ({
   session: vi.fn(),
   dashboard: vi.fn(),
   logout: vi.fn(),
-  signOut: vi.fn(async () => {}),
+  saveProfile: vi.fn(),
+  signOut: vi.fn(async () => {
+    const { useAuthStore } = await import('../../store/authStore')
+    useAuthStore.getState().setUser(null)
+  }),
 }))
 
 vi.mock('../../lib/auth', () => ({ mayHaveSavedSession: chunks.hint, prepareUserSession: chunks.session, logoutUser: chunks.signOut }))
-vi.mock('../../lib/userProfile', () => ({ getProfile: async () => ({ units: 'kg' }) }))
+vi.mock('../../lib/userProfile', () => ({
+  getProfile: async (uid: string) => uid === 'new' ? null : { displayName: uid, units: 'kg' },
+  updateProfile: chunks.saveProfile,
+}))
+vi.mock('../../lib/accountDeletionService', () => ({}))
+vi.mock('../../lib/workoutService', () => ({ getFirstWorkoutAt: async () => null, getRecentWorkouts: async () => [] }))
+vi.mock('../../lib/progressService', () => ({ getRecords: async () => ({ records: [] }) }))
 vi.mock('../../components/AppLayout', async () => ({ default: (await import('react-router-dom')).Outlet }))
 vi.mock('../pageLoaders', async (importOriginal) => ({
   ...await importOriginal<typeof import('../pageLoaders')>(),
@@ -48,8 +58,8 @@ function hold(chunk: Mock) {
   return { release, fail }
 }
 
-async function open(path: string, initialUid?: string | null, state: unknown = null) {
-  window.history.replaceState(state, '', path)
+async function open(path?: string, initialUid?: string | null, state: unknown = null) {
+  if (path) window.history.replaceState(state, '', path)
   const { useAuthStore } = await import('../../store/authStore')
   function identify(uid?: string | null) {
     useAuthStore.setState({ user: uid ? { uid } as User : null, loading: uid === undefined })
@@ -155,20 +165,113 @@ it('offers a retry to the signed-in user and returns to login on sign-out', asyn
   expect(screen.getByRole('textbox')).toBeEnabled()
 })
 
-it('does not apply an earlier logout to a replacement account', async () => {
-  const logout = hold(chunks.logout)
-  const identify = await open('/logout', 'A')
-  expect(screen.getByRole('status')).toBeInTheDocument()
-  await identify('B')
-  await act(async () => logout.release())
+async function openProfile() {
+  const identify = await open('/profile', 'A')
   await act(() => vi.dynamicImportSettled())
+  return identify
+}
+
+function profileSignOutButton() {
+  fireEvent.click(screen.getByRole('button', { name: 'Account' }))
+  return screen.getByRole('button', { name: 'Sign out' })
+}
+
+async function beginLogout() {
+  const logout = hold(chunks.logout)
+  const identify = await openProfile()
+  fireEvent.click(profileSignOutButton())
+  await act(() => vi.dynamicImportSettled())
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe('/logout')
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  expect(chunks.signOut).not.toHaveBeenCalled()
+  async function finishImport() {
+    await act(async () => logout.release())
+    await act(() => vi.dynamicImportSettled())
+  }
+  return { identify, finishImport }
+}
+
+async function traverse(direction: 'back' | 'forward') {
+  await act(() => new Promise<void>(resolve => {
+    window.addEventListener('popstate', () => resolve(), { once: true })
+    window.history[direction]()
+  }))
+  await act(() => vi.dynamicImportSettled())
+}
+
+it.each(['B', 'A'])('cancels logout on account replacement while the redirect loads, ending on %s', async uid => {
+  const dashboard = hold(chunks.dashboard)
+  const { identify, finishImport } = await beginLogout()
+  await identify('B')
+  expect(router.state.navigation.location?.pathname).toBe('/dashboard')
+  if (uid === 'A') await identify(uid)
+  await finishImport()
+  await act(async () => dashboard.release())
   expect(chunks.signOut).not.toHaveBeenCalled()
   expect(window.location.pathname).toBe('/dashboard')
 })
 
 it('binds sign-out to its initiator even if auth changes before the logout route renders', async () => {
-  const identify = await open('/dashboard', 'A')
-  await identify('B', () => { void router.navigate('/logout') })
+  const identify = await openProfile()
+  const button = profileSignOutButton()
+  await identify('B', () => { fireEvent.click(button) })
   expect(chunks.signOut).not.toHaveBeenCalled()
   expect(window.location.pathname).toBe('/dashboard')
+})
+
+it('does not let Forward sign out the next account after Back interrupted logout', async () => {
+  const { identify, finishImport } = await beginLogout()
+  await traverse('back')
+  expect(window.location.pathname).toBe('/profile')
+  await identify(null)
+  await identify('B')
+  expect(screen.getByText('Dashboard')).toBeInTheDocument()
+  await traverse('forward')
+  await finishImport()
+  expect(chunks.signOut).not.toHaveBeenCalled()
+  expect(window.location.pathname).toBe('/dashboard')
+  const { useProfileStore } = await import('../../store/profileStore')
+  expect(useProfileStore.getState().profileUid).toBe('B')
+})
+
+it.each(['A', 'B'])('resumes an unfinished logout on reload only for its owner, signed in as %s', async uid => {
+  const { finishImport } = await beginLogout()
+  cleanup()
+  router.dispose()
+  vi.resetModules()
+  const identify = await open()
+  await identify(uid)
+  await finishImport()
+  expect(chunks.signOut).toHaveBeenCalledTimes(uid === 'A' ? 1 : 0)
+  expect(window.location.pathname).toBe(uid === 'A' ? '/login' : '/dashboard')
+})
+
+it('does not assign an owner to a legacy logout entry', async () => {
+  await open('/logout', 'B')
+  await act(() => vi.dynamicImportSettled())
+  expect(chunks.signOut).not.toHaveBeenCalled()
+  expect(window.location.pathname).toBe('/dashboard')
+})
+
+it('waits for the profile save before signing out its owner', async () => {
+  const save = hold(chunks.saveProfile)
+  await openProfile()
+  fireEvent.click(screen.getByRole('button', { name: 'lbs' }))
+  fireEvent.click(profileSignOutButton())
+  fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
+  expect(window.location.pathname).toBe('/profile')
+  expect(chunks.signOut).not.toHaveBeenCalled()
+  await act(async () => save.release())
+  await act(() => vi.dynamicImportSettled())
+  expect(chunks.signOut).toHaveBeenCalledTimes(1)
+  expect(window.location.pathname).toBe('/login')
+})
+
+it('signs out from onboarding without a saved profile', async () => {
+  await open('/onboarding', 'new')
+  await act(() => vi.dynamicImportSettled())
+  fireEvent.click(screen.getByRole('link', { name: 'Sign out' }))
+  await act(() => vi.dynamicImportSettled())
+  expect(chunks.signOut).toHaveBeenCalledTimes(1)
+  expect(window.location.pathname).toBe('/login')
 })

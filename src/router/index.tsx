@@ -7,7 +7,6 @@ import {
   Outlet,
   Route,
   RouterProvider,
-  useLoaderData,
   useLocation,
   useNavigation,
 } from 'react-router-dom'
@@ -75,15 +74,14 @@ function AuthRedirect({ to }: { to: '/dashboard' | '/login' }) {
   )
 }
 
-function logoutInitiator() {
-  return useAuthStore.getState().user?.uid ?? null
-}
-
 function LogoutRoute() {
   const uid = useAuthStore(state => state.user?.uid)
-  const requestedBy = useLoaderData<typeof logoutInitiator>()
-  const [initiator] = useState(requestedBy ?? uid)
-  if (uid !== initiator) return <AuthRedirect to="/dashboard" />
+  const { state } = useLocation()
+  const { location: pending } = useNavigation()
+  // Returning to the original account before Dashboard loads must not revive a cancelled logout.
+  if (!uid || state?.logoutUid !== uid || pending?.pathname === '/dashboard') {
+    return <AuthRedirect to="/dashboard" />
+  }
 
   return (
     <Suspense fallback={<LoadingState message="Signing out..." />}>
@@ -175,13 +173,7 @@ const routes = createRoutesFromElements(
       </Route>
     </Route>
     <Route id="private" element={<PrivateRouteOutlet />}>
-      <Route
-        path="/logout"
-        loader={logoutInitiator}
-        element={<LogoutRoute />}
-        errorElement={<RouteError framed />}
-        hydrateFallbackElement={<LoadingState message="Checking session..." />}
-      />
+      <Route path="/logout" element={<LogoutRoute />} errorElement={<RouteError framed />} />
       <Route
         lazy={loadProfileRoute}
         errorElement={<RouteError framed />}
