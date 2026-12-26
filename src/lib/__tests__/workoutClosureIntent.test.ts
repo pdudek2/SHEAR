@@ -81,6 +81,14 @@ describe('workout closure intent', () => {
       uid: 'user-1',
       intent: { ...intent('finish'), sessionRevision: 42 },
     })],
+    ['invalid finish base', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('finish'), baseRevision: ' ' },
+    })],
+    ['invalid pending edit marker', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('finish'), unsynced: 'false' },
+    })],
     ['invalid discard revision', JSON.stringify({
       uid: 'user-1',
       intent: { ...intent('discard'), discardRevision: 42 },

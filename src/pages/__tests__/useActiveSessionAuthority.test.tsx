@@ -1098,11 +1098,65 @@ describe('useActiveSession snapshot authority', () => {
     else expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
-  it('does not use a newer server revision to authorize an older unsent Finish', async () => {
+  it('keeps a set saved before a background tab pressed Finish on its stale version', () => {
+    vi.useFakeTimers()
+    const { result, unmount } = openEditableSession()
     const newer = structuredClone(editableRemoteSession)
     newer.exercises[0].sets[0].reps = '9'
-    const { result } = openEditableSession()
+    writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-newer', unsynced: false })
+    vi.setSystemTime(Date.now() + 1)
     act(() => { result.current.beginClosure('finish') })
+    unmount()
+    useWorkoutStore.getState().clearWorkout()
+
+    const resumed = renderHook(() => useActiveSession('user-1'))
+    act(() => listener.current?.({ ...initialSnapshot, session: newer, sessionRevision: 'revision-newer' }))
+    expect(resumed.result.current.closureIntent).toBeNull()
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('9')
+    expect(readActiveSessionBackupRecord('user-1')?.session.exercises[0].sets[0].reps).toBe('9')
+  })
+
+  it.each(['in review', 'already synced'])('preserves the only copy of an unsent set when the other edit is %s', async other => {
+    const { result, unmount } = openEditableSession()
+    const second = structuredClone(editableRemoteSession)
+    second.exercises[0].sets[0].reps = '9'
+    writeActiveSessionBackup('user-1', second, { baseRevision: 'revision-initial', unsynced: true })
+    const first = logSet()
+    act(() => { result.current.beginClosure('finish') })
+    unmount()
+    useWorkoutStore.getState().clearWorkout()
+    const updated = { session: second, sessionRevision: 'revision-newer' }
+    if (other === 'already synced') {
+      writeActiveSessionBackup('user-1', second, { baseRevision: updated.sessionRevision, unsynced: false })
+    }
+    const reopened = renderHook(() => useActiveSession('user-1'))
+    if (other === 'in review') {
+      expect(useWorkoutStore.getState().displaced?.session.exercises[0].sets[0].reps).toBe('9')
+      loadActiveSessionFromServer.mockResolvedValueOnce(initialSnapshot)
+      await act(async () => { await reopened.result.current.reloadCurrentSession() })
+    }
+    act(() => listener.current?.(other === 'in review' ? initialSnapshot : { ...initialSnapshot, ...updated }))
+    expect(readWorkoutClosureIntent('user-1')?.session).toEqual(first)
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].done).toBe(true)
+    const intent = reopened.result.current.closureIntent!
+    await act(async () => { await reopened.result.current.prepareFinishClosure(intent) })
+    expect(saveActiveSession).toHaveBeenCalledWith('user-1', first, 'revision-initial')
+  })
+
+  it.each(['open', 'legacy reload'])('does not authorize an older Finish with a newer revision on %s', async mode => {
+    const newer = structuredClone(editableRemoteSession)
+    newer.exercises[0].sets[0].reps = '9'
+    if (mode === 'legacy reload') {
+      vi.useFakeTimers()
+      writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-newer', unsynced: false })
+      vi.setSystemTime(Date.now() + 1)
+      writeWorkoutClosureIntent('user-1', { action: 'finish', session: editableRemoteSession, createdAt: Date.now() })
+    }
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    if (mode === 'open') {
+      act(() => listener.current?.(initialSnapshot))
+      act(() => { result.current.beginClosure('finish') })
+    }
     act(() => listener.current?.({ ...initialSnapshot, session: newer, sessionRevision: 'revision-newer' }))
     saveActiveSession.mockImplementationOnce(async (_user, _session, expected) => {
       if (expected !== 'revision-newer') throw new ActiveSessionConflictError()

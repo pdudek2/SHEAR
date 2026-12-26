@@ -135,9 +135,14 @@ function recoverClosureIntent(uid: string, backup: ActiveSessionBackupRecord | n
   const changed = edit && serializeActiveWorkout(edit) !== serializeActiveWorkout(intent.session)
   // Only a Finish without a revision is certain never to have reached the server.
   if (intent.action === 'finish' && !intent.sessionRevision) {
-    const newerCopy = backup?.session.sessionId === intent.session.sessionId
-      && backup.savedAt >= intent.createdAt && !backupMatchesSession(backup, intent.session)
-    if (newerCopy || (inMemory && changed) || (review && !changed)) {
+    // A refresh updates savedAt even when it reads the same revision. Only older clients omitted the base.
+    const superseded = backup?.session.sessionId === intent.session.sessionId
+      && !backupMatchesSession(backup, intent.session)
+      && (intent.baseRevision === undefined
+        ? backup.savedAt >= intent.createdAt
+        : backup.unsynced || backup.baseRevision !== intent.baseRevision)
+    const replaceable = !intent.unsynced && (superseded || (inMemory && changed))
+    if (replaceable || (review && !changed)) {
       clearWorkoutClosureIntent(uid, intent)
       return null
     }
@@ -367,7 +372,11 @@ export function useActiveSession(uid: string | null) {
       ? existing
       : action === 'discard'
         ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value }
-        : { action, session, createdAt: Date.now() }
+        : {
+            action, session, createdAt: Date.now(),
+            baseRevision: activeSessionRevisionRef.current.value,
+            unsynced: hasUnsyncedLocalChangesRef.current,
+          }
     if (!storeClosureIntent(uid, intent, existing)) return null
     cancelPendingPersistence()
     setPendingIntent(intent)
@@ -677,6 +686,9 @@ export function useActiveSession(uid: string | null) {
       const matches = backupMatchesSession(backupAtMount, intentAtMount.session)
       const revision = intentAtMount.action === 'finish' ? intentAtMount.sessionRevision : intentAtMount.discardRevision
       if (revision !== undefined) activeSessionRevisionRef.current.value = revision
+      else if (intentAtMount.action === 'finish' && !matches) {
+        activeSessionRevisionRef.current = { value: intentAtMount.baseRevision ?? null, backup: backupAtMount }
+      }
       hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish' && !intentAtMount.sessionRevision
         && (backupAtMount?.unsynced || !matches)
       activeRef.current = intentAtMount.session
