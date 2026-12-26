@@ -1423,7 +1423,7 @@ export default function WorkoutPage() {
       aria-label={`Active session: ${activeLabel}`}
       data-panel={setPanel && !isDesktop ? true : undefined}
     >
-      {closureState !== 'active_session_changed' && (
+      {!closureLocked && (
         <ActiveSessionSyncStatus
           status={activeSessionSyncStatus}
           finishFailed={finishFailed}

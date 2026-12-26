@@ -1158,6 +1158,45 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession).toHaveBeenCalledWith('user-1', first, 'revision-initial')
   })
 
+  it.each(['other draft', 'lost answer'])('keeps the original in-memory edit on return to a pending Finish with %s', async mode => {
+    vi.useFakeTimers()
+    const { result, unmount } = openEditableSession()
+    if (mode === 'other draft') {
+      const other = structuredClone(editableRemoteSession)
+      other.exercises[0].sets[0].reps = '9'
+      writeActiveSessionBackup('user-1', other, { baseRevision: 'revision-initial', unsynced: true })
+    } else {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      refuseBackupWrites()
+      saveActiveSession.mockRejectedValueOnce(new Error('offline'))
+      act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '7'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    }
+    const before = readActiveSessionBackupRecord('user-1')
+    const lastEdit = logSet()
+    act(() => { result.current.beginClosure('finish') })
+    unmount()
+
+    function returnThroughToday() {
+      const today = renderHook(() => usePassiveActiveSessionSync('user-1'))
+      act(() => listener.current?.(initialSnapshot))
+      today.unmount()
+      const resumed = openEditableSession()
+      expect(readActiveSessionBackupRecord('user-1')).toEqual(before)
+      expect(resumed.result.current.closureIntent?.session).toEqual(lastEdit)
+      return resumed
+    }
+
+    returnThroughToday().unmount()
+    const { result: resumed } = returnThroughToday()
+    await act(async () => { await resumed.current.prepareFinishClosure(resumed.current.closureIntent!) })
+    expect(saveActiveSession.mock.calls.at(-1)).toEqual(mode === 'lost answer'
+      ? ['user-1', lastEdit, 'revision-initial', ['revision-lost-answer']]
+      : ['user-1', lastEdit, 'revision-initial'])
+    act(() => resumed.current.confirmClosure())
+    if (mode === 'other draft') expect(readActiveSessionBackupRecord('user-1')).toEqual(before)
+  })
+
   it.each(['open', 'legacy reload'])('does not authorize an older Finish with a newer revision on %s', async mode => {
     const newer = structuredClone(editableRemoteSession)
     newer.exercises[0].sets[0].reps = '9'

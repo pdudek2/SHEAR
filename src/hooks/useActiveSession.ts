@@ -693,14 +693,15 @@ export function useActiveSession(uid: string | null) {
       const matches = backupMatchesSession(backupAtMount, intentAtMount.session)
       const revision = intentAtMount.action === 'finish' ? intentAtMount.sessionRevision : intentAtMount.discardRevision
       if (revision !== undefined) activeSessionRevisionRef.current.value = revision
-      else if (intentAtMount.action === 'finish' && !matches) {
+      else if (intentAtMount.action === 'finish' && !matches && !heldRevision) {
         activeSessionRevisionRef.current = { value: intentAtMount.baseRevision ?? null, backup: backupAtMount }
       }
       hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish' && !intentAtMount.sessionRevision
         && (backupAtMount?.unsynced || !matches)
-      activeRef.current = intentAtMount.session
       hydrateFromDoc(intentAtMount.session)
-      if (!matchingBackup || matches || hasUnsyncedLocalChangesRef.current) writeSessionBackup(currentUid, intentAtMount.session)
+      // Hydration assigns client IDs. Keep any volatile edit on the object the next screen will read.
+      activeRef.current = useWorkoutStore.getState().active!
+      if (!matchingBackup || matches || hasUnsyncedLocalChangesRef.current) writeSessionBackup(currentUid, activeRef.current)
     }
 
     function persistSession(snapshot: ActiveWorkout, finalWrite = false) {

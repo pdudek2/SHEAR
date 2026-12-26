@@ -683,11 +683,13 @@ describe('WorkoutPage stale-session feedback', () => {
     mocks.active = session
     mocks.closureIntent = storedIntent
     mocks.closureState = 'closure_unconfirmed'
+    if (action === 'finish') mocks.activeSessionSyncStatus = 'unsaved'
     mocks.staleSession = null
     mocks.beginClosure.mockReturnValue(storedIntent)
     try {
       renderStaleSessionPage()
       expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible()
+      expect(screen.queryByRole('button', { name: 'Retry sync' })).not.toBeInTheDocument()
       expect(mocks.beginClosure).not.toHaveBeenCalled()
       expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
       expect(mocks.discardWorkoutLifecycle).not.toHaveBeenCalled()
