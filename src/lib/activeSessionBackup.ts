@@ -63,10 +63,12 @@ export function writeActiveSessionBackup(
   uid: string,
   session: ActiveWorkout,
   sync: { baseRevision: string | null; unsynced: boolean; unanswered?: string[] } = { baseRevision: null, unsynced: false },
-): void {
-  if (typeof window === 'undefined') return
+  mode: 'replace' | 'if-empty' = 'replace',
+): ActiveSessionBackupRecord | null {
+  if (typeof window === 'undefined') return null
 
   try {
+    if (mode === 'if-empty' && window.localStorage.getItem(storageKey(uid)) !== null) return null
     const payload: ActiveSessionBackupRecord = {
       uid,
       savedAt: Date.now(),
@@ -74,8 +76,9 @@ export function writeActiveSessionBackup(
       ...sync,
     }
     window.localStorage.setItem(storageKey(uid), JSON.stringify(payload))
+    return payload
   } catch {
-    // Ignore localStorage write failures. Firestore remains canonical.
+    return null
   }
 }
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 
 import { subscribeToActiveSession } from '../lib/activeSessionService'
+import { pendingSessionSave } from '../lib/activeSessionSaveQueue'
 import {
   clearActiveSessionBackup,
   readActiveSessionBackupRecord,
@@ -25,14 +26,16 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
 
     return subscribeToActiveSession(uid, ({ session, sessionRevision, fromCache, hasPendingWrites }) => {
       const authoritative = isAuthoritativeActiveSessionSnapshot({ fromCache, hasPendingWrites })
+      const current = useWorkoutStore.getState().active
       const decision = decideRemoteSessionSync({
-        localSession: useWorkoutStore.getState().active,
+        localSession: current,
         remoteSession: session,
         closureIntent: null,
         authoritative,
       })
       const backup = readActiveSessionBackupRecord(uid)
-      const localEdits = backup?.unsynced === true && backup.session.sessionId === session?.sessionId
+      const localEdits = (backup?.unsynced === true && backup.session.sessionId === session?.sessionId)
+        || (current !== null && pendingSessionSave(uid, session?.sessionId)?.edit === current)
       // The workout screen resumes from this copy, so a newer server version of the same session replaces it
       // together with its revision, unless this device still holds edits the server has not saved.
       if (session && (decision === 'accept_remote' || (decision === 'keep_local' && authoritative && !localEdits))) {
