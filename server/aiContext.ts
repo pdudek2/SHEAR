@@ -1,3 +1,4 @@
+import { isAssistedExercise } from '../src/shared/assistance.js'
 import { pluralize } from '../src/lib/pluralize.js'
 import { computeReadinessScore, oneTapDay } from '../src/shared/readiness.js'
 
@@ -42,6 +43,8 @@ export interface AiReadinessInput {
 }
 
 export interface AiContextRecordInput {
+  exerciseId?: string
+  exerciseSource?: 'global' | 'user'
   exerciseName: string
   maxWeight: number
   maxReps: number
@@ -180,7 +183,7 @@ export function buildAiUserContext({
     : null
 
   const topRecords = records
-    .slice()
+    .filter(record => !isAssistedExercise(record.exerciseId, record.exerciseSource))
     .sort((a, b) => {
       const weightDiff = b.maxWeight - a.maxWeight
       if (weightDiff !== 0) return weightDiff
@@ -321,10 +324,11 @@ function summarizeWorkoutExercises(exercises: unknown): AiWorkoutExerciseSummary
 
     if (normalizedSets.length === 0) return []
 
-    const totalVolume = normalizedSets.reduce((sum, set) => sum + set.weight * set.reps, 0)
+    const assisted = isAssistedExercise(record.exerciseId, record.exerciseSource)
+    const totalVolume = assisted ? 0 : normalizedSets.reduce((sum, set) => sum + set.weight * set.reps, 0)
     const setsSummary = normalizedSets
       .slice(0, 6)
-      .map((set) => `${set.weight}x${set.reps}`)
+      .map((set) => assisted ? `${set.weight} kg assist × ${set.reps}` : `${set.weight}x${set.reps}`)
       .join(', ')
 
     return [{
