@@ -1,9 +1,11 @@
-import { createElement, type ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createElement, Profiler, type ReactNode } from 'react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ActiveWorkout } from '../../store/workoutStore'
+import { readProgressionSessions } from '../../lib/overloadService'
+import type { ProgressionSession } from '../../shared/progression'
 import { clearWorkoutClosureIntent, writeWorkoutClosureIntent, type WorkoutClosureIntent } from '../../lib/workoutClosureIntent'
 import WorkoutPage from '../WorkoutPage'
 import { WorkoutClosureError } from '../../lib/workoutClosureService'
@@ -37,7 +39,7 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastDismiss: vi.fn(),
   toast: vi.fn(),
-  uid: 'user-1' as string | null,
+  user: { uid: 'user-1' } as { uid: string } | null,
 }))
 
 vi.mock('../../hooks/useActiveSession', () => ({
@@ -88,9 +90,9 @@ vi.mock('../../lib/workoutClosureService', () => ({
 
 vi.mock('../../store/authStore', () => ({
   useAuthStore: Object.assign(
-    () => ({ user: mocks.uid ? { uid: mocks.uid } : null }),
+    () => ({ user: mocks.user }),
     { getState: () => {
-      const uid = mocks.storeUid === undefined ? mocks.uid : mocks.storeUid
+      const uid = mocks.storeUid === undefined ? mocks.user?.uid : mocks.storeUid
       return { user: uid ? { uid } : null }
     } },
   ),
@@ -127,7 +129,7 @@ vi.mock('../../lib/userExercisesService', () => ({
 }))
 
 vi.mock('../../lib/exerciseDetailService', () => ({
-  getExerciseSessions: vi.fn(),
+  getExerciseSessions: vi.fn().mockResolvedValue([]),
 }))
 
 vi.mock('../../lib/overloadService', () => ({
@@ -192,6 +194,12 @@ function renderStaleSessionPage() {
   )
 }
 
+function pendingHistory() {
+  let resolve!: (sessions: ProgressionSession[]) => void
+  const promise = new Promise<ProgressionSession[]>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 function WorkoutResultRoute() {
   const location = useLocation()
   const state = location.state as {
@@ -220,6 +228,7 @@ describe('WorkoutPage stale-session feedback', () => {
     mocks.discardStaleSession.mockReset()
     mocks.finalizeWorkout.mockReset()
     mocks.getRecentWorkouts.mockReset().mockImplementation(() => new Promise(() => undefined))
+    vi.mocked(readProgressionSessions).mockReset().mockResolvedValue([])
     mocks.markClosureError.mockReset()
     mocks.markClosureUnconfirmed.mockReset()
     mocks.prepareFinishClosure.mockReset()
@@ -234,7 +243,7 @@ describe('WorkoutPage stale-session feedback', () => {
     mocks.toastError.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.toastDismiss.mockReset()
-    mocks.uid = 'user-1'
+    mocks.user = { uid: 'user-1' }
   })
 
   it('minimizes an idle session without changing its workout data', () => {
@@ -375,6 +384,81 @@ describe('WorkoutPage stale-session feedback', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Wiosłowanie na wyciągu/ }))
     expect(mocks.addExercise).toHaveBeenCalledWith('custom-row', 'Wiosłowanie na wyciągu', 'user')
+  })
+
+  it('checks a superset partner’s weight without redrawing the current set when the partner’s history arrives', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    const bench = {
+      exerciseId: 'bench-press', name: 'Bench Press', group: 'pair',
+      sets: [{ weight: '100', reps: '8', done: false }],
+    }
+    mocks.active = {
+      sessionId: 'paired', startedAt: Date.now(),
+      exercises: [
+        { ...bench, clientId: 'first', exerciseSource: 'global' },
+        { ...bench, clientId: 'second', exerciseSource: 'user', name: 'Custom Press' },
+      ],
+    }
+    mocks.staleSession = null
+    const partner = pendingHistory()
+    vi.mocked(readProgressionSessions).mockImplementation(async (_, __, source) => source === 'user' ? partner.promise : [])
+    let commits = 0
+    await act(async () => {
+      render(<MemoryRouter><Profiler id="session" onRender={() => { commits++ }}><WorkoutPage /></Profiler></MemoryRouter>)
+    })
+    const before = commits
+    await act(async () => partner.resolve([{ finishedAt: Date.now(), sets: [{ weight: 40, reps: 8 }] }]))
+    expect(commits).toBe(before)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark set 1B for Custom Press' }))
+    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('40 kg'), expect.objectContaining({ id: 'log-weight-slip' }))
+    fireEvent.click(screen.getByRole('button', { name: /^1B, Custom Press/ }))
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible()
+  })
+
+  it.each(['account', 'session'])('keeps late progression results and dismissed suggestions with their %s', async (change) => {
+    mocks.active = {
+      sessionId: 'first', startedAt: Date.now(),
+      exercises: [{
+        exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press',
+        sets: [{ weight: '60', reps: '8', done: false }],
+      }],
+    }
+    mocks.staleSession = null
+    const original = pendingHistory()
+    vi.mocked(readProgressionSessions).mockReturnValueOnce(original.promise)
+    const page = renderStaleSessionPage()
+    const switchTo = async (id: string) => {
+      if (change === 'account') mocks.user = { uid: id }
+      else mocks.active = { ...mocks.active!, sessionId: id }
+      await act(async () => page.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>))
+    }
+    await switchTo('second')
+    await act(async () => original.resolve([{ finishedAt: Date.now(), sets: [{ weight: 80, reps: 8 }] }]))
+    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+
+    vi.mocked(readProgressionSessions).mockResolvedValue([{ finishedAt: Date.now(), sets: [{ weight: 70, reps: 8 }] }])
+    await switchTo('third')
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss suggestion' }))
+    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+    await switchTo('fourth')
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible()
+  })
+
+  it('uses the new source’s progression after another device replaces a movement in place', async () => {
+    const bench = { exerciseId: 'bench-press', name: 'Bench Press', sets: [{ weight: '60', reps: '8', done: false }] }
+    mocks.active = {
+      sessionId: 'workout', startedAt: Date.now(),
+      exercises: [{ ...bench, exerciseSource: 'global' }],
+    }
+    mocks.staleSession = null
+    vi.mocked(readProgressionSessions).mockImplementation(async (_, __, source) =>
+      source === 'user' ? [{ finishedAt: Date.now(), sets: [{ weight: 55, reps: 8 }] }] : [])
+    const page = renderStaleSessionPage()
+    mocks.active = { ...mocks.active, exercises: [{ ...bench, exerciseSource: 'user' }] }
+    await act(async () => page.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>))
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible()
   })
 
   it('offers a safe retry instead of unlocking an unconfirmed session', () => {
@@ -915,9 +999,9 @@ describe('WorkoutPage stale-session feedback', () => {
     await screen.findByRole('button', { name: 'Save 1 set and finish' })
 
     if (change === 'session') mocks.active = { ...session, sessionId: 'identity-replacement' }
-    else if (change === 'account') mocks.uid = 'user-2'
+    else if (change === 'account') mocks.user = { uid: 'user-2' }
     else if (change === 'missing session') mocks.active = null
-    else mocks.uid = null
+    else mocks.user = null
     view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
 
     expect(mocks.beginClosure).not.toHaveBeenCalled()

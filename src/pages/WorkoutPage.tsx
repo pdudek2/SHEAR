@@ -16,6 +16,7 @@ import { finalizeWorkout, WorkoutClosureError } from '../lib/workoutClosureServi
 import { readWorkoutClosureIntent, type WorkoutClosureIntent } from '../lib/workoutClosureIntent'
 import { getExerciseSessions } from '../lib/exerciseDetailService'
 import { useActiveSession } from '../hooks/useActiveSession'
+import { useSessionProgression } from '../hooks/useSessionProgression'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { ActiveSessionSyncStatus } from '../components/workout/ActiveSessionSyncStatus'
 import { ActionFeedback } from '../components/ActionFeedback'
@@ -34,11 +35,10 @@ import SetProgress from '../components/workout/SetProgress'
 import OverloadHint from '../components/OverloadHint'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
-import { readProgressionSessions } from '../lib/overloadService'
 import { getTemplate, templateExerciseKey, type WorkoutTemplate } from '../lib/templateService'
 import { getReadiness } from '../lib/readinessService'
 import { computeReadinessScore, todayKey } from '../shared/readiness'
-import { buildProgression, planTarget, sessionHint, type ProgressionSession } from '../shared/progression'
+import { buildProgression, planTarget, sessionHint } from '../shared/progression'
 import { workoutVolume } from '../shared/progress'
 import { exercises as exerciseDb } from '../data/exercises'
 import { isActiveSessionStale } from '../lib/sessionDuration'
@@ -419,12 +419,15 @@ export default function WorkoutPage() {
   useEffect(() => {
     if (loadedUserExercises) useWorkoutStore.getState().setExerciseMeta(new Map(loadedUserExercises.map((entry) => [`user:${entry.id}`, entry])))
   }, [loadedUserExercises])
-  const [histories, setHistories] = useState<Record<string, ProgressionSession[]>>({})
+  const activeExercises = active?.exercises ?? null
+  const manualIndex = activeExercises?.findIndex((exercise, index) => getExerciseClientId(exercise, index) === manualExerciseClientId) ?? -1
+  const panelIndex = manualIndex >= 0 ? manualIndex : focusExerciseIndex(activeExercises ?? [])
+  const panelExercise = activeExercises?.[panelIndex] ?? null
+  const { panelHistory, historyFor, loadProgression } = useSessionProgression(user?.uid, activeSessionId, panelExercise)
   const [sessionTemplate, setSessionTemplate] = useState<{ id: string; template: WorkoutTemplate | null } | null>(null)
   // null until today's readiness is read, so a raise never flashes before a low entry arrives.
   const [lowReadiness, setLowReadiness] = useState<boolean | null>(null)
   const [dismissedHints, setDismissedHints] = useState<Set<string>>(new Set())
-  const fetchedKeys = useRef(new Set<string>())
 
   useEffect(() => {
     if (!ready || (!shouldStartFromRoute && !justLaunched && !cutFromRoute)) return
@@ -460,7 +463,7 @@ export default function WorkoutPage() {
     }
     const userMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
     const loggedExercise = currentActive?.exercises[exerciseIndex]
-    const history = loggedExercise && histories[`${loggedExercise.exerciseSource}:${loggedExercise.exerciseId}`]
+    const history = loggedExercise && historyFor(loggedExercise)
     const slip = wasNotDone && !confirmed && loggedExercise ? weightSlip(currentSet.weight, history && lastSessionBest(history), units) : null
     const unweighted = wasNotDone && !confirmed && loggedExercise
       && needsWeightConfirm(currentSet, { exerciseId: loggedExercise.exerciseId, ...catalogueMeta(loggedExercise.exerciseId, loggedExercise.exerciseSource, userMeta) })
@@ -521,7 +524,7 @@ export default function WorkoutPage() {
         setSelectedSet({ exerciseId: clientId, setId: currentSet.clientId ?? String(setIndex) })
       }
     }
-  }, [focusSetWeight, histories, units, userExercises])
+  }, [focusSetWeight, historyFor, units, userExercises])
 
   const handleAddRestTime = useCallback((deltaSec: number) => {
     useWorkoutStore.getState().addRestTimerSeconds(deltaSec)
@@ -583,7 +586,6 @@ export default function WorkoutPage() {
 
   // Quick picks — top exercises from recent sessions, shown when live session is empty
   const [quickPicks, setQuickPicks] = useState<RecentExercisePick[]>([])
-  const activeExercises = active?.exercises ?? null
   const exerciseSnapshotByClientId = useMemo(() => {
     if (!activeExercises) return new Map<string, WorkoutExercise>()
     return new Map(
@@ -610,9 +612,9 @@ export default function WorkoutPage() {
     if (addedExercise) {
       setManualExerciseClientId(getExerciseClientId(addedExercise, addedExerciseIndex))
       setSelectedSet(null)
+      loadProgression(addedExercise)
     }
     if (!user) return
-    fetchSuggestion(id, source, user.uid)
     try {
       const sessions = await getExerciseSessions(user.uid, id, source, 1)
       const last = sessions[0]
@@ -624,15 +626,6 @@ export default function WorkoutPage() {
       if (idx === -1) return
       state.prefillSets(idx, last.bestSetWeight, last.bestSetReps)
     } catch { /* silent */ }
-  }
-
-  function fetchSuggestion(exerciseId: string, source: string, uid: string) {
-    const key = `${source}:${exerciseId}`
-    if (fetchedKeys.current.has(key)) return
-    fetchedKeys.current.add(key)
-    readProgressionSessions(uid, exerciseId, source as 'global' | 'user')
-      .then((sessions) => setHistories((prev) => ({ ...prev, [key]: sessions })))
-      .catch((error) => { console.error('[overloadService] query failed', error); fetchedKeys.current.delete(key) })
   }
 
   const templateId = active?.templateId ?? null
@@ -655,14 +648,9 @@ export default function WorkoutPage() {
     return () => { current = false }
   }, [user])
 
-  // Fetch suggestions for exercises loaded from template on mount
-  useEffect(() => {
-    if (!user || !active) return
-    for (const ex of active.exercises) {
-      fetchSuggestion(ex.exerciseId, ex.exerciseSource, user.uid)
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, active?.exercises.length])
+  const exerciseKeys = JSON.stringify(activeExercises?.map(({ clientId, exerciseSource, exerciseId }) => [clientId, exerciseSource, exerciseId]))
+  const loadExercises = useEffectEvent(() => activeExercises?.forEach(loadProgression))
+  useEffect(() => { loadExercises() }, [loadProgression, exerciseKeys])
 
   const saving = closureState === 'submitting'
   const [finishFailed, setFinishFailed] = useState(false)
@@ -824,7 +812,7 @@ export default function WorkoutPage() {
     if (manualExerciseClientId === clientId) setManualExerciseClientId(replacement.clientId)
     setSelectedSet(null)
     if (!user) return
-    fetchSuggestion(id, source, user.uid)
+    loadProgression(replacement)
     try {
       const last = (await getExerciseSessions(user.uid, id, source, 1))[0]
       if (!last || last.bestSetWeight <= 0) return
@@ -1180,10 +1168,6 @@ export default function WorkoutPage() {
   }, 0)
   const activeLabel = active.label?.trim() || 'Session in progress'
 
-  const focusedIndex = focusExerciseIndex(active.exercises)
-  const manualIndex = active.exercises.findIndex((exercise, index) => getExerciseClientId(exercise, index) === manualExerciseClientId)
-  const panelIndex = manualIndex >= 0 ? manualIndex : focusedIndex
-  const panelExercise = panelIndex >= 0 ? active.exercises[panelIndex] ?? null : null
   const currentExerciseClientId = panelExercise ? getExerciseClientId(panelExercise, panelIndex) : null
   const selectedSetId = selectedSet?.exerciseId === currentExerciseClientId ? selectedSet?.setId ?? null : null
   const currentSetIndex = panelExercise ? panelSetIndex(panelExercise.sets, selectedSetId) : -1
@@ -1224,10 +1208,9 @@ export default function WorkoutPage() {
   const planDayAt = sessionPlan ? planDayIndex(sessionPlan, active.planDayId) : -1
   const progressionHint = (exercise: WorkoutExercise) => {
     const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
-    const historyKey = `${exercise.exerciseSource}:${exercise.exerciseId}`
     const hint = sessionHint(
-      histories[historyKey] && lowReadiness !== null && (!templateId || sessionTemplate?.id === templateId) ? buildProgression({
-        sessions: histories[historyKey],
+      panelHistory && lowReadiness !== null && (!templateId || sessionTemplate?.id === templateId) ? buildProgression({
+        sessions: panelHistory,
         target: planTarget(templateId ? sessionTemplate?.template : null, exercise.exerciseId, exercise.exerciseSource, active?.planDayId),
         equipment: exerciseMeta?.equipment,
         category: exerciseMeta?.category,
@@ -1240,14 +1223,14 @@ export default function WorkoutPage() {
       exerciseMeta?.equipment,
     )
     // The hint can change after the first set; dismissing one must not hide the next.
-    return { hint, hintKey: `${historyKey}|${hint?.label ?? ''}` }
+    return { hint, hintKey: JSON.stringify([user?.uid, active.sessionId, exercise.exerciseSource, exercise.exerciseId, hint?.label]) }
   }
   const targets = sessionPlan?.days[planDayAt]?.exercises
   const plannedSets = targets?.reduce((sum, item) => sum + item.sets, 0) ?? 0
   const positions = targets ? planPositions(targets, active.exercises) : []
   const sessionTargets = positions.map(index => targets?.[index])
   const panelTarget = sessionTargets[panelIndex]
-  const firstTime = panelExercise && histories[`${panelExercise.exerciseSource}:${panelExercise.exerciseId}`]?.length === 0
+  const firstTime = panelHistory?.length === 0
   const { hint, hintKey } = panelExercise ? progressionHint(panelExercise) : { hint: null, hintKey: '' }
   const visibleHint = hint && !dismissedHints.has(hintKey) ? {
     suggestion: hint,
