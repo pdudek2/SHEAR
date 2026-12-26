@@ -1,4 +1,4 @@
-import { exercises, matchesExerciseQuery } from '../../data/exercises'
+import { exercises, createExerciseMatcher } from '../../data/exercises'
 import { isAssistedExercise, workoutVolume } from './progress'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 
@@ -40,9 +40,14 @@ type HistoryWorkout = { startedAt: number; label?: string | null; exercises: Log
 
 const catalogue = new Map(exercises.map(exercise => [exercise.id, exercise]))
 
-export function matchesLift(exercise: Lift, search: string) {
-  const current = exercise.exerciseSource !== 'user' && exercise.exerciseId ? catalogue.get(exercise.exerciseId) : null
-  return matchesExerciseQuery(exercise, search) || (!!current && matchesExerciseQuery(current, search))
+export function createLiftMatcher(search: string) {
+  const matches = createExerciseMatcher(search)
+  return (exercise: Lift) => {
+    if (matches(exercise)) return true
+    if (exercise.exerciseSource === 'user' || !exercise.exerciseId) return false
+    const current = catalogue.get(exercise.exerciseId)
+    return !!current && matches(current)
+  }
 }
 
 export function savedBest(exercise: LoggedLift, units: WeightUnits, showUnits = true) {
@@ -98,10 +103,11 @@ export function filterWorkouts<T extends HistoryWorkout>(
   const days = filters.range === 'all' ? null : Number(filters.range)
   const cutoff = days === null ? 0 : filters.rangeAnchorMs - days * 86_400_000
   const search = filters.search.trim().toLocaleLowerCase('en-US')
+  const match = search ? createLiftMatcher(search) : null
   return workouts.flatMap((row) => {
     const { workout, categories } = row
     if (workout.startedAt < cutoff || (filters.category && !categories.has(filters.category))) return []
-    const matches = search ? workout.exercises.filter((exercise) => matchesLift(exercise, search)) : []
+    const matches = match ? workout.exercises.filter(match) : []
     if (search && !matches.length && !workout.label?.toLowerCase().includes(search)) return []
     return [{ ...row, matches }]
   })

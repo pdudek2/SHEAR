@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../__fixtures__/notionUpperLower.json'
 import foreignPlans from '../__fixtures__/foreignPlans.json'
-import { exercises, matchesExerciseQuery, normalizeExerciseName, searchExercises } from '../../../data/exercises'
+import { exercises, createExerciseMatcher, normalizeExerciseName, searchExercises } from '../../../data/exercises'
 import { matchExerciseName } from '../exerciseMatch'
 import { importPlanText } from '../planImport'
 import { parsePlanText, planToText, resolvedPlan, type PlanTextInput } from '../planText'
@@ -607,8 +607,13 @@ describe('catalogue', () => {
     expect(shoulder.slice(0, 2).every((name) => /shoulder press/i.test(name))).toBe(true)
     expect(searchExercises('tricep')[0]!.name).toMatch(/tricep/i)
     expect(searchExercises('barbell squat').map((exercise) => exercise.id)).toContain('squat')
-    expect(matchesExerciseQuery({ name: 'Жим лёжа' }, 'жим')).toBe(true)
-    expect(matchesExerciseQuery({ name: 'Plank' }, 'жим')).toBe(false)
+    const matches = createExerciseMatcher('жим')
+    expect(matches({ name: 'Жим лёжа' })).toBe(true)
+    expect(matches({ name: 'Plank' })).toBe(false)
+    const curlsOnly = createExerciseMatcher('curl')
+    expect(curlsOnly({ name: 'A', aliases: ['Curl'] })).toBe(true)
+    expect(curlsOnly({ name: 'A' })).toBe(false)
+    expect(curlsOnly({ name: 'A', category: 'curl' })).toBe(true)
     // A main muscle ranks above a secondary one; "abs" is the core.
     const shoulders = searchExercises('shoulders')
     expect(shoulders[0]!.muscles[0]).toBe('shoulders')

@@ -2,7 +2,7 @@ import { exercises } from '../../data/exercises'
 import { getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
 import { progressExtras, summarizeLifts, formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
-import { matchesLift } from './workoutHistory'
+import { createLiftMatcher } from './workoutHistory'
 
 export const sections = ['Overview', 'Exercises', 'Muscles'] as const
 export const changes = ['Improved', 'Unchanged', 'Declined'] as const
@@ -60,8 +60,9 @@ export function changeSegments(groups: ReturnType<typeof changeCounts>) {
 }
 
 export function visibleLifts(rows: ExerciseSummaryRow[], view: ResultsView) {
-  const filtered = rows.filter(row => (!view.filter || classify(row) === view.filter) && (!view.search.trim()
-    || matchesLift({ ...row, name: row.exerciseName }, view.search)))
+  const match = view.search.trim() ? createLiftMatcher(view.search) : null
+  const filtered = rows.filter(row => (!view.filter || classify(row) === view.filter) && (!match
+    || match({ ...row, name: row.exerciseName })))
   if (view.sort === 'A–Z') filtered.sort((a, b) => a.exerciseName.localeCompare(b.exerciseName, 'en-US'))
   if (view.sort === 'Biggest gain') filtered.sort((a, b) => {
     if (!a.change || !b.change) return Number(!!b.change) - Number(!!a.change)
