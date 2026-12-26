@@ -241,7 +241,8 @@ export function useActiveSession(uid: string | null) {
         }
         if (entry.edit && stillActive() && useWorkoutStore.getState().active === snapshot) {
           const backup = readActiveSessionBackupRecord(currentUid)
-          if (!backup || !sameBackup(revision.backup, backup)) setVolatileSessionRevision(currentUid, snapshot, revision)
+          const confirmed = backup?.unsynced === false && backupMatchesSession(backup, snapshot)
+          if (!confirmed && (!backup || !sameBackup(revision.backup, backup))) setVolatileSessionRevision(currentUid, snapshot, revision)
           if (volatileSessionEdit(snapshot)?.uid === currentUid) {
             toast.error('Could not confirm your changes. Keep this tab open and return to the workout to retry.', { id: 'workout-not-synced' })
           }
@@ -487,11 +488,13 @@ export function useActiveSession(uid: string | null) {
     try {
       const authoritative = await loadActiveSessionFromServer(uid)
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
-        || displaced !== useWorkoutStore.getState().displaced) return false
+        || useAuthStore.getState().user?.uid !== uid || displaced !== useWorkoutStore.getState().displaced) return false
       const authoritativeSession = authoritative.session
       const backup = readActiveSessionBackupRecord(uid)
-      const owned = displaced ? backupMatchesSession(backup, displaced.session)
-        : backup && sameBackup(activeSessionRevisionRef.current.backup, backup)
+      const known = displaced
+        ? volatileSessionEdit(displaced.session)?.revision.backup
+        : activeSessionRevisionRef.current.backup
+      const owned = (backup && sameBackup(known, backup)) || (displaced && backupMatchesSession(backup, displaced.session))
       activeSessionRevisionRef.current = { value: authoritative.sessionRevision }
       const previousSession = displaced?.session ?? closureIntentRef.current?.session ?? activeRef.current
       if (closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
@@ -513,6 +516,7 @@ export function useActiveSession(uid: string | null) {
       }
       setActiveSessionSyncStatus('idle')
       setReady(true)
+      if (displaced && hasStoredClosure(uid)) setClosureReadAttempt(attempt => attempt + 1)
       return true
     } catch (error) {
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return false
@@ -614,6 +618,9 @@ export function useActiveSession(uid: string | null) {
       setReady(true)
       return
     }
+    const review = useWorkoutStore.getState().displaced?.session
+    const localEdit = review ?? (held?.uid === currentUid ? currentAtMount : backupAtMount?.unsynced ? backupAtMount.session : null)
+    if (intentAtMount && localEdit && localEdit.sessionId !== intentAtMount.session.sessionId) intentAtMount = null
     closureIntentRef.current = intentAtMount
     setClosureIntent(intentAtMount)
     setClosureState(intentAtMount ? 'closure_unconfirmed' : 'idle')
@@ -647,7 +654,8 @@ export function useActiveSession(uid: string | null) {
     }
     if (intentAtMount) {
       applyingRemoteRef.current = true
-      hasUnsyncedLocalChangesRef.current = false
+      hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish' && !intentAtMount.sessionRevision
+        && (backupAtMount?.unsynced || !backupMatchesSession(backupAtMount, intentAtMount.session))
       activeRef.current = intentAtMount.session
       hydrateFromDoc(intentAtMount.session)
       writeSessionBackup(currentUid, intentAtMount.session)
@@ -725,8 +733,16 @@ export function useActiveSession(uid: string | null) {
           setReady(true)
           return
         }
+        const intent = closureIntentRef.current
+        // Without a prepared revision the finish could not have caused this deletion.
+        const unsentFinish = intent?.action === 'finish' && !intent.sessionRevision && hasUnsyncedLocalChangesRef.current
         if (authoritative && current && session?.sessionId !== current.sessionId
-          && hasUnsyncedLocalChangesRef.current && !closureIntentRef.current) {
+          && hasUnsyncedLocalChangesRef.current && (!intent || unsentFinish)) {
+          if (intent) {
+            clearWorkoutClosureIntent(currentUid, intent)
+            setPendingIntent(null)
+            setClosureState('idle')
+          }
           cancelPendingPersistence()
           sessionWriteOperationRef.current += 1
           staleSessionRef.current = null
@@ -789,7 +805,11 @@ export function useActiveSession(uid: string | null) {
             setClosureState('idle')
           }
         } else if (session) {
-          const matchingIntent = closureIntentRef.current?.session.sessionId === session.sessionId
+          const matchingIntent = intent?.session.sessionId === session.sessionId
+          if (matchingIntent && unsentFinish && currentSerialized !== nextSerialized) {
+            setReady(true)
+            return
+          }
           if (!matchingIntent && isActiveSessionStale(session)) {
             const retained = current && hasUnsyncedLocalChangesRef.current ? current : session
             staleSessionRef.current = retained
@@ -948,14 +968,15 @@ export function useActiveSession(uid: string | null) {
     if (!uid || !staleSessionRef.current || closureIntentRef.current) {
       return IGNORED_STALE_SESSION_OPERATION
     }
-    const refreshedSession = refreshStaleActiveSession(staleSessionRef.current)
+    const refreshed = refreshStaleActiveSession(staleSessionRef.current)
     staleSessionRef.current = null
     setStaleSession(null)
     applyingRemoteRef.current = true
-    hasUnsyncedLocalChangesRef.current = false
-    activeRef.current = refreshedSession
-    useWorkoutStore.getState().hydrateFromDoc(refreshedSession)
-    writeSessionBackup(uid, refreshedSession, true)
+    hasUnsyncedLocalChangesRef.current = true
+    useWorkoutStore.getState().hydrateFromDoc(refreshed)
+    const refreshedSession = useWorkoutStore.getState().active
+    if (!refreshedSession) return IGNORED_STALE_SESSION_OPERATION
+    writeSessionBackup(uid, refreshedSession)
     const write = captureSessionWrite(
       refreshedSession.sessionId,
       sessionWriteGenerationRef.current,
@@ -1008,6 +1029,13 @@ export function useActiveSession(uid: string | null) {
             sessionWriteGenerationRef.current,
           )) {
             clearWorkoutClosureIntent(uid, intent)
+            if (backupMatchesSession(readActiveSessionBackupRecord(uid), intent.session)) {
+              clearActiveSessionBackup(uid, intent.session.sessionId)
+            }
+            if (useAuthStore.getState().user?.uid === uid
+              && serializeActiveWorkout(useWorkoutStore.getState().active) === serializeActiveWorkout(intent.session)) {
+              useWorkoutStore.getState().clearWorkout()
+            }
             return
           }
           clearConfirmedClosure(intent)

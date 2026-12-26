@@ -57,17 +57,22 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
       const backup = readActiveSessionBackupRecord(uid)
       if (authoritative && current && current.sessionId !== session?.sessionId
         && (volatileSessionEdit(current)?.uid === uid || (backup?.unsynced && backupMatchesSession(backup, current)))
-        && !hasStoredClosure(uid)) {
+        && !hasStoredClosure(uid, current.sessionId)) {
         keepDisplacedWorkout(uid, current, session ? 'replaced' : 'closed')
         return
       }
-      const localEdits = (backup?.unsynced === true && backup.session.sessionId === session?.sessionId)
-        || (current !== null && pending?.edit === current)
+      // An undo can match the old server value while an earlier save is still on its way.
+      const confirmed = authoritative && session && backup?.unsynced && !backup.displaced
+        && (!pending || sessionRevision !== backup.baseRevision) && backupMatchesSession(backup, session)
+      const localEdits = !confirmed && ((backup?.unsynced === true && backup.session.sessionId === session?.sessionId)
+        || (current !== null && pending?.edit === current))
       // The workout screen resumes from this copy, so a newer server version of the same session replaces it
       // together with its revision, unless this device still holds edits the server has not saved.
       if (session && (decision === 'accept_remote' || (decision === 'keep_local' && authoritative && !localEdits))) {
         hydrateFromDoc(session)
-        if (!localEdits && !backup?.unsynced) writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision ?? null, unsynced: false })
+        if (confirmed || (!localEdits && !backup?.unsynced)) {
+          writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision ?? null, unsynced: false })
+        }
       }
       if (decision === 'clear_local') {
         if (current) clearActiveSessionBackup(uid, current.sessionId)
