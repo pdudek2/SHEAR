@@ -40,8 +40,20 @@ test('offline edit survives a full reload through Dashboard and can finish', asy
   await expect.poll(serverReps, { timeout: 20_000 }).toBe('7')
   await expect(page.getByText('The session changed on another device.', { exact: true })).not.toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('recovered-session.png'), fullPage: true })
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(page).toHaveURL(/\/workout\/phase-1-recovery$/)
+  let releaseSummary!: () => void
+  const summary = new Promise<void>(resolve => { releaseSummary = resolve })
+  await page.route('**/src/pages/WorkoutDetailPage.tsx*', async route => {
+    await summary
+    await route.continue()
+  })
+  try {
+    await page.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(page).toHaveURL(/\/workout\/phase-1-recovery$/)
+    await expect(page.getByRole('main').getByRole('status')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start a new session' })).toHaveCount(0)
+  } finally {
+    releaseSummary()
+  }
   await expect(page.getByRole('heading', { name: 'Workout saved' })).toBeVisible()
   expect(await readLifecycleActiveSession()).toBeNull()
 })

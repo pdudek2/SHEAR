@@ -3975,7 +3975,16 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 
 @media (max-width: 1023px) {
   .workout-focus-shell > [role="alert"]:first-child {
-    margin-top: var(--workout-mobile-lifecycle-bar-height);
+    margin-top: env(safe-area-inset-top, 0px);
+  }
+
+  .workout-focus-shell > [role="alert"] button {
+    min-height: 2.75rem;
+  }
+
+  .workout-focus-shell > [role="alert"] + .contents .workout-session-top {
+    margin-top: 0;
+    padding-top: 0;
   }
 
   .workout-session-grid {

@@ -15,8 +15,6 @@ export const FADE = { in: 0.18, out: 0.12 } as const
 export const EASE = { out: [0.2, 0.8, 0.2, 1], in: [0.4, 0, 1, 1] } as const
 // Enter offset in px, from where the thing lives.
 export const RISE = 8
-// Rows move on the first beat after the action, the cut line draws on the second.
-export const BEAT = { reflow: 0.12, line: 0.38 } as const
 
 export const SHEET_SPRING = SPRING.sheet
 export const SHEET_DRAG_ELASTIC = 0.6

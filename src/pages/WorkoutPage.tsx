@@ -27,6 +27,7 @@ import { MEMBER_LETTERS, planPositions } from '../components/workout/sessionHelp
 import ExercisePicker from '../components/ExercisePicker'
 import BottomSheet from '../components/BottomSheet'
 import { useDayHistory } from '../hooks/useDayHistory'
+import { loadWorkoutDetailPage } from '../router/pageLoaders'
 import { planDayIndex, planDayName } from '../shared/planDay'
 import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
@@ -820,6 +821,7 @@ export default function WorkoutPage() {
       setDiscardPrompt({ kind: 'finish-empty', uid: user.uid, session: active })
       return
     }
+    if (navigator.onLine) void loadWorkoutDetailPage().catch(() => undefined)
     const unfinished = active.exercises.reduce(
       (count, exercise) => count + exercise.sets.filter((set) => !set.done).length,
       0,
