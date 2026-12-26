@@ -17,9 +17,16 @@ const leaseOwner = (page: Page, next?: string) => page.evaluate(({ name, next })
   }
 }), { name: `${FIRESTORE}main`, next })
 
-const markedGone = (page: Page, owner: string) => page.evaluate((key) => localStorage.getItem(key) !== null, `firestore_zombie_${FIRESTORE}_${owner}`)
+// The SDK can collect the marker before the page is ready. Observe the write from the other tab.
+const watchRetirement = (page: Page, owner: string) => page.evaluateHandle((key) => {
+  const marker = { seen: false }
+  window.addEventListener('storage', (event) => {
+    if (event.key === key && event.newValue !== null) marker.seen = true
+  })
+  return marker
+}, `firestore_zombie_${FIRESTORE}_${owner}`)
 
-test('a start after a killed browser does not wait for the dead tab\'s lease', async ({ page }) => {
+test('a start after a killed browser does not wait for the dead tab\'s lease', async ({ page, context }) => {
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
   const previous = await leaseOwner(page)
@@ -32,10 +39,14 @@ test('a start after a killed browser does not wait for the dead tab\'s lease', a
     }
   }, FIRESTORE)
   expect(await leaseOwner(page, previous!)).toBe(previous)
-  await page.goto('/profile')
-  await expectAppReady(page, '/profile')
-  expect(await markedGone(page, previous!)).toBe(true)
-  expect(await leaseOwner(page)).not.toBe(previous)
+  const marker = await watchRetirement(page, previous!)
+  const reopened = await context.newPage()
+  await reopened.goto('/profile')
+  await expectAppReady(reopened, '/profile')
+  expect(await marker.evaluate(state => state.seen)).toBe(true)
+  const current = await leaseOwner(reopened)
+  expect(current).not.toBeNull()
+  expect(current).not.toBe(previous)
 })
 
 for (const legacy of [false, true]) {
@@ -45,10 +56,11 @@ for (const legacy of [false, true]) {
     await expectAppReady(page, '/dashboard')
     const owner = await leaseOwner(page)
     expect(owner).not.toBeNull()
+    const marker = await watchRetirement(page, owner!)
     const second = await context.newPage()
     await second.goto('/dashboard')
     await expectAppReady(second, '/dashboard')
-    expect(await markedGone(second, owner!)).toBe(false)
+    expect(await marker.evaluate(state => state.seen)).toBe(false)
     expect(await leaseOwner(second)).toBe(owner)
   })
 }
