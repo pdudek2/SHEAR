@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   createBrowserRouter,
   createRoutesFromElements,
@@ -6,7 +6,9 @@ import {
   Outlet,
   Route,
   RouterProvider,
+  useLoaderData,
   useLocation,
+  useNavigation,
 } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
 import { prepareUserSession } from '../lib/auth'
@@ -63,7 +65,25 @@ const ProgressPage = lazy(loadProgressPage)
 const ChatPage = lazy(loadChatPage)
 const NotFoundPage = lazy(loadNotFoundPage)
 
+function AuthRedirect({ to }: { to: '/dashboard' | '/login' }) {
+  return (
+    <>
+      <LoadingState message={to === '/dashboard' ? 'Loading profile...' : 'Checking session...'} />
+      <Navigate to={to} replace />
+    </>
+  )
+}
+
+function logoutInitiator() {
+  return useAuthStore.getState().user?.uid ?? null
+}
+
 function LogoutRoute() {
+  const uid = useAuthStore(state => state.user?.uid)
+  const requestedBy = useLoaderData<typeof logoutInitiator>()
+  const [initiator] = useState(requestedBy ?? uid)
+  if (uid !== initiator) return <AuthRedirect to="/dashboard" />
+
   return (
     <Suspense fallback={<LoadingState message="Signing out..." />}>
       <LogoutPage />
@@ -74,16 +94,18 @@ function LogoutRoute() {
 function PrivateRouteOutlet() {
   const { user, loading } = useAuthStore()
   if (loading) return <LoadingState message="Checking session..." />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <AuthRedirect to="/login" />
   return <Outlet />
 }
 
 function PublicRouteOutlet() {
   const { pathname, state } = useLocation()
+  const { location: pending } = useNavigation()
   const { user, loading } = useAuthStore()
   if (pathname === '/privacy') return state?.fromRegister && !user ? <Outlet /> : <PrivacyPage />
   if (loading) return <LoadingState message="Checking session..." />
-  if (user) return <Navigate to="/dashboard" replace />
+  if (user) return <AuthRedirect to="/dashboard" />
+  if (pending?.pathname === '/dashboard') return <AuthRedirect to="/login" />
   return <Outlet />
 }
 
@@ -152,8 +174,18 @@ const router = createBrowserRouter(createRoutesFromElements(
       </Route>
     </Route>
     <Route element={<PrivateRouteOutlet />}>
-      <Route path="/logout" element={<LogoutRoute />} />
-      <Route lazy={loadProfileRoute} hydrateFallbackElement={<LoadingState message="Loading profile..." />}>
+      <Route
+        path="/logout"
+        loader={logoutInitiator}
+        element={<LogoutRoute />}
+        errorElement={<RouteError framed />}
+        hydrateFallbackElement={<LoadingState message="Checking session..." />}
+      />
+      <Route
+        lazy={loadProfileRoute}
+        errorElement={<RouteError framed />}
+        hydrateFallbackElement={<LoadingState message="Loading profile..." />}
+      >
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route lazy={loadAppLayout}>
           <Route errorElement={<RouteError />}>
