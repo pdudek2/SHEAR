@@ -1,6 +1,6 @@
 import type { ActiveWorkout } from '../store/workoutStore'
-import { writeActiveSessionBackup } from './activeSessionBackup'
-import { loadActiveSessionFromServer, persistTemplateLaunchSession } from './activeSessionService'
+import { readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
+import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer } from './activeSessionService'
 import { discardWorkoutSession } from './workoutClosureService'
 import { getExerciseSessions } from './exerciseDetailService'
 import {
@@ -10,6 +10,35 @@ import {
   type TemplateLaunch,
   type WorkoutTemplate,
 } from './templateService'
+
+export interface SessionVersion {
+  sessionId: string
+  sessionRevision: string | null
+}
+
+export interface TemplateWorkoutCandidate {
+  workout: ActiveWorkout
+  launch?: TemplateLaunch
+}
+
+export class TemplateLaunchConflictError extends Error {
+  readonly current: SessionVersion
+
+  constructor(current: SessionVersion) {
+    super('A workout is already active.')
+    this.name = 'TemplateLaunchConflictError'
+    this.current = current
+  }
+}
+
+export async function templateReplacementTarget(uid: string, sessionId: string): Promise<SessionVersion> {
+  const backup = readActiveSessionBackupRecord(uid)
+  if (backup?.session.sessionId === sessionId) return { sessionId, sessionRevision: backup.baseRevision }
+
+  const current = await loadActiveSessionFromServer(uid)
+  if (current.session?.sessionId !== sessionId) throw new ActiveSessionConflictError()
+  return { sessionId, sessionRevision: current.sessionRevision }
+}
 
 export async function loadTemplateExerciseHistory(
   uid: string,
@@ -46,23 +75,35 @@ export async function loadTemplateExerciseHistory(
   return new Map(entries.filter((entry): entry is NonNullable<typeof entry> => entry !== null))
 }
 
-export async function createPersistedTemplateWorkout(
+export async function prepareTemplateWorkout(
   uid: string,
   template: WorkoutTemplate,
   dayIndex: number,
-  replaceExisting: boolean,
   launch?: TemplateLaunch,
-): Promise<ActiveWorkout> {
+  previous?: TemplateWorkoutCandidate,
+): Promise<TemplateWorkoutCandidate> {
+  if (previous && JSON.stringify(previous.launch) === JSON.stringify(launch)) return previous
   const history = await loadTemplateExerciseHistory(uid, template, dayIndex)
   const workout = buildActiveWorkoutFromTemplate(template, dayIndex, history, launch)
-  if (replaceExisting) {
-    // The replaced session is closed through the server first, so its tombstone stops a late write from another
-    // device from reviving it.
-    const current = await loadActiveSessionFromServer(uid)
-    if (current.session) await discardWorkoutSession(current.session.sessionId, current.sessionRevision)
+  // Today can recalculate the time left, but an unanswered claim may already have started this session.
+  if (previous) workout.sessionId = previous.workout.sessionId
+  return { workout, launch }
+}
+
+export async function createPersistedTemplateWorkout(
+  uid: string,
+  candidate: ActiveWorkout,
+  replaces: SessionVersion | null,
+): Promise<ActiveWorkout> {
+  if (replaces) await discardWorkoutSession(replaces.sessionId, replaces.sessionRevision)
+
+  const { session, sessionRevision } = await claimActiveSession(uid, candidate)
+  if (session.sessionId !== candidate.sessionId) {
+    throw new TemplateLaunchConflictError({ sessionId: session.sessionId, sessionRevision })
   }
-  const sessionRevision = await persistTemplateLaunchSession(uid, workout, replaceExisting)
-  // The workout screen trusts a cached copy only with a known base revision; without it the first edit conflicts.
-  writeActiveSessionBackup(uid, workout, { baseRevision: sessionRevision, unsynced: false })
-  return workout
+  // A retry can find the original launch with later edits from another tab or device.
+  const backup = readActiveSessionBackupRecord(uid)
+  if (backup?.unsynced && backup.session.sessionId === session.sessionId) return backup.session
+  writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
+  return session
 }

@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { ActiveSessionConflictError } from '../lib/activeSessionService'
 import {
-  hasActiveSessionWork,
+  createPersistedTemplateWorkout,
+  prepareTemplateWorkout,
+  templateReplacementTarget,
   TemplateLaunchConflictError,
-} from '../lib/activeSessionService'
-import { createPersistedTemplateWorkout } from '../lib/templateLaunchService'
+  type SessionVersion,
+  type TemplateWorkoutCandidate,
+} from '../lib/templateLaunchService'
+import { WorkoutClosureError } from '../lib/workoutClosureService'
 import {
   getTemplates,
   type TemplateLaunch,
@@ -23,7 +28,8 @@ export interface TemplateLaunchTarget {
 
 export interface TemplateLaunchOperation {
   target: TemplateLaunchTarget
-  replaceExisting: boolean
+  replaces: SessionVersion | null
+  candidate?: TemplateWorkoutCandidate
   status: 'pending' | 'error'
   errorMessage: string | null
 }
@@ -40,7 +46,7 @@ export interface TemplateWorkoutLaunch {
   ) => Promise<void>
   confirmTemplateLaunch: (launch?: TemplateLaunch) => Promise<void>
   cancelTemplateLaunch: () => void
-  // A rebuilt launch replaces the failed one; null starts the plan as written.
+  // A rebuilt launch replaces the failed one. Null starts the plan as written.
   retryTemplateLaunch: (launch?: TemplateLaunch | null) => Promise<void>
   dismissTemplateLaunchError: () => void
 }
@@ -52,7 +58,7 @@ export function useTemplateWorkoutLaunch(
   const active = useWorkoutStore((state) => state.active)
   const hydrateFromDoc = useWorkoutStore((state) => state.hydrateFromDoc)
   const navigate = useNavigate()
-  const [pendingLaunch, setPendingLaunch] = useState<TemplateLaunchTarget | null>(null)
+  const [pendingLaunch, setPendingLaunch] = useState<(TemplateLaunchTarget & { replaces: SessionVersion }) | null>(null)
   const [launchOperation, setLaunchOperation] = useState<TemplateLaunchOperation | null>(null)
   const [launchStateUid, setLaunchStateUid] = useState(uid)
   const launchLockRef = useRef(false)
@@ -85,21 +91,30 @@ export function useTemplateWorkoutLaunch(
 
   const beginLaunch = useCallback(async (
     target: TemplateLaunchTarget,
-    replaceExisting: boolean,
+    replaces: SessionVersion | null,
+    candidate?: TemplateWorkoutCandidate,
   ) => {
     if (!uid || launchLockRef.current) return
     launchLockRef.current = true
     const generation = ++launchGenerationRef.current
     setLaunchOperation({
       target,
-      replaceExisting,
+      replaces,
       status: 'pending',
       errorMessage: null,
     })
 
-    // The session page loads with the request, so Train goes straight to it with no step between.
-    const pageReady = preloadRouteByPath('/workout/new').catch(() => undefined)
     try {
+      if (active && !replaces && !candidate) {
+        const current = await templateReplacementTarget(uid, active.sessionId)
+        if (!isCurrentLaunch(generation)) return
+        setLaunchOperation(null)
+        setPendingLaunch({ ...target, replaces: current })
+        return
+      }
+
+      // The session page loads with the request, so Train goes straight to it with no step between.
+      const pageReady = preloadRouteByPath('/workout/new').catch(() => undefined)
       const currentTemplates = await getTemplates(uid)
       if (!isCurrentLaunch(generation)) return
       const currentTemplate = currentTemplates.find((template) => template.id === target.template.id)
@@ -118,21 +133,9 @@ export function useTemplateWorkoutLaunch(
         toast.error('Workout no longer available.')
         return
       }
-      const currentTarget = { ...target, template: currentTemplate }
-      const workout = target.launch
-        ? await createPersistedTemplateWorkout(
-            uid,
-            currentTarget.template,
-            currentTarget.dayIndex,
-            replaceExisting,
-            currentTarget.launch,
-          )
-        : await createPersistedTemplateWorkout(
-            uid,
-            currentTarget.template,
-            currentTarget.dayIndex,
-            replaceExisting,
-          )
+      candidate = await prepareTemplateWorkout(uid, currentTemplate, target.dayIndex, target.launch, candidate)
+      if (!isCurrentLaunch(generation)) return
+      const workout = await createPersistedTemplateWorkout(uid, candidate.workout, replaces)
       await pageReady
       if (!isCurrentLaunch(generation)) return
       // The operation stays pending until this screen goes, so it keeps showing Starting… instead of the running workout.
@@ -140,15 +143,25 @@ export function useTemplateWorkoutLaunch(
       navigate('/workout/new', { state: { launched: true } })
     } catch (error) {
       if (!isCurrentLaunch(generation)) return
-      if (!replaceExisting && error instanceof TemplateLaunchConflictError) {
+      if (!replaces && error instanceof TemplateLaunchConflictError) {
         setLaunchOperation(null)
-        setPendingLaunch(target)
+        setPendingLaunch({ ...target, replaces: error.current })
+        return
+      }
+      if (
+        error instanceof ActiveSessionConflictError
+        || error instanceof TemplateLaunchConflictError
+        || (error instanceof WorkoutClosureError && error.kind === 'definitive' && error.status === 409)
+      ) {
+        setLaunchOperation(null)
+        toast.error('The session changed on another device.')
         return
       }
       console.error('[useTemplateWorkoutLaunch] launch failed', error)
       setLaunchOperation({
         target,
-        replaceExisting,
+        replaces,
+        candidate,
         status: 'error',
         errorMessage: 'Could not start the plan.',
       })
@@ -157,7 +170,7 @@ export function useTemplateWorkoutLaunch(
         launchLockRef.current = false
       }
     }
-  }, [hydrateFromDoc, isCurrentLaunch, navigate, onTargetUnavailable, uid])
+  }, [active, hydrateFromDoc, isCurrentLaunch, navigate, onTargetUnavailable, uid])
 
   const requestTemplateLaunch = useCallback(async (
     template: WorkoutTemplate,
@@ -165,24 +178,17 @@ export function useTemplateWorkoutLaunch(
     requestKey: string,
     launch?: TemplateLaunch,
   ) => {
-    if (!uid || launchLockRef.current) return
     const target: TemplateLaunchTarget = launch
       ? { template, dayIndex, requestKey, launch }
       : { template, dayIndex, requestKey }
-    if (hasActiveSessionWork(active)) {
-      setLaunchOperation(null)
-      setPendingLaunch(target)
-      return
-    }
-
-    await beginLaunch(target, false)
-  }, [active, beginLaunch, uid])
+    await beginLaunch(target, null)
+  }, [beginLaunch])
 
   const confirmTemplateLaunch = useCallback(async (launch?: TemplateLaunch) => {
     if (!pendingLaunch || launchLockRef.current) return
-    const target = launch ? { ...pendingLaunch, launch } : pendingLaunch
+    const { replaces, ...target } = pendingLaunch
     setPendingLaunch(null)
-    await beginLaunch(target, true)
+    await beginLaunch(launch ? { ...target, launch } : target, replaces)
   }, [beginLaunch, pendingLaunch])
 
   const cancelTemplateLaunch = useCallback(() => {
@@ -194,7 +200,7 @@ export function useTemplateWorkoutLaunch(
     const { template, dayIndex, requestKey } = launchOperation.target
     const target = launch === undefined ? launchOperation.target
       : launch ? { template, dayIndex, requestKey, launch } : { template, dayIndex, requestKey }
-    await beginLaunch(target, launchOperation.replaceExisting)
+    await beginLaunch(target, launchOperation.replaces, launchOperation.candidate)
   }, [beginLaunch, launchOperation])
 
   const dismissTemplateLaunchError = useCallback(() => {

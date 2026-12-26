@@ -232,7 +232,7 @@ describe('TemplatesPage launch actions', () => {
 
     mocks.launchState = {
       ...idleLaunchState(),
-      launchOperation: { target: { template: solo, dayIndex: 0, requestKey: 'templates:solo:detail:0' }, replaceExisting: false, status: 'pending', errorMessage: null },
+      launchOperation: { target: { template: solo, dayIndex: 0, requestKey: 'templates:solo:detail:0' }, replaces: null, status: 'pending', errorMessage: null },
       launchingTemplateId: 'solo',
     }
     view.rerender(<TemplatesPage />)
@@ -250,7 +250,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaceExisting: false,
+        replaces: null,
         status: 'pending',
         errorMessage: null,
       },
@@ -276,7 +276,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaceExisting: false,
+        replaces: null,
         status: 'pending',
         errorMessage: null,
       },
@@ -305,7 +305,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaceExisting: true,
+        replaces: { sessionId: 'active-session', sessionRevision: 'revision-1' },
         status: 'error',
         errorMessage: 'Could not start the plan.',
       },

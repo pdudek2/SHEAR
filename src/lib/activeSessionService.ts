@@ -32,13 +32,6 @@ export class ActiveSessionConflictError extends Error {
   }
 }
 
-export class TemplateLaunchConflictError extends Error {
-  constructor() {
-    super('An active workout already contains work.')
-    this.name = 'TemplateLaunchConflictError'
-  }
-}
-
 export function activeSessionRef(uid: string) {
   return doc(db, 'activeSessions', uid)
 }
@@ -131,27 +124,6 @@ export async function loadActiveSessionFromServer(uid: string): Promise<LoadedAc
   }
 }
 
-export async function persistTemplateLaunchSession(
-  uid: string,
-  workout: ActiveWorkout,
-  replaceExisting: boolean,
-): Promise<string> {
-  const ref = activeSessionRef(uid)
-  const sessionRevision = crypto.randomUUID()
-
-  await runTransaction(db, async (transaction) => {
-    const snapshot = await transaction.get(ref)
-    // The SDK re-runs the function after a lost commit answer; finding this call's own write means it landed
-    if (snapshot.exists() && readSessionRevision(snapshot.data()) === sessionRevision) return
-    if (!replaceExisting && snapshot.exists() && sessionDocumentHasWork(snapshot.data())) {
-      throw new TemplateLaunchConflictError()
-    }
-
-    transaction.set(ref, activeSessionDocument(uid, workout, sessionRevision))
-  })
-  return sessionRevision
-}
-
 function activeSessionDocument(
   uid: string,
   workout: ActiveWorkout,
@@ -171,18 +143,6 @@ function activeSessionDocument(
     ...(persistableWorkout.proposals ? { proposals: persistableWorkout.proposals } : {}),
     updatedAt: Date.now(),
   }
-}
-
-export function hasActiveSessionWork(
-  session: ActiveWorkout | null | undefined,
-): boolean {
-  if (!session) return false
-  return session.exercises.length > 0 || Boolean(session.label?.trim())
-}
-
-function sessionDocumentHasWork(data: Record<string, unknown>): boolean {
-  const exercises = Array.isArray(data?.exercises) ? data.exercises : []
-  return exercises.length > 0 || (typeof data?.label === 'string' && data.label.trim().length > 0)
 }
 
 function readSessionRevision(data: Record<string, unknown> | null): string | null {

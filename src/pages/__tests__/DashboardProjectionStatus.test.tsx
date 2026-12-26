@@ -1361,7 +1361,7 @@ describe('Dashboard workout projection status', () => {
         compression: expect.objectContaining({ budgetMin: 45 }),
       }))
       const target = { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0', launch: mocks.requestTemplateLaunch.mock.calls[0]![3] }
-      mocks.launchOperation = { target, replaceExisting: true, status: 'error', errorMessage: 'Could not start the plan.' }
+      mocks.launchOperation = { target, replaces: { sessionId: 'active-session', sessionRevision: 'revision-1' }, status: 'error', errorMessage: 'Could not start the plan.' }
       view!.rerender(<DashboardPage />)
       act(() => { vi.advanceTimersByTime(2 * 60_000) })
       fireEvent.click(within(dock).getByRole('button', { name: 'Try again' }))
@@ -1388,7 +1388,7 @@ describe('Dashboard workout projection status', () => {
     }
     mocks.getRecentWorkouts.mockResolvedValue([])
     mocks.getTemplates.mockResolvedValue([template])
-    mocks.launchOperation = { target: { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0' }, replaceExisting: false, status: 'pending', errorMessage: null }
+    mocks.launchOperation = { target: { template, dayIndex: 0, requestKey: 'dashboard:template-1:selection:0' }, replaces: null, status: 'pending', errorMessage: null }
 
     render(<DashboardPage />)
     await screen.findByRole('button', { name: 'Starting…' })

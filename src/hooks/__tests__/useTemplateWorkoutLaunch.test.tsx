@@ -2,6 +2,9 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { writeActiveSessionBackup } from '../../lib/activeSessionBackup'
+import { TemplateLaunchConflictError } from '../../lib/templateLaunchService'
+import { WorkoutClosureError } from '../../lib/workoutClosureService'
 import type { WorkoutTemplate } from '../../lib/templateService'
 import type { ActiveWorkout } from '../../store/workoutStore'
 import { useTemplateWorkoutLaunch } from '../useTemplateWorkoutLaunch'
@@ -26,7 +29,10 @@ vi.mock('../../store/workoutStore', () => ({
   }),
 }))
 
-vi.mock('../../lib/templateLaunchService', () => ({
+vi.mock('../../lib/firebase', () => ({ db: {} }))
+vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [] }))
+vi.mock('../../lib/templateLaunchService', async importOriginal => ({
+  ...await importOriginal<typeof import('../../lib/templateLaunchService')>(),
   createPersistedTemplateWorkout: mocks.createPersistedTemplateWorkout,
 }))
 
@@ -34,16 +40,6 @@ vi.mock('../../lib/templateService', async () => ({
   ...await vi.importActual<typeof import('../../lib/templateService')>('../../lib/templateService'),
   getTemplates: mocks.getTemplates,
 }))
-
-vi.mock('../../lib/activeSessionService', () => {
-  class TemplateLaunchConflictError extends Error {}
-  return {
-    TemplateLaunchConflictError,
-    hasActiveSessionWork: (active: ActiveWorkout | null | undefined) => (
-      Boolean(active?.label?.trim()) || Boolean(active?.exercises.length)
-    ),
-  }
-})
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
@@ -100,6 +96,7 @@ function wrapper({ children }: { children: ReactNode }) {
 describe('useTemplateWorkoutLaunch', () => {
   beforeEach(() => {
     mocks.active = null
+    writeActiveSessionBackup('user-1', workout, { baseRevision: 'revision-1', unsynced: false })
     mocks.getTemplates.mockReset()
     mocks.getTemplates.mockResolvedValue([template])
     mocks.createPersistedTemplateWorkout.mockReset()
@@ -122,7 +119,7 @@ describe('useTemplateWorkoutLaunch', () => {
 
     expect(result.current.launchOperation).toEqual({
       target: { template, dayIndex: 0, requestKey: 'templates:template-a:primary' },
-      replaceExisting: false,
+      replaces: null,
       status: 'pending',
       errorMessage: null,
     })
@@ -225,36 +222,32 @@ describe('useTemplateWorkoutLaunch', () => {
 
     expect(result.current.launchOperation).toEqual({
       target: { template, dayIndex: 0, requestKey: 'templates:template-a:summary:0' },
-      replaceExisting: false,
+      replaces: null,
+      candidate: expect.objectContaining({ workout: expect.objectContaining({ templateId: template.id }) }),
       status: 'error',
       errorMessage: 'Could not start the plan.',
     })
     expect(result.current.launchingTemplateId).toBeNull()
   })
 
-  it('retries the same template, day index and replace flag', async () => {
+  it('retries the submitted workout with the same id and recommendations after an unknown result', async () => {
+    const overrides = { items: [{ dayExerciseIndex: 0, sets: 2, weight: 102.5, reps: 5 }] }
     mocks.createPersistedTemplateWorkout
-      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('ack lost'))
       .mockResolvedValueOnce(workout)
     const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
-    await act(async () => {
-      await result.current.requestTemplateLaunch(template, 0, 'templates:template-a:detail:0')
-    })
-    await act(async () => {
-      await result.current.retryTemplateLaunch()
-    })
+    await act(() => result.current.requestTemplateLaunch(template, 0, 'dashboard:template-a:quick', overrides))
+    const candidate = result.current.launchOperation?.candidate?.workout
+    expect(candidate?.exercises[0].sets).toHaveLength(2)
+    expect(candidate?.exercises[0].sets[0].weight).toBe('102.5')
+    await act(() => result.current.retryTemplateLaunch())
 
-    expect(mocks.createPersistedTemplateWorkout).toHaveBeenNthCalledWith(
-      2,
-      'user-1',
-      template,
-      0,
-      false,
-    )
+    expect(mocks.createPersistedTemplateWorkout).toHaveBeenNthCalledWith(2, 'user-1', candidate, null)
+    expect(mocks.navigate).toHaveBeenCalledOnce()
   })
 
-  it('keeps recommendation overrides when retrying a failed launch', async () => {
+  it('keeps the session id when Today recomputes a failed launch or returns to the plan as written', async () => {
     const overrides = { items: [{ dayExerciseIndex: 0, sets: 2, weight: 102.5, reps: 5 }] }
     mocks.createPersistedTemplateWorkout
       .mockRejectedValueOnce(new Error('offline'))
@@ -262,32 +255,13 @@ describe('useTemplateWorkoutLaunch', () => {
       .mockResolvedValueOnce(workout)
     const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
-    await act(async () => {
-      await result.current.requestTemplateLaunch(
-        template,
-        0,
-        'dashboard:template-a:quick',
-        overrides,
-      )
-    })
-    await act(async () => {
-      await result.current.retryTemplateLaunch()
-    })
+    await act(() => result.current.requestTemplateLaunch(template, 0, 'dashboard:template-a:quick'))
+    await act(() => result.current.retryTemplateLaunch(overrides))
+    await act(() => result.current.retryTemplateLaunch(null))
 
-    expect(mocks.createPersistedTemplateWorkout).toHaveBeenNthCalledWith(
-      2,
-      'user-1',
-      template,
-      0,
-      false,
-      overrides,
-    )
-
-    // A retry rebuilt as the plan as written drops the failed launch's overrides.
-    await act(async () => {
-      await result.current.retryTemplateLaunch(null)
-    })
-    expect(mocks.createPersistedTemplateWorkout).toHaveBeenLastCalledWith('user-1', template, 0, false)
+    const submitted = mocks.createPersistedTemplateWorkout.mock.calls.map(([, candidate]) => candidate as ActiveWorkout)
+    expect(submitted.map(candidate => candidate.exercises[0].sets.length)).toEqual([3, 2, 3])
+    expect(new Set(submitted.map(candidate => candidate.sessionId)).size).toBe(1)
   })
 
   it('opens the conflict dialog without calling the service when local work exists', async () => {
@@ -307,44 +281,38 @@ describe('useTemplateWorkoutLaunch', () => {
       template,
       dayIndex: 0,
       requestKey: 'templates:template-a:primary',
+      replaces: { sessionId: workout.sessionId, sessionRevision: 'revision-1' },
     })
     expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
   })
 
-  it('keeps replaceExisting true after a failed confirmation and retry, also with a launch rebuilt for the retry', async () => {
-    const rebuilt = { items: [{ dayExerciseIndex: 0, sets: 1 }] }
-    mocks.active = { ...workout, label: 'Trwająca session' }
+  it.each([workout.sessionId, 'another-session'])('keeps the original confirmation when %s changes before consent and retry', async (sessionId) => {
+    mocks.active = workout
     mocks.createPersistedTemplateWorkout
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(workout)
-    const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+      .mockRejectedValueOnce(new WorkoutClosureError('ambiguous', 'ack lost'))
+      .mockRejectedValueOnce(new WorkoutClosureError('definitive', 'Conflict', { status: 409, code: 'active_session_changed' }))
+    const { result, rerender } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
-    await act(async () => {
-      await result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
-    })
-    await act(async () => {
-      await result.current.confirmTemplateLaunch()
-    })
+    await act(() => result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary'))
+    mocks.active = { ...workout, sessionId, label: 'New work' }
+    writeActiveSessionBackup('user-1', mocks.active, { baseRevision: 'revision-2', unsynced: false })
+    rerender()
+    await act(() => result.current.confirmTemplateLaunch())
 
-    expect(result.current.pendingLaunch).toBeNull()
-    expect(result.current.launchOperation).toMatchObject({
-      target: { template, dayIndex: 0, requestKey: 'templates:template-a:primary' },
-      replaceExisting: true,
-      status: 'error',
-    })
+    const original = { sessionId: workout.sessionId, sessionRevision: 'revision-1' }
+    const candidate = result.current.launchOperation?.candidate?.workout
+    expect(result.current.launchOperation).toMatchObject({ replaces: original, status: 'error' })
+    expect(mocks.createPersistedTemplateWorkout).toHaveBeenCalledWith('user-1', candidate, original)
 
-    await act(async () => {
-      await result.current.retryTemplateLaunch(rebuilt)
-    })
-
+    await act(() => result.current.retryTemplateLaunch({ items: [{ dayExerciseIndex: 0, sets: 1 }] }))
     expect(mocks.createPersistedTemplateWorkout).toHaveBeenNthCalledWith(
-      2,
-      'user-1',
-      template,
-      0,
-      true,
-      rebuilt,
+      2, 'user-1', expect.objectContaining({ sessionId: candidate?.sessionId }), original,
     )
+    expect(result.current.pendingLaunch).toBeNull()
+    expect(result.current.launchOperation).toBeNull()
+    expect(mocks.hydrateFromDoc).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledOnce()
   })
 
   it('deduplicates a double click while a launch is pending', async () => {
@@ -450,9 +418,10 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(result.current.pendingLaunch).toBeNull()
   })
 
-  it('moves a server conflict to the dialog with the same target', async () => {
-    const { TemplateLaunchConflictError } = await import('../../lib/activeSessionService')
-    mocks.createPersistedTemplateWorkout.mockRejectedValue(new TemplateLaunchConflictError())
+  it('asks about the first server conflict and retires the confirmation if another workout arrives', async () => {
+    const current = { sessionId: 'server-session', sessionRevision: 'revision-server' }
+    mocks.createPersistedTemplateWorkout.mockRejectedValueOnce(new TemplateLaunchConflictError(current))
+      .mockRejectedValueOnce(new TemplateLaunchConflictError({ sessionId: 'winner', sessionRevision: 'newer' }))
     const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
     await act(async () => {
@@ -463,7 +432,14 @@ describe('useTemplateWorkoutLaunch', () => {
       template,
       dayIndex: 0,
       requestKey: 'templates:template-a:detail:0',
+      replaces: current,
     })
     expect(result.current.launchOperation).toBeNull()
+    await act(() => result.current.confirmTemplateLaunch())
+    expect(mocks.createPersistedTemplateWorkout).toHaveBeenLastCalledWith('user-1', expect.anything(), current)
+    expect(result.current.pendingLaunch).toBeNull()
+    expect(result.current.launchOperation).toBeNull()
+    expect(mocks.hydrateFromDoc).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 })
