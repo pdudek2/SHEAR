@@ -17,10 +17,11 @@ export const selectOnRetap = {
 
 type Previous = ExerciseSession | null | undefined
 
-export function usePreviousSessions(userId: string | undefined, exercises: ExerciseRef[]): Previous[] {
+export function usePreviousSessions(userId: string | undefined, exercises: ExerciseRef[]) {
   const refsKey = exercises.map((exercise) => `${exercise.exerciseSource}:${exercise.exerciseId}`).join('|')
   const key = `${userId}:${refsKey}`
   const [loaded, setLoaded] = useState<{ key: string; sessions: Previous[] } | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!userId || !refsKey) return
@@ -33,7 +34,9 @@ export function usePreviousSessions(userId: string | undefined, exercises: Exerc
       .then(([session]) => session ?? null, () => undefined)))
       .then((sessions) => { if (current) setLoaded({ key, sessions }) })
     return () => { current = false }
-  }, [key, refsKey, userId])
+  }, [key, refsKey, userId, attempt])
 
-  return loaded?.key === key ? loaded.sessions : exercises.map(() => undefined)
+  const sessions = loaded?.key === key ? loaded.sessions : null
+  const retry = sessions?.includes(undefined) ? () => setAttempt(n => n + 1) : null
+  return { sessions, retry }
 }

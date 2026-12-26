@@ -51,7 +51,7 @@ import { workoutScrollTarget } from '../src/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
 import { entryDestination } from '../src/trainFit'
 import { emptySessionView, type ClosureState } from '../src/workoutClosure'
-import type { ExerciseHistory, ReadState } from '../src/scopedRead'
+import { groupHistory, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
 import {
   reconcileSetInputSubmissions,
@@ -59,7 +59,7 @@ import {
   storedValueToSetInput,
 } from '../src/setInput'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
-import { backLabel, backTarget, bestSet, templateStartWeight, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, planPositions, setReference, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
+import { backLabel, backTarget, bestSet, templateStartWeight, removeSetMessage, exerciseTargetLabel, focusExerciseIndex, planPositions, nextGroupMember, latestLoggedAt, panelSetIndex, reconcileRest, restAfterSet, resumedRest, roundRows, sessionBlocks, setPairLabel, setPairSpokenLabel, type RestCheck, setPanelLine, setPanelRestLabel, upNextQueue, WORKOUT_LABELS } from '../../src/shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../../src/shared/nextSessionRecommendation'
 import { groupRestSec } from '../../src/shared/compression'
 import { firstUnweightedOpenSet, loggableSetCount, needsWeightConfirm } from '../../src/shared/workoutLimits'
@@ -437,15 +437,20 @@ function ProgressionHint({ history, exercise, metadata, target, lowReadiness, un
   </>
 }
 
-function referenceFor(history: ExerciseHistory | undefined, cached: boolean, target: TemplateExercise | undefined, units: Units) {
-  return setReference(history?.sessions[0] ?? (history && !cached ? null : undefined), target, units)
+function HistoryStatus({ reads, retry }: { reads: ReadState<ExerciseHistory>[]; retry: () => void }) {
+  if (reads.some(read => read.status === 'error')) {
+    return <Pressable accessibilityRole="button" onPress={retry} style={styles.lookupAction}><Text style={styles.lookupText}>History unavailable · Retry</Text></Pressable>
+  }
+  const cached = reads.flatMap(read => read.status === 'ready' && read.fromCache ? [read.data] : [])
+  if (!cached.length) return null
+  return <Text style={styles.lookupText}>{cached.some(history => !history.sessions.length) ? 'History unavailable' : 'History saved on this device'} · reconnect to refresh</Text>
 }
 
 function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSet, drawnSetId, editing, rowRef, onRowLayout }: {
   history: HistoryRead; exercise: WorkoutExercise; target?: TemplateExercise; units: Units; panelSet: number; onSelectSet: (setId: string) => void; drawnSetId: string | null; editing: EditingActions
   rowRef: React.Ref<View>; onRowLayout: () => void
 }) {
-  const reference = referenceFor(history.state.status === 'ready' ? history.state.data : undefined, history.state.status === 'ready' && history.state.fromCache, target, units)
+  const reference = historyReference(history.state, target, units)
   return <View style={styles.exerciseCard}>
     <View>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
@@ -455,10 +460,7 @@ function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSe
         <View style={styles.setTrailingColumn} />
       </View>
       {exercise.sets.map((set, index) => {
-        const previous = history.state.status === 'ready' ? history.state.data.sets[index] : undefined
-        const previousText = history.state.status === 'ready' && (previous || !history.state.fromCache)
-          // A cached copy without this set cannot say whether it existed: unknown, not loading.
-          ? reference.value(index) : history.state.status === 'loading' ? '…' : '?'
+        const previousText = reference.value(index)
         const current = index === panelSet
         const today = setPairLabel(set, units)
         return <View key={set.clientId} style={[styles.setGrid, current && styles.setRowCurrent]}>
@@ -477,8 +479,7 @@ function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSe
           {current && <View ref={rowRef} collapsable={false} onLayout={onRowLayout} style={styles.rowMarker} />}
         </View>
       })}
-      {history.state.status === 'error' && <Pressable accessibilityRole="button" onPress={history.retry} style={styles.lookupAction}><Text style={styles.lookupText}>History unavailable · Retry</Text></Pressable>}
-      {history.state.status === 'ready' && history.state.fromCache && <Text style={styles.lookupText}>History saved on this device · reconnect to refresh</Text>}
+      <HistoryStatus reads={[history.state]} retry={history.retry} />
       <Pressable accessibilityRole="button" accessibilityLabel={`Add set to ${exercise.name}`} onPress={() => editing.addSet(exercise.clientId)}
         style={({ pressed }) => [styles.addSetButton, pressed && styles.setStepperPressed]}><View style={styles.addSetContent}>
           <Svg width={15} height={15} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={colors.muted} strokeWidth={2.4} strokeLinecap="round" /></Svg>
@@ -520,17 +521,18 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
   targets: (TemplateExercise | undefined)[]; onCurrentRow: (event: LayoutChangeEvent) => void; rowRef: React.Ref<View>
 }) {
   const members = indices.map((index) => session.exercises[index]!)
-  const loadHistory = useCallback(async () => {
-    const results = await Promise.all(members.map((member) => readExerciseHistory(uid, member.exerciseId, member.exerciseSource)))
-    return { data: results.map((result) => result.data), fromCache: results.some((result) => result.fromCache) }
+  const memberKey = members.map((member) => `${member.exerciseSource}:${member.exerciseId}`).join('|')
+  const loadHistory = useCallback(() => {
+    return groupHistory(members.map(member => readExerciseHistory(uid, member.exerciseId, member.exerciseSource)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid, members.map((member) => `${member.exerciseSource}:${member.exerciseId}`).join('|')])
-  const history = useSessionRead(JSON.stringify(['group-history', uid, sessionKey, indices]), loadHistory)
+  }, [uid, memberKey])
+  const { state, retry } = useSessionRead(JSON.stringify(['group-history', uid, sessionKey, indices, memberKey]), loadHistory)
+  const histories = state.status === 'ready' ? state.data : indices.map(() => state)
   const rows = roundRows(session.exercises, indices)
   const roles = sessionRoles(session.exercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
   const letter = (index: number) => MEMBER_LETTERS[indices.indexOf(index)] ?? '?'
-  const references = indices.map((member, i) => referenceFor(history.state.status === 'ready' ? history.state.data[i] : undefined, history.state.status === 'ready' && history.state.fromCache, targets[member], units))
+  const references = indices.map((member, i) => historyReference(histories[i]!, targets[member], units))
   const labels = new Set(references.map(reference => reference.label))
   const column = labels.size === 1 ? references[0]!.label : labels.has('Target') ? 'Last / Target' : 'Last'
   return <View accessibilityLabel={members.length === 2 ? 'Superset' : 'Circuit'} style={styles.group}>
@@ -551,9 +553,8 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
       const exercise = session.exercises[member]!
       const set = exercise.sets[setIndex]!
       const current = member === currentIndex && setIndex === panelSet
-      const read = history.state.status === 'ready' ? history.state.data[indices.indexOf(member)] : undefined
       const reference = references[indices.indexOf(member)]!
-      const previous = read && history.state.status === 'ready' && (read.sets[setIndex] || !history.state.fromCache) ? reference.value(setIndex) : history.state.status === 'loading' ? '…' : '?'
+      const previous = reference.value(setIndex)
       const label = `${round + 1}${letter(member)}`
       const roundEnd = rows[position + 1]?.round !== round && position < rows.length - 1
       return <View key={set.clientId}>
@@ -575,6 +576,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
         {roundEnd && rest > 0 && <View style={styles.roundRest}><Text style={styles.roundRestText}>rest {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')}</Text><View style={styles.roundRestRule} /></View>}
       </View>
     })}
+    <HistoryStatus reads={histories} retry={retry} />
     <Pressable accessibilityRole="button" onPress={() => members.forEach((member) => editing.addSet(member.clientId))}
       style={({ pressed }) => [styles.addSetButton, pressed && styles.setStepperPressed]}><View style={styles.addSetContent}>
         <Svg width={15} height={15} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={colors.muted} strokeWidth={2.4} strokeLinecap="round" /></Svg>

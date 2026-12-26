@@ -282,13 +282,13 @@ export function planPositions(day: ExerciseRef[], session: ExerciseRef[]): numbe
   })
 }
 
-// Only a confirmed empty history can switch the reference column to the plan.
+// A plan can supply the display even when history is unknown. Only null confirms there was no previous session.
 export function setReference(
   previous: { startedAt: number; sets: { weight: number; reps: number }[] } | null | undefined,
   target: { targetWeight: number; targetReps: number; sets: number } | undefined,
   units: WeightUnits,
 ) {
-  if (previous === null && target) {
+  if (!previous && target && (previous === null || target.targetReps > 0 || target.targetWeight > 0)) {
     const weight = target.targetWeight ? kgToDisplayWeight(target.targetWeight, units) : null
     const reps = target.targetReps || '—'
     const text = weight ? `${weight} × ${reps}` : target.targetReps ? `${reps} ${reps === 1 ? 'rep' : 'reps'}` : '—'

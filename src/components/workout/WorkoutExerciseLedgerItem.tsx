@@ -6,6 +6,7 @@ import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
 import type { SessionHint } from '../../shared/progression'
 import type { TemplateExercise } from '../../lib/templateService'
 import { setReference, usePreviousSessions } from './sessionHelpers'
+import { HistoryRetry } from './SessionList'
 import { SPRING } from '../../shared/motion'
 import type { Units } from '../../lib/userProfile'
 
@@ -91,8 +92,8 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   const liveExercise = useWorkoutStore((state) => selectExerciseByIdentity(state, exerciseIndex, exerciseClientId))
   // AnimatePresence keeps exiting children mounted after the selector loses the exercise.
   const exercise = liveExercise ?? fallbackExercise
-  const previousSessions = usePreviousSessions(userId, exercise ? [exercise] : [])
-  const reference = setReference(previousSessions[0], target, units)
+  const { sessions, retry } = usePreviousSessions(userId, exercise ? [exercise] : [])
+  const reference = setReference(sessions?.[0], sessions ? target : undefined, units)
 
   if (!exercise) return null
 
@@ -184,6 +185,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
       </div>
 
       <div className="workout-set-list">{setRows}</div>
+      {retry && <HistoryRetry onRetry={retry} />}
 
       <button
         type="button"

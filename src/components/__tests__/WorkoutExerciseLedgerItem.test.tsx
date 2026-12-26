@@ -78,7 +78,7 @@ describe('WorkoutExerciseLedgerItem weight units', () => {
     expect(callbacks.onSelectSet).toHaveBeenCalledWith(0)
   })
 
-  it('only uses plan targets after confirming an empty history for the current account', async () => {
+  it('keeps the plan target when history is unavailable and restores the current account’s result on retry', async () => {
     const ledger = (userId: string) => (
       <WorkoutExerciseLedgerItem
         exerciseClientId="exercise-1"
@@ -94,11 +94,19 @@ describe('WorkoutExerciseLedgerItem weight units', () => {
         {...callbacks}
       />
     )
+    mocks.getExerciseSessions.mockResolvedValueOnce([{ startedAt: 1, sets: [{ weight: 75, reps: 5 }] }])
     const { rerender } = render(ledger('first'))
-    expect(await screen.findByRole('button', { name: /^Edit set 1: target 132.3 × 6/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Edit set 1: last 165.3 × 5/ })).toBeInTheDocument()
     mocks.getExerciseSessions.mockRejectedValueOnce(new Error('offline'))
     await act(async () => rerender(ledger('second')))
-    expect(screen.getByRole('button', { name: /^Edit set 1: last —/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Edit set 1: target 132.3 × 6, today 132.3 × 8/ })).toBeInTheDocument()
+    mocks.getExerciseSessions.mockResolvedValueOnce([{ startedAt: 2, sets: [{ weight: 80, reps: 4 }] }])
+    fireEvent.click(screen.getByRole('button', { name: /History unavailable.*Retry/ }))
+    expect(await screen.findByRole('button', { name: /^Edit set 1: last 176.4 × 4/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /History unavailable/ })).not.toBeInTheDocument()
+    await act(async () => rerender(ledger('third')))
+    expect(screen.getByRole('button', { name: /^Edit set 1: target 132.3 × 6/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /History unavailable/ })).not.toBeInTheDocument()
   })
 
   it('aligns previous results with their set rows and leaves missing history neutral', async () => {
@@ -144,6 +152,7 @@ describe('WorkoutExerciseLedgerItem weight units', () => {
         suggestion={null}
         units="lbs"
         userId="user-1"
+        target={{ exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: 3, targetWeight: 60, targetReps: 6 }}
         {...callbacks}
       />,
     )

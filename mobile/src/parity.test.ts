@@ -6,7 +6,7 @@ import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { buildProgression, progressionHintLabel } from '../../src/shared/progression'
 import { shouldDismissSheet } from '../../src/shared/sheetMotion'
-import { parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
+import { groupHistory, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 test('shared rules keep Max, focus and history faithful beyond the screenshot fixture', () => {
@@ -102,8 +102,36 @@ test('the last session fills Last, and the history gives the same progression as
   const progression = buildProgression({ sessions: history.sessions, target: { reps: 8, sets: 3 }, equipment: 'barbell', units: 'kg', now })
   assert.equal(progression?.weight, 87.5)
   assert.equal(progressionHintLabel(progression!, 'kg'), 'Suggested +2.5 kg')
-  assert.deepEqual(parseExerciseHistory([], 'a', 'bench', 'global'), { sets: [], sessions: [] })
+  const target = { exerciseId: 'bench', exerciseSource: 'global' as const, name: 'Bench', targetWeight: 80, targetReps: 8, sets: 4 }
+  const cached = historyReference({ status: 'ready', data: history, fromCache: true }, target, 'kg')
+  assert.equal(cached.value(0), '85 × 10')
+  assert.equal(cached.value(3), '?')
   assert.throws(() => parseExerciseHistory([{ ...session(85, 10, 2), sets: [{ weight: 'bad', reps: 8 }] }], 'a', 'bench', 'global'))
+})
+
+test('a failed or cache-only empty history leaves the plan target readable', async () => {
+  const target = { exerciseId: 'rdl', exerciseSource: 'user' as const, name: 'RDL', targetWeight: 80, targetReps: 8, sets: 2 }
+  const empty = parseExerciseHistory([], 'a', 'rdl', 'user')
+  assert.deepEqual(empty, { sets: [], sessions: [] })
+  const known = parseExerciseHistory([{ userId: 'a', exerciseId: 'rdl', exerciseSource: 'global', sets: [{ weight: 65, reps: 6 }] }], 'a', 'rdl', 'global')
+  const { data } = await groupHistory([
+    Promise.resolve({ data: known, fromCache: false }),
+    Promise.resolve({ data: empty, fromCache: true }),
+    Promise.reject(new Error('offline')),
+  ])
+  assert.equal(historyReference(data[0]!, undefined, 'kg').value(0), '65 × 6')
+  assert.equal(historyReference(data[0]!, undefined, 'kg').value(1), '—')
+  for (const state of data.slice(1)) {
+    const reference = historyReference(state, target, 'kg')
+    assert.equal(reference.label, 'Target')
+    assert.equal(reference.value(1), '80 × 8')
+    assert.equal(reference.value(2), '—')
+    assert.equal(historyReference(state, { ...target, targetWeight: 0 }, 'lbs').value(0), '8 reps')
+    assert.equal(historyReference(state, { ...target, targetWeight: 0, targetReps: 0 }, 'kg').value(0), '?')
+    assert.equal(historyReference(state, undefined, 'kg').value(0), '?')
+  }
+  assert.equal(historyReference({ status: 'loading' }, target, 'kg').value(0), '…')
+  assert.equal(historyReference({ status: 'ready', data: empty, fromCache: false }, undefined, 'kg').value(0), '—')
 })
 
 test('a sheet closes on a long or fast pull and springs back otherwise', () => {

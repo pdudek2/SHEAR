@@ -1,4 +1,7 @@
 import type { ProgressionSession } from '../../src/shared/progression'
+import { setReference } from '../../src/shared/workoutDisplay'
+import type { Units } from './session'
+import type { TemplateExercise } from './workoutLaunch'
 
 export type ReadResult<T> = { data: T; fromCache: boolean }
 export type ReadState<T> = { status: 'loading' } | { status: 'error' } | ({ status: 'ready' } & ReadResult<T>)
@@ -47,6 +50,22 @@ export function readStateForKey<T>(key: string, stored: { key: string; state: Re
 export type PreviousSet = { weight: number; reps: number }
 // startedAt names the day in Last, as History and web do; finishedAt orders progression.
 export type ExerciseHistory = { sets: PreviousSet[]; sessions: (ProgressionSession & { startedAt: number })[] }
+
+export async function groupHistory(reads: Promise<ReadResult<ExerciseHistory>>[]) {
+  const data: ReadState<ExerciseHistory>[] = (await Promise.allSettled(reads)).map(result =>
+    result.status === 'fulfilled' ? { status: 'ready', ...result.value } : { status: 'error' })
+  return { data, fromCache: data.some(read => read.status === 'ready' && read.fromCache) }
+}
+
+export function historyReference(state: ReadState<ExerciseHistory>, target: TemplateExercise | undefined, units: Units) {
+  if (state.status === 'loading') return { label: 'Last', value: () => '…' }
+  const history = state.status === 'ready' ? state.data : undefined
+  const confirmed = state.status === 'ready' && !state.fromCache
+  const reference = setReference(history?.sessions[0] ?? (confirmed ? null : undefined), target, units)
+  if (confirmed || reference.label === 'Target') return reference
+  return { label: reference.label, value: (index: number) => history?.sets[index] ? reference.value(index) : '?' }
+}
+
 export type ExerciseMetadata = { id: string; name: string; category: string; equipment: string; muscles: string[] }
 export function parsePreviousSets(data: Record<string, unknown>, uid: string, id: string, source: string): PreviousSet[] {
   if (data.userId !== uid || data.exerciseId !== id || data.exerciseSource !== source || !Array.isArray(data.sets)) {
