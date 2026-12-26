@@ -301,6 +301,38 @@ describe('when the browser refuses the closure request storage', () => {
     expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
+  it.each(['saved', 'refused', 'replaced'])('waits for this tab’s last save before sending a discard (%s)', async (result) => {
+    await receive(session)
+    let acknowledge!: (saved: { sessionRevision: string }) => void
+    vi.mocked(saveActiveSession).mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve }))
+    edit('9')
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(savedReps()).toEqual(['9'])
+    await press('Finish')
+    await press('Discard session')
+    const sentEarly = vi.mocked(discardWorkoutSession).mock.calls.length
+
+    if (result === 'refused') refuse('setItem')
+    if (result === 'replaced') await receive({ ...session, sessionId: 'new-session' })
+    let stored: WorkoutClosureIntent | null = null
+    vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
+      stored = readWorkoutClosureIntent('user-1')
+      return { status: 'discarded' }
+    })
+    await act(async () => acknowledge({ sessionRevision: 'mine' }))
+    expect(sentEarly).toBe(0)
+
+    if (result === 'saved') {
+      expect(stored).toMatchObject({ action: 'discard', discardRevision: 'mine' })
+      expect(discardWorkoutSession).toHaveBeenCalledExactlyOnceWith(session.sessionId, 'mine')
+      expect(screen.getByRole('heading', { name: 'Train' })).toBeVisible()
+    } else {
+      expect(discardWorkoutSession).not.toHaveBeenCalled()
+      expect(useWorkoutStore.getState().active?.sessionId).toBe(result === 'refused' ? session.sessionId : 'new-session')
+    }
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+  })
+
   it('keeps the choice about an old session when its discard cannot be stored', async () => {
     await receive({ ...logged, startedAt: Date.now() - MAX_ACTIVE_SESSION_AGE_MS - 1 })
     refuse('setItem')

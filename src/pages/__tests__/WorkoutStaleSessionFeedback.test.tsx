@@ -46,6 +46,7 @@ vi.mock('../../hooks/useActiveSession', () => ({
   useActiveSession: () => ({
     activeSessionSyncStatus: mocks.activeSessionSyncStatus,
     beginClosure: mocks.beginClosure,
+    beginDiscardClosure: (session: ActiveWorkout) => mocks.beginClosure('discard', session),
     closureIntent: mocks.closureIntent,
     closureState: mocks.closureState,
     confirmClosure: vi.fn(),

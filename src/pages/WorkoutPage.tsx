@@ -384,6 +384,7 @@ export default function WorkoutPage() {
   const {
     activeSessionSyncStatus,
     beginClosure,
+    beginDiscardClosure,
     closureIntent,
     closureState,
     confirmClosure,
@@ -916,8 +917,8 @@ export default function WorkoutPage() {
 
   async function submitDiscard(session: ActiveWorkout) {
     if (!user) return
-    const intent = beginClosure('discard', session)
-    if (intent?.action !== 'discard') return
+    const intent = await beginDiscardClosure(session)
+    if (!intent || useAuthStore.getState().user?.uid !== user.uid) return
     try {
       const result = await discardWorkoutLifecycle({
         session: intent.session,

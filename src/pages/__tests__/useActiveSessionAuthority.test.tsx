@@ -1944,9 +1944,10 @@ describe('useActiveSession snapshot authority', () => {
     }))
 
     let operation!: ReturnType<typeof result.current.discardStaleSession>
-    act(() => {
+    await act(async () => {
       operation = result.current.discardStaleSession()
     })
+    expect(discardStaleSessionLifecycle).toHaveBeenCalledOnce()
     rerender({ uid: 'user-2' })
     lifecycle.resolve({ status: 'discarded', replacement: null })
 
@@ -1964,9 +1965,10 @@ describe('useActiveSession snapshot authority', () => {
     }))
 
     let operation!: ReturnType<typeof result.current.discardStaleSession>
-    act(() => {
+    await act(async () => {
       operation = result.current.discardStaleSession()
     })
+    expect(discardStaleSessionLifecycle).toHaveBeenCalledOnce()
     unmount()
     lifecycle.reject(new Error('old discard failed'))
 

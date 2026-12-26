@@ -16,7 +16,7 @@ import {
   writeActiveSessionBackup,
   type ActiveSessionBackupRecord,
 } from '../lib/activeSessionBackup'
-import { enqueueSessionSave, pendingSessionSave, type RevisionLineage, type SessionSave } from '../lib/activeSessionSaveQueue'
+import { enqueueSessionSave, pendingSaveRevision, pendingSessionSave, type RevisionLineage, type SessionSave } from '../lib/activeSessionSaveQueue'
 import {
   getStaleSessionAgeLabel,
   isActiveSessionStale,
@@ -357,6 +357,33 @@ export function useActiveSession(uid: string | null) {
     setClosureState('closure_unconfirmed')
   }
 
+  function unlockUnsent(currentUid: string, intent: WorkoutClosureIntent) {
+    clearWorkoutClosureIntent(currentUid, intent)
+    setPendingIntent(null)
+    setClosureState('idle')
+  }
+
+  async function beginDiscardClosure(session: ActiveWorkout) {
+    if (!uid || useAuthStore.getState().user?.uid !== uid) return null
+    const generation = sessionWriteGenerationRef.current
+    const pending = !closureIntentRef.current && pendingSaveRevision(uid, session.sessionId, activeSessionRevisionRef.current)
+    const intent = beginClosure('discard', session)
+    if (intent?.action !== 'discard') return null
+    if (!pending) return intent
+
+    const revision = await pending
+    if (closureIntentRef.current !== intent || useAuthStore.getState().user?.uid !== uid
+      || generation !== sessionWriteGenerationRef.current) return null
+    if (!revision || revision === intent.discardRevision) return intent
+    const prepared = { ...intent, discardRevision: revision }
+    if (!storeClosureIntent(uid, prepared, intent)) {
+      unlockUnsent(uid, intent)
+      return null
+    }
+    setPendingIntent(prepared)
+    return prepared
+  }
+
   async function prepareFinishClosure(
     intent: WorkoutClosureIntent,
   ): Promise<PrepareFinishClosureResult> {
@@ -364,14 +391,9 @@ export function useActiveSession(uid: string | null) {
       return { status: 'failed' }
     }
 
-    const unlockUnsent = () => {
-      clearWorkoutClosureIntent(uid, intent)
-      setPendingIntent(null)
-      setClosureState('idle')
-    }
     // The SDK keeps retrying an offline transaction for about 20 s before it fails.
     if (!navigator.onLine) {
-      unlockUnsent()
+      unlockUnsent(uid, intent)
       setActiveSessionSyncStatus('failed')
       return { status: 'failed' }
     }
@@ -396,7 +418,7 @@ export function useActiveSession(uid: string | null) {
       hasUnsyncedLocalChangesRef.current = false
       setActiveSessionSyncStatus('idle')
       if (!storeClosureIntent(uid, preparedIntent, intent)) {
-        unlockUnsent()
+        unlockUnsent(uid, intent)
         return { status: 'failed' }
       }
       setPendingIntent(preparedIntent)
@@ -411,7 +433,7 @@ export function useActiveSession(uid: string | null) {
           confirmedClosedSessionIdsRef.current,
         )
       ) return { status: 'failed' }
-      unlockUnsent()
+      unlockUnsent(uid, intent)
       reportSessionSaveFailure(error, '[prepare workout closure error]')
       return { status: 'failed' }
     }
@@ -936,8 +958,9 @@ export function useActiveSession(uid: string | null) {
     const session = staleSessionRef.current ?? pendingStaleDiscard
     if (!uid || !session) return IGNORED_STALE_SESSION_OPERATION
     const sessionWriteGeneration = sessionWriteGenerationRef.current
-    const intent = beginClosure('discard', session)
-    if (intent?.action !== 'discard') return IGNORED_STALE_SESSION_OPERATION
+    const intent = await beginDiscardClosure(session)
+    if (!intent || useAuthStore.getState().user?.uid !== uid
+      || sessionWriteGeneration !== sessionWriteGenerationRef.current) return IGNORED_STALE_SESSION_OPERATION
     try {
       const result = await discardStaleSessionLifecycle({
         session: intent.session,
@@ -1065,6 +1088,7 @@ export function useActiveSession(uid: string | null) {
   return {
     activeSessionSyncStatus,
     beginClosure,
+    beginDiscardClosure,
     closureIntent,
     closureState,
     confirmClosure: clearConfirmedClosure,
