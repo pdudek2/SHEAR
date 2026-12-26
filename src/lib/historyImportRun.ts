@@ -18,6 +18,23 @@ async function saveBatch(uid: string, importId: string, workouts: ImportRequestW
   return results
 }
 
+async function processPending<T>(items: Iterable<T>, process: (item: T) => Promise<void>) {
+  let failures = 0
+  for (const item of items) {
+    try {
+      await process(item)
+      failures = 0
+    } catch (error) {
+      if (error instanceof ApiRejectedError) {
+        if (!error.status || [401, 403, 429].includes(error.status)) break
+        failures = 0
+      } else if (++failures === 2) {
+        break
+      }
+    }
+  }
+}
+
 export async function importHistory(uid: string, importId: string, workouts: ImportRequestWorkout[], previous: ImportRun, progress: Progress) {
   const run = new Map(previous)
   const remaining = workouts.filter(workout => !run.get(workout.key))
@@ -38,24 +55,23 @@ export async function importHistory(uid: string, importId: string, workouts: Imp
     progress(done, workouts.length)
   }
 
-  let pending = 0
-  for (const receipt of run.values()) {
-    if (receipt?.status === 'projection_pending') {
-      await materializeWorkout(receipt.workoutId, uid).catch(() => { pending++ })
-    }
-  }
+  const delayed = [...run.values()].flatMap(receipt => receipt?.status === 'projection_pending' ? [receipt.workoutId] : [])
+  let pending = delayed.length
+  await processPending(delayed, async workoutId => {
+    await materializeWorkout(workoutId, uid)
+    pending--
+  })
   return { run, phase: { kind: 'done' as const, pending } }
 }
 
 export async function undoHistoryImport(uid: string, importId: string, run: ImportRun, progress: Progress) {
   const left = new Map(run)
   let done = 0
-  for (const key of run.keys()) {
-    progress(done, run.size)
+  await processPending(run.keys(), async key => {
+    progress(done++, run.size)
     const body = { undoImport: { importId, key } }
-    const result = await callAuthedApi<{ status: string }>('/api/delete-workout', body, uid).catch(() => null)
-    if (result?.status === 'deleted') left.delete(key)
-    done++
-  }
+    const result = await callAuthedApi<{ status: string }>('/api/delete-workout', body, uid)
+    if (result.status === 'deleted') left.delete(key)
+  })
   return left
 }

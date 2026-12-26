@@ -13,7 +13,7 @@ const reply = (rows: ImportRequestWorkout[]) => Response.json({
   results: rows.map(({ key }) => ({ key, workoutId: 'import_' + key, status: 'created' })),
 })
 
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 it('keeps an uncertain first batch available for Undo even if the next attempt is refused', async () => {
   const request = vi.fn()
@@ -54,4 +54,43 @@ it('does not lock a file after a validation refusal before the first write', asy
   const { phase, run } = await importHistory('owner', 'run', workouts, new Map(), progress)
   expect(phase.kind).toBe('failed')
   expect(run.size).toBe(0)
+})
+
+it('stops waiting for an offline server without losing the outstanding deletes or stats', async () => {
+  vi.useFakeTimers()
+  const pending = new Map(workouts.map(({ key }) => [key, { key, workoutId: key, status: 'projection_pending' as const }]))
+  const stall = (_: string, { signal }: RequestInit) => new Promise<Response>((_, reject) => {
+    signal!.addEventListener('abort', () => reject(new Error('timeout')))
+  })
+  const request = vi.fn<typeof stall>(async () => Response.json({ status: 'deleted' }))
+    .mockResolvedValueOnce(Response.json({ status: 'deleted' }))
+    .mockImplementationOnce(stall).mockImplementationOnce(stall)
+  vi.stubGlobal('fetch', request)
+  const undo = undoHistoryImport('owner', 'run', pending, progress)
+  await vi.runAllTimersAsync()
+  const left = await undo
+  expect([...left.keys()]).toEqual(workouts.slice(1).map(w => w.key))
+  expect((await undoHistoryImport('owner', 'run', left, progress)).size).toBe(0)
+
+  request.mockImplementation(async () => Response.json({ ok: true }))
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockImplementationOnce(stall).mockImplementationOnce(stall)
+  const stats = importHistory('owner', 'run', workouts, pending, progress)
+  await vi.runAllTimersAsync()
+  expect((await stats).phase).toEqual({ kind: 'done', pending: 11 })
+})
+
+it('continues past per-workout refusals and isolated failures but stops when the account changes', async () => {
+  const request = vi.fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({}, { status: 409 }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ status: 'deleted' }))
+    .mockResolvedValueOnce(Response.json({ error: 'Auth' }, { status: 401 }))
+    .mockImplementation(async () => Response.json({ status: 'deleted' }))
+  vi.stubGlobal('fetch', request)
+  const pending = new Map(workouts.map(({ key }) => [key, null]))
+  const left = await undoHistoryImport('owner', 'run', pending, progress)
+  pending.delete('set-3')
+  expect(left).toEqual(pending)
 })
