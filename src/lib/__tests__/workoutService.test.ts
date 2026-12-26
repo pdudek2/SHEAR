@@ -9,10 +9,11 @@ const { auth } = vi.hoisted(() => ({
 // Mock Firebase before any service imports — prevents initializeApp() from running
 vi.mock('../firebase', () => ({ db: {}, auth }))
 vi.mock('firebase/firestore', () => ({
-  doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), collection: vi.fn(), query: vi.fn(),
+  doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), getDocsFromServer: vi.fn(), collection: vi.fn(), query: vi.fn(),
   where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), startAfter: vi.fn(),
 }))
 
+import { getExistingWorkoutDays } from '../historyImportDays'
 import {
   calcStreak,
   deleteWorkout,
@@ -82,6 +83,27 @@ describe('workout reads', () => {
       return { docs: [row], metadata: { fromCache: false } } as never
     })
     await expect(getHistoryForCsv('owner')).rejects.toThrow()
+  })
+
+  it('checks only the requested local dates through duplicate rows, missing days and a change of account', async () => {
+    const { getDocsFromServer } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    const rows = ['2025-03-30', '2025-10-25', '2025-10-26', '2025-10-26'].map(date => ({ date, time: '12:00' }))
+    const page = (...timestamps: string[]) => ({
+      docs: timestamps.map(timestamp => ({ get: () => new Date(timestamp).getTime() })),
+    }) as never
+    const read = vi.mocked(getDocsFromServer)
+    read.mockResolvedValueOnce(page('2025-10-26T23:59', '2025-10-26T03:00', '2025-10-26T03:00'))
+      .mockResolvedValueOnce(page('2025-10-24T12:00', '2025-03-30T00:00'))
+    expect(await getExistingWorkoutDays('owner', rows)).toEqual(new Set(['2025-03-30', '2025-10-26']))
+    read.mockResolvedValueOnce(page('2025-10-26T23:59', '2025-10-26T03:00', '2025-10-26T01:00'))
+      .mockRejectedValueOnce(new Error('offline'))
+    await expect(getExistingWorkoutDays('owner', rows)).rejects.toThrow()
+    read.mockImplementationOnce(async () => {
+      auth.currentUser = null
+      return page('2025-03-30T12:00')
+    })
+    await expect(getExistingWorkoutDays('owner', rows)).rejects.toThrow()
   })
 
   it('only reports an absent workout after confirmation from the server', async () => {
