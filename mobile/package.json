@@ -10,7 +10,7 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "prebuild:android": "expo prebuild --platform android",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test 'src/**/*.test.ts'",
     "test:emulator": "node --import tsx integration/firestoreAdapter.emulator.ts",
