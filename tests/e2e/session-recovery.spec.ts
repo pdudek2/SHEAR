@@ -153,6 +153,48 @@ test('a second workout tab cannot replace the last edit queued behind an older s
   expect(await serverReps()).toBe('9')
 })
 
+test('an interrupted finish cannot overwrite a set edited in another tab', async ({ context, page }) => {
+  const interrupted = await context.newPage()
+  for (const tab of [page, interrupted]) {
+    await tab.goto('/workout/new')
+    await expectAppReady(tab, '/workout/new')
+  }
+  await selectSet(page, 1)
+  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+
+  // The tab stopped after storing Finish, before the transaction that prepares its revision.
+  expect((await readLocalActiveSessionRecovery(interrupted)).reps).toBe('5')
+  const closureKey = await interrupted.evaluate(() => {
+    const uid = window.__ironlogEmulatorTestBridge!.readAuthenticatedUid()
+    const { session } = JSON.parse(localStorage.getItem(`ironlog-active-session-backup:${uid}`)!)
+    const key = `ironlog:workout-closure:${uid}`
+    localStorage.setItem(key, JSON.stringify({ uid, intent: { action: 'finish', session, createdAt: Date.now() } }))
+    return key
+  })
+  await interrupted.close()
+
+  await Promise.all([lastEditSaved(page), page.getByLabel(repsLabel).fill('9')])
+  expect(await serverReps()).toBe('9')
+  expect((await readLocalActiveSessionRecovery(page)).reps).toBe('9')
+
+  const prepared: string[] = []
+  await page.route('**/api/finalize-workout', async route => {
+    const intent = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).intent, closureKey)
+    expect.soft(intent.sessionRevision).toBe(route.request().postDataJSON().sessionRevision)
+    prepared.push(intent.session.exercises[0].sets[0].reps)
+    await route.continue()
+  })
+  await page.reload()
+  const finish = page.getByRole('button', { name: /^(?:Finish|Try again)$/, disabled: false })
+  await expect(finish).toBeVisible()
+  const backup = await readLocalActiveSessionRecovery(page)
+  await finish.click()
+  await expect(page).toHaveURL('/workout/phase-1-recovery')
+  const workout = await readLifecycleWorkout('phase-1-recovery')
+  expect({ backup: backup.reps, prepared, saved: workout?.exercises[0].sets[0].reps })
+    .toEqual({ backup: '9', prepared: ['9'], saved: 9 })
+})
+
 test('discard uses the revision saved by this tab while the confirmation was open', async ({ page }) => {
   await page.goto('/workout/new')
   await expectAppReady(page, '/workout/new')
