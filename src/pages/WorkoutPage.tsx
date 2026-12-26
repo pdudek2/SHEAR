@@ -430,7 +430,16 @@ export default function WorkoutPage() {
   const [hiddenRow, setHiddenRow] = useState<string | null>(null)
   const [manualExerciseClientId, setManualExerciseClientId] = useState<string | null>(null)
   const [selectedSet, setSelectedSet] = useState<{ exerciseId: string; setId: string } | null>(null)
-  const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [discardPrompt, setDiscardPrompt] = useState<{
+    kind: 'discard' | 'finish-empty'
+    uid: string
+    session: ActiveWorkout
+  } | null>(null)
+  function discardStillApplies() {
+    return discardPrompt?.uid === useAuthStore.getState().user?.uid
+      && discardPrompt?.session === useWorkoutStore.getState().active
+  }
+  if (discardPrompt && !discardStillApplies()) setDiscardPrompt(null)
   const keepTrainingRef = useRef<HTMLButtonElement>(null)
   const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
@@ -441,7 +450,7 @@ export default function WorkoutPage() {
     if (cutFromRoute) setCutFor(cutFromRoute)
   }
   const cutOpen = cutFor !== null && cutFor === active?.sessionId
-  const [confirmFinishEmpty, setConfirmFinishEmpty] = useState(false)
+  const confirmFinishEmpty = discardPrompt?.kind === 'finish-empty'
   const [pendingFinish, setPendingFinish] = useState<{ uid: string; sessionId: string } | null>(null)
   const pendingFinishMatches = pendingFinish !== null
     && pendingFinish.uid === user?.uid
@@ -693,7 +702,7 @@ export default function WorkoutPage() {
   if (finishFailed && activeSessionSyncStatus === 'idle') setFinishFailed(false)
   const closureLocked = closureState !== 'idle' && closureState !== 'closure_rejected'
 
-  async function handleClosureError(error: unknown): Promise<void> {
+  async function handleClosureError(error: unknown, action: WorkoutClosureIntent['action']): Promise<void> {
     if (!(error instanceof WorkoutClosureError)) {
       markClosureUnconfirmed()
       return
@@ -701,7 +710,9 @@ export default function WorkoutPage() {
     const failure = await markClosureError(error)
     if (failure === 'closure_rejected') setClosureRejection(error.message)
     if (failure === 'active_session_changed') {
-      toast.error('The session changed on another device. Check the data and finish it again.')
+      toast.error(action === 'discard'
+        ? 'The session changed on another device. Nothing was discarded.'
+        : 'The session changed on another device. Check the data and finish it again.')
     }
   }
 
@@ -741,7 +752,7 @@ export default function WorkoutPage() {
       })
     } catch (error) {
       console.error('[finish workout closure error]', error)
-      await handleClosureError(error)
+      await handleClosureError(error, 'finish')
     }
   }
 
@@ -752,7 +763,7 @@ export default function WorkoutPage() {
   }
 
   function handleLogAllAndFinish(confirmed = false) {
-    setConfirmFinishEmpty(false)
+    setDiscardPrompt(null)
     const current = useWorkoutStore.getState().active
     if (!current || !user || closureLocked) return
     const userMeta = new Map(userExercises.map((entry) => [`user:${entry.id}`, entry]))
@@ -776,7 +787,10 @@ export default function WorkoutPage() {
   function handleFinish() {
     if (!active || !user || closureLocked) return
     const hasSets = active.exercises.some((exercise) => exercise.sets.some((set) => set.done))
-    if (!hasSets) { setConfirmFinishEmpty(true); return }
+    if (!hasSets) {
+      setDiscardPrompt({ kind: 'finish-empty', uid: user.uid, session: active })
+      return
+    }
     const unfinished = active.exercises.reduce(
       (count, exercise) => count + exercise.sets.filter((set) => !set.done).length,
       0,
@@ -803,7 +817,7 @@ export default function WorkoutPage() {
       (exercise) => exercise.sets.some((set) => set.done),
     )
     if (!hasCompletedSets) {
-      setConfirmFinishEmpty(true)
+      setDiscardPrompt({ kind: 'finish-empty', uid: currentUser.uid, session: currentActive })
       return
     }
 
@@ -812,7 +826,7 @@ export default function WorkoutPage() {
   }
 
   function handleDiscard() {
-    setConfirmDiscard(true)
+    if (user && active) setDiscardPrompt({ kind: 'discard', uid: user.uid, session: active })
   }
 
   // The exercise's ⋯ offers Replace while nothing is logged; removing always asks.
@@ -888,13 +902,20 @@ export default function WorkoutPage() {
   }, [])
 
   async function handleConfirmDiscard() {
-    if (!active || !user || closureLocked) return
-    const intent = beginClosure('discard', active)
-    if (!intent) return
+    setDiscardPrompt(null)
+    if (!discardPrompt || closureLocked || !discardStillApplies()) return
+    await submitDiscard(discardPrompt.session)
+  }
+
+  async function submitDiscard(session: ActiveWorkout) {
+    if (!user) return
+    const intent = beginClosure('discard', session)
+    if (intent?.action !== 'discard') return
     try {
       const result = await discardWorkoutLifecycle({
         uid: user.uid,
         session: intent.session,
+        sessionRevision: intent.discardRevision ?? null,
         now: () => intent.createdAt,
         clearConfirmed: confirmClosure,
       })
@@ -905,7 +926,7 @@ export default function WorkoutPage() {
       if (mountedRef.current) navigate('/dashboard', { replace: true })
     } catch (error) {
       console.error('[discard workout closure error]', error)
-      await handleClosureError(error)
+      await handleClosureError(error, 'discard')
     }
   }
 
@@ -958,25 +979,7 @@ export default function WorkoutPage() {
       await handleDiscardStaleSession()
       return
     }
-    if (!user) return
-    const intent = beginClosure('discard', closureIntent.session)
-    if (!intent) return
-    try {
-      const result = await discardWorkoutLifecycle({
-        uid: user.uid,
-        session: intent.session,
-        now: () => intent.createdAt,
-        clearConfirmed: confirmClosure,
-      })
-      if (result.status === 'closure_unconfirmed') {
-        markClosureUnconfirmed()
-        return
-      }
-      if (mountedRef.current) navigate('/dashboard', { replace: true })
-    } catch (error) {
-      console.error('[retry discard closure error]', error)
-      await handleClosureError(error)
-    }
+    await submitDiscard(closureIntent.session)
   }
 
   const confirming = !ready && justLaunched && active !== null
@@ -1648,17 +1651,15 @@ export default function WorkoutPage() {
         )}
       </AnimatePresence>
 
-      {confirmDiscard && (
+      {discardPrompt?.kind === 'discard' && (
         <ConfirmDialog
           title="Discard workout?"
           message="All data from this session will be lost."
           confirmLabel="Discard workout"
           cancelLabel="Back"
           danger
-          onConfirm={() => { setConfirmDiscard(false); void handleConfirmDiscard() }}
-          onCancel={() => {
-            setConfirmDiscard(false)
-          }}
+          onConfirm={() => void handleConfirmDiscard()}
+          onCancel={() => setDiscardPrompt(null)}
         />
       )}
 
@@ -1669,11 +1670,8 @@ export default function WorkoutPage() {
           confirmLabel="Discard session"
           cancelLabel="Back"
           danger
-          onConfirm={() => {
-            setConfirmFinishEmpty(false)
-            void handleConfirmDiscard()
-          }}
-          onCancel={() => setConfirmFinishEmpty(false)}
+          onConfirm={() => void handleConfirmDiscard()}
+          onCancel={() => setDiscardPrompt(null)}
         />
       )}
 
@@ -1684,7 +1682,7 @@ export default function WorkoutPage() {
             title="Finish workout?"
             description="No sets are marked complete."
             initialFocusRef={keepTrainingRef}
-            onClose={() => setConfirmFinishEmpty(false)}
+            onClose={() => setDiscardPrompt(null)}
           >
             <div className="finish-sheet-actions">
               <button type="button" className="dialog-action" disabled={closureLocked} onClick={() => handleLogAllAndFinish()}>
@@ -1695,11 +1693,11 @@ export default function WorkoutPage() {
                 className="dialog-action"
                 data-quiet
                 disabled={closureLocked}
-                onClick={() => { setConfirmFinishEmpty(false); void handleConfirmDiscard() }}
+                onClick={() => void handleConfirmDiscard()}
               >
                 Discard session
               </button>
-              <button ref={keepTrainingRef} type="button" className="dialog-action" data-quiet onClick={() => setConfirmFinishEmpty(false)}>
+              <button ref={keepTrainingRef} type="button" className="dialog-action" data-quiet onClick={() => setDiscardPrompt(null)}>
                 Keep training
               </button>
             </div>

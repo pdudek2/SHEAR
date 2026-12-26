@@ -499,9 +499,10 @@ export function closureFailure(error: unknown): ClosureFailureState {
 export async function requestClosure(intent: ClosureIntent, dependencies: ClosureRequestDependencies): Promise<ClosureResult> {
   const finish = intent.action === 'finish'
   if (finish && !intent.sessionRevision) throw new ClosureRequestError('definitive', 'A saved session revision is required.')
-  const payload = await post(dependencies, finish ? '/api/finalize-workout' : '/api/discard-session', finish
-    ? { sessionId: intent.sessionId, sessionRevision: intent.sessionRevision }
-    : { sessionId: intent.sessionId })
+  const payload = await post(dependencies, finish ? '/api/finalize-workout' : '/api/discard-session', {
+    sessionId: intent.sessionId,
+    sessionRevision: intent.sessionRevision,
+  })
   if (finish) {
     if (payload.workoutId !== intent.sessionId || (payload.status !== 'materialized' && payload.status !== 'projection_pending')) {
       throw new ClosureRequestError('ambiguous', 'The server returned an unreadable response.')

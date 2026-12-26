@@ -59,7 +59,7 @@ export async function createPersistedTemplateWorkout(
     // The replaced session is closed through the server first, so its tombstone stops a late write from another
     // device from reviving it.
     const current = await loadActiveSessionFromServer(uid)
-    if (current.session) await discardWorkoutSession(current.session.sessionId)
+    if (current.session) await discardWorkoutSession(current.session.sessionId, current.sessionRevision)
   }
   const sessionRevision = await persistTemplateLaunchSession(uid, workout, replaceExisting)
   // The workout screen trusts a cached copy only with a known base revision; without it the first edit conflicts.

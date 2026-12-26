@@ -827,6 +827,22 @@ describe('useActiveSession snapshot authority', () => {
     expect(useWorkoutStore.getState().active?.sessionId).toBe('authoritative-session')
   })
 
+  it('retains the originally confirmed discard revision after an ambiguous response and a newer snapshot', async () => {
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    await act(async () => listener.current?.({
+      session: editableRemoteSession, sessionRevision: 'revision-initial', fromCache: false, hasPendingWrites: false,
+    }))
+    act(() => {
+      result.current.beginClosure('discard', editableRemoteSession)
+      result.current.markClosureUnconfirmed()
+    })
+    await act(async () => listener.current?.({
+      session: { ...editableRemoteSession, label: 'New on Android' }, sessionRevision: 'newer', fromCache: false, hasPendingWrites: false,
+    }))
+    act(() => { result.current.beginClosure('discard', editableRemoteSession) })
+    expect(readWorkoutClosureIntent('user-1')).toMatchObject({ action: 'discard', discardRevision: 'revision-initial' })
+  })
+
   it('reloads the authoritative session and clears a stale closure after a revision conflict', async () => {
     const staleLocalSession = { ...remoteSession, sessionId: 'stale-local-session' }
     const authoritativeSession = { ...remoteSession, sessionId: 'authoritative-session' }

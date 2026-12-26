@@ -51,10 +51,12 @@ describe('workout closure service', () => {
     })
   })
 
-  it('returns discarded from the discard endpoint', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(200, { status: 'discarded' })))
+  it.each(['revision-1', null])('sends the revision confirmed for discard (%s)', async (sessionRevision) => {
+    const fetchMock = vi.fn().mockResolvedValue(response(200, { status: 'discarded' }))
+    vi.stubGlobal('fetch', fetchMock)
 
-    await expect(discardWorkoutSession('session-1')).resolves.toEqual({ status: 'discarded' })
+    await expect(discardWorkoutSession('session-1', sessionRevision)).resolves.toEqual({ status: 'discarded' })
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ sessionId: 'session-1', sessionRevision })
   })
 
   it('aborts a hanging closure request after 15 seconds', async () => {
@@ -67,7 +69,7 @@ describe('workout closure service', () => {
       })
     }))
 
-    const request = discardWorkoutSession('session-1').catch((error: unknown) => error)
+    const request = discardWorkoutSession('session-1', 'revision-1').catch((error: unknown) => error)
     await vi.advanceTimersByTimeAsync(0)
     expect(signal).toBeInstanceOf(AbortSignal)
 

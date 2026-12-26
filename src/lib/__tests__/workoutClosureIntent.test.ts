@@ -80,6 +80,10 @@ describe('workout closure intent', () => {
       uid: 'user-1',
       intent: { ...intent('finish'), sessionRevision: 42 },
     })],
+    ['invalid discard revision', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('discard'), discardRevision: 42 },
+    })],
     ['missing session', JSON.stringify({ uid: 'user-1', intent: { action: 'finish', createdAt: 100 } })],
     ['numeric label', JSON.stringify({
       uid: 'user-1',

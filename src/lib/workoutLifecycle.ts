@@ -30,7 +30,9 @@ interface FinishWorkoutDependencies extends ClosureDependencies<FinalizeWorkoutR
   sessionRevision: string
   request(): Promise<FinalizeWorkoutResult>
 }
-type DiscardWorkoutDependencies = ClosureDependencies<DiscardWorkoutResult>
+interface DiscardWorkoutDependencies extends ClosureDependencies<DiscardWorkoutResult> {
+  sessionRevision: string | null
+}
 
 interface DiscardStaleSessionDependencies extends DiscardWorkoutDependencies {
   startReplacement(): ActiveWorkout | null
@@ -40,27 +42,23 @@ interface DiscardStaleSessionDependencies extends DiscardWorkoutDependencies {
 export async function finishWorkoutLifecycle(
   dependencies: FinishWorkoutDependencies,
 ): Promise<FinalizeWorkoutResult | ClosureUnconfirmedResult> {
-  return runClosure('finish', dependencies, dependencies.request, dependencies.sessionRevision)
+  return runClosure({ action: 'finish', sessionRevision: dependencies.sessionRevision }, dependencies, dependencies.request)
 }
 
 export async function discardWorkoutLifecycle(
   dependencies: DiscardWorkoutDependencies,
 ): Promise<DiscardWorkoutResult | ClosureUnconfirmedResult> {
   return runClosure(
-    'discard',
+    { action: 'discard', discardRevision: dependencies.sessionRevision },
     dependencies,
-    dependencies.request ?? (() => discardWorkoutSession(dependencies.session.sessionId)),
+    dependencies.request ?? (() => discardWorkoutSession(dependencies.session.sessionId, dependencies.sessionRevision)),
   )
 }
 
 export async function discardStaleSessionLifecycle(
   dependencies: DiscardStaleSessionDependencies,
 ): Promise<(DiscardWorkoutResult & { replacement: ActiveWorkout | null }) | (ClosureUnconfirmedResult & { replacement: null })> {
-  const result = await runClosure(
-    'discard',
-    dependencies,
-    dependencies.request ?? (() => discardWorkoutSession(dependencies.session.sessionId)),
-  )
+  const result = await discardWorkoutLifecycle(dependencies)
   if (!canCreateStaleReplacement(result)) return { ...result, replacement: null }
 
   const replacement = dependencies.startReplacement()
@@ -69,23 +67,15 @@ export async function discardStaleSessionLifecycle(
 }
 
 async function runClosure<T>(
-  action: WorkoutClosureIntent['action'],
+  closure: { action: 'finish'; sessionRevision: string } | { action: 'discard'; discardRevision: string | null },
   dependencies: ClosureDependencies<T>,
   request: () => Promise<T>,
-  sessionRevision?: string,
 ): Promise<T | ClosureUnconfirmedResult> {
-  const intent: WorkoutClosureIntent = action === 'finish'
-    ? {
-        action,
-        session: dependencies.session,
-        createdAt: (dependencies.now ?? Date.now)(),
-        sessionRevision,
-      }
-    : {
-        action,
-        session: dependencies.session,
-        createdAt: (dependencies.now ?? Date.now)(),
-      }
+  const intent: WorkoutClosureIntent = {
+    ...closure,
+    session: dependencies.session,
+    createdAt: (dependencies.now ?? Date.now)(),
+  }
   writeWorkoutClosureIntent(dependencies.uid, intent, dependencies.storage)
 
   let result: T
@@ -102,4 +92,3 @@ async function runClosure<T>(
   clearWorkoutClosureIntent(dependencies.uid, dependencies.storage)
   return result
 }
-

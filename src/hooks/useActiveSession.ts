@@ -282,7 +282,9 @@ export function useActiveSession(uid: string | null) {
       && existing.action === action
       && existing.session.sessionId === session.sessionId
       ? existing
-      : { action, session, createdAt: Date.now() }
+      : action === 'discard'
+        ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value }
+        : { action, session, createdAt: Date.now() }
     writeWorkoutClosureIntent(uid, intent)
     setPendingIntent(intent)
     setClosureState('submitting')
@@ -852,11 +854,12 @@ export function useActiveSession(uid: string | null) {
     if (!uid || !session) return IGNORED_STALE_SESSION_OPERATION
     const sessionWriteGeneration = sessionWriteGenerationRef.current
     const intent = beginClosure('discard', session)
-    if (!intent) return IGNORED_STALE_SESSION_OPERATION
+    if (intent?.action !== 'discard') return IGNORED_STALE_SESSION_OPERATION
     try {
       const result = await discardStaleSessionLifecycle({
         uid,
         session: intent.session,
+        sessionRevision: intent.discardRevision ?? null,
         now: () => intent.createdAt,
         clearConfirmed: () => {
           if (!isSessionWriteGenerationCurrent(

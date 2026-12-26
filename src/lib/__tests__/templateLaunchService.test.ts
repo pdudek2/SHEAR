@@ -106,7 +106,7 @@ describe('createPersistedTemplateWorkout', () => {
     const workout = await createPersistedTemplateWorkout('user-1', templateWithTargets(), 0, true)
 
     expect(workout.exercises[0].sets[0]).toEqual({ weight: '100', reps: '5', done: false })
-    expect(discardWorkoutSession).toHaveBeenCalledWith('replaced-session')
+    expect(discardWorkoutSession).toHaveBeenCalledWith('replaced-session', 'revision-1')
     expect(vi.mocked(discardWorkoutSession).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(persistTemplateLaunchSession).mock.invocationCallOrder[0])
     expect(persistTemplateLaunchSession).toHaveBeenCalledWith('user-1', workout, true)

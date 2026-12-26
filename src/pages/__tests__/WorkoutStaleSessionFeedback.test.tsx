@@ -1143,6 +1143,39 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(mocks.beginClosure).not.toHaveBeenCalled()
   })
 
+  it.each(['workout', 'empty session', 'account', 'latest snapshot'])('withdraws discard consent when the %s changes', async (change) => {
+    const session: ActiveWorkout = { sessionId: 'original', startedAt: Date.now(), exercises: [] }
+    mocks.active = session
+    mocks.staleSession = null
+    const view = renderStaleSessionPage()
+
+    if (change === 'workout') {
+      fireEvent.click(screen.getByRole('button', { name: 'More workout options' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Discard workout' }))
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    }
+    const name = change === 'workout' ? 'Discard workout?' : 'Finish without saving?'
+    expect(await screen.findByRole('dialog', { name })).toBeInTheDocument()
+    if (change === 'account') mocks.user = { uid: 'user-2' }
+    else if (change === 'latest snapshot') mocks.active = { ...session, label: 'Updated on Android' }
+    else mocks.active = { ...session, sessionId: 'replacement' }
+    view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
+
+    expect(screen.queryByRole('dialog', { name })).not.toBeInTheDocument()
+    expect(mocks.beginClosure).not.toHaveBeenCalled()
+  })
+
+  it('ignores a discard click if the store has moved ahead of the confirmation', () => {
+    mocks.active = { sessionId: 'original', startedAt: Date.now(), exercises: [] }
+    mocks.staleSession = null
+    renderStaleSessionPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    mocks.storeActive = { ...mocks.active!, label: 'Updated on Android' }
+    fireEvent.click(screen.getByRole('button', { name: 'Discard session' }))
+    expect(mocks.beginClosure).not.toHaveBeenCalled()
+  })
+
   it('discards an empty session instead of sending a finalize request', async () => {
     const emptySession: ActiveWorkout = {
       sessionId: 'session-empty',

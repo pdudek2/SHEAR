@@ -112,11 +112,13 @@ test('finish posts the saved revision and validates the echoed workout id', asyn
   await assert.rejects(requestClosure(finish, wrongId.dependencies), (error) => closureFailure(error) === 'closure_unconfirmed')
 })
 
-test('discard posts only the session id', async () => {
-  const { calls, dependencies } = requestDependencies(() => json(200, { status: 'discarded' }))
-  const result = await requestClosure({ action: 'discard', sessionId: 'session-a', sessionRevision: null, createdAt: 1 }, dependencies)
-  assert.deepEqual(result, { action: 'discard', sessionId: 'session-a', status: 'discarded' })
-  assert.deepEqual(calls[0]?.body, { sessionId: 'session-a' })
+test('discard sends the confirmed revision, including an explicit legacy null', async () => {
+  for (const sessionRevision of ['revision-a', null]) {
+    const { calls, dependencies } = requestDependencies(() => json(200, { status: 'discarded' }))
+    const result = await requestClosure({ ...discard, sessionRevision }, dependencies)
+    assert.deepEqual(result, { action: 'discard', sessionId: discard.sessionId, status: 'discarded' })
+    assert.deepEqual(calls[0]?.body, { sessionId: discard.sessionId, sessionRevision })
+  }
 })
 
 test('structured 4xx is definitive; 5xx, network and garbage stay unconfirmed', async () => {

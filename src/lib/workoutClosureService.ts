@@ -51,8 +51,8 @@ export async function finalizeWorkout(
   return { workoutId: result.workoutId, status: result.status }
 }
 
-export async function discardWorkoutSession(sessionId: string): Promise<DiscardWorkoutResult> {
-  const result = await callClosureEndpoint('/api/discard-session', { sessionId })
+export async function discardWorkoutSession(sessionId: string, sessionRevision: string | null): Promise<DiscardWorkoutResult> {
+  const result = await callClosureEndpoint('/api/discard-session', { sessionId, sessionRevision: sessionRevision ?? null })
   if (!isRecord(result) || result.status !== 'discarded') throw ambiguousResponse()
   return { status: 'discarded' }
 }

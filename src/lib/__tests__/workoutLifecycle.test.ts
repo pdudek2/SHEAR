@@ -101,6 +101,7 @@ describe('discardWorkoutLifecycle', () => {
     const result = await discardWorkoutLifecycle({
       uid: 'user-1',
       session,
+      sessionRevision: 'revision-1',
       storage,
       request: vi.fn(async () => { order.push('request'); return { status: 'discarded' as const } }),
       clearConfirmed: vi.fn(async () => { order.push('confirmed-clear') }),
@@ -120,6 +121,7 @@ describe('discardStaleSessionLifecycle', () => {
     const result = await discardStaleSessionLifecycle({
       uid: 'user-1',
       session,
+      sessionRevision: 'revision-stale',
       storage,
       request: vi.fn(async () => { order.push('request-confirmed'); return { status: 'discarded' as const } }),
       clearConfirmed: vi.fn(async () => { order.push('confirmed-clear') }),
@@ -143,6 +145,7 @@ describe('discardStaleSessionLifecycle', () => {
     const result = await discardStaleSessionLifecycle({
       uid: 'user-1',
       session,
+      sessionRevision: 'revision-stale',
       storage,
       request: vi.fn().mockRejectedValue(new WorkoutClosureError('ambiguous', 'No acknowledgement')),
       clearConfirmed: vi.fn(),
@@ -153,5 +156,6 @@ describe('discardStaleSessionLifecycle', () => {
     expect(result).toMatchObject({ status: 'closure_unconfirmed', replacement: null })
     expect(startReplacement).not.toHaveBeenCalled()
     expect(storage.length).toBe(1)
+    expect(readWorkoutClosureIntent('user-1', storage)).toMatchObject({ action: 'discard', discardRevision: 'revision-stale' })
   })
 })
