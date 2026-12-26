@@ -22,7 +22,7 @@ import type { SavedWorkout } from '../src/history'
 import HistoryHeader from '../src/HistoryHeader'
 import { MuscleResults } from '../src/MuscleResults'
 import { getMuscleLabel } from '../../src/lib/exerciseLabels'
-import { readFirstWorkoutAt, readProgressRecords, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
+import { readFirstWorkoutAt, readProgressRecordSample, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
 import { loadProgressData, mergeProgressSnapshot, recallProgress, rememberProgress, startProgressRead, type ProgressSnapshot } from '../src/progressData'
 import { readGeneration } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
@@ -73,7 +73,7 @@ function ProgressContent({ uid }: { uid: string }) {
     const since = readGeneration()
     return startProgressRead(() => loadProgressData(uid, rangeDays, {
       recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
-      sessions: readProgressSessions, records: readProgressRecords, firstWorkout: id => readFirstWorkoutAt(id, 'finishedAt'), weeklyGoal: readWeeklyGoal,
+      sessions: readProgressSessions, records: readProgressRecordSample, firstWorkout: id => readFirstWorkoutAt(id, 'finishedAt'), weeklyGoal: readWeeklyGoal,
     }), (result) => {
       setRecent(result.recentWorkouts && result.weeklyGoal !== null ? { workouts: result.recentWorkouts, goal: result.weeklyGoal, at: result.fetchedAt } : null)
       setSnapshot((previous) => {

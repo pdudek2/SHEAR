@@ -1,6 +1,6 @@
 import {
   getProgressSessions,
-  getRecords,
+  getProgressRecordSample,
   type ProgressRecordsResult,
   type ProgressSessionsResult,
 } from './progressService'
@@ -45,7 +45,7 @@ export async function loadProgressData(
 
   const [sessionsResult, recordsResult, firstResult] = await Promise.allSettled([
     getProgressSessions(uid, now - 2 * rangeDays * 86_400_000),
-    getRecords(uid),
+    getProgressRecordSample(uid),
     getFirstWorkoutAt(uid, 'finishedAt'),
   ])
 

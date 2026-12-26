@@ -595,6 +595,17 @@ export async function readProgressSessions(uid: string, fromMs: number): Promise
   return { data: { sessions: sessions.slice(0, 5_000), truncated: sessions.length > 5_000 }, fromCache }
 }
 
+// One match fully answers Progress's existence check, so the record list limit doesn't apply.
+export async function readProgressRecordSample(uid: string): Promise<ReadResult<ProgressRecordsResult>> {
+  await currentIdToken(uid)
+  const { firestore } = await getServices()
+  const snapshot = await getDocs(query(collection(firestore, 'records'), where('userId', '==', uid), limit(1)))
+  return {
+    data: { records: snapshot.docs.map(document => parseProgressRecord(document.id, uid, document.data())), truncated: false },
+    fromCache: snapshot.metadata.fromCache,
+  }
+}
+
 export async function readProgressRecords(uid: string): Promise<ReadResult<ProgressRecordsResult>> {
   await currentIdToken(uid)
   const { firestore } = await getServices()

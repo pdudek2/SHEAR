@@ -5,13 +5,13 @@ const {
   getRecentWorkouts,
   retryPendingMaterializations,
   getProgressSessions,
-  getRecords,
+  getProgressRecordSample,
 } = vi.hoisted(() => ({
   getFirstWorkoutAt: vi.fn(),
   getRecentWorkouts: vi.fn(),
   retryPendingMaterializations: vi.fn(),
   getProgressSessions: vi.fn(),
-  getRecords: vi.fn(),
+  getProgressRecordSample: vi.fn(),
 }))
 
 vi.mock('../workoutService', () => ({
@@ -22,7 +22,7 @@ vi.mock('../workoutService', () => ({
 
 vi.mock('../progressService', () => ({
   getProgressSessions,
-  getRecords,
+  getProgressRecordSample,
 }))
 
 const NOW = new Date('2026-07-10T12:00:00Z').getTime()
@@ -39,7 +39,7 @@ beforeEach(() => {
   getRecentWorkouts.mockResolvedValue([])
   retryPendingMaterializations.mockResolvedValue({ attempted: 0, failed: 0 })
   getProgressSessions.mockResolvedValue(sessions)
-  getRecords.mockResolvedValue(records)
+  getProgressRecordSample.mockResolvedValue(records)
   getFirstWorkoutAt.mockResolvedValue(NOW - 400 * 86_400_000)
 })
 
@@ -91,7 +91,7 @@ describe('loadProgressData', () => {
 
   it('returns sessions when records fail', async () => {
     const error = new Error('records unavailable')
-    getRecords.mockRejectedValue(error)
+    getProgressRecordSample.mockRejectedValue(error)
 
     const result = await loadProgressData()
 
@@ -113,7 +113,7 @@ describe('loadProgressData', () => {
     const sessionsError = new Error('sessions unavailable')
     const recordsError = new Error('records unavailable')
     getProgressSessions.mockRejectedValue(sessionsError)
-    getRecords.mockRejectedValue(recordsError)
+    getProgressRecordSample.mockRejectedValue(recordsError)
 
     const result = await loadProgressData()
 

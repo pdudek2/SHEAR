@@ -18,7 +18,7 @@ const { firestore, snapshots } = vi.hoisted(() => {
 vi.mock('../firebase', () => ({ db: {} }))
 vi.mock('firebase/firestore', () => firestore)
 
-import { getProgressSessions, getRecords } from '../progressService'
+import { getProgressRecordSample, getProgressSessions, getRecords } from '../progressService'
 
 function snapshot(docs: Array<{ id: string; data: () => Record<string, unknown> }>) {
   return { docs }
@@ -163,14 +163,28 @@ describe('progress queries', () => {
     expect(firestore.getDocs).toHaveBeenCalledTimes(1)
   })
 
-  it('loads both cap-sized datasets with eight total reads including probes', async () => {
-    queuePages(Array.from({ length: 5_001 }, (_, index) => progressSessionDocument(index)))
-    const sessions = await getProgressSessions('user-1', 0)
-    queuePages(Array.from({ length: 1_001 }, (_, index) => recordDocument(`record-${index}`)))
-    const records = await getRecords('user-1')
+  it.each([0, 1, 1_001])('checks for history among %i records using at most one document', async (count) => {
+    const mine = Array.from({ length: count }, (_, index) => recordDocument(`record-${index}`, { userId: 'user-1' }))
+    const all = snapshot([recordDocument('other', { userId: 'user-2' }), ...mine])
+    let returned = 0
+    firestore.getDocs.mockImplementation(async ({ tokens }) => {
+      const [collection, filter, limit] = tokens
+      expect(collection.name).toBe('records')
+      expect(filter.operator).toBe('==')
+      const docs = all.docs.filter(doc => doc.data()[filter.field] === filter.value).slice(0, limit.count)
+      returned += docs.length
+      return snapshot(docs)
+    })
 
-    expect(sessions).toMatchObject({ truncated: true })
-    expect(records).toMatchObject({ truncated: true })
-    expect(firestore.getDocs).toHaveBeenCalledTimes(8)
+    const result = await getProgressRecordSample('user-1')
+
+    expect(returned).toBe(Math.min(count, 1))
+    expect(result.records.map(record => record.id)).toEqual(count ? ['record-0'] : [])
+    expect(result.truncated).toBe(false)
+  })
+
+  it.each([false, true])('rejects cache-only evidence of record history (empty = %s)', async (empty) => {
+    firestore.getDocs.mockResolvedValueOnce({ docs: empty ? [] : [recordDocument('old')], empty, metadata: { fromCache: true } })
+    await expect(getProgressRecordSample('user-1')).rejects.toThrow()
   })
 })

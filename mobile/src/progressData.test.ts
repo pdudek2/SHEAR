@@ -69,13 +69,17 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal(result.weeklyGoal, null)
   // A device copy with no workouts is not an empty week; one with workouts still shows.
   const offline = { retryMaterialization: async () => {}, sessions: async () => ({ data: { sessions: [], truncated: false }, fromCache: true }), records: async () => ({ data: { records: [], truncated: false }, fromCache: true }), firstWorkout: async () => null, weeklyGoal: async () => 3 }
-  assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [], fromCache: true }) }, now)).recentWorkouts, null)
+  const cached = await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [], fromCache: true }) }, now)
+  assert.equal(cached.recentWorkouts, null)
   assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [{ id: 'kept', materialized: true }], fromCache: true }) }, now)).recentWorkouts?.length, 1)
   assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => { throw new Error('offline') } }, now)).recentWorkouts, null)
   assert.equal(result.firstWorkoutAt, null)
   assert.equal(result.freshness, 'uncertain')
   assert.equal(result.sessions.status, 'error')
   const previous = mergeProgressSnapshot(null, successful(), 90)
+  const unconfirmed = mergeProgressSnapshot(previous, cached, 30)
+  assert.equal(unconfirmed.recordsError, true)
+  assert.deepEqual(unconfirmed.records, previous.records)
   const merged = mergeProgressSnapshot(previous, result, 30)
   assert.equal(merged.sessions?.rangeDays, 90)
   assert.equal(merged.sessions?.sessions.length, 1)
