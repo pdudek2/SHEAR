@@ -215,6 +215,7 @@ describe('Dashboard workout projection status', () => {
     mocks.getProfile.mockImplementation(async () => useProfileStore.getState().profile)
     setStoredProfile(undefined)
     localStorage.clear()
+    window.history.replaceState(null, '')
     useDashboardStore.getState().clearSnapshot()
     useWorkoutStore.getState().clearWorkout()
   })
@@ -478,16 +479,45 @@ describe('Dashboard workout projection status', () => {
     expect(screen.getByRole('button', { name: 'Opening workout…' })).toBeDisabled()
     expect(mocks.preloadRouteByPath).toHaveBeenCalledTimes(1)
     expect(mocks.preloadRouteByPath).toHaveBeenCalledWith('/workout/new')
-    expect(mocks.navigate).not.toHaveBeenCalledWith('/workout/new', {
-      state: { startNew: true },
-    })
+    expect(mocks.navigate).not.toHaveBeenCalled()
 
     await act(async () => preload.resolve())
 
     expect(mocks.navigate).toHaveBeenCalledTimes(1)
     expect(mocks.navigate).toHaveBeenCalledWith('/workout/new', {
-      state: { startNew: true },
+      state: { startNew: 'user-1' },
     })
+  })
+
+  it.each([
+    ['loads', 'another account signs in'],
+    ['fails to load', 'another account signs in'],
+    ['loads', 'the same account signs in again'],
+    ['loads', 'the page closes'],
+    ['loads', 'the user leaves while the next page still loads'],
+  ])('drops an empty start when its page %s after %s', async (outcome, exit) => {
+    const setUser = (uid: string | null) => act(() => useAuthStore.getState().setUser(uid ? { uid } as User : null))
+    const preload = deferred<void>()
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    mocks.preloadRouteByPath.mockReturnValueOnce(preload.promise)
+    window.history.replaceState({ key: 'train' }, '')
+    const page = render(<DashboardPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start empty workout' }))
+
+    if (exit === 'another account signs in') setUser('user-2')
+    else if (exit === 'the same account signs in again') { setUser(null); setUser('user-1') }
+    else if (exit === 'the page closes') page.unmount()
+    else window.history.replaceState({ key: 'progress' }, '')
+    await act(async () => {
+      if (outcome === 'loads') preload.resolve()
+      else preload.reject(new Error('missing chunk'))
+    })
+    expect(mocks.navigate).not.toHaveBeenCalled()
+
+    if (exit !== 'another account signs in') return
+    fireEvent.click(await screen.findByRole('button', { name: 'Start empty workout' }))
+    await act(async () => undefined)
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith('/workout/new', { state: { startNew: 'user-2' } })
   })
 
   it('does not offer a replacement workout when an explicitly started empty session exists', async () => {

@@ -390,13 +390,17 @@ export default function DashboardPage() {
   }, [user?.uid])
 
   async function handleOpenWorkout() {
-    if (openingWorkout) return
+    if (!user || openingWorkout) return
+    const isCurrent = captureDashboardScope(user.uid)
+    const entry = window.history.state?.key
     setOpeningWorkout(true)
     try {
       await preloadRouteByPath('/workout/new')
     } finally {
-      if (hasActiveSession) navigate('/workout/new')
-      else navigate('/workout/new', { state: { startNew: true } })
+      // React keeps this page mounted while the next one loads; the history entry changes as soon as the user leaves.
+      if (isCurrent() && window.history.state?.key === entry) {
+        navigate('/workout/new', hasActiveSession ? undefined : { state: { startNew: user.uid } })
+      }
       setOpeningWorkout(false)
     }
   }

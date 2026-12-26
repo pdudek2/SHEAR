@@ -83,7 +83,7 @@ function FocusLifecycleProbe({ onClose }: { onClose: () => void }) {
 function WorkoutStartIntentProbe() {
   const location = useLocation()
   const state = location.state as { startNew?: unknown } | null
-  return <output data-testid="workout-start-intent">{state?.startNew === true ? 'start' : 'idle'}</output>
+  return <output data-testid="workout-start-intent">{state?.startNew ? 'start' : 'idle'}</output>
 }
 
 describe('shared accessibility contracts', () => {

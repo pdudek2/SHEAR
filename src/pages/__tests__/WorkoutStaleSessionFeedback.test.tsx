@@ -342,6 +342,28 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(mocks.startNewSession).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    ['starts once for the account that asked', 'user-1', 'user-1', 1],
+    ['starts nothing for another account', 'user-1', 'user-2', 0],
+    ['starts nothing from an entry that names no account', true, 'user-1', 0],
+  ])('%s when the session read ends, and clears the history entry', (_name, startNew, uid, starts) => {
+    mocks.staleSession = null
+    mocks.ready = false
+    mocks.user = { uid }
+    function RouteState() {
+      return <output data-testid="route-state">{JSON.stringify(useLocation().state)}</output>
+    }
+    const tree = () => <MemoryRouter initialEntries={[{ pathname: '/workout/new', state: { startNew } }]}><WorkoutPage /><RouteState /></MemoryRouter>
+    const view = render(tree())
+    expect(mocks.startNewSession).not.toHaveBeenCalled()
+
+    mocks.ready = true
+    view.rerender(tree())
+
+    expect(mocks.startNewSession).toHaveBeenCalledTimes(starts)
+    expect(screen.getByTestId('route-state')).toHaveTextContent('null')
+  })
+
   it('says the start failed instead of returning silently to the entry screen', () => {
     mocks.staleSession = null
     mocks.activeSessionSyncStatus = 'failed'

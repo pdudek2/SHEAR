@@ -372,7 +372,8 @@ export default function WorkoutPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const routeState = location.state as { startNew?: unknown; launched?: unknown; cut?: unknown } | null
-  const shouldStartFromRoute = routeState?.startNew === true
+  // The uid that asked for the workout: history entries outlive a sign-out, a reload and Back.
+  const startFromRoute = routeState?.startNew
   // Train's Shorten while a workout runs lands here asking for the sheet of the session it showed.
   const cutFromRoute = typeof routeState?.cut === 'string' ? routeState.cut : null
   // A plan just started on Train is already in the store, so it shows (locked) while the session is confirmed.
@@ -495,10 +496,10 @@ export default function WorkoutPage() {
   const [dismissedHints, setDismissedHints] = useState<Set<string>>(new Set())
 
   useEffect(() => {
-    if (!ready || (!shouldStartFromRoute && !justLaunched && !cutFromRoute)) return
+    if (!ready || (!startFromRoute && !justLaunched && !cutFromRoute)) return
     navigate(location.pathname, { replace: true, state: null })
-    if (shouldStartFromRoute && !active && closureState === 'idle') void startNewSession()
-  }, [active, closureState, cutFromRoute, justLaunched, location.pathname, navigate, ready, shouldStartFromRoute, startNewSession])
+    if (uid && startFromRoute === uid && !active && closureState === 'idle') void startNewSession()
+  }, [active, closureState, cutFromRoute, justLaunched, location.pathname, navigate, ready, startFromRoute, startNewSession, uid])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
     flushSync(() => {
