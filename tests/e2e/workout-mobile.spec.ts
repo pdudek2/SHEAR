@@ -633,13 +633,16 @@ test.describe('Active workout shell reduction', () => {
     await setVisualViewportBottomInset(page, 215)
     await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set while typing during rest')
     await expectMinHitArea(skipRestButton, 'Skip rest while typing')
+    await fillCurrentSet(page, '62.5', '7')
+    await panel.getByRole('button', { name: 'Log set 2 for Squat' }).tap()
+    await expect(panel.getByRole('button', { name: 'Log set 3 for Squat' })).toBeVisible()
     await restoreVisualViewportHeight(page)
-    await weightInput.blur()
 
     await expect(page.locator('html')).not.toHaveAttribute('data-mobile-input-focused', '')
     await page.evaluate(() => new Promise<void>((resolve) => {
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
     }))
+    await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set after logging above the keyboard')
     await setVisualViewportBottomInset(page, 120)
     await expect(restTimer).toHaveAttribute('data-variant', 'compact')
     await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set during rest')
@@ -700,6 +703,13 @@ test.describe('Active workout shell reduction', () => {
     await expectFullyInViewport(page, page.locator('.workout-set-row').first(), 'First set after scrolling back')
     await expect(lastWeight).toHaveValue('1250.75')
     await restoreVisualViewportHeight(page)
+    await lastWeight.blur()
+    await page.setViewportSize({ width: 320, height: 480 })
+    await page.getByRole('button', { name: 'Add set', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    const addExerciseButton = page.getByRole('button', { name: 'Add exercise', exact: true })
+    await expect(addExerciseButton).toBeFocused()
+    await expectFullyInViewport(page, addExerciseButton, 'Keyboard focus above the set panel')
   })
 
   test('desktop workout keeps shell chrome visible, mounts one rest timer, and preserves the remove exit contract', async ({ page, cleanup }, testInfo) => {

@@ -47,6 +47,7 @@
 }
 @media (max-width: 1023px) {
   .session {
+    overflow-anchor: none;
     --edge: clamp(14px, 5.1vw, 22px);
     --reference: color-mix(in srgb, var(--muted) 76%, var(--text));
     --row: 48px;
@@ -126,6 +127,10 @@
   .session .workout-block, .session .workout-set-list .workout-set-row {
     scroll-margin-top: var(--session-top);
     scroll-margin-bottom: var(--session-bottom);
+  }
+  .session .workout-session-list button:focus-visible {
+    scroll-margin-top: calc(var(--session-top) + 46px);
+    scroll-margin-bottom: calc(var(--session-bottom) + 54px);
   }
   .session.workout-focus-shell .workout-exercise-stack { gap: 0; }
   .session.workout-focus-shell .workout-exercise-card, .session .workout-group { padding: 0; }
