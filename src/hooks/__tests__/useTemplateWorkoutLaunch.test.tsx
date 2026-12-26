@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { writeActiveSessionBackup } from '../../lib/activeSessionBackup'
+import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../../lib/activeSessionBackup'
 import { TemplateLaunchConflictError } from '../../lib/templateLaunchService'
 import { WorkoutClosureError } from '../../lib/workoutClosureService'
 import type { WorkoutTemplate } from '../../lib/templateService'
@@ -11,6 +11,7 @@ import { useTemplateWorkoutLaunch } from '../useTemplateWorkoutLaunch'
 
 const mocks = vi.hoisted(() => ({
   active: null as ActiveWorkout | null,
+  getDocFromServer: vi.fn(),
   getTemplates: vi.fn(),
   getTemplate: vi.fn(),
   createPersistedTemplateWorkout: vi.fn(),
@@ -20,7 +21,8 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
 }))
 
-vi.mock('../../store/workoutStore', () => ({
+vi.mock('../../store/workoutStore', async importOriginal => ({
+  ...await importOriginal<typeof import('../../store/workoutStore')>(),
   useWorkoutStore: (selector: (state: {
     active: ActiveWorkout | null
     hydrateFromDoc: typeof mocks.hydrateFromDoc
@@ -31,6 +33,7 @@ vi.mock('../../store/workoutStore', () => ({
 }))
 
 vi.mock('../../lib/firebase', () => ({ db: {} }))
+vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDocFromServer: mocks.getDocFromServer }))
 vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [] }))
 vi.mock('../../lib/templateLaunchService', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/templateLaunchService')>(),
@@ -81,6 +84,11 @@ const workout: ActiveWorkout = {
   exercises: [],
 }
 
+const logged: ActiveWorkout = { ...workout, exercises: [{
+  exerciseId: 'squat', exerciseSource: 'global', name: 'Squat',
+  sets: [{ weight: '80', reps: '5', done: true }],
+}] }
+
 function deferred<T>() {
   let resolve!: (value: T) => void
   let reject!: (reason?: unknown) => void
@@ -99,6 +107,7 @@ describe('useTemplateWorkoutLaunch', () => {
   beforeEach(() => {
     mocks.active = null
     writeActiveSessionBackup('user-1', workout, { baseRevision: 'revision-1', unsynced: false })
+    mocks.getDocFromServer.mockReset()
     mocks.getTemplate.mockReset().mockResolvedValue(template)
     mocks.getTemplates.mockReset().mockResolvedValue([template])
     mocks.createPersistedTemplateWorkout.mockReset()
@@ -281,12 +290,8 @@ describe('useTemplateWorkoutLaunch', () => {
   })
 
   it('opens the conflict dialog without calling the service when local work exists', async () => {
-    mocks.active = { ...workout, exercises: [{
-      exerciseId: 'bench',
-      exerciseSource: 'global',
-      name: 'Bench Press',
-      sets: [],
-    }] }
+    writeActiveSessionBackup('user-1', logged, { baseRevision: 'revision-1', unsynced: false })
+    mocks.active = { ...logged, exercises: [{ ...logged.exercises[0], clientId: 'row' }] }
     const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
     await act(async () => {
@@ -297,20 +302,25 @@ describe('useTemplateWorkoutLaunch', () => {
       template,
       dayIndex: 0,
       requestKey: 'templates:template-a:primary',
-      replaces: { session: workout, sessionRevision: 'revision-1' },
+      replaces: { session: logged, sessionRevision: 'revision-1' },
     })
+    expect(mocks.getDocFromServer).not.toHaveBeenCalled()
     expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
   })
 
   it.each([workout.sessionId, 'another-session'])('keeps the original confirmation when %s changes before consent and retry', async (sessionId) => {
     mocks.active = workout
+    writeActiveSessionBackup('user-1', workout, { baseRevision: 'old', unsynced: true, unanswered: ['revision-1'] })
+    mocks.getDocFromServer.mockResolvedValueOnce({
+      exists: () => true, data: () => ({ ...workout, sessionRevision: 'revision-1' }),
+    })
     mocks.createPersistedTemplateWorkout
       .mockRejectedValueOnce(new WorkoutClosureError('ambiguous', 'ack lost'))
       .mockRejectedValueOnce(new WorkoutClosureError('definitive', 'Conflict', { status: 409, code: 'active_session_changed' }))
     const { result, rerender } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
     await act(() => result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary'))
-    mocks.active = { ...workout, sessionId, label: 'New work' }
+    mocks.active = { ...logged, sessionId }
     writeActiveSessionBackup('user-1', mocks.active, { baseRevision: 'revision-2', unsynced: false })
     rerender()
     await act(() => result.current.confirmTemplateLaunch())
@@ -329,6 +339,34 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(mocks.hydrateFromDoc).not.toHaveBeenCalled()
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['another tab', logged, 'unanswered'],
+    ['another device', workout, 'new-revision'],
+  ] as const)('requires a new decision for an unseen set from %s after a lost reply', async (_source, draft, sessionRevision) => {
+    mocks.active = workout
+    const backup = writeActiveSessionBackup('user-1', draft, {
+      baseRevision: 'revision-1', unsynced: true, unanswered: ['unanswered'],
+    })
+    mocks.getDocFromServer.mockResolvedValueOnce({
+      exists: () => true, data: () => ({ ...logged, sessionRevision }),
+    })
+    const { result, rerender } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+    await act(() => result.current.requestTemplateLaunch(template, 0, 'plan'))
+    expect(result.current.pendingLaunch).toBeNull()
+    expect(result.current.launchOperation).toBeNull()
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(backup)
+    expect(mocks.toastError).toHaveBeenCalledOnce()
+
+    mocks.active = logged
+    writeActiveSessionBackup('user-1', logged, { baseRevision: sessionRevision, unsynced: false })
+    rerender()
+    await act(() => result.current.retryTemplateLaunch())
+    expect(result.current.pendingLaunch).toBeNull()
+    await act(() => result.current.requestTemplateLaunch(template, 0, 'plan'))
+    expect(result.current.pendingLaunch).toMatchObject({ replaces: { session: logged, sessionRevision } })
+    expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
   })
 
   it('deduplicates a double click while a launch is pending', async () => {

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const auth = vi.hoisted(() => ({ currentUser: { uid: 'user-1' } }))
 vi.mock('../exerciseDetailService', () => ({ getExerciseSessions: vi.fn() }))
-vi.mock('../firebase', () => ({ db: {} }))
+vi.mock('../firebase', () => ({ db: {}, auth }))
 vi.mock('../activeSessionBackup', () => ({ readActiveSessionBackupRecord: vi.fn(), writeActiveSessionBackup: vi.fn() }))
 vi.mock('firebase/firestore', () => ({ doc: () => ({}), getDocFromServer: vi.fn(), runTransaction: vi.fn() }))
 vi.mock('../workoutClosureService', async importOriginal => ({
@@ -17,6 +18,17 @@ import { readWorkoutClosureIntent } from '../workoutClosureIntent'
 import { getExerciseSessions } from '../exerciseDetailService'
 import { createPersistedTemplateWorkout, prepareTemplateWorkout, templateReplacementTarget } from '../templateLaunchService'
 import type { WorkoutTemplate } from '../templateService'
+
+const unanswered = {
+  uid: 'user-1', savedAt: 1, unsynced: true, baseRevision: 'revision-1', unanswered: ['landed', 'lost'],
+  session: {
+    sessionId: 'replaced-session', startedAt: 1,
+    exercises: [{
+      exerciseId: 'squat', exerciseSource: 'global' as const, name: 'Squat',
+      sets: [{ weight: '80', reps: '5', done: true }],
+    }],
+  },
+}
 
 function templateWithDuplicateExercise(): WorkoutTemplate {
   const exercise = {
@@ -73,6 +85,7 @@ describe('template workout launch', () => {
       removeItem: (key: string) => { saved.delete(key) },
     })
     vi.clearAllMocks()
+    auth.currentUser = { uid: 'user-1' }
     active = null
     vi.mocked(getDocFromServer).mockImplementation(get as never)
     vi.mocked(runTransaction).mockImplementation(async (_db, update) => update({ get, set } as never))
@@ -107,12 +120,19 @@ describe('template workout launch', () => {
     })
   })
 
-  it.each(['revision-1', null])('closes the confirmed session at revision %s before claiming the slot', async (sessionRevision) => {
+  it.each([
+    ['server-revision', null],
+    [null, null],
+    ['landed', unanswered],
+    ['revision-1', unanswered],
+  ] as const)('closes the confirmed session at revision %s before claiming the slot', async (sessionRevision, backup) => {
     vi.mocked(getExerciseSessions).mockRejectedValue(new Error('history unavailable'))
-    active = { sessionId: 'replaced-session', startedAt: 1, exercises: [], sessionRevision }
+    vi.mocked(readActiveSessionBackupRecord).mockReturnValue(backup)
+    const session = backup?.session ?? { sessionId: 'replaced-session', startedAt: 1, exercises: [] }
+    active = { ...session, sessionRevision }
     vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
       expect(readWorkoutClosureIntent('user-1')).toMatchObject({
-        action: 'discard', session: { sessionId: 'replaced-session' }, discardRevision: sessionRevision,
+        action: 'discard', session, discardRevision: sessionRevision,
       })
       active = null
       return { status: 'discarded' }
@@ -182,6 +202,39 @@ describe('template workout launch', () => {
   })
 
   it.each([
+    ['replaced-session', 'another-device'],
+    ['replaced-session', null],
+    ['another-session', 'landed'],
+  ])('does not treat %s at %s as the unanswered save', async (sessionId, sessionRevision) => {
+    vi.mocked(readActiveSessionBackupRecord).mockReturnValue(unanswered)
+    active = { ...unanswered.session, sessionId, sessionRevision }
+
+    await expect(templateReplacementTarget('user-1', 'replaced-session')).rejects.toBeInstanceOf(ActiveSessionConflictError)
+    expect(writeActiveSessionBackup).not.toHaveBeenCalled()
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+  })
+
+  it.each(['another set', 'account switch'])('stops before discard after %s during confirmation', async (change) => {
+    vi.mocked(readActiveSessionBackupRecord).mockReturnValue(unanswered)
+    active = { ...unanswered.session, sessionRevision: 'landed' }
+    const confirmed = await templateReplacementTarget('user-1', 'replaced-session')
+    const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    if (change === 'another set') {
+      const newer = structuredClone(unanswered)
+      const sets = newer.session.exercises[0].sets
+      sets.push({ ...sets[0], reps: '7' })
+      vi.mocked(readActiveSessionBackupRecord).mockReturnValue(newer)
+    } else {
+      auth.currentUser = { uid: 'user-2' }
+    }
+
+    await expect(createPersistedTemplateWorkout('user-1', workout, confirmed)).rejects.toThrow()
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(discardWorkoutSession).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it.each([
     ['new-session', 'revision-1'],
     ['replaced-session', 'revision-2'],
   ])('never discards an unconfirmed version (%s, %s)', async (sessionId, sessionRevision) => {
@@ -191,6 +244,7 @@ describe('template workout launch', () => {
     })
     active = { sessionId, startedAt: 1, exercises: [], sessionRevision }
     const confirmed = await templateReplacementTarget('user-1', 'replaced-session')
+    expect(getDocFromServer).not.toHaveBeenCalled()
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     vi.mocked(discardWorkoutSession).mockRejectedValueOnce(new WorkoutClosureError('definitive', 'closure conflict', { status: 409 }))
 

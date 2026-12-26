@@ -17,7 +17,7 @@ import {
   type TemplateLaunch,
   type WorkoutTemplate,
 } from '../lib/templateService'
-import { useWorkoutStore } from '../store/workoutStore'
+import { stripWorkoutClientIds, useWorkoutStore } from '../store/workoutStore'
 import { preloadRouteByPath } from '../router/pageLoaders'
 
 export interface TemplateLaunchTarget {
@@ -109,6 +109,9 @@ export function useTemplateWorkoutLaunch(
       if (active && !replaces && !candidate) {
         const current = await templateReplacementTarget(uid, active.sessionId)
         if (!isCurrentLaunch(generation)) return
+        const shown = stripWorkoutClientIds(active).exercises
+        const replacing = stripWorkoutClientIds(current.session).exercises
+        if (JSON.stringify(shown) !== JSON.stringify(replacing)) throw new ActiveSessionConflictError()
         setLaunchOperation(null)
         setPendingLaunch({ ...target, replaces: current })
         return
@@ -158,7 +161,7 @@ export function useTemplateWorkoutLaunch(
         || (error instanceof WorkoutClosureError && error.kind === 'definitive' && error.status === 409)
       ) {
         setLaunchOperation(null)
-        toast.error('The session changed on another device.')
+        toast.error('The session changed. Open your workout to review it before starting the plan.')
         return
       }
       if (!(error instanceof TemplateRecoveryError)) console.error('[useTemplateWorkoutLaunch] launch failed', error)

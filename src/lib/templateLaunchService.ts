@@ -4,6 +4,7 @@ import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromSe
 import { discardWorkoutSession, WorkoutClosureError } from './workoutClosureService'
 import { clearWorkoutClosureIntent, readWorkoutClosureIntent, writeWorkoutClosureIntent } from './workoutClosureIntent'
 import { getExerciseSessions } from './exerciseDetailService'
+import { auth } from './firebase'
 import {
   buildActiveWorkoutFromTemplate,
   templateExerciseKey,
@@ -36,11 +37,18 @@ export class TemplateLaunchConflictError extends Error {
 
 export async function templateReplacementTarget(uid: string, sessionId: string): Promise<ClaimedActiveSession> {
   const backup = readActiveSessionBackupRecord(uid)
-  if (backup?.session.sessionId === sessionId) return { session: backup.session, sessionRevision: backup.baseRevision }
+  const local = backup?.session.sessionId === sessionId ? backup : null
+  if (local && (!local.unsynced || !local.unanswered?.length)) {
+    return { session: local.session, sessionRevision: local.baseRevision }
+  }
 
-  const current = await loadActiveSessionFromServer(uid)
-  if (current.session?.sessionId !== sessionId) throw new ActiveSessionConflictError()
-  return { session: current.session, sessionRevision: current.sessionRevision }
+  const { session, sessionRevision } = await loadActiveSessionFromServer(uid)
+  if (session?.sessionId !== sessionId) throw new ActiveSessionConflictError()
+  // Only a save attempted by this draft can advance its revision before the user confirms.
+  if (local && sessionRevision !== local.baseRevision && !(sessionRevision && local.unanswered?.includes(sessionRevision))) {
+    throw new ActiveSessionConflictError()
+  }
+  return { session: local?.session ?? session, sessionRevision }
 }
 
 export async function loadTemplateExerciseHistory(
@@ -103,6 +111,10 @@ function pendingClosure(uid: string) {
 
 async function discardForReplacement(uid: string, replaces: ClaimedActiveSession) {
   const { session, sessionRevision } = replaces
+  if (auth.currentUser?.uid !== uid) throw new TemplateRecoveryError('Your account changed. Reload before starting the plan.')
+  const backup = readActiveSessionBackupRecord(uid)
+  // Another tab can log a set during the dialog before the server revision changes.
+  if (backup?.unsynced && JSON.stringify(backup.session) !== JSON.stringify(session)) throw new ActiveSessionConflictError()
   const previous = pendingClosure(uid)
   const intent = previous ?? { action: 'discard' as const, session, discardRevision: sessionRevision, createdAt: Date.now() }
   if (intent.action !== 'discard' || intent.session.sessionId !== session.sessionId
