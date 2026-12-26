@@ -26,9 +26,16 @@ const watchRetirement = (page: Page, owner: string) => page.evaluateHandle((key)
   return marker
 }, `firestore_zombie_${FIRESTORE}_${owner}`)
 
-test('a start after a killed browser does not wait for the dead tab\'s lease', async ({ page, context }) => {
+test('a start after a killed browser does not wait for the dead tab\'s lease', async ({ page, context, browserName }) => {
+  const streams: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/Listen/channel')) {
+      streams.push(request.resourceType())
+    }
+  })
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
+  expect(streams).toContain(browserName === 'webkit' ? 'xhr' : 'fetch')
   const previous = await leaseOwner(page)
   expect(previous).not.toBeNull()
   // An abrupt exit can persist the lease in IndexedDB but lose the last localStorage writes.

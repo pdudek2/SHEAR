@@ -34,6 +34,8 @@ export const auth = (() => {
   }
 })()
 export const db = initializeFirestore(app, {
+  // WebKit can withhold the last fetch chunk until the next keep-alive (webkit.org/b/322545).
+  ...('GestureEvent' in globalThis ? { useFetchStreams: false } : {}),
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 })
 
