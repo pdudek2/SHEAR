@@ -630,6 +630,10 @@ test.describe('Active workout shell reduction', () => {
     await expect(restTimer).toHaveAttribute('data-variant', 'compact')
     await expect(skipRestButton).toBeVisible()
     await expect(restTimer.getByRole('button', { name: 'Add 30 seconds' })).toHaveCount(0)
+    await setVisualViewportBottomInset(page, 215)
+    await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set while typing during rest')
+    await expectMinHitArea(skipRestButton, 'Skip rest while typing')
+    await restoreVisualViewportHeight(page)
     await weightInput.blur()
 
     await expect(page.locator('html')).not.toHaveAttribute('data-mobile-input-focused', '')

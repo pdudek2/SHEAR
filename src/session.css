@@ -321,6 +321,18 @@
   .session[data-compact] .workout-set-num { min-height: 56px; }
   .session[data-compact] .workout-set-panel { padding-block: 4px; max-height: var(--mobile-visual-viewport-height); overflow-y: auto; }
   .session[data-compact] .workout-set-panel-nums { margin-bottom: 6px; }
+  .session[data-compact="short"] .workout-set-panel:has(.workout-set-panel-nums) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 12px;
+    align-items: center;
+  }
+  .session[data-compact="short"] .workout-set-panel-nums { order: -1; flex-basis: 100%; }
+  .session[data-compact="short"] .workout-set-panel :is(.rest-timer-bar, .workout-set-panel-status) { flex: 1.25; min-width: 0; margin: 0; }
+  .session[data-compact="short"] .workout-set-panel-row .workout-set-panel-action { flex: 1; }
+  .session[data-compact="short"] .rest-timer-content { gap: 5px; }
+  .session[data-compact="short"] .rest-timer-action { padding-inline: 10px; }
+  .session[data-compact="short"] .overload-hint { display: none; }
 }
 
 [data-sonner-toast].session-question[data-styled=true] {

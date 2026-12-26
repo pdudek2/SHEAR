@@ -1395,6 +1395,7 @@ export default function WorkoutPage() {
     ? `${currentBlock.indices.length === 2 ? 'Superset' : 'Circuit'} · Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
     : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
   const compactExercise = !isDesktop && compactFixedUi && visualViewportHeight < 420 ? panelExercise : null
+  const compactLayout = visualViewportHeight < 340 ? 'short' : 'regular'
   const exerciseOptions = panelExercise && (
     <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
       <Ellipsis size={21} aria-hidden="true" />
@@ -1438,7 +1439,7 @@ export default function WorkoutPage() {
       className="workout-focus-shell session"
       data-first={firstTime && panelTarget ? true : undefined}
       data-rest={rest !== null || undefined}
-      data-compact={compactFixedUi || undefined}
+      data-compact={compactFixedUi ? compactLayout : undefined}
       role="region"
       aria-label={`Active session: ${activeLabel}`}
       data-panel={setPanel && !isDesktop ? true : undefined}
