@@ -49,7 +49,7 @@ export interface RestTimerState {
 export interface DisplacedWorkout {
   uid: string
   session: ActiveWorkout
-  reason: 'closed' | 'replaced'
+  reason: 'closed' | 'replaced' | 'pending'
 }
 
 interface WorkoutState {

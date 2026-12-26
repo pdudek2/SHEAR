@@ -16,6 +16,7 @@ export default function DisplacedWorkoutReview({ draft, units, onReload }: Props
   const [confirming, setConfirming] = useState(false)
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const pending = draft.reason === 'pending'
   const title = workoutTitle(draft.session)
   const exercises = draft.session.exercises.map(exercise => ({
     name: exercise.name,
@@ -51,10 +52,12 @@ export default function DisplacedWorkoutReview({ draft, units, onReload }: Props
     <section className="mx-auto max-w-lg py-6" aria-labelledby="local-workout">
       <p className="eyebrow mb-2">Local copy</p>
       <h1 className="page-title" id="local-workout">
-        {draft.reason === 'closed' ? 'Workout closed elsewhere' : 'A different workout is active'}
+        {pending ? 'Workout changes need review' : draft.reason === 'closed' ? 'Workout closed elsewhere' : 'A different workout is active'}
       </h1>
       <p className="my-4" role="alert">
-        These changes couldn’t sync. Keep this tab open or copy your workout before loading the latest version.
+        {pending
+          ? 'An earlier Finish or Discard is still pending. Copy these changes before checking its result.'
+          : 'These changes couldn’t sync. Keep this tab open or copy your workout before loading the latest version.'}
       </p>
       <div className="flex flex-wrap gap-3">
         <Button type="button" onClick={() => void copy()}>Copy workout</Button>
@@ -80,7 +83,9 @@ export default function DisplacedWorkoutReview({ draft, units, onReload }: Props
       {confirming && (
         <ConfirmDialog
           title="Use latest workout?"
-          message="This removes your local edits. Your workout on the other device will stay as it is."
+          message={pending
+            ? 'This removes your local edits and resumes the earlier request. A pending Finish may complete.'
+            : 'This removes your local edits. Your workout on the other device will stay as it is.'}
           confirmLabel="Discard local edits"
           cancelLabel="Keep local edits"
           danger

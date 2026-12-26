@@ -19,6 +19,12 @@ export function backupMatchesSession(backup: ActiveSessionBackupRecord | null, s
   return backup?.session.sessionId === session.sessionId && serializeActiveWorkout(backup.session) === serializeActiveWorkout(session)
 }
 
+export function clearClosedSessionBackup(uid: string, session: ActiveWorkout) {
+  const backup = readActiveSessionBackupRecord(uid)
+  if (backup?.unsynced && !backupMatchesSession(backup, session)) return
+  clearActiveSessionBackup(uid, session.sessionId)
+}
+
 export function keepDisplacedWorkout(uid: string, session: ActiveWorkout, reason: DisplacedWorkout['reason']) {
   const backup = readActiveSessionBackupRecord(uid)
   if (backup?.unsynced && !backup.displaced && backupMatchesSession(backup, session)) markDisplacedBackup(backup, reason)

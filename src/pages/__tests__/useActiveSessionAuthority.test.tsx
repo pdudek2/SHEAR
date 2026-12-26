@@ -1080,6 +1080,98 @@ describe('useActiveSession snapshot authority', () => {
     expect(readActiveSessionBackupRecord('user-1')).toMatchObject({ session: logged, unsynced: true })
   })
 
+  it.each([true, false])('keeps a newer set over an interrupted, unsent Finish (unsynced: %s)', async unsynced => {
+    const newer = structuredClone(editableRemoteSession)
+    newer.exercises[0].sets[0].reps = '9'
+    writeWorkoutClosureIntent('user-1', { action: 'finish', session: editableRemoteSession, createdAt: Date.now() })
+    const baseRevision = unsynced ? 'revision-initial' : 'revision-newer'
+    writeActiveSessionBackup('user-1', newer, { baseRevision, unsynced })
+
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    await act(async () => listener.current?.(unsynced ? initialSnapshot : { ...initialSnapshot, session: newer, sessionRevision: baseRevision }))
+
+    expect(result.current.closureState).toBe('idle')
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('9')
+    expect(readActiveSessionBackupRecord('user-1')?.session.exercises[0].sets[0].reps).toBe('9')
+    if (unsynced) expect(saveActiveSession.mock.calls[0]?.[1].exercises[0].sets[0].reps).toBe('9')
+    else expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it('does not use a newer server revision to authorize an older unsent Finish', async () => {
+    const newer = structuredClone(editableRemoteSession)
+    newer.exercises[0].sets[0].reps = '9'
+    const { result } = openEditableSession()
+    act(() => { result.current.beginClosure('finish') })
+    act(() => listener.current?.({ ...initialSnapshot, session: newer, sessionRevision: 'revision-newer' }))
+    saveActiveSession.mockImplementationOnce(async (_user, _session, expected) => {
+      if (expected !== 'revision-newer') throw new ActiveSessionConflictError()
+      return { sessionRevision: 'overwritten' }
+    })
+
+    await act(async () => {
+      expect(await result.current.prepareFinishClosure(result.current.closureIntent!)).toEqual({ status: 'failed' })
+    })
+    expect(result.current.activeSessionSyncStatus).toBe('conflict')
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+  })
+
+  it.each(['finish', 'discard'] as const)('protects another edit while checking a previous %s on the same workout', async action => {
+    const intent = { session: editableRemoteSession, createdAt: Date.now(), ...(action === 'finish'
+      ? { action, sessionRevision: 'revision-initial' }
+      : { action, discardRevision: 'revision-initial' }) }
+    writeWorkoutClosureIntent('user-1', intent)
+    const newer = structuredClone(editableRemoteSession)
+    newer.exercises[0].sets[0].reps = '9'
+    writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-initial', unsynced: true })
+    const { result } = openEditableSession()
+
+    expect(useWorkoutStore.getState().displaced?.session.exercises[0].sets[0].reps).toBe('9')
+    expect(readActiveSessionBackupRecord('user-1')?.session.exercises[0].sets[0].reps).toBe('9')
+    expect(readWorkoutClosureIntent('user-1')).toEqual(intent)
+    expect(result.current.closureIntent).toBeNull()
+    expect(saveActiveSession).not.toHaveBeenCalled()
+
+    loadActiveSessionFromServer.mockResolvedValueOnce({ session: editableRemoteSession, sessionRevision: 'revision-initial' })
+    await act(async () => { expect(await result.current.reloadCurrentSession()).toBe(true) })
+    expect(result.current.closureIntent).toEqual(intent)
+    expect(useWorkoutStore.getState().displaced).toBeNull()
+  })
+
+  it('leaves the local review open when an earlier page finally confirms the discard', () => {
+    const { result, unmount } = openEditableSession()
+    act(() => { result.current.beginClosure('discard') })
+    const confirmed = result.current.confirmClosure
+    unmount()
+    const newer = structuredClone(editableRemoteSession)
+    newer.exercises[0].sets[0].reps = '9'
+    writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-initial', unsynced: true })
+    openEditableSession()
+    const review = useWorkoutStore.getState().displaced
+    expect(review?.session.exercises[0].sets[0].reps).toBe('9')
+    act(() => confirmed())
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(useWorkoutStore.getState().displaced).toBe(review)
+  })
+
+  it('retires an unsent Finish with its draft when the user has reviewed a closure seen on Today', async () => {
+    const { result, unmount } = openEditableSession()
+    const logged = logSet()
+    act(() => { result.current.beginClosure('finish') })
+    unmount()
+    const today = renderHook(() => usePassiveActiveSessionSync('user-1'))
+    const closed = { ...initialSnapshot, session: null, sessionRevision: null }
+    act(() => listener.current?.(closed))
+    expect(useWorkoutStore.getState().displaced?.session).toEqual(logged)
+    today.unmount()
+    const reopened = renderHook(() => useActiveSession('user-1'))
+    await act(async () => { expect(await reopened.result.current.reloadCurrentSession()).toBe(true) })
+    act(() => listener.current?.(closed))
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(useWorkoutStore.getState().displaced).toBeNull()
+    expect(useWorkoutStore.getState().active).toBeNull()
+  })
+
   it('keeps a finish in flight as submitting when the server deletes the session before answering', async () => {
     const { result } = renderHook(() => useActiveSession('user-1'))
     await act(async () => listener.current?.({
@@ -1659,12 +1751,15 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
-  it.each(['response', 'deletion', 'snapshot', 'same session'])('protects another tab’s unsynced edits from a delayed %s', (event) => {
+  it.each([
+    ['response', false], ['deletion', false], ['snapshot', false],
+    ['response', true], ['deletion', true], ['snapshot', true],
+  ] as const)('protects another tab’s unsynced edits from a delayed %s (same session: %s)', (event, sameSession) => {
     const { result } = renderHook(() => useActiveSession('user-1'))
     const server = { session: remoteSession, sessionRevision: 'old', fromCache: false, hasPendingWrites: false }
     act(() => listener.current?.(server))
     if (event === 'response') act(() => { result.current.beginClosure('discard', remoteSession) })
-    const sessionId = event === 'same session' ? remoteSession.sessionId : 'new-session'
+    const sessionId = sameSession ? remoteSession.sessionId : 'new-session'
     const newer = { ...editableRemoteSession, sessionId, label: 'Unsynced in tab B' }
     const saved = writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-b', unsynced: true })
     act(() => {

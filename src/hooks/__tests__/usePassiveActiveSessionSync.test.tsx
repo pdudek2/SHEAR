@@ -14,6 +14,7 @@ vi.mock('../../lib/activeSessionService', () => ({
 }))
 
 import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../../lib/activeSessionBackup'
+import { writeWorkoutClosureIntent } from '../../lib/workoutClosureIntent'
 import { useWorkoutStore } from '../../store/workoutStore'
 import { usePassiveActiveSessionSync } from '../usePassiveActiveSessionSync'
 
@@ -64,6 +65,18 @@ describe('usePassiveActiveSessionSync', () => {
 
     expect(readActiveSessionBackupRecord('user-1')).toEqual(saved)
     expect(useWorkoutStore.getState().active?.sessionId).not.toBe(next.sessionId)
+  })
+
+  it('keeps a new local edit when an older Finish in another tab closed this session', () => {
+    writeWorkoutClosureIntent('user-1', { action: 'finish', session: session('5'), createdAt: Date.now(), sessionRevision: 'revision-1' })
+    useWorkoutStore.getState().clearWorkout()
+    writeActiveSessionBackup('user-1', session('9'), { baseRevision: 'revision-1', unsynced: true })
+    renderHook(() => usePassiveActiveSessionSync('user-1'))
+
+    act(() => listener.current?.({ session: null, sessionRevision: null, fromCache: false, hasPendingWrites: false }))
+
+    expect(useWorkoutStore.getState().displaced?.session.exercises[0].sets[0].reps).toBe('9')
+    expect(readActiveSessionBackupRecord('user-1')?.displaced).toBe('closed')
   })
 
   it('shows and keeps unsaved edits after a reload empties the store', () => {

@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { subscribeToActiveSession } from '../lib/activeSessionService'
 import {
   backupMatchesSession,
+  clearClosedSessionBackup,
   confirmVolatileSessionEdit,
   keepDisplacedWorkout,
   pendingSessionSave,
@@ -10,7 +11,6 @@ import {
   volatileSessionEdit,
 } from '../lib/activeSessionSaveQueue'
 import {
-  clearActiveSessionBackup,
   readActiveSessionBackupRecord,
   writeActiveSessionBackup,
 } from '../lib/activeSessionBackup'
@@ -57,7 +57,8 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
       const backup = readActiveSessionBackupRecord(uid)
       if (authoritative && current && current.sessionId !== session?.sessionId
         && (volatileSessionEdit(current)?.uid === uid || (backup?.unsynced && backupMatchesSession(backup, current)))
-        && !hasStoredClosure(uid, current.sessionId)) {
+        && !hasStoredClosure(uid, intent => (intent.action === 'discard' || !!intent.sessionRevision)
+          && serializeActiveWorkout(intent.session) === serializeActiveWorkout(current))) {
         keepDisplacedWorkout(uid, current, session ? 'replaced' : 'closed')
         return
       }
@@ -75,7 +76,7 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
         }
       }
       if (decision === 'clear_local') {
-        if (current) clearActiveSessionBackup(uid, current.sessionId)
+        if (current) clearClosedSessionBackup(uid, current)
         clearWorkout()
       }
     })

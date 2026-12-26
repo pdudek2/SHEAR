@@ -61,10 +61,10 @@ export function readWorkoutClosureIntent(
 }
 
 // Losing storage access after an edit still leaves the server's revision check.
-export function hasStoredClosure(uid: string, sessionId?: string): boolean {
+export function hasStoredClosure(uid: string, matches?: (intent: WorkoutClosureIntent) => boolean): boolean {
   try {
     const intent = readWorkoutClosureIntent(uid)
-    return intent !== null && (sessionId === undefined || intent.session.sessionId === sessionId)
+    return intent !== null && (!matches || matches(intent))
   } catch {
     return false
   }
