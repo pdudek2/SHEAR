@@ -10,7 +10,7 @@ vi.mock('../firebase', () => ({ db: {}, auth }))
 vi.mock('firebase/firestore', () => ({
   addDoc: vi.fn(),
   collection: vi.fn(),
-  deleteDoc: vi.fn(),
+  runTransaction: vi.fn(),
   doc: vi.fn(),
   getDoc: vi.fn(),
   getDocs: vi.fn(),
@@ -23,6 +23,7 @@ vi.mock('firebase/firestore', () => ({
 import {
   buildActiveWorkoutFromTemplate,
   createTemplate,
+  deleteTemplate,
   getTemplate,
   templateExerciseKey,
   updateTemplate,
@@ -30,7 +31,7 @@ import {
 } from '../templateService'
 import { templateFingerprint, type EditableTemplate } from '../../shared/templateFingerprint'
 import { useProfileStore } from '../../store/profileStore'
-import { updateDoc } from 'firebase/firestore'
+import { runTransaction, updateDoc } from 'firebase/firestore'
 
 function template(overrides: Partial<WorkoutTemplate> = {}): WorkoutTemplate {
   return {
@@ -127,6 +128,26 @@ describe('template reads', () => {
 
     expect(template?.days[0].exercises[0].targetWeight).toBe(61.2349)
     expect(template?.editBaseline).toBe(templateFingerprint(stored as EditableTemplate))
+  })
+})
+
+describe('template deletion', () => {
+  it('keeps a concurrent edit until the user confirms the new version', async () => {
+    const target = template()
+    const changed = template()
+    changed.days[0].exercises[0].targetWeight = 55
+    let stored: WorkoutTemplate | null = changed
+    vi.mocked(runTransaction).mockImplementation(async (_, run) => run({
+      get: async () => ({ exists: () => stored !== null, data: () => stored }),
+      delete: () => { stored = null },
+    } as never))
+
+    const latest = await deleteTemplate(target)
+    expect(stored).toEqual(changed)
+    expect(latest?.days[0].exercises[0].targetWeight).toBe(55)
+    expect(await deleteTemplate(latest!)).toBeNull()
+    expect(stored).toBeNull()
+    expect(await deleteTemplate(target)).toBeNull()
   })
 })
 

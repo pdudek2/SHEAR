@@ -153,9 +153,14 @@ export default function TemplatesPage() {
   async function runTemplateDelete(target: WorkoutTemplate) {
     setDeleteOperation({ target, status: 'pending' })
     try {
-      await deleteTemplate(target.id)
-      setTemplates((prev) => prev.filter((template) => template.id !== target.id))
+      const changed = await deleteTemplate(target)
       setDeleteOperation(null)
+      if (changed) {
+        setTemplates((prev) => prev.map((plan) => plan.id === target.id ? changed : plan))
+        toast.error('Plan changed. Review it before deleting.')
+        return
+      }
+      setTemplates((prev) => prev.filter((template) => template.id !== target.id))
       toast.success('Plan deleted')
     } catch {
       setDeleteOperation({ target, status: 'error' })
