@@ -691,6 +691,10 @@ test.describe('Active workout shell reduction', () => {
     await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Selected set above the keyboard')
     await expectMinHitArea(lastWeight, 'Weight input')
     expect(await lastWeight.evaluate(input => input.scrollWidth <= input.clientWidth)).toBe(true)
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await setVisualViewportBottomInset(page, 248)
+    await expectFullyInViewport(page, page.locator('.workout-set-row').first(), 'First set after scrolling back')
+    await expect(lastWeight).toHaveValue('1250.75')
     await restoreVisualViewportHeight(page)
   })
 

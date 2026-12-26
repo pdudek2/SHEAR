@@ -122,7 +122,7 @@
   .session .workout-group .workout-set-row[data-current] .workout-set-toggle { font-size: 16px; }
   .session .workout-set-row .workout-set-today { overflow-wrap: anywhere; }
   .session .workout-set-row .workout-set-previous { white-space: normal; overflow-wrap: anywhere; }
-  .session:has(.workout-group) .workout-set-panel-status[data-plain] { display: none; }
+  .session:has(.workout-group, .workout-session-title > h1) .workout-set-panel-status[data-plain] { display: none; }
   .session .workout-block, .session .workout-set-list .workout-set-row {
     scroll-margin-top: var(--session-top);
     scroll-margin-bottom: var(--session-bottom);
@@ -254,7 +254,7 @@
   mask-image: linear-gradient(transparent, black 14%, black 60%, transparent);
 }
 .recap-hero > div { align-items: baseline; margin-top: 5px; }
-.recap-hero :is(h2,p) { font-size: 15px; }
+.recap-hero :is(h2,p,[role="status"]) { font-size: 15px; }
 .recap-hero h1 { font-size: clamp(32px, 11vw, 46px); line-height: 1.1; font-weight: 700; letter-spacing: -.055em; overflow-wrap: anywhere; text-shadow: 0 1px 5px var(--bg); }
 .recap-hero strong { font-size: clamp(18px, 5.7vw, 24px); white-space: nowrap; letter-spacing: -.025em; }
 [data-recap] .workout-detail-session-facts { grid-template-columns: auto auto auto; justify-content: space-between; }

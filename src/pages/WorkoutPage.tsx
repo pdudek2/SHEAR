@@ -353,7 +353,7 @@ function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | 
         : Math.abs(blockTop - last.top) <= 1 || (last.offset !== offset && Math.abs(scroll - last.offset) <= 1)
       // When the keyboard or timer resizes the viewport, respect a deliberate scroll away from this set.
       const follow = last?.rowKey !== rowKey || (last.rowY + last.rowHeight > scroll && last.rowY < scroll + last.viewport)
-      const target = rowHeight && (alignBlock || follow)
+      const target = rowHeight && follow
         ? workoutScrollTarget(scroll, viewport, rowY, rowHeight, alignBlock ? blockY : undefined)
         : alignBlock ? blockY : null
       if (target !== null && Math.abs(scroll - target) > 0.5) window.scrollTo({ top: target, behavior: 'instant' })

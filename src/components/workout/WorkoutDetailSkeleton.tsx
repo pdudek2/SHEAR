@@ -16,7 +16,7 @@ export default function WorkoutDetailSkeleton() {
         <Bone width="5.5rem" height="1rem" />
       </div>
       <div className="recap-hero">
-        <p role="status">{saved ? 'Loading summary…' : 'Loading workout...'}</p>
+        <span role="status">{saved ? 'Loading summary…' : 'Loading workout...'}</span>
         <div aria-hidden="true">
           <Bone width="45%" height="2.5rem" />
           <Bone width="20%" height="1.25rem" />
