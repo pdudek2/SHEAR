@@ -1,7 +1,7 @@
 import historyArt from '../../src/assets/session/history.webp'
 import WorkoutDraftRecovery from '../src/WorkoutDraftRecovery'
 import BottomNavigation from '../src/BottomNavigation'
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
+import { useCallback, useMemo, useState, useRef } from 'react'
 import { ActivityIndicator, BackHandler, Image, Pressable, useWindowDimensions, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from '../src/HeaderScreen'
@@ -21,6 +21,7 @@ import {
   hasRecordedDuration,
   groupWorkoutsByMonth,
   type HistoryRange,
+  type SavedWorkout,
   workoutVolumeLabel,
 } from '../src/history'
 import { useSessionRead } from '../src/useSessionRead'
@@ -33,6 +34,8 @@ import { Icon } from '../src/icons'
 import { ResultPicker } from '../src/ResultPicker'
 import { historyPeriods, savedBest } from '../../src/shared/workoutHistory'
 
+const noWorkouts: SavedWorkout[] = []
+
 export default function HistoryScreen() {
   const { user } = useAuthRuntime()
   const active = useActiveRuntime()
@@ -40,10 +43,11 @@ export default function HistoryScreen() {
   const uid = user?.uid ?? null
   const historyLoader = useCallback(() => uid ? readWorkoutHistory(uid) : Promise.resolve({ data: { workouts: [], truncated: false }, fromCache: false }), [uid])
   const metadataLoader = useCallback(() => uid ? readExerciseMetadata(uid) : Promise.resolve({ data: [], fromCache: false }), [uid])
-  const history = useSessionRead(`history:${uid ?? ''}`, historyLoader, Boolean(uid), true)
-  const metadata = useSessionRead(`history-exercises:${uid ?? ''}`, metadataLoader, Boolean(uid), true)
   const [range, setRange] = useState<HistoryRange>('90')
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
+  const refreshRange = useCallback(() => setRangeAnchorMs(Date.now()), [])
+  const history = useSessionRead(`history:${uid ?? ''}`, historyLoader, Boolean(uid), { remember: true, onReady: refreshRange })
+  const metadata = useSessionRead(`history-exercises:${uid ?? ''}`, metadataLoader, Boolean(uid), { remember: true })
   const [search, setSearch] = useState('')
   const { width } = useWindowDimensions()
   const heroHeight = Math.min(190, Math.max(132, width * 0.3535))
@@ -62,20 +66,16 @@ export default function HistoryScreen() {
   }, [expanded, closeSearch]))
   const [calendarOpen, setCalendarOpen] = useState(false)
   const [category, setCategory] = useState<string | null>(null)
-  const historyStatus = history.state.status
-
-  useEffect(() => {
-    if (historyStatus === 'ready') setRangeAnchorMs(Date.now())
-  }, [historyStatus])
+  const custom = metadata.state.status === 'ready' ? metadata.state.data : null
 
   const exerciseMap = useMemo(() => {
     const entries: Array<[string, { category?: string }]> = exerciseCatalog.map((exercise) => [`global:${exercise.id}`, exercise])
-    if (metadata.state.status === 'ready') {
-      entries.push(...metadata.state.data.map((exercise) => [`user:${exercise.id}`, exercise] as [string, { category?: string }]))
+    if (custom) {
+      entries.push(...custom.map((exercise) => [`user:${exercise.id}`, exercise] as [string, { category?: string }]))
     }
     return new Map(entries)
-  }, [metadata.state])
-  const workouts = history.state.status === 'ready' ? history.state.data.workouts : []
+  }, [custom])
+  const workouts = history.state.status === 'ready' ? history.state.data.workouts : noWorkouts
   const derived = useMemo(() => workouts.map((workout) => deriveWorkout(workout, exerciseMap)), [exerciseMap, workouts])
   const availableCategories = useMemo(() => {
     const counts = new Map<string, number>()
@@ -154,7 +154,7 @@ export default function HistoryScreen() {
         {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
           <>
             {workouts.length > 0 && <View accessibilityLabel="History filters" style={styles.filters}>
-              <ResultPicker title="History range" value={range} options={historyPeriods} onChange={value => { setRange(value); setRangeAnchorMs(Date.now()) }} />
+              <ResultPicker title="History range" value={range} options={historyPeriods} onChange={value => { setRange(value); refreshRange() }} />
               {availableCategories.length > 0 && <ResultPicker title="Exercise categories"
                 options={[{ key: '', label: 'All muscles' }, ...availableCategories.map(key => ({ key, label: EXERCISE_CATEGORY_LABELS[key] ?? key }))]}
                 value={category ?? ''} onChange={key => setCategory(key || null)} />}
