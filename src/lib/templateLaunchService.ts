@@ -120,11 +120,11 @@ async function discardForReplacement(uid: string, replaces: ClaimedActiveSession
     await discardWorkoutSession(session.sessionId, sessionRevision)
   } catch (error) {
     if (error instanceof WorkoutClosureError && error.kind === 'definitive') {
-      clearWorkoutClosureIntent(uid, undefined, intent)
+      clearWorkoutClosureIntent(uid, intent)
     }
     throw error
   }
-  clearWorkoutClosureIntent(uid, undefined, intent)
+  clearWorkoutClosureIntent(uid, intent)
 }
 
 export async function createPersistedTemplateWorkout(

@@ -258,6 +258,7 @@ describe('when the browser refuses the closure request storage', () => {
     storage.mockRestore()
     for (const name of buttons) await press(name)
     expect(vi.mocked(finalizeWorkout).mock.calls.length + vi.mocked(discardWorkoutSession).mock.calls.length).toBe(1)
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
   })
 
   it('returns to editing when the saved revision cannot be stored before the first finish', async () => {
@@ -291,6 +292,7 @@ describe('when the browser refuses the closure request storage', () => {
     await receive(logged)
     expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
 
+    expect(readWorkoutClosureIntent('user-1')).toEqual(pendingFinish)
     localStorage.removeItem('ironlog:workout-closure:user-1')
     await press('Try again')
     expect(finalizeWorkout).toHaveBeenCalledOnce()
@@ -355,6 +357,29 @@ describe('when the browser refuses the closure request storage', () => {
     refuse('getItem')
     await press('Back to Train')
     expect(savedReps()).toEqual(['9'])
+  })
+
+  it.each(['before', 'preparing', 'sent'])('preserves a different tab’s request when it arrives %s', async (phase) => {
+    await receive(logged)
+    const later = { ...pendingFinish, session: { ...logged, sessionId: 'other' } }
+    const saveLater = () => localStorage.setItem('ironlog:workout-closure:user-1', JSON.stringify({ uid: 'user-1', intent: later }))
+    if (phase === 'before') saveLater()
+    if (phase === 'preparing') {
+      vi.mocked(saveActiveSession).mockImplementationOnce(async (_uid, workout) => {
+        saveLater()
+        return { session: workout, sessionRevision: 'mine' } as never
+      })
+    }
+    if (phase === 'sent') {
+      vi.mocked(finalizeWorkout).mockImplementationOnce(async (workoutId) => {
+        saveLater()
+        return { workoutId, status: 'materialized' }
+      })
+    }
+    await press('Finish')
+    expect(readWorkoutClosureIntent('user-1')).toEqual(later)
+    expect(finalizeWorkout).toHaveBeenCalledTimes(phase === 'sent' ? 1 : 0)
+    if (phase === 'before') expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
   it('opens the confirmed workout when the finished request cannot be removed', async () => {

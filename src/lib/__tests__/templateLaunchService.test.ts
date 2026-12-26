@@ -13,7 +13,7 @@ import { getDocFromServer, runTransaction } from 'firebase/firestore'
 import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
 import { ActiveSessionConflictError } from '../activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from '../workoutClosureService'
-import { readWorkoutClosureIntent, writeWorkoutClosureIntent } from '../workoutClosureIntent'
+import { readWorkoutClosureIntent } from '../workoutClosureIntent'
 import { getExerciseSessions } from '../exerciseDetailService'
 import { createPersistedTemplateWorkout, prepareTemplateWorkout, templateReplacementTarget } from '../templateLaunchService'
 import type { WorkoutTemplate } from '../templateService'
@@ -140,7 +140,7 @@ describe('template workout launch', () => {
     expect(set).not.toHaveBeenCalled()
 
     const later = { action: 'finish' as const, session: workout, createdAt: 2, sessionRevision: 'rev-b' }
-    writeWorkoutClosureIntent('user-1', later)
+    localStorage.setItem('ironlog:workout-closure:user-1', JSON.stringify({ uid: 'user-1', intent: later }))
     await expect(createPersistedTemplateWorkout('user-1', workout, original)).rejects.toThrow()
     expect(readWorkoutClosureIntent('user-1')).toEqual(later)
     expect(discardWorkoutSession).toHaveBeenCalledTimes(1)
@@ -154,7 +154,7 @@ describe('template workout launch', () => {
     const later = { action: 'finish' as const, session: { ...workout, sessionId: 'later' }, createdAt: 2 }
     vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
       active = null
-      writeWorkoutClosureIntent('user-1', later)
+      localStorage.setItem('ironlog:workout-closure:user-1', JSON.stringify({ uid: 'user-1', intent: later }))
       return { status: 'discarded' }
     })
 

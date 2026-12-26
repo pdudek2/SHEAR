@@ -140,7 +140,7 @@ describe('workout closure intent', () => {
     const storage = new MemoryStorage()
     writeWorkoutClosureIntent('user-1', intent('finish'), storage)
 
-    clearWorkoutClosureIntent('user-1', storage)
+    clearWorkoutClosureIntent('user-1', intent('finish'), storage)
 
     expect(readWorkoutClosureIntent('user-1', storage)).toBeNull()
   })

@@ -12,14 +12,26 @@ interface StoredWorkoutClosureIntent {
 
 const STORAGE_KEY_PREFIX = 'ironlog:workout-closure:'
 
+export class ClosureChangedError extends Error {
+  constructor() {
+    super('Another workout request is pending. Reopen the workout to check it.')
+    this.name = 'ClosureChangedError'
+  }
+}
+
 export function writeWorkoutClosureIntent(
   uid: string,
   intent: WorkoutClosureIntent,
   storage: Storage = getLocalStorage(),
+  previous?: WorkoutClosureIntent | null,
 ): void {
+  const key = storageKey(uid)
   const value = serializeClosure(uid, intent)
-  // A full disk refuses even an identical value, which would block repeating a request that is already stored.
-  if (storage.getItem(storageKey(uid)) !== value) storage.setItem(storageKey(uid), value)
+  const current = storage.getItem(key)
+  // A full disk can refuse even an identical value on a retry.
+  if (current === value) return
+  if (current !== null && (!previous || current !== serializeClosure(uid, previous))) throw new ClosureChangedError()
+  storage.setItem(key, value)
 }
 
 export class DamagedClosureError extends Error {
@@ -54,13 +66,13 @@ function serializeClosure(uid: string, intent: WorkoutClosureIntent) {
 
 export function clearWorkoutClosureIntent(
   uid: string,
+  expected: WorkoutClosureIntent,
   storage?: Storage,
-  expected?: WorkoutClosureIntent,
 ): void {
   try {
     const target = storage ?? getLocalStorage()
     const key = storageKey(uid)
-    if (expected && target.getItem(key) !== serializeClosure(uid, expected)) return
+    if (target.getItem(key) !== serializeClosure(uid, expected)) return
     target.removeItem(key)
   } catch (error) {
     // The server recognizes a repeat of a settled request, so a leftover must not undo a confirmed outcome.

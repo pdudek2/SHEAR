@@ -737,7 +737,6 @@ export default function WorkoutPage() {
       }
 
       const result = await finishWorkoutLifecycle({
-        uid,
         request: () => finalizeWorkout(intent.session.sessionId, prepared.sessionRevision),
         clearConfirmed: confirmClosure,
       })
@@ -918,7 +917,6 @@ export default function WorkoutPage() {
     if (intent?.action !== 'discard') return
     try {
       const result = await discardWorkoutLifecycle({
-        uid: user.uid,
         session: intent.session,
         sessionRevision: intent.discardRevision ?? null,
         clearConfirmed: confirmClosure,

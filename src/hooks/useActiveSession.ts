@@ -23,6 +23,7 @@ import {
 import { discardStaleSessionLifecycle } from '../lib/workoutLifecycle'
 import {
   clearWorkoutClosureIntent,
+  ClosureChangedError,
   DamagedClosureError,
   readWorkoutClosureIntent,
   writeWorkoutClosureIntent,
@@ -128,13 +129,17 @@ function hasStoredClosure(uid: string): boolean {
   }
 }
 
-function storeClosureIntent(uid: string, intent: WorkoutClosureIntent, repeated = false): boolean {
+function storeClosureIntent(uid: string, intent: WorkoutClosureIntent, previous: WorkoutClosureIntent | null): boolean {
   try {
-    writeWorkoutClosureIntent(uid, intent)
+    writeWorkoutClosureIntent(uid, intent, undefined, previous)
     return true
   } catch (error) {
+    if (error instanceof ClosureChangedError) {
+      toast.error(error.message, { id: 'closure-not-stored' })
+      return false
+    }
     console.error('[workout closure storage error]', error)
-    toast.error(repeated
+    toast.error(intent === previous
       ? 'This browser could not store the retry, so it was not sent. The earlier request may still go through.'
       : 'This browser could not store the request, so nothing was sent. Your workout is still open.', { id: 'closure-not-stored' })
     return false
@@ -266,9 +271,7 @@ export function useActiveSession(uid: string | null) {
       remoteSessionId: remoteSessionRef.current?.sessionId,
     })
     hasUnsyncedLocalChangesRef.current = false
-    if (uid) {
-      clearWorkoutClosureIntent(uid)
-    }
+    if (uid && closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
     setPendingIntent(null)
     setClosureState('idle')
     if (decision === 'preserve_authoritative') {
@@ -312,7 +315,7 @@ export function useActiveSession(uid: string | null) {
       : action === 'discard'
         ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value }
         : { action, session, createdAt: Date.now() }
-    if (!storeClosureIntent(uid, intent, intent === existing)) return null
+    if (!storeClosureIntent(uid, intent, existing)) return null
     cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
@@ -340,7 +343,7 @@ export function useActiveSession(uid: string | null) {
     }
 
     const unlockUnsent = () => {
-      clearWorkoutClosureIntent(uid)
+      clearWorkoutClosureIntent(uid, intent)
       setPendingIntent(null)
       setClosureState('idle')
     }
@@ -370,7 +373,7 @@ export function useActiveSession(uid: string | null) {
       const preparedIntent = { ...intent, sessionRevision: saved.sessionRevision }
       hasUnsyncedLocalChangesRef.current = false
       setActiveSessionSyncStatus('idle')
-      if (!storeClosureIntent(uid, preparedIntent)) {
+      if (!storeClosureIntent(uid, preparedIntent, intent)) {
         unlockUnsent()
         return { status: 'failed' }
       }
@@ -403,7 +406,7 @@ export function useActiveSession(uid: string | null) {
     setClosureState(failure)
     if (failure === 'closure_rejected') {
       // The server would reject the same session again, so it goes back to editing instead of waiting on a retry.
-      if (uid) clearWorkoutClosureIntent(uid)
+      if (uid && closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
       setPendingIntent(null)
     }
     if (
@@ -435,7 +438,7 @@ export function useActiveSession(uid: string | null) {
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return false
       const authoritativeSession = authoritative.session
       activeSessionRevisionRef.current.value = authoritative.sessionRevision
-      clearWorkoutClosureIntent(uid)
+      if (closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
       clearActiveSessionBackup(uid)
       setPendingIntent(null)
       setClosureState('idle')
@@ -696,7 +699,7 @@ export function useActiveSession(uid: string | null) {
           activeRef.current = session
           hydrateFromDoc(session)
           if (closureIntentRef.current) {
-            clearWorkoutClosureIntent(currentUid)
+            clearWorkoutClosureIntent(currentUid, closureIntentRef.current)
             setPendingIntent(null)
             setClosureState('idle')
           }
@@ -903,14 +906,16 @@ export function useActiveSession(uid: string | null) {
     if (intent?.action !== 'discard') return IGNORED_STALE_SESSION_OPERATION
     try {
       const result = await discardStaleSessionLifecycle({
-        uid,
         session: intent.session,
         sessionRevision: intent.discardRevision ?? null,
         clearConfirmed: () => {
           if (!isSessionWriteGenerationCurrent(
             sessionWriteGeneration,
             sessionWriteGenerationRef.current,
-          )) return
+          )) {
+            clearWorkoutClosureIntent(uid, intent)
+            return
+          }
           clearConfirmedClosure()
           if (confirmedClosedSessionIdsRef.current.has(intent.session.sessionId)) {
             activeSessionRevisionRef.current.value = null

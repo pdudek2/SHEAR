@@ -1,5 +1,4 @@
 import type { ActiveWorkout } from '../store/workoutStore'
-import { clearWorkoutClosureIntent } from './workoutClosureIntent'
 import {
   discardWorkoutSession,
   WorkoutClosureError,
@@ -15,8 +14,6 @@ export interface ClosureUnconfirmedResult {
 
 // The caller has already stored the intent; nothing here may fail between that and the request.
 interface ClosureDependencies {
-  uid: string
-  storage?: Storage
   clearConfirmed(): void | Promise<void>
 }
 
@@ -75,6 +72,5 @@ async function runClosure<T>(
   }
 
   await dependencies.clearConfirmed()
-  clearWorkoutClosureIntent(dependencies.uid, dependencies.storage)
   return result
 }

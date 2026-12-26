@@ -669,7 +669,7 @@ describe('WorkoutPage stale-session feedback', () => {
       expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
       expect(mocks.discardWorkoutLifecycle).not.toHaveBeenCalled()
     } finally {
-      clearWorkoutClosureIntent('user-1')
+      clearWorkoutClosureIntent('user-1', storedIntent)
     }
   })
 
@@ -742,7 +742,7 @@ describe('WorkoutPage stale-session feedback', () => {
       expect(mocks.finalizeWorkout).toHaveBeenCalledOnce()
     } finally {
       focus.mockRestore()
-      clearWorkoutClosureIntent('user-1')
+      clearWorkoutClosureIntent('user-1', storedIntent)
     }
   })
 
