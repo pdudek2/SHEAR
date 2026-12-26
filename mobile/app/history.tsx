@@ -2,7 +2,7 @@ import historyArt from '../../src/assets/session/history.webp'
 import WorkoutDraftRecovery from '../src/WorkoutDraftRecovery'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useMemo, useState, useRef } from 'react'
-import { ActivityIndicator, BackHandler, Image, Pressable, useWindowDimensions, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Image, Pressable, useWindowDimensions, SectionList, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
@@ -85,7 +85,8 @@ export default function HistoryScreen() {
   const filtered = useMemo(() => filterWorkouts(derived, {
     range, rangeAnchorMs, search, category,
   }), [category, derived, range, rangeAnchorMs, search])
-  const groups = useMemo(() => groupWorkoutsByMonth(filtered), [filtered])
+  const sections = useMemo(() => groupWorkoutsByMonth(filtered).map(({ key, label, workouts }) =>
+    ({ key, label, data: workouts })), [filtered])
   const totalVolume = useMemo(() => filtered.reduce((sum, item) => sum + item.totalVolume, 0), [filtered])
   const hasFilters = Boolean(search.trim() || category)
   const showRangeEmpty = workouts.length > 0 && filtered.length === 0 && !hasFilters
@@ -111,97 +112,101 @@ export default function HistoryScreen() {
           </View>
         )}
       </HistoryHeader>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 32 }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <WorkoutDraftRecovery uid={user.uid} />
-        {!expanded && <View style={[styles.header, { minHeight: heroHeight }]}>
-          <Image source={historyArt} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height: heroHeight }]} />
-          <View style={styles.shade} />
-          <Text accessibilityRole="header" style={styles.title}>History</Text>
-          {filtered.length > 0 && <Text style={styles.subtitle}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
-        </View>}
+      <SectionList
+        sections={sections}
+        keyExtractor={row => row.workout.id}
+        stickySectionHeadersEnabled={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[styles.content, { paddingBottom: sections.length ? 42 : 32 }]}
+        ListHeaderComponent={<>
+          <WorkoutDraftRecovery uid={user.uid} />
+          {!expanded && <View style={[styles.header, { minHeight: heroHeight }]}>
+            <Image source={historyArt} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height: heroHeight }]} />
+            <View style={styles.shade} />
+            <Text accessibilityRole="header" style={styles.title}>History</Text>
+            {filtered.length > 0 && <Text style={styles.subtitle}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
+          </View>}
 
-        {history.state.status === 'loading' && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.mutedText}>Loading history…</Text></View>}
-        {history.state.status === 'error' && (
-          <View accessibilityRole="alert" style={styles.errorNotice}>
-            <Text style={styles.errorTitle}>Could not load history</Text>
-            <Text style={styles.mutedText}>Could not load data. Try again.</Text>
-            <Pressable accessibilityRole="button" onPress={history.retry} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
-          </View>
-        )}
-        {history.state.status === 'ready' && history.state.fromCache && workouts.length > 0 && (
-          <View style={styles.cacheNoticeRow}>
-            <Text accessibilityLiveRegion="polite" style={styles.cacheNotice}>Showing workout history saved on this device.</Text>
-            <Pressable accessibilityRole="button" onPress={history.retry} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
-          </View>
-        )}
-        {history.state.status === 'ready' && history.state.fromCache && workouts.length === 0 && (
-          <View accessibilityRole="alert" style={styles.errorNotice}>
-            <Text style={styles.errorTitle}>History could not be confirmed</Text>
-            <Text style={styles.mutedText}>This device has no saved history to check while offline.</Text>
-            <Pressable accessibilityRole="button" onPress={history.retry} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
-          </View>
-        )}
-        {metadata.state.status === 'error' && (
-          <View accessibilityRole="alert" style={styles.metadataNotice}>
-            <Text style={styles.mutedText}>Could not load your exercises. History is still available, but some categories may be incomplete.</Text>
-            <Pressable accessibilityRole="button" onPress={metadata.retry} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
-          </View>
-        )}
-        {history.state.status === 'ready' && history.state.data.truncated && (
-          <Text style={styles.limitNotice}>History is limited to your 2,000 most recent workouts to keep this view responsive.</Text>
-        )}
+          {history.state.status === 'loading' && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.mutedText}>Loading history…</Text></View>}
+          {history.state.status === 'error' && (
+            <View accessibilityRole="alert" style={styles.errorNotice}>
+              <Text style={styles.errorTitle}>Could not load history</Text>
+              <Text style={styles.mutedText}>Could not load data. Try again.</Text>
+              <Pressable accessibilityRole="button" onPress={history.retry} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
+            </View>
+          )}
+          {history.state.status === 'ready' && history.state.fromCache && workouts.length > 0 && (
+            <View style={styles.cacheNoticeRow}>
+              <Text accessibilityLiveRegion="polite" style={styles.cacheNotice}>Showing workout history saved on this device.</Text>
+              <Pressable accessibilityRole="button" onPress={history.retry} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
+            </View>
+          )}
+          {history.state.status === 'ready' && history.state.fromCache && workouts.length === 0 && (
+            <View accessibilityRole="alert" style={styles.errorNotice}>
+              <Text style={styles.errorTitle}>History could not be confirmed</Text>
+              <Text style={styles.mutedText}>This device has no saved history to check while offline.</Text>
+              <Pressable accessibilityRole="button" onPress={history.retry} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
+            </View>
+          )}
+          {metadata.state.status === 'error' && (
+            <View accessibilityRole="alert" style={styles.metadataNotice}>
+              <Text style={styles.mutedText}>Could not load your exercises. History is still available, but some categories may be incomplete.</Text>
+              <Pressable accessibilityRole="button" onPress={metadata.retry} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
+            </View>
+          )}
+          {history.state.status === 'ready' && history.state.data.truncated && (
+            <Text style={styles.limitNotice}>History is limited to your 2,000 most recent workouts to keep this view responsive.</Text>
+          )}
 
-        {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
-          <>
-            {workouts.length > 0 && <View accessibilityLabel="History filters" style={styles.filters}>
-              <ResultPicker title="History range" value={range} options={historyPeriods} onChange={value => { setRange(value); refreshRange() }} />
-              {availableCategories.length > 0 && <ResultPicker title="Exercise categories"
-                options={[{ key: '', label: 'All muscles' }, ...availableCategories.map(key => ({ key, label: EXERCISE_CATEGORY_LABELS[key] ?? key }))]}
-                value={category ?? ''} onChange={key => setCategory(key || null)} />}
-            </View>}
-            {expanded && filtered.length > 0 && <Text style={styles.searchCount}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')}{filtered.some(row => row.matches.length) && ' · Best set per exercise'}</Text>}
+          {history.state.status === 'ready' && !(history.state.fromCache && workouts.length === 0) && (
+            <>
+              {workouts.length > 0 && <View accessibilityLabel="History filters" style={styles.filters}>
+                <ResultPicker title="History range" value={range} options={historyPeriods} onChange={value => { setRange(value); refreshRange() }} />
+                {availableCategories.length > 0 && <ResultPicker title="Exercise categories"
+                  options={[{ key: '', label: 'All muscles' }, ...availableCategories.map(key => ({ key, label: EXERCISE_CATEGORY_LABELS[key] ?? key }))]}
+                  value={category ?? ''} onChange={key => setCategory(key || null)} />}
+              </View>}
+              {expanded && filtered.length > 0 && <Text style={styles.searchCount}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')}{filtered.some(row => row.matches.length) && ' · Best set per exercise'}</Text>}
 
-            {showRangeEmpty ? (
-              <EmptyState title="No workouts in this date range" copy="Earlier sessions are still in your history." action="Show all" onPress={() => setRange('all')} />
-            ) : showFilterEmpty ? (
-              <EmptyState title="No results" copy="No workouts match your search and selected muscle groups." action="Clear filters" onPress={() => { setSearch(''); setCategory(null) }} />
-            ) : filtered.length === 0 ? (
-              <View style={styles.emptyState}><Text style={styles.emptyTitle}>Your history is empty</Text><Text style={styles.mutedText}>Your first completed workout will appear here.</Text></View>
-            ) : (
-              <View>
-                {groups.map((group, index) => (
-                  <View key={group.key} style={[styles.monthGroup, index > 0 && styles.divider]}>
-                    <View style={styles.monthHeading}><Text style={styles.monthTitle}>{group.label}</Text><Text style={styles.monthCount}>{group.workouts.length} {pluralize(group.workouts.length, 'session', 'sessions')}</Text></View>
-                    <View>
-                      {group.workouts.map(({ workout, totalSets, totalVolume, matches }) => {
-                        return <Pressable key={workout.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/workout/[workoutId]', params: { workoutId: workout.id } })} style={styles.workoutRow}>
-                          <View style={styles.workoutMain}>
-                            <View style={styles.workoutDate}>
-                              <Text style={styles.workoutWeekday}>{new Date(workout.startedAt).toLocaleDateString('en-US', { weekday: 'short' })}</Text>
-                              <Text style={styles.workoutDay}>{new Date(workout.startedAt).getDate()}</Text>
-                            </View>
-                            <View style={styles.workoutCopy}>
-                              <View style={styles.info}>
-                                <Text style={styles.workoutTitle}>{workoutTitle(workout)}</Text>
-                                {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
-                              </View>
-                              {matches.length ? matches.map((ex, index) => <View key={index} style={[styles.info, { marginTop: 7 }]}>
-                                <Text style={[styles.workoutMetaText, { flexShrink: 1 }]}>{ex.name}</Text>
-                                <Text style={styles.best}>{savedBest(ex, active.state.units)}</Text>
-                              </View>) : <Text style={styles.workoutMetaText}>{totalSets} {pluralize(totalSets, 'set', 'sets')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
-                            </View>
-                            <View style={{ marginTop: 5 }}><Icon name="chevron-right" /></View>
-                          </View>
-                        </Pressable>
-                      })}
-                    </View>
-                  </View>
-                ))}
+              {showRangeEmpty ? (
+                <EmptyState title="No workouts in this date range" copy="Earlier sessions are still in your history." action="Show all" onPress={() => setRange('all')} />
+              ) : showFilterEmpty ? (
+                <EmptyState title="No results" copy="No workouts match your search and selected muscle groups." action="Clear filters" onPress={() => { setSearch(''); setCategory(null) }} />
+              ) : filtered.length === 0 ? (
+                <View style={styles.emptyState}><Text style={styles.emptyTitle}>Your history is empty</Text><Text style={styles.mutedText}>Your first completed workout will appear here.</Text></View>
+              ) : null}
+            </>
+          )}
+        </>}
+        renderSectionHeader={({ section }) => (
+          <View style={[styles.monthHeading, section !== sections[0] && styles.divider]}>
+            <Text style={styles.monthTitle}>{section.label}</Text>
+            <Text style={styles.monthCount}>{section.data.length} {pluralize(section.data.length, 'session', 'sessions')}</Text>
+          </View>
+        )}
+        renderItem={({ item: { workout, totalSets, totalVolume, matches } }) => (
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/workout/[workoutId]', params: { workoutId: workout.id } })} style={styles.workoutRow}>
+            <View style={styles.workoutMain}>
+              <View style={styles.workoutDate}>
+                <Text style={styles.workoutWeekday}>{new Date(workout.startedAt).toLocaleDateString('en-US', { weekday: 'short' })}</Text>
+                <Text style={styles.workoutDay}>{new Date(workout.startedAt).getDate()}</Text>
               </View>
-            )}
-          </>
+              <View style={styles.workoutCopy}>
+                <View style={styles.info}>
+                  <Text style={styles.workoutTitle}>{workoutTitle(workout)}</Text>
+                  {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
+                </View>
+                {matches.length ? matches.map((ex, index) => <View key={index} style={[styles.info, { marginTop: 7 }]}>
+                  <Text style={[styles.workoutMetaText, { flexShrink: 1 }]}>{ex.name}</Text>
+                  <Text style={styles.best}>{savedBest(ex, active.state.units)}</Text>
+                </View>) : <Text style={styles.workoutMetaText}>{totalSets} {pluralize(totalSets, 'set', 'sets')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
+              </View>
+              <View style={{ marginTop: 5 }}><Icon name="chevron-right" /></View>
+            </View>
+          </Pressable>
         )}
-      </ScrollView>
+      />
     {calendarOpen && <CalendarSheet workouts={workouts} onClose={() => setCalendarOpen(false)}
       onOpenWorkout={(workoutId) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId } })} />}
     <BottomNavigation />
@@ -267,9 +272,8 @@ const styles = StyleSheet.create({
   searchInput: { color: colors.text, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 16, minHeight: 44, paddingVertical: 0 },
   clearSearch: { alignItems: 'center', height: 44, justifyContent: 'center', width: 44 },
   searchCount: { fontSize: 14, fontFamily: 'InstrumentSans_400Regular', color: colors.secondary, paddingTop: 14 },
-  divider: { borderTopWidth: 1, borderColor: colors.line },
-  monthGroup: { paddingTop: 14, paddingBottom: 10 },
-  monthHeading: { alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 7 },
+  divider: { marginTop: 10, borderTopWidth: 1, borderColor: colors.line },
+  monthHeading: { paddingTop: 14, alignItems: 'baseline', flexDirection: 'row', justifyContent: 'space-between', paddingBottom: 7 },
   monthTitle: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 24 },
   monthCount: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15 },
   workoutRow: { minHeight: 72 },
