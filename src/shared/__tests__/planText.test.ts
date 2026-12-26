@@ -310,7 +310,8 @@ describe('parsePlanText: time and distance are never reps or weight', () => {
     'Plank 45s x 3', 'Plank 1 min x 3', 'Plank 45s, 3 sets', 'Plank 3 sets of 45 seconds', 'Plank 3 sets: 45, 45, 30 s', 'Deska 3 serie po 45 s', 'Deska - 3 serie po 1 minucie', 'Plank 20/20/20s',
     'Plank 3x45 (sekund)', 'Plank (sek) 3x45', 'Plank 3x45s 10kg', 'Plank 10kg 3x45s', 'Plank 3x45s, 60s przerwy', 'Plank 1x60s, 2x45s', '3x45s Plank', 'Side plank 3x30s/side',
     "Farmer's walk 3x40m", 'Spacer farmera 3x40 metrów 24kg', "Farmer's walk 24kg 3x40 m", "Farmer's walk 3 sets of 40 yards", "Farmer's walk 3x50ft", 'Rowing 500m x 4', 'Bieżnia 1x5km', 'Rower 8x20s/10s',
-    'Treadmill 20 min', 'Bieżnia 20 minut', '10 min bike',
+    'Treadmill 20 min', 'Bieżnia 20 minut', '10 min bike', 'Side plank 45s', 'Deska boczna 45 s', 'Bieg 5 km', 'Run 5 km',
+    'Deska na czas 3x45', 'Plank (for time) 3x45',
     'Plank 45s/45s/30s', 'Plank 1:30',
     'Plank\t3\t45s', "Farmer's walk\t3\t40 m\t24", '| Plank | 3x45s | |',
   ])('lists %s as not added', (line) => {

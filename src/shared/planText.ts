@@ -418,7 +418,8 @@ function measuredExercise(text: string, userExercises: MatchCandidate[]): boolea
   const bare = text.replace(LINE_MEASURE, ' ')
   if (bare === text || /^#|:\s*$/.test(text) || isOwnName(text, userExercises)) return false
   const name = bare.replace(/\b\d{1,2}\s*(?:sets?|seri[aei]|serii)(?![a-z\u00c0-\u024f])/i, ' ').replace(/[\s:–—,-]+$/, '').trim()
-  return !/\d/.test(name) && !name.split(/\s+/).some((word) => CALENDAR.test(word)) && isExercise(matchExerciseName(name, userExercises))
+  if (/\d/.test(name) || name.split(/\s+/).some((word) => CALENDAR.test(word))) return false
+  return /^(?:bieg|run|side plank)$/.test(normalizeExerciseName(name)) || isExercise(matchExerciseName(name, userExercises))
 }
 
 // Exact names, a simple plural read as its singular ("Leg curls", "Leg presses"); a typo is only a suggestion here, since
@@ -575,8 +576,9 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
     const first = cleaned.match(GROUP)
     const noteLine = !first && NOTE_LINE.test(cleaned)
     const title = cleaned.slice(0, first?.index)
-    if (!noteLine && (plain.measured || (first && ((MEASURED_NAME.test(title) && !isOwnName(title, userExercises))
-      || (first[4] !== undefined && UNIT_START.test(cleaned.slice(first.index! + first[0].length))))))) {
+    const timedTitle = first && (MEASURED_NAME.test(title) || /\b(?:plank|deska)\b.*\b(?:na czas|for time)\b/i.test(title))
+    const timedList = first?.[4] !== undefined && UNIT_START.test(cleaned.slice(first.index! + first[0].length))
+    if (!noteLine && (plain.measured || timedList || (timedTitle && !isOwnName(title, userExercises)))) {
       timed = true
       skipped.push({ line, source: raw, reason: WARM_UP_NAME.test(cleaned) ? 'warmUp' : 'measured' })
       return
