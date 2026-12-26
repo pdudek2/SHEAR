@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { WorkoutEditorController } from './workoutEditorController'
 import { WorkoutEditorJournal } from './workoutEditorJournal'
+import { forgetWorkoutChanges, workoutReader } from './workoutRead'
 import type { WorkoutMutationState } from '../../src/shared/workoutMutation'
 import type { WorkoutPendingOperation } from './workoutEditor'
 const baseline = 'a'.repeat(64)
@@ -146,9 +147,14 @@ test('lost acknowledgement survives remount and reconciliation sends no duplicat
   assert.equal(c.state.error, 'lost acknowledgement')
   const op = s.operation(); assert.ok(op); assert.equal(c.state.phase, 'unknown')
   c.dispose()
-  const restored = new WorkoutEditorController({ ...s.deps, owner: 'new', send: async () => { throw new Error('must not resend completed operation') } })
+  forgetWorkoutChanges()
+  const restored = new WorkoutEditorController({ ...s.deps, owner: 'new',
+    read: async () => ({ ...await read(), workout: { ...snapshot.workout!, label: 'After' } }),
+    send: async () => { throw new Error('must not resend completed operation') } })
   await restored.open(); assert.deepEqual(restored.state.draft?.pending, op)
   await restored.submit('update'); assert.equal(restored.state.phase, 'complete'); assert.deepEqual(await s.journal.list('u'), [])
+  assert.equal(workoutReader('u')('w', { ...snapshot.workout, userId: 'u' }, true)?.label, 'After')
+  forgetWorkoutChanges()
 })
 test('late acknowledgement cannot clear a newer owner or navigate a disposed editor', async () => {
   const s = setup(), started = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>()

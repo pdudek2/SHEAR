@@ -1,5 +1,4 @@
 import { clientHeaders } from './clientHeader'
-import { confirmWorkoutChange } from './workoutRead'
 import type { WorkoutMutationState } from '../../src/shared/workoutMutation'
 import type { WorkoutPendingOperation } from './workoutEditor'
 import { apiBaseUrl, currentIdToken } from './firebase'
@@ -23,7 +22,6 @@ export async function readWorkoutMutation(uid: string, workoutId: string, operat
   const result = await request(uid, 'workout-mutation-state', { workoutId, ...(operationId ? { operationId } : {}) }) as WorkoutMutationState
   if (!['available', 'gone'].includes(result.status) || !['ready', 'pending', 'deleted', 'absent'].includes(result.projection)
     || (result.status === 'available' && (!result.workout || result.workout.id !== workoutId || typeof result.baseline !== 'string' || !/^[a-f0-9]{64}$/.test(result.baseline)))) throw new Error('Invalid workout state.')
-  if (operationId) confirmWorkoutChange(uid, workoutId, result)
   return result
 }
 export async function sendWorkoutMutation(uid: string, operation: WorkoutPendingOperation): Promise<void> {

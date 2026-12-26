@@ -2,6 +2,7 @@ import type { WorkoutMutationState } from '../../src/shared/workoutMutation'
 import type { WeightUnits } from '../../src/shared/weightUnits'
 import { newWorkoutDraft, normalizeWorkoutDraft, workoutDraftDirty, type WorkoutDraft, type WorkoutPendingOperation } from './workoutEditor'
 import type { WorkoutEditorJournal } from './workoutEditorJournal'
+import { confirmWorkoutChange } from './workoutRead'
 interface Dependencies {
   uid: string; workoutId: string; owner: string; newId: () => string; journal: WorkoutEditorJournal
   readUnits(uid: string): Promise<WeightUnits>
@@ -130,15 +131,16 @@ export class WorkoutEditorController {
     } catch (error) { this.error(error); return false }
     finally { this.publish({ busy: false, leaving: false }) }
   }
-  private conflict(state: WorkoutMutationState, pending: WorkoutPendingOperation): boolean {
+  private acceptState(state: WorkoutMutationState, pending: WorkoutPendingOperation): boolean {
     if (state.status === 'gone') this.deleted = true
     if (state.operation?.status === 'superseded' || (state.operation && state.operation.action !== pending.action)
       || (pending.action === 'update' && this.deleted)
       || (!state.operation && (pending.committed || state.baseline !== pending.baseline))) {
       this.publish({ phase: 'conflict', error: this.deleted ? 'This workout was deleted. Your draft was kept.' : 'Workout changed elsewhere. Your draft was kept. Discard it to load the latest version.' })
-      return true
+      return false
     }
-    return false
+    confirmWorkoutChange(this.deps.uid, pending.workoutId, state)
+    return true
   }
   async submit(action: 'update' | 'delete' | 'check'): Promise<'confirm-delete' | 'confirm-cleanup' | void> {
     if (!this.alive || !this.state.draft || this.state.busy || this.state.leaving || this.state.phase === 'conflict') return
@@ -160,7 +162,7 @@ export class WorkoutEditorController {
       const key = JSON.stringify([this.deps.uid, pending.workoutId, pending.operationId])
       if (sending.has(key)) throw new Error('This change is still being sent. Check again in a moment.')
       let state = await this.deps.read(pending.operationId)
-      if (!await this.current() || this.conflict(state, pending)) return
+      if (!await this.current() || !this.acceptState(state, pending)) return
       if (state.operation?.status !== 'complete') {
         if (pending.action === 'delete' && action !== 'delete') {
           if (!state.operation) return 'confirm-delete'
@@ -175,7 +177,7 @@ export class WorkoutEditorController {
         if (!await this.current()) return
         // A lost answer can follow an applied change, so the receipt decides before the error is shown.
         state = await this.deps.read(pending.operationId).catch((error: unknown) => { throw lost ? lost.error : error })
-        if (!await this.current() || this.conflict(state, pending)) return
+        if (!await this.current() || !this.acceptState(state, pending)) return
         if (!state.operation) throw lost ? lost.error : new Error('Could not confirm the change.')
       }
       if (state.operation?.status === 'complete') await this.complete(pending.action === 'delete' ? 'gone' : 'complete')

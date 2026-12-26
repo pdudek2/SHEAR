@@ -40,7 +40,7 @@ import { todayKey, type ReadinessEntry } from '../../src/shared/readiness'
 import type { SubscribeToSession } from './activeSessionController'
 import { parseSessionDocument, type ActiveWorkout, type Units, type ExerciseSource } from './session'
 import { forgetReads, parseExerciseHistory, type ExerciseMetadata, type ReadResult } from './scopedRead'
-import { parseSavedWorkout, type SavedWorkout } from './history'
+import type { SavedWorkout } from './history'
 import { workoutReader } from './workoutRead'
 import { parseHomeProfile, type HomeProfile } from './home'
 import { parseCatalogueExercise } from './exerciseCatalogue'
@@ -330,11 +330,13 @@ export async function readRecentWorkouts(uid: string, count: number): Promise<Re
 }
 
 export async function readFirstWorkoutAt(uid: string, field: 'startedAt' | 'finishedAt' = 'startedAt'): Promise<number | null> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'asc'), limit(1)))
   // Offline, the earliest cached workout need not be the first one.
   if (snapshot.metadata.fromCache) throw new Error('The first workout could not be confirmed.')
-  return snapshot.docs[0] ? parseSavedWorkout(snapshot.docs[0].id, uid, snapshot.docs[0].data())[field] : null
+  const first = snapshot.docs[0]
+  return first ? read(first.id, first.data(), false)?.[field] ?? null : null
 }
 
 export async function readReadiness(uid: string, date: string, server = false): Promise<ReadResult<ReadinessEntry | null>> {
