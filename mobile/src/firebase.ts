@@ -42,6 +42,7 @@ import { parseSessionDocument, type ActiveWorkout, type Units, type ExerciseSour
 import { forgetReads, parseExerciseHistory, type ExerciseMetadata, type ReadResult } from './scopedRead'
 import type { SavedWorkout } from './history'
 import { workoutReader } from './workoutRead'
+import { sessionBestSet } from '../../src/shared/progress'
 import { parseHomeProfile, type HomeProfile } from './home'
 import { parseCatalogueExercise } from './exerciseCatalogue'
 import { NativeActiveSessionConflictError, updateExistingActiveSession } from './activeSessionTransaction'
@@ -447,8 +448,7 @@ export async function readTemplateBestSet(uid: string, exerciseId: string, sourc
   const data = snapshot.docs[0]!.data()
   if (data.userId !== uid || data.exerciseId !== exerciseId || data.exerciseSource !== source) throw new Error('Invalid exercise history.')
   const bestSetWeight = typeof data.bestSetWeight === 'number' && Number.isFinite(data.bestSetWeight) ? data.bestSetWeight : 0
-  const bestSetReps = typeof data.bestSetReps === 'number' && Number.isFinite(data.bestSetReps) ? data.bestSetReps : 0
-  return { bestSetWeight, bestSetReps }
+  return sessionBestSet(data, exerciseId, source, bestSetWeight)
 }
 
 export async function readActiveFromServer(uid: string): Promise<ActiveWorkout | null> {

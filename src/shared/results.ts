@@ -1,3 +1,6 @@
+import { pluralize } from '../lib/pluralize'
+import { isAssistedExercise, leastAssistedSet } from './assistance'
+import { estimatedOneRepMax } from './workoutDisplay'
 import { exercises } from '../../data/exercises'
 import { getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
 import { progressExtras, summarizeLifts, formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
@@ -120,6 +123,22 @@ export function barCeiling(values: number[]) {
 type CatalogueSession = {
   id: string; workoutId: string; startedAt: number; finishedAt?: number; label: string | null
   bestSetWeight: number; bestSetReps: number; totalSets: number; totalVolume: number; sets: { weight: number; reps: number }[]
+}
+
+export function catalogueHistory(exerciseId: string, source: string, sessions: CatalogueSession[],
+  record: { totalSessions: number; maxWeight: number; maxReps: number } | null | undefined, units: WeightUnits) {
+  const count = Math.max(record?.totalSessions ?? 0, sessions.length)
+  const total = `${count} ${pluralize(count, 'session', 'sessions')} total`
+  if (!record) return total
+  if (isAssistedExercise(exerciseId, source)) {
+    // Older records contain the most help. A partial history cannot establish an all-time best.
+    if (sessions.length !== record.totalSessions || sessions.some(session => !session.sets.length)) return total
+    const best = leastAssistedSet(sessions.flatMap(session => session.sets))
+    return best ? `${total} · best ${measureSet(best, units, true)}` : total
+  }
+  const { maxWeight: weight, maxReps: reps } = record
+  const best = `${total} · best ${measureSet({ weight, reps }, units, false)}`
+  return weight > 0 ? `${best} · est. max ${kgToDisplayWeight(estimatedOneRepMax(weight, reps), units)} ${units}` : best
 }
 
 export function catalogueLift(exerciseId: string, exerciseSource: 'global' | 'user', exerciseName: string,

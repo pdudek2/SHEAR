@@ -1,3 +1,4 @@
+import { isAssistedExercise } from './assistance'
 import { formatCompactVolume, kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { exerciseKey, type DayExercise, groupRestSec, restSec, type Role } from './compression'
 
@@ -177,10 +178,12 @@ export function exerciseTargetLabel(sets: DisplaySet[], units: WeightUnits): str
   const volume = reps > 0 ? `${sets.length} × ${reps}` : `${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`
   return weight > 0 ? `${volume} · ${kgToDisplayWeight(weight, units)} ${units}` : volume
 }
-export function bestSet<T extends { weight: number; reps: number }>(sets: T[]): T | null {
-  return sets.reduce<T | null>((top, set) => (
-    !top || set.weight > top.weight || (set.weight === top.weight && set.reps > top.reps) ? set : top
-  ), null)
+export function bestSet<T extends { weight: number; reps: number }>(sets: T[], exerciseId?: string, source?: 'global' | 'user'): T | null {
+  const assisted = isAssistedExercise(exerciseId, source)
+  return sets.reduce<T | null>((top, set) => {
+    if (!top || top.weight === set.weight) return !top || set.reps > top.reps ? set : top
+    return (assisted ? set.weight < top.weight : set.weight > top.weight) ? set : top
+  }, null)
 }
 export function exerciseSummaryLabel(sets: { weight: number; reps: number }[], units: WeightUnits): string {
   const count = `${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`

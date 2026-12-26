@@ -131,6 +131,11 @@ export function progressExtras(data: Record<string, unknown>, exerciseId: string
   }
 }
 
+export function sessionBestSet(data: Record<string, unknown>, exerciseId: string, source: 'global' | 'user', weight: number) {
+  const { bestSetReps, leastAssisted } = progressExtras(data, exerciseId, source)
+  return { bestSetWeight: leastAssisted?.weight ?? weight, bestSetReps: leastAssisted?.reps ?? bestSetReps ?? 0 }
+}
+
 export interface SummaryWeek {
   weekStart: number
   weekLabel: string

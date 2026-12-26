@@ -11,9 +11,6 @@ import { HeaderScreen } from './HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { exercises, type Exercise } from '../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
-import { pluralize } from '../../src/lib/pluralize'
-import { kgToDisplayWeight } from '../../src/shared/weightUnits'
-import { estimatedOneRepMax } from '../../src/shared/workoutDisplay'
 import { categories, equipmentOptions } from './exerciseCatalogue'
 import { readExerciseMetadata, readTemplates } from './firebase'
 import { readExerciseDetail } from './nativeExercises'
@@ -26,7 +23,7 @@ import { exerciseBack, type NavigationTab } from './navigation'
 import { LiftDetail } from './LiftResults'
 import { ResultPicker } from './ResultPicker'
 import { periods } from '../../src/shared/workoutHistory'
-import { catalogueLift, initialView } from '../../src/shared/results'
+import { catalogueHistory, catalogueLift, initialView } from '../../src/shared/results'
 import HistoryHeader from './HistoryHeader'
 import ExerciseForm from './ExerciseForm'
 import { colors, fieldColors } from './theme'
@@ -209,12 +206,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
   const taxonomy = [exercise?.category ? EXERCISE_CATEGORY_LABELS[exercise.category] : null, exercise?.equipment ? getEquipmentLabel(exercise.equipment) : null, source === 'user' ? 'Custom' : null].filter(Boolean)
   const muscles = [...new Set((exercise?.muscles ?? []).map(getMuscleLabel).filter(label => label !== EXERCISE_CATEGORY_LABELS[exercise?.category ?? '']))]
   const allTime = Math.max(record?.totalSessions ?? 0, sessions.length)
-  const historyLine = [
-    `${allTime} ${pluralize(allTime, 'session', 'sessions')} total`,
-    record && record.maxWeight <= 0 ? `best ${record.maxReps} reps` : null,
-    record && record.maxWeight > 0 ? `best ${kgToDisplayWeight(record.maxWeight, units)} ${units} × ${record.maxReps}` : null,
-    record && record.maxWeight > 0 ? `est. max ${kgToDisplayWeight(estimatedOneRepMax(record.maxWeight, record.maxReps), units)} ${units}` : null,
-  ].filter(Boolean).join(' · ')
+  const historyLine = catalogueHistory(id, source, sessions, record, units)
   const name = exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id
   const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays)
   const related = !embedded && !allTime && !record && exercise ? similarExercises(exercise,source as ExerciseSource) : []

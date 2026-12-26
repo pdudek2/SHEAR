@@ -1,13 +1,12 @@
 import { useLayoutEffect, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { estimatedOneRepMax } from '../shared/workoutDisplay'
 import { similarExercises } from '../shared/library'
 import { ArrowLeft, ChevronRight, Pencil, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 import { LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
 import { periods } from '../shared/workoutHistory'
-import { catalogueLift, initialView } from '../shared/results'
+import { catalogueHistory, catalogueLift, initialView } from '../shared/results'
 import '../plans.css'
 import { AddToPlanSheet } from '../components/AddToPlanSheet'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -25,13 +24,11 @@ import {
   getEquipmentLabel,
   getMuscleLabel,
 } from '../lib/exerciseLabels'
-import { pluralize } from '../lib/pluralize'
 import { useAuthStore } from '../store/authStore'
 import { useUserExercises } from '../hooks/useUserExercises'
 import { ActionFeedback } from '../components/ActionFeedback'
 import { Bone, Button, PageSkeleton } from '../components/ui'
 import { useProfileStore } from '../store/profileStore'
-import { kgToDisplayWeight } from '../lib/weightUnits'
 
 function ExerciseDetailLoadingSkeleton() {
   return (
@@ -210,14 +207,7 @@ export function ExerciseDetail({ source, id, onBack }: { source?: string; id?: s
       .map(getMuscleLabel)
       .filter((label) => label !== categoryLabel),
   ))
-  const allTimeSessions = Math.max(record?.totalSessions ?? 0, sessions.length)
-  const historyLine = [
-    `${allTimeSessions} ${pluralize(allTimeSessions, 'session', 'sessions')} total`,
-    record && record.maxWeight <= 0 ? `best ${record.maxReps} reps` : null,
-    record && record.maxWeight > 0 ? `best ${kgToDisplayWeight(record.maxWeight, units)} ${units} × ${record.maxReps}` : null,
-    record && record.maxWeight > 0 ? `est. max ${kgToDisplayWeight(estimatedOneRepMax(record.maxWeight, record.maxReps), units)} ${units}` : null,
-  ].filter(Boolean).join(' · ')
-
+  const historyLine = catalogueHistory(id!, exerciseSource!, sessions, record, units)
   const name = exercise?.name ?? record?.exerciseName ?? id!
   const row = catalogueLift(id!, exerciseSource!, name, exercise, sessions, rangeDays)
   const related = !embedded && !hasHistory && exercise ? similarExercises(exercise, exerciseSource!) : []

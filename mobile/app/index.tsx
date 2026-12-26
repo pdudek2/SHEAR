@@ -629,7 +629,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
     if (!added) return
     onGoTo(added)
     void readExerciseHistory(uid, id, source).then(({ data }) => {
-      const best = bestSet(data.sets)
+      const best = bestSet(data.sets, id, source)
       if (best && best.weight > 0) editing.prefillSets(added, best.weight, best.reps)
     }).catch(() => undefined)
   }
@@ -638,7 +638,7 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
     if (!replaced) return
     onReplaced(old.clientId, replaced)
     void readExerciseHistory(uid, id, source).then(({ data }) => {
-      const best = bestSet(data.sets)
+      const best = bestSet(data.sets, id, source)
       if (best && best.weight > 0) editing.prefillWeights(replaced, best.weight)
     }).catch(() => undefined)
   }

@@ -1,4 +1,5 @@
 import { exercises, createExerciseMatcher } from '../../data/exercises'
+import { bestSet } from './workoutDisplay'
 import { isAssistedExercise, workoutVolume } from './progress'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 
@@ -52,10 +53,7 @@ export function createLiftMatcher(search: string) {
 
 export function savedBest(exercise: LoggedLift, units: WeightUnits, showUnits = true) {
   const assisted = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource ?? 'global')
-  const best = exercise.sets.reduce<LoggedLift['sets'][number] | null>((top, set) => {
-    if (!top || top.weight === set.weight) return !top || top.reps < set.reps ? set : top
-    return (assisted ? set.weight < top.weight : set.weight > top.weight) ? set : top
-  }, null)
+  const best = bestSet(exercise.sets, exercise.exerciseId, exercise.exerciseSource)
   if (!best) return '—'
   if (best.weight === 0 && !assisted) return best.reps === 1 ? '1 rep' : `${best.reps} reps`
   return `${kgToDisplayWeight(best.weight, units)}${showUnits ? ' ' + units : ''}${assisted ? ' assist' : ''} × ${best.reps}`

@@ -200,6 +200,23 @@ it('charts weight or volume for a weighted exercise, with edit only for your own
   expect(mocks.navigate).toHaveBeenCalledWith('/exercises')
 })
 
+it.each([2, 410])('reports a best assisted set only with all %i sessions available', async totalSessions => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'assisted-pull-up'
+  const latest = session('latest', 2, 30, 8)
+  latest.sets[1] = { weight: 0, reps: 2 }
+  mocks.getExerciseSessions.mockResolvedValue([latest, session('older', 100, 50, 5)])
+  mocks.getExerciseRecord.mockResolvedValue({ maxWeight: 50, maxReps: 5, totalSessions, bestVolume: 750 })
+
+  render(<ExerciseDetailPage />)
+
+  expect(await screen.findByRole('heading', { name: '0 kg assist × 2' })).toBeInTheDocument()
+  expect(screen.queryByText(/est\. max|best 50 kg/)).not.toBeInTheDocument()
+  const record = screen.getByText(/sessions total/)
+  if (totalSessions === 2) expect(record).toHaveTextContent('0 kg assist × 2')
+  else expect(record).not.toHaveTextContent('best')
+})
+
 it('charts reps for a bodyweight exercise and shows no weight for it', async () => {
   mocks.params.source = 'global'
   mocks.params.id = 'pull-up'
