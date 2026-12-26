@@ -150,12 +150,11 @@ export function useActiveSession(uid: string | null) {
   const closureIntentRef = useRef<WorkoutClosureIntent | null>(null)
   const remoteSessionRef = useRef<ActiveWorkout | null>(null)
   const applyingRemoteRef = useRef(false)
-  const hadRemoteSessionRef = useRef(false)
   const hasUnsyncedLocalChangesRef = useRef(false)
   const confirmedClosedSessionIdsRef = useRef<Set<string>>(new Set())
   const sessionWriteGenerationRef = useRef(0)
   const sessionWriteOperationRef = useRef(0)
-  const startingSessionRef = useRef(false)
+  const startingSessionRef = useRef<ActiveWorkout | null>(null)
   const [ready, setReady] = useState(uid === null)
   const [closureReadAttempt, setClosureReadAttempt] = useState(0)
   const [staleSession, setStaleSession] = useState<{ ageLabel: string } | null>(null)
@@ -502,7 +501,6 @@ export function useActiveSession(uid: string | null) {
       staleSessionRef.current = null
       setStaleSession(null)
       remoteSessionRef.current = authoritativeSession
-      hadRemoteSessionRef.current = authoritativeSession !== null
       hasUnsyncedLocalChangesRef.current = false
       setMemoryOnly(false)
       applyingRemoteRef.current = true
@@ -537,25 +535,23 @@ export function useActiveSession(uid: string | null) {
       return
     }
 
-    startingSessionRef.current = true
     const generation = sessionWriteGenerationRef.current
     applyingRemoteRef.current = true
     useWorkoutStore.getState().startWorkout()
     const candidate = useWorkoutStore.getState().active
     activeRef.current = candidate
-    if (!candidate) {
-      startingSessionRef.current = false
-      return
-    }
+    if (!candidate) return
+    startingSessionRef.current = candidate
+    const ownsClaim = () => startingSessionRef.current === candidate
+      && isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
 
     setReady(false)
     setActiveSessionSyncStatus('retrying')
     try {
       const claimed = await claimActiveSession(uid, candidate)
-      if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return
+      if (!ownsClaim()) return
       activeSessionRevisionRef.current.value = claimed.sessionRevision
       remoteSessionRef.current = claimed.session
-      hadRemoteSessionRef.current = true
       hasUnsyncedLocalChangesRef.current = false
       applyingRemoteRef.current = true
       activeRef.current = claimed.session
@@ -564,7 +560,7 @@ export function useActiveSession(uid: string | null) {
       setActiveSessionSyncStatus('idle')
       setReady(true)
     } catch (error) {
-      if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return
+      if (!ownsClaim()) return
       applyingRemoteRef.current = true
       activeRef.current = null
       useWorkoutStore.getState().clearWorkout()
@@ -573,7 +569,7 @@ export function useActiveSession(uid: string | null) {
       setReady(true)
       console.error('[active session claim error]', error)
     } finally {
-      startingSessionRef.current = false
+      if (ownsClaim()) startingSessionRef.current = null
     }
   }, [uid])
 
@@ -588,6 +584,7 @@ export function useActiveSession(uid: string | null) {
   useEffect(() => {
     const sessionWriteGeneration = sessionWriteGenerationRef.current + 1
     sessionWriteGenerationRef.current = sessionWriteGeneration
+    startingSessionRef.current = null
     activeSessionRevisionRef.current = { value: null }
     confirmedClosedSessionIdsRef.current = new Set()
     if (!uid) {
@@ -636,7 +633,6 @@ export function useActiveSession(uid: string | null) {
     setReady(false)
     staleSessionRef.current = null
     setStaleSession(null)
-    hadRemoteSessionRef.current = false
     remoteSessionRef.current = null
 
     if (!intentAtMount && !useWorkoutStore.getState().displaced && !pendingEdit && matchingBackup?.unsynced) {
@@ -717,6 +713,9 @@ export function useActiveSession(uid: string | null) {
           return
         }
         if (authoritative) {
+          // Listen can confirm a start before its transaction answers. Edits from then on belong to the listener.
+          if (startingSessionRef.current && !session) return
+          startingSessionRef.current = null
           remoteSessionRef.current = session
         }
         const current = useWorkoutStore.getState().active
@@ -771,14 +770,12 @@ export function useActiveSession(uid: string | null) {
         }
 
         if (session && decision === 'review_stale_remote') {
-          hadRemoteSessionRef.current = true
           staleSessionRef.current = session
           writeSessionBackup(currentUid, session, false)
           setStaleSession({ ageLabel: getStaleSessionAgeLabel(session.startedAt) })
           setReady(true)
           return
         } else if (session && decision === 'accept_remote') {
-          hadRemoteSessionRef.current = true
           staleSessionRef.current = null
           setStaleSession(null)
           writeSessionBackup(currentUid, session, false)
@@ -792,7 +789,6 @@ export function useActiveSession(uid: string | null) {
             setClosureState('idle')
           }
         } else if (session) {
-          hadRemoteSessionRef.current = true
           const matchingIntent = closureIntentRef.current?.session.sessionId === session.sessionId
           if (!matchingIntent && isActiveSessionStale(session)) {
             const retained = current && hasUnsyncedLocalChangesRef.current ? current : session
@@ -839,7 +835,6 @@ export function useActiveSession(uid: string | null) {
             if (closureStateRef.current !== 'submitting') setClosureState('closure_unconfirmed')
           }
         } else if (decision === 'clear_local') {
-          hadRemoteSessionRef.current = false
           hasUnsyncedLocalChangesRef.current = false
           staleSessionRef.current = null
           setStaleSession(null)

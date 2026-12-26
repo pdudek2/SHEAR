@@ -1,6 +1,6 @@
 import { deleteApp, getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, type DocumentData, type DocumentReference, type Query } from 'firebase-admin/firestore'
-import { test, expect, type Page } from './fixtures'
+import { test, expect, type ExpectedBrowserDiagnostics, type Page } from './fixtures'
 import { deleteTemplateByName, discardActiveSession } from './support/accountCleanup'
 import { expectAppReady } from './support/appReady'
 import { openExercisePicker } from './support/workoutActions'
@@ -77,18 +77,41 @@ async function createLaunchTemplate(page: Page, templateName: string): Promise<v
   await expect(page.getByRole('heading', { name: 'Open ' + templateName, exact: true }).first()).toBeVisible({ timeout: 10_000 })
 }
 
-async function startFreshSessionWithExercise(page: Page, exerciseName: string): Promise<void> {
+async function startFreshSessionWithExercise(page: Page, exerciseName: string, replay?: ExpectedBrowserDiagnostics): Promise<void> {
   await discardActiveSession(page)
   await page.goto('/workout/new')
   await expectAppReady(page, '/workout/new', 25_000)
   await waitForWorkoutState(page)
 
   const startButton = page.getByRole('button', { name: 'Start a new session' })
-  if (await startButton.isVisible({ timeout: 1_500 }).catch(() => false)) {
-    await startButton.click()
+  if (replay && process.env.E2E_BACKEND === 'emulator') {
+    // The create landed but the transaction saw the reply to its replay.
+    let replayedUrl = ''
+    await page.route('**/documents:commit*', async route => {
+      const { writes } = route.request().postDataJSON()
+      expect(writes).toHaveLength(1)
+      expect(writes[0].currentDocument).toEqual({ exists: false })
+      expect(writes[0].update.name).toContain('/documents/activeSessions/')
+      expect((await route.fetch()).status()).toBe(200)
+      const { sessionId, sessionRevision } = writes[0].update.fields
+      expect(await readLifecycleActiveSession()).toMatchObject({
+        sessionId: sessionId.stringValue, sessionRevision: sessionRevision.stringValue,
+      })
+      const duplicate = await route.fetch()
+      expect(duplicate.status()).toBe(409)
+      replayedUrl = route.request().url()
+      await route.fulfill({ response: duplicate })
+    }, { times: 1 })
+    await replay.during('the confirmed session already exists on replay',
+      entry => entry.kind === 'console' && entry.url === replayedUrl && entry.message.includes('409 (Conflict)'),
+      async () => {
+        await startButton.click()
+        await openExercisePicker(page)
+      })
+  } else {
+    if (await startButton.isVisible()) await startButton.click()
+    await openExercisePicker(page)
   }
-
-  await openExercisePicker(page)
 
   const picker = page.getByRole('dialog', { name: 'Add exercise' })
   await expect(picker).toBeVisible({ timeout: 5_000 })
@@ -103,12 +126,13 @@ async function startFreshSessionWithExercise(page: Page, exerciseName: string): 
 }
 
 test.describe('Template launch contract', () => {
-  test('cancel keeps the current session and confirm replaces it from plans', async ({ page, cleanup }) => {
+  test('cancel keeps the current session and confirm replaces it from plans', async ({ page, cleanup, expectedBrowserDiagnostics }) => {
     cleanup.add('delete replace template', () => deleteTemplateByName(page, REPLACE_TEMPLATE_NAME))
     cleanup.add('discard active session', () => discardActiveSession(page))
     await createLaunchTemplate(page, REPLACE_TEMPLATE_NAME)
 
-    await startFreshSessionWithExercise(page, 'Bench Press')
+    cleanup.add('close the local workout fixture', closeWorkoutLifecycleEmulator)
+    await startFreshSessionWithExercise(page, 'Bench Press', expectedBrowserDiagnostics)
     await page.goto('/templates')
 
     const launch = page.getByRole('button', {

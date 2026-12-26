@@ -1256,6 +1256,45 @@ describe('useActiveSession snapshot authority', () => {
     expect(useWorkoutStore.getState().active?.sessionId).toBe('server-session')
   })
 
+  it.each(['before save', 'after save', 'failed claim', 'other device closed', 'other session won'] as const)(
+    'keeps the session observed before a delayed claim response (%s)', async scenario => {
+      vi.useFakeTimers()
+      const claim = createDeferred<{ session: ActiveWorkout; sessionRevision: string }>()
+      claimActiveSession.mockReturnValueOnce(claim.promise)
+      const { result } = renderHook(() => useActiveSession('user-1'))
+      const empty = { session: null, fromCache: false, hasPendingWrites: false }
+      act(() => listener.current?.(empty))
+      let started!: Promise<void>
+      act(() => { started = result.current.startNewSession() })
+      const candidate = claimActiveSession.mock.calls[0][1]
+      const session = scenario === 'other session won' ? remoteSession : candidate
+      act(() => listener.current?.({ ...empty, session, sessionRevision: 'confirmed' }))
+      expect(result.current.ready).toBe(true)
+      if (scenario === 'other device closed') act(() => listener.current?.(empty))
+      else act(() => useWorkoutStore.getState().addExercise('bench-press', 'Bench Press', 'global'))
+      if (scenario === 'after save') await act(async () => vi.advanceTimersByTimeAsync(400))
+
+      await act(async () => {
+        if (scenario === 'failed claim') claim.reject(new Error('Lost response'))
+        else claim.resolve({ session: candidate, sessionRevision: 'confirmed' })
+        await started
+      })
+
+      if (scenario === 'other device closed') {
+        expect(useWorkoutStore.getState().active).toBeNull()
+        expect(readActiveSessionBackupRecord('user-1')).toBeNull()
+        return
+      }
+      const current = useWorkoutStore.getState().active
+      expect(current?.sessionId).toBe(session.sessionId)
+      expect(current?.exercises[0]?.name).toBe('Bench Press')
+      if (scenario === 'after save') act(() => useWorkoutStore.getState().addSet(0))
+      await act(async () => vi.advanceTimersByTimeAsync(400))
+      expect(saveActiveSession.mock.calls.at(-1)?.[2]).toBe(scenario === 'after save' ? 'revision-saved' : 'confirmed')
+      expect(readActiveSessionBackupRecord('user-1')?.session.exercises[0]?.name).toBe('Bench Press')
+    },
+  )
+
   it('reloads the authoritative session directly instead of trusting the local cache', async () => {
     const staleLocalSession = { ...remoteSession, sessionId: 'stale-local-session' }
     const authoritativeSession = { ...remoteSession, sessionId: 'authoritative-session' }
