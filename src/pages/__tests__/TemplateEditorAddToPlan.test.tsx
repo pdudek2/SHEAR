@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
@@ -69,10 +69,18 @@ describe('TemplateEditorPage opened by Add to plan', () => {
   })
   afterEach(() => replaceState.mockRestore())
 
-  it.each(['immediately', 'later'])('adds the exercise to the chosen day once, unsaved, and still guards leaving when the plan loads %s', async (timing) => {
+  it.each(['immediately', 'later', 'after retry'])('adds the exercise to the chosen day once, unsaved, and still guards leaving when the plan loads %s', async (timing) => {
     let resolve: (plan: typeof PLAN) => void = () => undefined
     if (timing === 'later') mocks.getTemplate.mockReturnValue(new Promise((done) => { resolve = done }))
+    if (timing === 'after retry') mocks.getTemplate.mockRejectedValueOnce(new Error('offline'))
     const router = renderEditor({ ...BULGARIAN, dayId: 'legs' })
+    if (timing === 'after retry') {
+      const error = await screen.findByRole('alert')
+      expect(router.state.location.pathname).toBe('/templates/ppl/edit')
+      expect(screen.queryByTestId('template-save-dock')).not.toBeInTheDocument()
+      expect(replaceState).not.toHaveBeenCalled()
+      fireEvent.click(within(error).getByRole('button', { name: 'Try again' }))
+    }
     if (timing === 'later') await act(async () => resolve(PLAN))
 
     expect(await screen.findByText('Bulgarian Split Squat')).toBeInTheDocument()
@@ -89,6 +97,17 @@ describe('TemplateEditorPage opened by Add to plan', () => {
     await act(() => router.navigate('/templates'))
     expect(screen.getByRole('dialog', { name: 'Leave editor?' })).toBeInTheDocument()
     expect(screen.queryByText('Plans list')).not.toBeInTheDocument()
+  })
+
+  it('does not expose the previous plan when opening the next one fails', async () => {
+    const router = renderEditor({ ...HIP_THRUST, dayId: 'legs' })
+    expect(await screen.findByDisplayValue(PLAN.name)).toBeInTheDocument()
+    mocks.getTemplate.mockRejectedValueOnce(new Error('offline'))
+    await act(() => router.navigate('/templates/other/edit'))
+    expect(screen.queryByDisplayValue(PLAN.name)).not.toBeInTheDocument()
+    expect(screen.queryByTestId('template-save-dock')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to plans' }))
+    expect(await screen.findByText('Plans list')).toBeInTheDocument()
   })
 
   it('adds nothing when the day already holds the exercise, and says so', async () => {

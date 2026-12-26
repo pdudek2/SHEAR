@@ -6,14 +6,15 @@ import { planCounts, dayCounts, planWeight, selectDay } from '../shared/planOver
 import '../plans.css'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronDown, ChevronRight, ChevronUp, Ellipsis, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import BottomSheet from '../components/BottomSheet'
 import ConfirmDialog from '../components/ConfirmDialog'
 import TemplateLaunchConfirmDialog from '../components/TemplateLaunchConfirmDialog'
 import { ActionFeedback } from '../components/ActionFeedback'
-import { Bone, Button, PageSkeleton } from '../components/ui'
+import { Bone, PageSkeleton } from '../components/ui'
+import PlanLoadError from '../components/PlanLoadError'
 import { useTemplateWorkoutLaunch } from '../hooks/useTemplateWorkoutLaunch'
 import { useAuthStore } from '../store/authStore'
 import {
@@ -120,7 +121,6 @@ export default function TemplatesPage() {
       })
       .catch(() => {
         if (cancelled) return
-        toast.error('Could not load plans.')
         setError(true)
       })
 
@@ -134,13 +134,14 @@ export default function TemplatesPage() {
   }, [loadAttempt, user])
 
   function handleRetryLoad() {
+    if (exerciseState.status === 'error') retryExercises()
     setError(false)
     setLoading(true)
     setLoadAttempt((value) => value + 1)
   }
 
-  const { target } = usePlanTarget(user?.uid, templates)
-  const { exercises } = useUserExercises(user?.uid ?? null)
+  const { target } = usePlanTarget(user?.uid, templates, loadAttempt)
+  const { exercises, state: exerciseState, retry: retryExercises } = useUserExercises(user?.uid ?? null)
   const { setActivePlan } = useProfileStore()
   const [folded, fold] = useState(false)
   const [creating, create] = useState(false)
@@ -194,23 +195,11 @@ export default function TemplatesPage() {
       <div className="pl-page">
         <TrainSubNav current="/templates" />
         {(templates.length > 0 || error) && <h1 className="sr-only">Plans</h1>}
-        <span className="sr-only" aria-label="Plan summary">{templates.length} {pluralize(templates.length, 'plan', 'plans')}</span>
-        <AnimatePresence mode="popLayout">
+        {!error && <span className="sr-only" aria-label="Plan summary">{templates.length} {pluralize(templates.length, 'plan', 'plans')}</span>}
         {error ? (
-          <motion.div
-            className="planner-status"
-            role="alert"
-            initial={false}
-            animate={{ opacity: 1 }}
-          >
-            <p className="text-lg font-semibold text-white">Could not load plans</p>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-6" style={{ color: 'var(--muted)' }}>
-              Check your connection and try again without reloading the page.
-            </p>
-            <Button type="button" className="mt-6 min-w-[12rem]" onClick={handleRetryLoad}>
-              Try again
-            </Button>
-          </motion.div>
+          <div className="pl-list">
+            <PlanLoadError message="Could not load plans" onRetry={handleRetryLoad} />
+          </div>
         ) : templates.length === 0 ? (
           <section className="first-today">
             <header><h1>Your first plan</h1></header>
@@ -315,7 +304,6 @@ export default function TemplatesPage() {
             })}
           </div>
         )}
-        </AnimatePresence>
       </div>
       <AnimatePresence>
         {creating && <BottomSheet key="new" title="New plan" onClose={() => create(false)}>

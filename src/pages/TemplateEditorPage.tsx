@@ -11,6 +11,7 @@ import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy
 import { toast } from 'sonner'
 import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../components/PlanImportReview'
 import ExercisePicker from '../components/ExercisePicker'
+import PlanLoadError from '../components/PlanLoadError'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
 import { startExerciseInput } from '../shared/exerciseDraft'
@@ -137,7 +138,7 @@ export default function TemplateEditorPage() {
   if ((state?.pasted || state?.planText) && (!user || state.ownerUid !== user.uid)) {
     return <Navigate to={{ pathname, search }} replace state={null} />
   }
-  return <TemplateEditor key={user?.uid} />
+  return <TemplateEditor key={`${user?.uid}${pathname}`} />
 }
 
 function TemplateEditor() {
@@ -188,14 +189,15 @@ function TemplateEditor() {
   const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState('', pasted ? [] : days))
   const [conflict, setConflict] = useState(false)
   const [confirmReload, setConfirmReload] = useState(false)
-  const [reload, setReload] = useState(0)
+  const [readAttempt, setReadAttempt] = useState<{ reload: boolean } | null>(null)
 
   useEffect(() => {
     if (!isEdit || !id) return
 
     let cancelled = false
 
-    getTemplate(id, reload > 0)
+    const reload = readAttempt?.reload
+    getTemplate(id, readAttempt !== null)
       .then((nextTemplate) => {
         if (cancelled) return
         if (!nextTemplate) {
@@ -243,11 +245,7 @@ function TemplateEditor() {
         setSavedSnapshot(serializeDraftState(nextTemplate.name, loadedDays))
       })
       .catch(() => {
-        if (!cancelled) {
-          if (reload) { setSaveError('Could not reload the plan.'); return }
-          toast.error('Could not load the plan.')
-          navigate('/templates', { replace: true })
-        }
+        if (!cancelled && reload) setSaveError('Could not reload the plan.')
       })
       .finally(() => {
         if (!cancelled) {
@@ -259,7 +257,7 @@ function TemplateEditor() {
     return () => {
       cancelled = true
     }
-  }, [id, isEdit, navigate, addition, reload])
+  }, [id, isEdit, navigate, addition, readAttempt])
 
   const totalExercises = useMemo(
     () => days.reduce((sum, day) => sum + day.exercises.length, 0),
@@ -512,6 +510,20 @@ function TemplateEditor() {
 
   if (loading) {
     return <TemplateEditorLoadingSkeleton title={isEdit ? 'Edit plan' : 'New plan'} />
+  }
+
+  if (isEdit && !template) {
+    return (
+      <PlanLoadError
+        message="Could not load the plan."
+        onRetry={() => {
+          if (userExercisesState.status === 'error') retryUserExercises()
+          setLoading(true)
+          setReadAttempt({ reload: false })
+        }}
+        onBack={() => navigate('/templates', { replace: true })}
+      />
+    )
   }
 
   const items = selectedDay.exercises
@@ -777,7 +789,7 @@ function TemplateEditor() {
 
       {confirmReload && <ConfirmDialog title="Reload plan?" message="Your unsaved changes will be lost."
         confirmLabel="Reload" cancelLabel="Cancel" danger onCancel={() => setConfirmReload(false)}
-        onConfirm={() => { setConfirmReload(false); setSaving(true); setReload(n => n+1) }}/>}
+        onConfirm={() => { setConfirmReload(false); setSaving(true); setReadAttempt({ reload: true }) }}/>}
       {leaveGuard.blocked && (
         <ConfirmDialog
           title={saving ? 'Saving in progress' : 'Leave editor?'}
