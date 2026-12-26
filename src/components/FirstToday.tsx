@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { starterPlanInput, importPlanText } from '../shared/planImport'
-import { claimLandingPlan, readLandingPlan } from '../lib/landingPlanStorage'
+import { readLandingPlan } from '../lib/landingPlanStorage'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { useStarterPlan } from '../hooks/useStarterPlan'
@@ -43,8 +43,7 @@ export default function FirstToday({ onCreated, onEmpty, opening }: {
   const profile = useProfileStore(state => state.profile)
   const starter = useStarterPlan(onCreated)
   const uid = useAuthStore(state => state.user?.uid)
-  const text = useMemo(() => readLandingPlan(uid), [uid])
-  useEffect(() => { if (uid) claimLandingPlan(uid) }, [uid])
+  const text = useMemo(() => uid ? readLandingPlan(uid) : null, [uid])
   const landing = text && importPlanText(text, [], profile?.units)
   return (
     <section className="first-today">

@@ -25,7 +25,7 @@ import {
   clearTemplateDraft,
   readTemplateDraft,
 } from '../lib/templateDraftStorage'
-import { claimLandingPlan, clearLandingPlan } from '../lib/landingPlanStorage'
+import { clearLandingPlan } from '../lib/landingPlanStorage'
 import {
   createTemplate,
   getTemplate,
@@ -511,7 +511,6 @@ function TemplateEditor() {
         if (!mounted.current) return
         toast.success('Plan updated')
       } else {
-        claimLandingPlan(user.uid)
         await createTemplate(user.uid, payload, operationId)
         clearLandingPlan(user.uid)
         // Leaving is blocked while saving, so an unmounted editor means the account changed.

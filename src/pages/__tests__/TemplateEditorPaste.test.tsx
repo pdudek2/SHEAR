@@ -10,7 +10,7 @@ import FirstToday from '../../components/FirstToday'
 import { useAuthStore } from '../../store/authStore'
 import { importPlanText } from '../../shared/planImport'
 import { saveTemplateDraft } from '../../lib/templateDraftStorage'
-import { readLandingPlan, saveLandingPlan } from '../../lib/landingPlanStorage'
+import { claimLandingPlan, readLandingPlan, saveLandingPlan } from '../../lib/landingPlanStorage'
 
 const mocks = vi.hoisted(() => ({
   createTemplate: vi.fn(),
@@ -88,6 +88,7 @@ const signIn = (uid: string) => useAuthStore.setState({ user: { uid } as User })
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
   signIn('user-1')
 })
 
@@ -249,22 +250,24 @@ describe('who a pasted plan belongs to', () => {
   })
 
   it('a save that lands after the account changed leaves the next account alone', async () => {
-    const saved = Promise.withResolvers<void>()
-    mocks.createTemplate.mockReset().mockReturnValue(saved.promise)
+    let finish!: () => void
+    const saved = new Promise<void>(resolve => { finish = resolve })
+    mocks.createTemplate.mockReset().mockReturnValue(saved)
     vi.mocked(toast.success).mockReset()
     const router = await pasteFromPlans()
     fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
     await act(async () => signIn('user-2'))
     saveLandingPlan('Squat 3x5')
-    await act(async () => saved.resolve())
+    await act(async () => finish())
     expect(mocks.createTemplate.mock.calls[0]?.[0]).toBe('user-1')
     expect(router.state.location.pathname).toBe('/templates/new')
     expect(readLandingPlan()).toBe('Squat 3x5')
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it('a landing plan goes to the first account that is offered it, and only to that one', async () => {
+  it('only offers a landing plan to its account until it is saved', async () => {
     saveLandingPlan(text)
+    claimLandingPlan('user-1', text)
     const openTrain = () => {
       const router = createMemoryRouter([
         { path: '/dashboard', element: <FirstToday onCreated={() => undefined} onEmpty={() => undefined} opening={false} /> },

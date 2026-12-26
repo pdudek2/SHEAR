@@ -33,12 +33,12 @@ describe('clearLocalAccountData', () => {
       'ironlog-active-session-backup:other': '1', 'ironlog:workout-closure:other': '1', 'ironlog.openrouterApiKey:other': 'k',
       'ironlog:landing-plan:other': 'p',
     })
-    const session = memory({ 'ironlog:template-draft': 'd' })
+    const session = memory({ 'ironlog:template-draft': 'd', 'ironlog:landing-plan': 'p', 'ironlog:landing-plan:me': 'p', 'ironlog:landing-plan:other': 'p' })
     clearLocalAccountData('me', local, session)
     expect(Array.from({ length: local.length }, (_, i) => local.key(i)).sort()).toEqual([
       'ironlog-active-session-backup:other', 'ironlog.openrouterApiKey:other', 'ironlog:landing-plan:other', 'ironlog:workout-closure:other',
     ])
-    expect(session.length).toBe(0)
+    expect(Array.from({ length: session.length }, (_, i) => session.key(i))).toEqual(['ironlog:landing-plan:other'])
   })
 })
 

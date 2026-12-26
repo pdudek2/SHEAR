@@ -4,18 +4,27 @@ import {
   signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  type UserCredential,
 } from 'firebase/auth'
 import { auth } from './firebaseAuth'
+import { claimLandingPlan, readLandingPlan } from './landingPlanStorage'
 
 export { getAuthErrorMessage } from '../shared/authErrors'
 import { useAuthStore } from '../store/authStore'
 
+async function withLandingPlan(credentials: Promise<UserCredential>) {
+  const text = readLandingPlan()
+  const result = await credentials
+  if (text) claimLandingPlan(result.user.uid, text)
+  return result
+}
+
 export function registerUser(email: string, password: string) {
-  return createUserWithEmailAndPassword(auth, email, password)
+  return withLandingPlan(createUserWithEmailAndPassword(auth, email, password))
 }
 
 export function loginUser(email: string, password: string) {
-  return signInWithEmailAndPassword(auth, email, password)
+  return withLandingPlan(signInWithEmailAndPassword(auth, email, password))
 }
 
 export function resetPassword(email: string) {
