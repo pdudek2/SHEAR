@@ -91,6 +91,11 @@ export default function HistoryScreen() {
   const hasFilters = Boolean(search.trim() || category)
   const showRangeEmpty = workouts.length > 0 && filtered.length === 0 && !hasFilters
   const showFilterEmpty = filtered.length === 0 && hasFilters
+  const retryCategories = metadata.state.status === 'error' || (metadata.state.status === 'ready' && metadata.state.fromCache)
+  function retryHistory() {
+    history.retry()
+    if (retryCategories) metadata.retry()
+  }
 
   if (!user) return (
     <SafeAreaView edges={['top']} style={styles.screen}>
@@ -133,25 +138,25 @@ export default function HistoryScreen() {
             <View accessibilityRole="alert" style={styles.errorNotice}>
               <Text style={styles.errorTitle}>Could not load history</Text>
               <Text style={styles.mutedText}>Could not load data. Try again.</Text>
-              <Pressable accessibilityRole="button" onPress={history.retry} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={retryHistory} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
             </View>
           )}
           {history.state.status === 'ready' && history.state.fromCache && workouts.length > 0 && (
             <View style={styles.cacheNoticeRow}>
-              <Text accessibilityLiveRegion="polite" style={styles.cacheNotice}>Showing workout history saved on this device.</Text>
-              <Pressable accessibilityRole="button" onPress={history.retry} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
+              <Text accessibilityLiveRegion="polite" style={styles.cacheNotice}>Showing history saved on this device. Some workouts may be missing.</Text>
+              <Pressable accessibilityRole="button" onPress={retryHistory} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
             </View>
           )}
           {history.state.status === 'ready' && history.state.fromCache && workouts.length === 0 && (
             <View accessibilityRole="alert" style={styles.errorNotice}>
               <Text style={styles.errorTitle}>History could not be confirmed</Text>
               <Text style={styles.mutedText}>This device has no saved history to check while offline.</Text>
-              <Pressable accessibilityRole="button" onPress={history.retry} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
+              <Pressable accessibilityRole="button" onPress={retryHistory} style={styles.actionButton}><Text style={styles.actionText}>Try again</Text></Pressable>
             </View>
           )}
-          {metadata.state.status === 'error' && (
+          {history.state.status === 'ready' && !history.state.fromCache && retryCategories && (
             <View accessibilityRole="alert" style={styles.metadataNotice}>
-              <Text style={styles.mutedText}>Could not load your exercises. History is still available, but some categories may be incomplete.</Text>
+              <Text style={styles.mutedText}>Some exercise categories may be missing. Your workout history is still available.</Text>
               <Pressable accessibilityRole="button" onPress={metadata.retry} style={styles.retryTextButton}><Text style={styles.retryText}>Try again</Text></Pressable>
             </View>
           )}
@@ -292,7 +297,7 @@ const styles = StyleSheet.create({
   cacheNoticeRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
   cacheNotice: { color: colors.muted, flex: 1, fontFamily: 'InstrumentSans_500Medium', fontSize: 12 },
   metadataNotice: { borderBottomColor: colors.line, borderTopColor: colors.line, borderBottomWidth: StyleSheet.hairlineWidth, borderTopWidth: StyleSheet.hairlineWidth, gap: 4, marginBottom: 8, paddingVertical: 8 },
-  retryTextButton: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
+  retryTextButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
   retryText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 12 },
   limitNotice: { backgroundColor: colors.surface, borderRadius: 12, color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 19, marginBottom: 8, padding: 12 },
   emptyState: { alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 40, textAlign: 'center' },
