@@ -229,7 +229,7 @@ function parseSets(rest: string, fallback: 'kg' | 'lb'): { groups: SetGroup[]; l
       ?? groups.slice(0, index).reverse().find((previous) => previous.weight !== null)?.weight
       ?? 0
   })
-  const words = leftover.split(/[\s,;]+/).filter((word) => !/^(?:[^a-z\d\u00c0-\u024f]*|x)$/i.test(word))
+  const words = leftover.trim().replace(/^\(([^()]*)\)$/, '$1').split(/[\s,;]+/).filter((word) => !/^(?:[^a-z\d\u00c0-\u024f]*|x)$/i.test(word))
   // "Curl 3x12 2x10kg": a unit left without its number means the weight was read as something else.
   if (words.some((word) => /^(?:kg|lbs?)$/i.test(word))) check = true
   return { groups, leftover: words.join(' '), check }

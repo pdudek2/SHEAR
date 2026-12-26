@@ -165,6 +165,7 @@ describe('parsePlanText: set notation', () => {
     expect(one('Squat 3x5 - 100kg')).toMatchObject({ name: 'Squat', note: null })
     expect(one('Lat pulldown 3x12 RIR 2').note).toBe('RIR 2')
     expect(one('Squat 3x5 @80%').note).toBe('@80%')
+    expect(one('Przysiad 4x5 100 kg (90s rest)')).toMatchObject({ targetWeight: 100, note: '90s rest' })
   })
 })
 
