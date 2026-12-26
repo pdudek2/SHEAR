@@ -85,17 +85,19 @@ async function lastEditSaved(page: Page) {
   expect(await saved.finished()).toBeNull()
 }
 
+async function refuseSessionBackup(page: Page) {
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('ironlog-active-session-backup:')) throw new DOMException('Storage full', 'QuotaExceededError')
+      set.call(this, key, value)
+    }
+  })
+}
+
 for (const storage of ['writable', 'full']) {
   test(`navigation before debounce saves the last edit with ${storage} storage`, async ({ page }, testInfo) => {
-    if (storage === 'full') {
-      await page.addInitScript(() => {
-        const set = Storage.prototype.setItem
-        Storage.prototype.setItem = function (key, value) {
-          if (key.startsWith('ironlog-active-session-backup:')) throw new DOMException('Storage full', 'QuotaExceededError')
-          set.call(this, key, value)
-        }
-      })
-    }
+    if (storage === 'full') await refuseSessionBackup(page)
     await page.goto('/workout/new')
     await expectAppReady(page, '/workout/new')
     await selectSet(page, 1)
@@ -173,4 +175,45 @@ test('discard uses the revision saved by this tab while the confirmation was ope
   await expect(page).toHaveURL('/dashboard')
   expect(await readLifecycleActiveSession()).toBeNull()
   expect(await readLifecycleClosedSession('phase-1-recovery')).toMatchObject({ outcome: 'discarded' })
+})
+
+test('the tab keeps the last set through a failed write with full storage', async ({ page, expectedBrowserDiagnostics }, testInfo) => {
+  await refuseSessionBackup(page)
+  await page.goto('/workout/new')
+  await expectAppReady(page, '/workout/new')
+  await selectSet(page, 1)
+  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+
+  await page.route('**/documents:commit*', async route => {
+    if (!route.request().postData()?.includes('phase-1-recovery')) return route.continue()
+    await route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'Test session write refused' } }),
+    })
+  })
+  const retry = page.getByRole('button', { name: 'Retry sync' })
+  await expectedBrowserDiagnostics.allowing('workout write rejected by the fixture',
+    entry => entry.kind === 'console' && (
+      (entry.url?.includes('/documents:commit') === true && entry.message.includes('403'))
+      || entry.message.includes('Test session write refused')
+    ), async () => {
+      const rejected = () => page.waitForResponse(response => response.url().includes('/documents:commit') && response.status() === 403)
+      await Promise.all([rejected(), editAndLeave(page)])
+      await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
+      await expect(page.getByText(/Keep this tab open and return/)).toBeVisible()
+      expect(await serverReps()).toBe('5')
+      await Promise.all([
+        rejected(),
+        page.getByRole('button', { name: /^(?:Resume workout|Return to workout)$/ }).first().click(),
+      ])
+      await expect(retry).toBeInViewport()
+      await selectSet(page, 1)
+      await expect(page.getByLabel(repsLabel)).toHaveValue('9')
+      await page.screenshot({ path: testInfo.outputPath('unsaved-warning.png') })
+    })
+  await page.unroute('**/documents:commit*')
+  await Promise.all([lastEditSaved(page), retry.click()])
+  await expect(retry).toHaveCount(0)
+  expect(await serverReps()).toBe('9')
 })
