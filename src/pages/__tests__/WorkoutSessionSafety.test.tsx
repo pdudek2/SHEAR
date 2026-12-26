@@ -382,6 +382,21 @@ describe('when the browser refuses the closure request storage', () => {
     if (phase === 'before') expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
+  it('does not take a newly signed in user to the previous account’s result', async () => {
+    await receive(logged)
+    vi.mocked(finalizeWorkout).mockImplementationOnce(async (workoutId) => {
+      useAuthStore.getState().setUser({ uid: 'user-2' } as User)
+      useWorkoutStore.getState().hydrateFromDoc({ ...logged, sessionId: 'second-user' })
+      return { workoutId, status: 'materialized' }
+    })
+
+    await press('Finish')
+    expect(finalizeWorkout).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('heading', { name: 'Saved workout' })).not.toBeInTheDocument()
+    expect(useWorkoutStore.getState().active?.sessionId).toBe('second-user')
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+  })
+
   it('opens the confirmed workout when the finished request cannot be removed', async () => {
     await receive(logged)
     refuse('removeItem')

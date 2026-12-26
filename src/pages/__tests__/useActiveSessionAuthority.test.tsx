@@ -365,6 +365,26 @@ describe('useActiveSession snapshot authority', () => {
     expect(readActiveSessionBackupRecord('user-1')).toMatchObject(other)
   })
 
+  it.each(['finish', 'discard'] as const)('does not apply an old %s confirmation to the next account', (action) => {
+    const { result, unmount } = renderHook(() => useActiveSession('user-1'))
+    act(() => listener.current?.({ session: remoteSession, sessionRevision: 'one', fromCache: false, hasPendingWrites: false }))
+    act(() => { result.current.beginClosure(action, remoteSession) })
+    const confirm = result.current.confirmClosure
+    const original = readActiveSessionBackupRecord('user-1')
+    unmount()
+    useAuthStore.getState().setUser({ uid: 'user-2' } as User)
+    const other = { ...editableRemoteSession, sessionId: 'private-workout', label: 'Second user' }
+    useWorkoutStore.getState().hydrateFromDoc(other)
+    const second = writeActiveSessionBackup('user-2', other, { baseRevision: 'two', unsynced: true })
+
+    act(() => confirm())
+
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(original)
+    expect(readActiveSessionBackupRecord('user-2')).toEqual(second)
+    expect(useWorkoutStore.getState().active?.sessionId).toBe(other.sessionId)
+  })
+
   it('ignores a navigation reply after the account changes, even with the same session in memory', async () => {
     const pending = createDeferred<{ sessionRevision: string }>()
     saveActiveSession.mockReturnValueOnce(pending.promise)

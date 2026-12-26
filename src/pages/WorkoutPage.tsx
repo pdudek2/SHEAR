@@ -731,6 +731,7 @@ export default function WorkoutPage() {
       const prepared = intent.sessionRevision
         ? { status: 'ready', sessionRevision: intent.sessionRevision } as const
         : await prepareFinishClosure(intent)
+      if (useAuthStore.getState().user?.uid !== uid) return
       if (prepared.status === 'failed') {
         setFinishFailed(true)
         return
@@ -738,8 +739,9 @@ export default function WorkoutPage() {
 
       const result = await finishWorkoutLifecycle({
         request: () => finalizeWorkout(intent.session.sessionId, prepared.sessionRevision),
-        clearConfirmed: confirmClosure,
+        clearConfirmed: () => confirmClosure({ ...intent, sessionRevision: prepared.sessionRevision }),
       })
+      if (useAuthStore.getState().user?.uid !== uid) return
       if (result.status === 'closure_unconfirmed') {
         markClosureUnconfirmed()
         return
@@ -755,6 +757,7 @@ export default function WorkoutPage() {
         },
       })
     } catch (error) {
+      if (useAuthStore.getState().user?.uid !== uid) return
       console.error('[finish workout closure error]', error)
       await handleClosureError(error, 'finish')
     }
@@ -919,14 +922,16 @@ export default function WorkoutPage() {
       const result = await discardWorkoutLifecycle({
         session: intent.session,
         sessionRevision: intent.discardRevision ?? null,
-        clearConfirmed: confirmClosure,
+        clearConfirmed: () => confirmClosure(intent),
       })
+      if (useAuthStore.getState().user?.uid !== user.uid) return
       if (result.status === 'closure_unconfirmed') {
         markClosureUnconfirmed()
         return
       }
       if (mountedRef.current) navigate('/dashboard', { replace: true })
     } catch (error) {
+      if (useAuthStore.getState().user?.uid !== user.uid) return
       console.error('[discard workout closure error]', error)
       await handleClosureError(error, 'discard')
     }

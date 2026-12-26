@@ -279,10 +279,14 @@ export function useActiveSession(uid: string | null) {
     setClosureIntent(intent)
   }
 
-  function clearConfirmedClosure() {
+  function clearConfirmedClosure(confirmed = closureIntentRef.current) {
+    if (!uid || !confirmed) return
+    clearWorkoutClosureIntent(uid, confirmed)
+    const current = closureIntentRef.current
+    const confirmedSessionId = confirmed.session.sessionId
+    if (useAuthStore.getState().user?.uid !== uid || current?.session.sessionId !== confirmedSessionId
+      || current.action !== confirmed.action || current.createdAt !== confirmed.createdAt) return
     cancelPendingPersistence()
-    const confirmedSessionId = closureIntentRef.current?.session.sessionId
-    if (!confirmedSessionId) return
     const currentSession = useWorkoutStore.getState().active
     const decision = decideConfirmedClosure({
       confirmedSessionId,
@@ -290,7 +294,6 @@ export function useActiveSession(uid: string | null) {
       remoteSessionId: remoteSessionRef.current?.sessionId,
     })
     hasUnsyncedLocalChangesRef.current = false
-    if (uid && closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
     setPendingIntent(null)
     setClosureState('idle')
     if (decision === 'preserve_authoritative') {
@@ -308,7 +311,7 @@ export function useActiveSession(uid: string | null) {
         applyingRemoteRef.current = true
         activeRef.current = authoritative
         useWorkoutStore.getState().hydrateFromDoc(authoritative)
-        if (uid) writeSessionBackup(uid, authoritative)
+        writeSessionBackup(uid, authoritative)
       }
       return
     }
@@ -317,7 +320,7 @@ export function useActiveSession(uid: string | null) {
     setStaleSession(null)
     applyingRemoteRef.current = true
     activeRef.current = null
-    if (uid) clearActiveSessionBackup(uid, confirmedSessionId)
+    clearActiveSessionBackup(uid, confirmedSessionId)
     useWorkoutStore.getState().clearWorkout()
   }
 
@@ -947,13 +950,13 @@ export function useActiveSession(uid: string | null) {
             clearWorkoutClosureIntent(uid, intent)
             return
           }
-          clearConfirmedClosure()
+          clearConfirmedClosure(intent)
           if (confirmedClosedSessionIdsRef.current.has(intent.session.sessionId)) {
             activeSessionRevisionRef.current.value = null
           }
         },
         startReplacement: () => {
-          if (!isSessionWriteGenerationCurrent(
+          if (useAuthStore.getState().user?.uid !== uid || !isSessionWriteGenerationCurrent(
             sessionWriteGeneration,
             sessionWriteGenerationRef.current,
           )) return null
