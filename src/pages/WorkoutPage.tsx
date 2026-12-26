@@ -357,7 +357,12 @@ function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | 
       const target = rowHeight && follow
         ? workoutScrollTarget(scroll, viewport, rowY, rowHeight, alignBlock ? blockY : undefined)
         : alignBlock ? blockY : null
-      if (target !== null && Math.abs(scroll - target) > 0.5) window.scrollTo({ top: target, behavior: 'instant' })
+      const focused = document.activeElement
+      if (focused?.matches('.workout-session-list button:focus-visible')) {
+        focused.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
+      } else if (target !== null && Math.abs(scroll - target) > 0.5) {
+        window.scrollTo({ top: target, behavior: 'instant' })
+      }
 
       if (!row || !rowKey || typeof IntersectionObserver === 'undefined') return
       observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(rowTop)}px 0px -${Math.round(bottom)}px 0px` })
