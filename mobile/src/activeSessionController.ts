@@ -42,7 +42,7 @@ export type ActiveSessionState =
   | { status: 'loading'; session: null; units: Units }
   | { status: 'cache-miss'; session: null; units: Units }
   | { status: 'empty'; session: null; units: Units }
-  | { status: 'ready'; session: ActiveWorkout; units: Units; stale: boolean; syncStatus: SessionSyncStatus; conflict?: SessionConflictKind }
+  | { status: 'ready'; session: ActiveWorkout; units: Units; stale: boolean; syncStatus: SessionSyncStatus; conflict?: SessionConflictKind; canRetryStorage?: true }
   | { status: 'error'; session: null; units: Units; message: string }
 
 const STORAGE_RETRY_MS = 2_000
@@ -125,10 +125,13 @@ export class ActiveSessionController {
   private finishing = false
   private unitsError: unknown = null
   private journalReady = false
-  private latestSnapshot: SessionSnapshot | null = null
+  private pendingSnapshot: SessionSnapshot | null = null
+  private stale = true
+  private pendingEdits = 0
   private authoritative: ActiveWorkout | null | undefined
   private cachedSession: ActiveWorkout | null = null
   private draft: SessionDraft | null = null
+  private storageFailed = false
   private conflict: SessionConflictKind | null = null
   // The logged set whose weight is being corrected and the open sets that follow it, chosen when the correction started.
   private weightCorrection: WeightCorrection | null = null
@@ -175,13 +178,9 @@ export class ActiveSessionController {
           this.draft = result.draft
           this.units = result.draft.units
           this.unitsReady = true
-          if (this.profileUnits) {
-            try { await this.applyUnits(this.profileUnits) }
-            catch { this.emitDraft('storage-error', true); return }
-          }
-          this.emitDraft(result.draft.pending ? 'saving' : 'local', true)
+          this.emitDraft(result.draft.pending ? 'saving' : 'local')
         }
-        this.queueSnapshot(uid, generation)
+        await this.syncSession(uid, generation)
       }), () => this.enqueue(async () => {
         if (this.isCurrent(uid, generation)) {
           this.stopListener()
@@ -193,12 +192,8 @@ export class ActiveSessionController {
     void this.dependencies.readUnits(uid).then((units) => this.enqueue(async () => {
         if (!this.isCurrent(uid, generation) || unitsGeneration !== this.unitsGeneration) return
         this.profileUnits = units
-        if (this.journalReady) {
-          try { await this.applyUnits(units) }
-          catch { this.emitDraft('storage-error', this.authoritative === undefined); return }
-        } else this.units = units
         this.unitsReady = true
-        this.queueSnapshot(uid, generation)
+        await this.syncSession(uid, generation)
       }), (error) => this.enqueue(async () => {
         if (!this.isCurrent(uid, generation) || unitsGeneration !== this.unitsGeneration) return
         this.unitsError = error
@@ -210,10 +205,16 @@ export class ActiveSessionController {
       uid,
       (snapshot) => {
         if (!this.isCurrent(uid, generation)) return
-        this.latestSnapshot = snapshot
-        this.queueSnapshot(uid, generation)
+        this.stale = true
+        this.pendingSnapshot = snapshot
+        this.enqueue(() => this.syncSession(uid, generation))
       },
-      (error) => this.enqueue(async () => this.fail(uid, generation, error)),
+      (error) => {
+        if (!this.isCurrent(uid, generation)) return
+        this.stale = true
+        this.pendingSnapshot = null
+        this.enqueue(() => this.fail(uid, generation, error))
+      },
     )
   }
 
@@ -224,10 +225,11 @@ export class ActiveSessionController {
     const result = this.transitionQueue.then(async () => {
       if (!this.isCurrent(uid, generation)) throw new Error('The signed-in account changed.')
       if (!this.journalReady) throw new Error('Profile saved. Workout storage is still loading; check again.')
+      const recovering = this.storageFailed
       await this.applyUnits(units)
       this.profileUnits = units
       this.unitsReady = true
-      this.queueSnapshot(uid, generation)
+      await this.syncSession(uid, generation, recovering)
     })
     this.transitionQueue = result.catch(() => undefined)
     return result
@@ -246,13 +248,25 @@ export class ActiveSessionController {
       this.draft = draft
     }
     this.units = units
-    this.publish({ ...this.currentState, units })
+    if (this.storageFailed && this.draft) {
+      this.storageFailed = false
+      this.emitDraft(this.draft.pending ? 'saving' : 'local')
+    } else this.publish({ ...this.currentState, units })
   }
 
   private publish(state: ActiveSessionState): void {
     this.currentState = state
     this.onState(state)
     this.savedWaiters = this.savedWaiters.filter((settle) => !settle(state))
+  }
+
+  // A close can follow an edit or listener event before either reaches the next render.
+  savedSession(expected?: ActiveWorkout): ActiveWorkout | null {
+    const state = this.currentState
+    if (!this.uid || this.pendingEdits || this.finishing || this.stale) return null
+    if (state.status !== 'ready' || state.syncStatus !== 'saved' || state.session !== this.authoritative) return null
+    if (expected && (expected.sessionId !== state.session.sessionId || expected.sessionRevision !== state.session.sessionRevision)) return null
+    return state.session
   }
 
   retry(): void {
@@ -263,12 +277,10 @@ export class ActiveSessionController {
     const uid = this.uid
     const generation = this.generation
     if (!uid) return
-    if (this.authoritative === undefined) {
-      this.start(uid)
-      return
-    }
     this.enqueue(async () => {
       if (!this.isCurrent(uid, generation) || !this.draft || this.conflict) return
+      if (this.storageFailed && !this.failed) return this.syncSession(uid, generation, true)
+      if (this.authoritative === undefined) return this.start(uid)
       this.saveAttempt = 0
       this.blockedRevision = null
       this.failed = false
@@ -286,11 +298,12 @@ export class ActiveSessionController {
       try {
         await this.journal.clear(uid)
       } catch {
-        if (this.isCurrent(uid, generation)) this.emitDraft('storage-error', false)
+        if (this.isCurrent(uid, generation)) this.emitDraft('storage-error')
         return
       }
       if (!this.isCurrent(uid, generation)) return
       this.draft = null
+      this.storageFailed = false
       this.conflict = null
       this.failed = false
       this.cancelSave()
@@ -298,7 +311,7 @@ export class ActiveSessionController {
       this.inFlightRevision = null
       this.completedRevision = null
       this.blockedRevision = null
-      if (this.authoritative) this.emitReady(this.authoritative, false, 'saved')
+      if (this.authoritative) this.emitReady(this.authoritative, 'saved')
       else this.publish({ status: 'empty', session: null, units: this.units })
     })
   }
@@ -427,7 +440,8 @@ export class ActiveSessionController {
     const uid = this.uid
     const generation = this.generation
     if (!uid || this.finishing) return
-    this.enqueue(async () => {
+    this.pendingEdits += 1
+    void this.enqueue(async () => {
       if (!this.isCurrent(uid, generation) || !this.journalReady) return
       const current = this.draft?.session ?? this.authoritative ?? this.cachedSession
       if (!current) return
@@ -443,62 +457,77 @@ export class ActiveSessionController {
         await this.journal.writeDraft(uid, draft)
       } catch {
         if (this.isCurrent(uid, generation)) {
-          if (this.draft) this.emitDraft('storage-error', this.authoritative === undefined)
-          else this.emitReady(current, this.authoritative === undefined, 'storage-error')
+          if (this.draft) this.emitDraft('storage-error')
+          else this.emitReady(current, 'storage-error')
         }
         return
       }
       if (!this.isCurrent(uid, generation)) return
       this.draft = draft
-      this.emitDraft(this.conflict ? 'conflict' : 'local', this.authoritative === undefined)
+      this.emitDraft(this.conflict ? 'conflict' : 'local')
+      if (this.storageFailed) {
+        if (!this.saveTimer && !this.conflict) await this.syncSession(uid, generation, true)
+        return
+      }
       // A pending write owns its retry timer; newer edits drain after its acknowledgement.
       if (!this.conflict && !draft.pending) this.scheduleSave(400)
-    })
+    }).finally(() => { this.pendingEdits -= 1 })
   }
 
-  private queueSnapshot(uid: string, generation: number): void {
-    this.enqueue(async () => {
-      if (!this.journalReady || !this.unitsReady || !this.latestSnapshot || !this.isCurrent(uid, generation)) return
-      const snapshot = this.latestSnapshot
-      let remote: ActiveWorkout | null = null
+  private async syncSession(uid: string, generation: number, recovering = false): Promise<void> {
+    if (!this.journalReady || !this.unitsReady || !this.isCurrent(uid, generation)) return
+    const snapshot = this.pendingSnapshot
+    this.pendingSnapshot = null
+    const fromServer = snapshot && !snapshot.fromCache && !snapshot.hasPendingWrites
+    if (snapshot && (fromServer || !this.draft)) {
       try {
-        remote = snapshot.exists
+        this.cachedSession = snapshot.exists
           ? reuseStableIds(parseSessionDocument(uid, snapshot.data), this.draft?.session ?? this.authoritative ?? this.cachedSession)
           : null
       } catch (error) {
-        if (snapshot.fromCache || snapshot.hasPendingWrites) {
-          if (!this.draft) this.publish({ status: 'error', session: null, units: this.units, message: errorMessage(error) })
-          return
-        }
-        this.fail(uid, generation, error)
+        if (!fromServer) this.publish({ status: 'error', session: null, units: this.units, message: errorMessage(error) })
+        else this.fail(uid, generation, error)
         return
       }
+      if (fromServer) this.confirmSession(this.cachedSession)
+    }
 
-      if (snapshot.fromCache || snapshot.hasPendingWrites) {
-        if (this.draft) this.emitDraft(this.draft.pending ? 'saving' : 'local', true)
-        else if (remote) {
-          this.cachedSession = remote
-          this.emitReady(remote, true, 'saved')
-        }
-        else this.publish({ status: 'cache-miss', session: null, units: this.units })
-        return
-      }
+    if (this.profileUnits && this.units !== this.profileUnits) {
+      recovering ||= this.storageFailed
+      try { await this.applyUnits(this.profileUnits) }
+      catch { this.handleStorageFailure(uid, generation); return }
+      if (!this.isCurrent(uid, generation)) return
+    }
 
-      this.authoritative = remote
-      this.cachedSession = remote
-      if (this.failed && this.retryOnReconnect) {
-        this.retryOnReconnect = false
-        this.failed = false
-        this.blockedRevision = null
-        this.saveAttempt = 0
-      }
-      if (!this.draft) {
-        if (remote) this.emitReady(remote, false, 'saved')
-        else this.publish({ status: 'empty', session: null, units: this.units })
-        return
-      }
-      await this.reconcileDraft(uid, generation, remote)
-    })
+    if (this.draft) {
+      if (this.authoritative !== undefined && (fromServer || (recovering && !this.conflict))) {
+        await this.reconcileDraft(uid, generation, this.authoritative)
+      } else if (snapshot) this.emitDraft(this.draft.pending ? 'saving' : 'local')
+    } else if (snapshot) {
+      if (this.cachedSession) this.emitReady(this.cachedSession, 'saved')
+      else this.publish({ status: fromServer ? 'empty' : 'cache-miss', session: null, units: this.units })
+    }
+  }
+
+  private confirmSession(remote: ActiveWorkout | null): void {
+    this.stale = false
+    this.authoritative = remote
+    if (this.failed && this.retryOnReconnect) {
+      this.retryOnReconnect = false
+      this.failed = false
+      this.blockedRevision = null
+      this.saveAttempt = 0
+    }
+
+    // A server acknowledgement supersedes the request's late answer even if the next journal write fails.
+    const pending = this.draft?.pending
+    if (pending && remote?.sessionId === pending.snapshot.sessionId && remote.sessionRevision === pending.requestRevision) {
+      this.conflict = null
+      this.failed = false
+      this.inFlightRevision = null
+      this.completedRevision = remote.sessionRevision
+      this.saveToken += 1
+    }
   }
 
   private async reconcileDraft(uid: string, generation: number, remote: ActiveWorkout | null): Promise<void> {
@@ -510,24 +539,19 @@ export class ActiveSessionController {
 
     if (draft.pending) {
       if (revision === draft.pending.requestRevision) {
-        this.conflict = null
-        this.failed = false
-        // Confirmed even if the journal write below fails, so the request's own late answer changes nothing.
-        this.inFlightRevision = null
-        this.completedRevision = revision
-        this.saveToken += 1
         if (sameContent(draft.session, draft.pending.snapshot)) {
           try {
             await this.journal.clear(uid)
           } catch {
-            this.retryStorage(uid, generation)
+            this.handleStorageFailure(uid, generation)
             return
           }
           if (!this.isCurrent(uid, generation)) return
           this.draft = null
+          this.storageFailed = false
           this.completedRevision = null
           this.blockedRevision = null
-          this.emitReady(remote, false, 'saved')
+          this.emitReady(remote, 'saved')
           return
         }
         const rebased: SessionDraft = {
@@ -539,19 +563,20 @@ export class ActiveSessionController {
         try {
           await this.journal.writeDraft(uid, rebased)
         } catch {
-          this.retryStorage(uid, generation)
+          this.handleStorageFailure(uid, generation)
           return
         }
         if (!this.isCurrent(uid, generation)) return
         this.draft = rebased
+        this.storageFailed = false
         this.completedRevision = null
         this.blockedRevision = null
-        this.emitDraft('local', false)
+        this.emitDraft('local')
         this.scheduleSave(0)
         return
       }
       if (revision === draft.pending.expectedRevision) {
-        this.emitDraft('saving', false)
+        this.emitDraft('saving')
         if (this.completedRevision !== draft.pending.requestRevision) this.dispatchPending(uid, generation, draft.pending)
         return
       }
@@ -564,31 +589,35 @@ export class ActiveSessionController {
       try {
         await this.journal.clear(uid)
       } catch {
-        this.retryStorage(uid, generation)
+        this.handleStorageFailure(uid, generation)
         return
       }
       if (!this.isCurrent(uid, generation)) return
       this.draft = null
+      this.storageFailed = false
       this.inFlightRevision = null
       this.completedRevision = null
       this.blockedRevision = null
       this.failed = false
-      this.emitReady(remote, false, 'saved')
+      this.emitReady(remote, 'saved')
       return
     }
-    this.emitDraft('local', false)
+    this.emitDraft('local')
     this.scheduleSave(0)
   }
 
-  // The server may have nothing new to report, so a failed journal write settles the draft again on its own timer.
-  private retryStorage(uid: string, generation: number): void {
+  // Retry once without another event. A lasting failure waits for Retry, a new edit or a server snapshot.
+  private handleStorageFailure(uid: string, generation: number): void {
     if (!this.isCurrent(uid, generation)) return
-    this.emitDraft('storage-error', false)
+    const first = !this.storageFailed
+    this.storageFailed = true
+    this.emitDraft('storage-error')
+    if (!first) return
     this.cancelSave()
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null
-      this.enqueue(async () => {
-        if (this.isCurrent(uid, generation) && this.authoritative !== undefined) await this.reconcileDraft(uid, generation, this.authoritative)
+      this.enqueue(() => {
+        if (this.storageFailed && !this.conflict) return this.syncSession(uid, generation, true)
       })
     }, STORAGE_RETRY_MS)
   }
@@ -615,13 +644,14 @@ export class ActiveSessionController {
     try {
       await this.journal.writeDraft(uid, pendingDraft)
     } catch {
-      this.retryStorage(uid, generation)
+      this.handleStorageFailure(uid, generation)
       return
     }
     if (!this.isCurrent(uid, generation)) return
     this.draft = pendingDraft
+    this.storageFailed = false
     this.saveAttempt = 0
-    this.emitDraft('saving', false)
+    this.emitDraft('saving')
     this.dispatchPending(uid, generation, pending)
   }
 
@@ -638,7 +668,7 @@ export class ActiveSessionController {
       if (!this.isCurrent(uid, generation) || token !== this.saveToken) return
       this.inFlightRevision = null
       this.completedRevision = pending.requestRevision
-      this.emitDraft('saving', false)
+      this.emitDraft('saving')
     }), (error) => this.enqueue(async () => {
       if (!this.isCurrent(uid, generation) || token !== this.saveToken
         || this.draft?.pending?.requestRevision !== pending.requestRevision) return
@@ -646,13 +676,13 @@ export class ActiveSessionController {
       if (this.dependencies.isConflictError(error)) {
         this.setConflict('changed')
       } else if (this.dependencies.isTransientError(error) && this.saveAttempt < 3) {
-        this.emitDraft('saving', false)
+        this.emitDraft('saving')
         this.scheduleRetry(uid, generation, pending, 300 * this.saveAttempt)
       } else {
         this.blockedRevision = pending.requestRevision
         this.failed = true
         this.retryOnReconnect = this.dependencies.isTransientError(error)
-        this.emitDraft('failed', false)
+        this.emitDraft('failed')
       }
     }))
   }
@@ -667,27 +697,29 @@ export class ActiveSessionController {
 
   private setConflict(kind: SessionConflictKind): void {
     this.conflict = kind
+    this.storageFailed = false
     this.cancelSave()
     this.saveToken += 1
     this.inFlightRevision = null
-    this.emitDraft('conflict', false)
+    this.emitDraft('conflict')
   }
 
-  private emitDraft(syncStatus: SessionSyncStatus, stale: boolean): void {
+  private emitDraft(syncStatus: SessionSyncStatus): void {
     if (!this.draft) return
-    const effectiveStatus = this.conflict ? 'conflict' : this.failed ? 'failed' : syncStatus
+    const effectiveStatus = this.conflict ? 'conflict' : this.failed ? 'failed' : this.storageFailed ? 'storage-error' : syncStatus
     this.publish({
       status: 'ready',
       session: this.draft.session,
       units: this.draft.units,
-      stale,
+      stale: this.stale,
       syncStatus: effectiveStatus,
+      ...(effectiveStatus === 'storage-error' && this.storageFailed ? { canRetryStorage: true } : {}),
       ...(this.conflict ? { conflict: this.conflict } : {}),
     })
   }
 
-  private emitReady(session: ActiveWorkout, stale: boolean, syncStatus: SessionSyncStatus): void {
-    this.publish({ status: 'ready', session, units: this.units, stale, syncStatus })
+  private emitReady(session: ActiveWorkout, syncStatus: SessionSyncStatus): void {
+    this.publish({ status: 'ready', session, units: this.units, stale: this.stale, syncStatus })
   }
 
   private resetRuntime(): void {
@@ -702,22 +734,26 @@ export class ActiveSessionController {
     this.unitsReady = false
     this.unitsError = null
     this.journalReady = false
-    this.latestSnapshot = null
+    this.stale = true
+    this.pendingSnapshot = null
     this.authoritative = undefined
     this.cachedSession = null
     this.draft = null
+    this.storageFailed = false
     this.conflict = null
     this.failed = false
+    this.retryOnReconnect = false
     this.saveAttempt = 0
     this.inFlightRevision = null
     this.completedRevision = null
     this.blockedRevision = null
   }
 
-  private enqueue(task: () => void | Promise<void>): void {
+  private enqueue(task: () => void | Promise<void>): Promise<void> {
     this.transitionQueue = this.transitionQueue.then(task, task).catch((error) => {
       console.error('[active session transition error]', error)
     })
+    return this.transitionQueue
   }
 
   private cancelSave(): void {
@@ -736,8 +772,10 @@ export class ActiveSessionController {
 
   private fail(uid: string, generation: number, error: unknown): void {
     if (!this.isCurrent(uid, generation)) return
+    this.stale = true
     if (this.draft) {
       this.authoritative = undefined
+      this.storageFailed = false
       this.stopListener()
       this.cancelSave()
       this.saveToken += 1
@@ -745,11 +783,11 @@ export class ActiveSessionController {
       this.blockedRevision = this.draft.pending?.requestRevision ?? null
       this.failed = true
       this.retryOnReconnect = false
-      this.emitDraft('failed', true)
+      this.emitDraft('failed')
       return
     }
     this.stopListener()
-    this.latestSnapshot = null
+    this.pendingSnapshot = null
     this.generation += 1
     this.publish({ status: 'error', session: null, units: this.units, message: errorMessage(error) })
   }

@@ -956,16 +956,22 @@ function SessionScreen({ user }: { user: AuthUser }) {
   // An error must reveal Retry without deciding the landing route.
   const settled = state.status !== 'loading' && state.status !== 'cache-miss' && closure.status !== 'loading'
   useEffect(() => { if (settled && !enteringTrain) revealApp() }, [settled, enteringTrain])
+  const retrySync = state.status === 'ready' && (state.syncStatus === 'failed' || state.canRetryStorage)
+    ? guardClosureInteraction(canEditCurrentSession, retrySave) : null
   // Closure is decided against the server's revision, so it waits for local edits to be acknowledged.
   const closable = (action: () => void) => () => {
     if (!isFocused || state.status !== 'ready' || sessionLocked) return
-    if (state.stale || state.syncStatus !== 'saved') {
-      showDialog('Waiting for sync', state.stale
-        ? 'Reconnect to confirm the workout is still active, then try again.'
-        : state.syncStatus === 'failed' ? 'Your latest changes are not saved yet. Tap Retry in the sync notice, then try again.'
+    if (!active.savedSession(state.session)) {
+      if (retrySync) {
+        const reason = state.canRetryStorage ? 'This device could not finish saving your workout.' : 'Your latest changes are not saved yet.'
+        if (resumePrompt) return showDialog('Waiting for sync', reason, [{ text: 'Retry', onPress: retrySync }])
+        return showDialog('Waiting for sync', `${reason} Tap Retry in the sync notice, then try again.`)
+      }
+      showDialog('Waiting for sync', state.syncStatus === 'storage-error'
+        ? 'This device could not save your last change. Enter it again before closing the workout.'
+        : state.stale ? 'Reconnect to confirm the workout is still active, then try again.'
           : state.syncStatus === 'conflict' ? 'This workout changed on another device. Resolve it in the sync notice first.'
-            : state.syncStatus === 'storage-error' ? 'This device could not store your latest changes. Retry in the sync notice first.'
-              : 'Your latest changes are still syncing. Try again once they are saved.')
+            : 'Your latest changes are still syncing. Try again once they are saved.')
       return
     }
     action()
@@ -1264,9 +1270,10 @@ function SessionScreen({ user }: { user: AuthUser }) {
               <Text style={styles.syncCopy}>{state.syncStatus === 'conflict'
                 ? 'Your local edits are preserved. Review them, or use the latest server state.'
                 : state.syncStatus === 'failed' ? 'Your edits are preserved on this device. Retry when connected.'
-                  : 'The latest change was not accepted because it could not be saved safely.'}</Text>
+                  : state.canRetryStorage ? 'Your workout is on this device. Retry to finish syncing.'
+                    : 'The latest change could not be saved. Enter it again.'}</Text>
             </View>
-            {state.syncStatus === 'failed' && <Pressable accessibilityRole="button" onPress={guardClosureInteraction(canEditCurrentSession, retrySave)} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
+            {retrySync && <Pressable accessibilityRole="button" onPress={retrySync} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
             {state.syncStatus === 'conflict' && <Pressable accessibilityRole="button" onPress={confirmDiscardLocal} style={styles.syncAction}><Text style={styles.syncActionText}>Use latest</Text></Pressable>}
           </View>}
 

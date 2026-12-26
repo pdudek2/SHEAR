@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'expo-router'
 
-import type { ActiveSessionState } from './activeSessionController'
+import type { ActiveSessionController } from './activeSessionController'
 import { closureIntentStorage } from './fileSessionJournal'
 import { apiBaseUrl, currentIdToken } from './firebase'
 import { forgetReads } from './scopedRead'
@@ -19,7 +19,7 @@ export type { ClosureState } from './workoutClosure'
 
 const initialState: ClosureState = { status: 'loading' }
 
-export function useWorkoutClosure(uid: string, active: ActiveSessionState) {
+export function useWorkoutClosure(uid: string, savedSession: ActiveSessionController['savedSession']) {
   const pathname = usePathname()
   const router = useRouter()
   const [owned, setOwned] = useState<{ uid: string | null; state: ClosureState; completed: ClosureResult | null }>({
@@ -55,8 +55,11 @@ export function useWorkoutClosure(uid: string, active: ActiveSessionState) {
     // The saved workout is about to replace the workout screen.
     handingOff: !!current.completed && pathname === '/' && controller.finishNavigationPending(),
     canEdit: () => controller.canEdit(),
-    start: (action: ClosureAction, session: ActiveWorkout) => controller.startClosure(action, session),
-    retry: () => controller.retry(active.status === 'ready' && !active.stale && active.syncStatus === 'saved' ? active.session : null),
+    start: (action: ClosureAction, session: ActiveWorkout) => {
+      const saved = savedSession(session)
+      return saved ? controller.startClosure(action, saved) : Promise.resolve()
+    },
+    retry: () => controller.retry(savedSession()),
     dismiss: () => controller.dismiss(),
   }
 }
