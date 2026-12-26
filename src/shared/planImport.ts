@@ -26,6 +26,7 @@ const SKIP_LABELS: Record<Exclude<SkipReason, 'comment'>, string> = {
   tooManyDays: 'More than 14 days',
   tooManyExercises: 'More than 20 exercises in a day',
   outOfRange: 'Sets, reps or weight could not be read',
+  measured: 'Time and distance sets are not supported',
 }
 
 function detailOf(exercise: ParsedExercise): string | null {

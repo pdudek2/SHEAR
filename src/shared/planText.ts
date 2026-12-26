@@ -30,7 +30,7 @@ export interface ParsedExercise {
 
 export interface ParsedDay { name: string; line: number | null; exercises: ParsedExercise[] }
 
-export type SkipReason = 'comment' | 'warmUp' | 'emptyDay' | 'tooManyDays' | 'tooManyExercises' | 'outOfRange'
+export type SkipReason = 'comment' | 'warmUp' | 'emptyDay' | 'tooManyDays' | 'tooManyExercises' | 'outOfRange' | 'measured'
 export interface ParsedPlan {
   name: string | null
   days: ParsedDay[]
@@ -39,12 +39,25 @@ export interface ParsedPlan {
 
 interface SetGroup { sets: number; reps: number; weight: number | null; written: boolean }
 
-// The second number of "3x8-12" is not taken when a unit follows it: "3x5 - 100kg" is a weight after a dash.
-// Effort, percent, 1RM, rest and tempo stay in the note; without this their number would be read as kilograms.
-const GROUP = /(\d{1,3})\s*[x×*]\s*(\d{1,4}(?![\d]|[.,]\d)|(?:amrap|maks|max|failure)\b)(?:\s*[-–]\s*(\d{1,4})(?![\d.,]*\s*(?:kg|lbs?)|\d))?|([1-9]\d?(?:\s*\/\s*[1-9]\d?)+)(?![\d/])/i
 const NUM = '\\d+(?:[.,]\\d+)?'
-const TIME = '(?:s|sec|secs|sek|seconds?|min|mins|minut[ya]?|minutes?)'
-const ASIDE = `@?\\s*(?:rpe|rir)\\s*:?\\s*${NUM}(?:\\s*[-–]\\s*${NUM})?|\\b(?:rest|przerwa|tempo)\\s*:?\\s*\\d[\\d.,:/–-]*(?:\\s*${TIME}\\b)?|@?\\s*${NUM}(?:\\s*[-–]\\s*${NUM})?\\s*%|(?<![\\d.,])@?\\s*(?:10|\\d)(?:[.,]5)?\\s*(?:rpe|rir)\\b|(?<!@\\s*)\\b${NUM}(?:\\s*[-–]\\s*${NUM})?\\s*${TIME}\\b|\\b\\d{1,2}\\s*rm\\b`
+const LETTER = 'a-z\\u00c0-\\u024f'
+const TIME = `(?:s|secs?|seconds?|sek|sekund[aęy]?|mins?|minut[aęy]?|minutes?|minucie|hours?|godz(?:in[aęy]?)?)(?![${LETTER}])`
+// ″ and ′ are written by unitMarks, so a closing quote is not read as a unit.
+const LENGTH = `(?:m(?!\\.\\s*[${LETTER}])|metr(?:y|[óo]w)?|met(?:er|re)s?|km|cm|miles?|ft|feet|yds?|yards?|inch(?:es)?|[″′])(?![${LETTER}])`
+const UNIT = `(?:${TIME}|${LENGTH})`
+const CLOCK = '\\d{1,2}:[0-5]\\d(?![\\d:]|\\s*(?:kg|lbs?))'
+const MEASURE = `(?:${CLOCK}|${NUM}(?:\\s*[-–]\\s*${NUM})?\\s*${UNIT})`
+// The second number of "3x8-12" is not taken when a unit follows it: "3x5 - 100kg" is a weight after a dash, "3x5 - 90s" a rest.
+// Effort, percent, 1RM, rest and tempo stay in the note; without this their number would be read as kilograms.
+const GROUP = new RegExp(`(\\d{1,3})\\s*[x×*]\\s*(\\d{1,4}(?![\\d]|[.,]\\d)|(?:amrap|maks|max|failure)\\b)(?:\\s*[-–]\\s*(\\d{1,4})(?![\\d.,]*\\s*(?:kg|lbs?|${TIME})|\\d))?|([1-9]\\d?(?:\\s*\\/\\s*[1-9]\\d?)+)(?![\\d/])`, 'i')
+const ASIDE = `@?\\s*(?:rpe|rir)\\s*:?\\s*${NUM}(?:\\s*[-–]\\s*${NUM})?|\\b(?:rest|przerw[aęy]|tempo)\\s*:?\\s*\\d[\\d.,:/–-]*(?:\\s*${TIME})?|@?\\s*${NUM}(?:\\s*[-–]\\s*${NUM})?\\s*%|(?<![\\d.,])@?\\s*(?:10|\\d)(?:[.,]5)?\\s*(?:rpe|rir)\\b|(?<!@\\s*)(?<![\\d.,])${MEASURE}|\\b\\d{1,2}\\s*rm\\b`
+// Sets counted in time or distance: "3x45s", "3x30-45 sek", "3x1:30", "3x45 (sec)", "45s x 3". Not the hold in "3x10x5s".
+const MEASURED = new RegExp(`(?=\\d)(?<![\\d.,]|[x×*]\\s*)\\d{1,3}\\s*[x×*]\\s*(?:${CLOCK}|(${NUM})(?:(\\s*[-–]\\s*)(${NUM}))?(\\s*\\(?)(${UNIT}))|(?<![\\d.,])${NUM}\\s*${UNIT}\\s*[x×*]\\s*\\d`, 'gi')
+const MEASURED_NAME = new RegExp(`[([]\\s*(?!s\\b|m\\b)${UNIT}\\s*[)\\]]`, 'i')
+const MEASURE_START = new RegExp(`^${MEASURE}`, 'i')
+const MEASURE_CELL = new RegExp(`^${MEASURE}\\.?$`, 'i')
+const UNIT_START = new RegExp(`^\\s*${UNIT}`, 'i')
+const LINE_MEASURE = new RegExp(`(?<![\\d.,])${MEASURE}\\.?`, 'gi')
 // "2/0/2 tempo" goes before the sets so its slashes are not read as reps per set.
 const TEMPO_FIRST = '\\d+(?:[/:–-]\\d+){2,}\\s*tempo\\b'
 const TOKEN = new RegExp(`${TEMPO_FIRST}|${GROUP.source}|${ASIDE}|@\\s*(${NUM})\\s*(kg|lbs?)?|(${NUM})\\s*(kg|lbs?)?(?![\\d.,]*\\s*[x×*/])`, 'gi')
@@ -57,8 +70,28 @@ const WARM_UP_NOTE = new RegExp(`^\\(?${WARM_UP}(?:\\s+(?:sets?|seri[ae]))?\\)?$
 // Share text of other apps (Strong, Hevy): the exercise on its own line, then lines like "Set 2: 225 lbs x 5".
 // A "W" set (Strong) is a warm-up.
 const SET_LINE = /^(?:set\s*\d{1,2}|(w))\s*[:.)-]?\s*(?:\+?(\d+(?:[.,]\d+)?)\s*(kg|lbs?)?\s*[x×]\s*)?(\d{1,3})\s*(?:reps?\b)?(.*)$/i
+const SET_START = /^(?:set\s*\d{1,2}|w)\s*[:.)-]?\s*(?:\+?\d+(?:[.,]\d+)?\s*(?:kg|lbs?)?\s*[x×]\s*)?/i
 const SHARE_NOTE = /^(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+(?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|(?:volume|duration|total|czas|objęto[sś][cć])\s*:)/i
 const CALENDAR = /^(?:week|wk|tydz(?:ie[nń])?|tyg(?:odni[ae])?|day|dzie[nń]|mon|tue|wed|thu|fri|sat|sun|pon|wt|[śs]r|czw|pt|sob|niedz?|nd|trening|training|workout|session|sesja)[a-z\u00c0-\u024f]*\.?$/i
+
+// 45″ and 1′: a quote mark after a number is a unit only when the text does not use such marks as quotes.
+function unitMarks(text: string): string {
+  const seconds = /(?:^|[^\d])["„“]/m.test(text) ? text : text.replace(/(\d)["”]/g, '$1″')
+  return /(?:^|[\s(,;])['‘]/m.test(seconds) ? seconds
+    : seconds.replace(/(\d)(?:''|’’)(?!\w)/g, '$1″').replace(/(\d)['’](?!\w)/g, '$1′')
+}
+
+function measuredSets(text: string): boolean {
+  return [...text.matchAll(MEASURED)].some(([, low, dash, high, gap, unit]) => {
+    if (low === undefined) return true
+    // "3x5 M" and "3x5 (M)" are a medium day.
+    if (/^m$/i.test(unit!) && (gap!.includes('(') || (gap && unit === 'M'))) return false
+    if (high === undefined) return true
+    // "3x30 - 45 s" is a range, "3x5 - 90 s" and "3x5 - 2 min" are reps and a rest.
+    const [from, to] = [number(low), number(high)]
+    return to > from && (!/\s/.test(dash!) || to <= Math.max(from * 2, from + 4))
+  })
+}
 
 const round2 = (value: number) => Math.round(value * 100) / 100
 const number = (text: string) => Number.parseFloat(text.replace(',', '.'))
@@ -84,7 +117,7 @@ function headerName(text: string): string {
 
 // "3 sets x 8-10 reps", "3 sets of 5", "4 sets, 10 reps", "8 reps x 3 sets", "3 serie po 8" → "3x8"; "3 sets: 10, 8, 6" → "10/8/6".
 // Reps before sets do not swap when that "sets" starts its own group: "2 sets of 12 reps, 1 set of 8 reps".
-function plainSets(text: string): { text: string; guessed: boolean } {
+function plainSets(text: string): { text: string; guessed: boolean; measured: boolean } {
   let guessed = false
   const out = text
     .replace(/(\d{1,3})\s*(?:sets?|seri[ei]|serii|series)\s*(?:to|do)\s*(?:failure|upadku)/gi, '$1xfailure')
@@ -103,8 +136,10 @@ function plainSets(text: string): { text: string; guessed: boolean } {
       })
     .replace(/(\d{1,4})\s*reps?\s*[x×*,]?\s*(\d{1,3})\s*sets?(?![a-z\u00c0-\u024f])(?!\s*(?:of|po|[x×*:])\s*\d)/gi, '$2x$1')
     .replace(/(\d{1,3})\s*(?:sets?|seri[ei]|serii|series)(?![a-z\u00c0-\u024f])\s*(?:of|po|[x×*,:–-])?\s*(?!1x)(?=\d|amrap|maks|max|failure)/gi, '$1x')
-    .replace(/(\d)\s*(?:reps?|powt(?:[óo]rze(?:[nń]|nia)|\.)?)(?![a-z\u00c0-\u024f])/gi, '$1')
-  return { text: out, guessed }
+  // Before the word "reps" goes: "3x8 reps min" is a minimum, not minutes.
+  const measured = measuredSets(text) || measuredSets(out)
+  const plain = out.replace(/(\d)\s*(?:reps?|powt(?:[óo]rze(?:[nń]|nia)|\.)?)(?![a-z\u00c0-\u024f])/gi, '$1')
+  return { text: plain, guessed, measured }
 }
 
 function parseSets(rest: string, fallback: 'kg' | 'lb'): { groups: SetGroup[]; leftover: string; check: boolean } | null {
@@ -187,9 +222,9 @@ function parseSets(rest: string, fallback: 'kg' | 'lb'): { groups: SetGroup[]; l
 // A pasted table: spreadsheet cells come with tabs, a markdown table with pipes. A row is rewritten into an ordinary
 // plan line ("Bench press 5x5 90 kg RPE 8") so one reader handles every notation. A number the columns do not explain
 // marks the row to check, and a row that fits no reading is listed as unread instead of becoming a day.
-type Column = 'day' | 'name' | 'sets' | 'set' | 'reps' | 'scheme' | 'weight' | 'rpe' | 'rir' | 'rest' | 'skip' | 'unknown'
+type Column = 'day' | 'name' | 'sets' | 'set' | 'reps' | 'scheme' | 'weight' | 'rpe' | 'rir' | 'rest' | 'measure' | 'skip' | 'unknown'
 interface TableState { columns: Column[] | null; unit: 'kg' | 'lbs' | null; tabs: boolean }
-type TableRow = { skip: true } | { skip?: false; unread: true } | { skip?: false; unread?: false; day: string | null; text: string; check: boolean }
+type TableRow = { skip: true } | { skip?: false; unread: 'outOfRange' | 'measured' } | { skip?: false; unread?: false; day: string | null; text: string; check: boolean }
 
 // Tried in order: "Last week (kg)" is not the weight, a "Superset" column is not "Sets", "Sets x Reps" is one column.
 const COLUMN_WORDS: [RegExp, Column][] = [
@@ -204,6 +239,7 @@ const COLUMN_WORDS: [RegExp, Column][] = [
   [/\bweight\b|\bload\b|\bkgs?\b|\blbs?\b|pounds|waga|masa|ci[eę][zż]ar|obci[aą][zż]eni/, 'weight'],
   [/\brpe\b/, 'rpe'], [/\brir\b/, 'rir'],
   [/\brest\b|przerw|odpoczyn/, 'rest'],
+  [/\btime\b|\bczas\b|duration|distance|dystans|\bsec(?:ond)?s\b|\bsekundy\b/, 'measure'],
 ]
 const TEXT_CELL = /[a-zÀ-ɏ]{2}/i
 const unitOf = (text: string): 'kg' | 'lbs' | null => {
@@ -218,21 +254,24 @@ function tableCells(raw: string): string[] | null {
   return raw.trim().replace(/^\||\|$/g, '').split('|').map(clean)
 }
 
-// "8", "8-10", "8/8/6", "max", "to failure"; from "10/side" or "5+" the leading number.
+// "8", "8-10", "8/8/6", "max", "to failure", and "45s" for the line reader to leave out; from "10/side" or "5+" the leading number.
 function repsCell(cell: string): { text: string; check: boolean } | null {
   const clean = cell.replace(/\s*(?:reps?|powt[a-zÀ-ɏ]*\.?)$/i, '').trim()
   if (/^(?:(?:to\s+)?failure|do upadku|amrap|max|maks)$/i.test(clean)) return { text: 'failure', check: false }
   if (/^(?:\d{1,3}(?:\s*[-–]\s*\d{1,3})?|[1-9]\d?(?:\s*\/\s*[1-9]\d?)+)$/.test(clean)) return { text: clean, check: false }
+  if (MEASURE_CELL.test(clean)) return { text: clean, check: false }
   const lead = clean.match(/^\d{1,3}(?:\s*[-–]\s*\d{1,3})?/)
   return lead ? { text: lead[0], check: /\d/.test(clean.slice(lead[0].length)) } : null
 }
 
 // The row through its columns, or null when a cell does not fit its column.
-function columnsRow(cells: string[], columns: Column[], unit: 'kg' | 'lbs'): { day: string | null; text: string; check: boolean } | null {
+function columnsRow(cells: string[], columns: Column[], unit: 'kg' | 'lbs'): { day: string | null; text: string; check: boolean } | 'measured' | null {
   const at = (column: Column) => cells[columns.indexOf(column)] ?? ''
   const name = at('name')
   if (!TEXT_CELL.test(name) || /^\d/.test(name)) return null
-  let check = columns.some((column, index) => column === 'unknown' && /^\d/.test(cells[index] ?? ''))
+  let check = columns.some((column, index) => (column === 'unknown' || column === 'measure') && /^\d/.test(cells[index] ?? ''))
+
+  if (columns.some((column, index) => column === 'measure' && /\d/.test(cells[index] ?? '')) && ![name, at('reps'), at('scheme')].some((cell) => /\d|amrap|max|maks|failure|upadku/i.test(cell))) return 'measured'
 
   let scheme = at('scheme').replace(/^(\d{1,2})\s*\/\s*(\d{1,3})$/, '$1x$2')
   if (!scheme) {
@@ -253,7 +292,10 @@ function columnsRow(cells: string[], columns: Column[], unit: 'kg' | 'lbs'): { d
   let weight = ''
   const cell = at('weight').replace(/^@\s*/, '')
   if (/%|rpe|rir/i.test(cell)) aside.push(cell)
-  else if (/\d/.test(cell)) {
+  else if (MEASURE_CELL.test(cell) && !/^\d+\s*s$/i.test(cell)) {
+    aside.push(cell)
+    check = true
+  } else if (/\d/.test(cell)) {
     // Anything but a plain number ("2x20", "BW+10", "20/25/30") is a guess at its largest number.
     const plain = cell.match(/^(\d+(?:[.,]\d+)?)\s*(?:kgs?|lbs?)?$/i)
     if (!plain) check = true
@@ -301,7 +343,7 @@ function tableRow(raw: string, state: TableState, units: WeightUnits, following:
     // or the column it calls "Workout".
     if (!header.includes('name')) header[header.includes(undefined) ? header.indexOf(undefined) : header.lastIndexOf('day')] = 'name'
     // Two columns of one kind ("Reps min", "Reps max"): the second is a number the row does not explain.
-    for (const [index, column] of header.entries()) if (column && column !== 'skip' && header.indexOf(column) < index) header[index] = 'unknown'
+    for (const [index, column] of header.entries()) if (column && column !== 'skip' && column !== 'measure' && header.indexOf(column) < index) header[index] = 'unknown'
     // "Set" counts the sets unless the rows number them: somewhere the same exercise has n and then n + 1.
     const set = header.indexOf('set')
     if (set >= 0) {
@@ -317,15 +359,16 @@ function tableRow(raw: string, state: TableState, units: WeightUnits, following:
   }
 
   const mapped = state.columns && columnsRow(cells, state.columns, state.unit ?? units)
+  if (mapped === 'measured') return { unread: 'measured' }
   if (mapped) return mapped
   const guess = guessColumns(cells)
   const guessed = guess && columnsRow(cells, guess.columns, units)
   // A row that did not fit its own header was read by the usual order instead: that is a guess.
-  if (guessed) return { ...guessed, check: guessed.check || guess.check || state.columns !== null }
+  if (guessed && guessed !== 'measured') return { ...guessed, check: guessed.check || guess.check || state.columns !== null }
   // Cells that hold their own notation ("3x8", "3 sets of 8") are read as an ordinary line, and so is a row without
   // numbers outside a headed table (a title). Under a header such a row is an exercise the columns could not read.
   const text = filled.join(' ')
-  return GROUP.test(plainSets(text).text) || (!state.columns && !/\d/.test(text)) ? { day: null, text, check: false } : { unread: true }
+  return GROUP.test(plainSets(text).text) || (!state.columns && !/\d/.test(text)) ? { day: null, text, check: false } : { unread: 'outOfRange' }
 }
 
 // The plan model has one rep target and one weight per exercise: sets add up, and the group with the most sets
@@ -358,6 +401,19 @@ const splitDay = (name: string) => {
   return parts.length === 1 && /^[a-e]$/.test(parts[0]!) || parts.every((part) => SPLIT_WORDS.has(part))
 }
 const isExercise = (match: NameMatch) => match.status === 'matched' && match.via !== 'typo'
+
+// The user may name their own exercise "Plank (sec)" or "Plank 60s"; its numbers are then theirs.
+const isOwnName = (text: string, userExercises: MatchCandidate[]) => {
+  const name = normalizeExerciseName(text)
+  return userExercises.some((exercise) => normalizeExerciseName(exercise.name) === name)
+}
+// "Treadmill 20 min", "Plank 45s, 3 sets": an exercise done for a time, not the title of a day ("Squat day 60 min").
+function measuredExercise(text: string, userExercises: MatchCandidate[]): boolean {
+  const bare = text.replace(LINE_MEASURE, ' ')
+  if (bare === text || /^#|:\s*$/.test(text) || isOwnName(text, userExercises)) return false
+  const name = bare.replace(/\b\d{1,2}\s*(?:sets?|seri[aei]|serii)(?![a-z\u00c0-\u024f])/i, ' ').replace(/[\s:–—,-]+$/, '').trim()
+  return !/\d/.test(name) && !name.split(/\s+/).some((word) => CALENDAR.test(word)) && isExercise(matchExerciseName(name, userExercises))
+}
 
 // Exact names, a simple plural read as its singular ("Leg curls", "Leg presses"); a typo is only a suggestion here, since
 // nothing else on the line says this is an exercise ("Lower" is not Stationary Bike).
@@ -411,6 +467,7 @@ function namesOnly(headers: { name: string; line: number }[], lines: string[], u
 // A weight without a unit is in the user's units: "Squat 3x5 225" from a pounds user is 225 lb.
 export function parsePlanText(text: string, userExercises: MatchCandidate[] = [], units: WeightUnits = 'kg'): ParsedPlan {
   const lines = text.replace(/\r/g, '').split('\n')
+  const marked = unitMarks(lines.join('\n')).split('\n')
   const skipped: ParsedPlan['skipped'] = []
   const blocks: { header: { name: string; line: number } | null; exercises: ParsedExercise[]; overflow: number[] }[] = []
   const groupsOf = new Map<ParsedExercise, SetGroup[]>()
@@ -418,21 +475,22 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
   let lastLine = 0
   let shared: ParsedExercise | null = null
   let pendingCheck: string | null = null
-  let dropping = -1
+  let dropping: { line: number; reason: SkipReason } | null = null
+  let timed = false
 
   const table: TableState = { columns: null, unit: null, tabs: false }
   lines.forEach((raw, index) => {
     const line = index + 1
-    const row = tableRow(raw, table, units, (offset) => lines[index + offset])
+    const row = tableRow(marked[index]!, table, units, (offset) => marked[index + offset])
     // What the preview shows for a row to check: table cells are set apart by tabs, which do not show.
     const written = raw.trim().replace(/\s*\t\s*/g, '  ')
     if (row?.skip || row?.unread) {
-      skipped.push({ line, source: raw, reason: row.skip ? 'comment' : 'outOfRange' })
+      skipped.push({ line, source: raw, reason: row.skip ? 'comment' : row.unread || 'outOfRange' })
       return
     }
     // A sheet may repeat the day in every row.
     if (row?.day && blocks.at(-1)?.header?.name !== headerName(row.day)) blocks.push({ header: { name: headerName(row.day), line }, exercises: [], overflow: [] })
-    const { text: uncommented, comment } = row ? { text: row.text, comment: false } : stripComment(raw)
+    const { text: uncommented, comment } = row ? { text: row.text, comment: false } : stripComment(marked[index]!)
     const plain = plainSets(cleanLead(uncommented))
     const cleaned = plain.text
     if (!cleaned) {
@@ -458,12 +516,20 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
         if (chained) shared!.check ??= raw.trim()
         else if (opens) pendingCheck ??= raw.trim()
       }
-      if (dropping === previousLine) {
-        skipped.push({ line, source: raw, reason: 'tooManyExercises' })
-        dropping = line
+      if (dropping?.line === previousLine) {
+        skipped.push({ line, source: raw, reason: dropping.reason })
+        dropping.line = line
         return
       }
       if (set[1] || WARM_UP_NAME.test(set[5] ?? '')) return pass('warmUp')
+      if ((chained || opens) && MEASURE_START.test(cleanLead(uncommented).replace(SET_START, ''))) {
+        timed = true
+        if (chained) return pass('measured')
+        const { line: nameLine } = blocks.pop()!.header!
+        for (const entry of [nameLine, line]) skipped.push({ line: entry, source: lines[entry - 1]!, reason: 'measured' })
+        dropping = { line, reason: 'measured' }
+        return
+      }
       const pounds = set[3] ? set[3].toLowerCase().startsWith('l') : units === 'lbs'
       const group: SetGroup = { sets: 1, reps: Number(set[4]), weight: set[2] ? round2(number(set[2]) * (pounds ? LB_KG : 1)) : 0, written: true }
       const odd = /\S/.test(set[5] ?? '')
@@ -485,7 +551,7 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
         const host = blocks.at(-1)!
         if (host.exercises.length >= MAX_SESSION_EXERCISES) {
           for (const entry of [nameLine, line]) skipped.push({ line: entry, source: lines[entry - 1]!, reason: 'tooManyExercises' })
-          dropping = line
+          dropping = { line, reason: 'tooManyExercises' }
           return
         }
         const match = matchExerciseName(name, userExercises)
@@ -501,8 +567,17 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
     }
     pendingCheck = null
     const first = cleaned.match(GROUP)
+    const noteLine = !first && NOTE_LINE.test(cleaned)
+    const title = cleaned.slice(0, first?.index)
+    if (!noteLine && (plain.measured || (first && ((MEASURED_NAME.test(title) && !isOwnName(title, userExercises))
+      || (first[4] !== undefined && UNIT_START.test(cleaned.slice(first.index! + first[0].length))))))) {
+      timed = true
+      skipped.push({ line, source: raw, reason: WARM_UP_NAME.test(cleaned) ? 'warmUp' : 'measured' })
+      return
+    }
     if (!first) {
-      if (NOTE_LINE.test(cleaned)) skipped.push({ line, source: raw, reason: 'comment' })
+      if (noteLine) skipped.push({ line, source: raw, reason: 'comment' })
+      else if (measuredExercise(cleaned, userExercises)) skipped.push({ line, source: raw, reason: 'measured' })
       else blocks.push({ header: { name: headerName(cleaned) || `Day ${blocks.length + 1}`, line }, exercises: [], overflow: [] })
       return
     }
@@ -577,7 +652,7 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
   })
 
   // Only when nothing with numbers was seen: a rejected set or table line means the text is not a list of names.
-  if (blocks.length && blocks.every((block) => block.header && !block.exercises.length)
+  if (!timed && blocks.length && blocks.every((block) => block.header && !block.exercises.length)
     && !skipped.some((entry) => entry.reason === 'warmUp' || entry.reason === 'outOfRange' || entry.reason === 'tooManyExercises')) {
     blocks.splice(0, blocks.length, ...namesOnly(blocks.map((block) => block.header!), lines, userExercises, skipped))
   }
