@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { aggregateStrengthProgression, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../src/shared/progress'
+import { aggregateStrengthProgression, progressView, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../src/shared/progress'
 import { loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, startProgressRead, type ProgressLoadResult } from './progressData'
 
 const now = new Date('2026-09-28T12:00:00Z').getTime()
@@ -90,6 +90,32 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal(merged.sessionsError, true)
   assert.equal(merged.recordsError, false)
   assert.equal((merged.sessions?.rangeDays ?? 0) >= 365, false, 'shorter coverage cannot represent a requested year')
+  const view = progressView({
+    sessions: merged.sessions.sessions, records: merged.records.records, recent: null, rangeDays: 30,
+    fetchedAt: merged.sessions.fetchedAt, sessionsError: merged.sessionsError, freshnessUncertain: merged.freshnessUncertain,
+  })
+  assert.equal(view.content, 'results')
+  assert.ok(view.retryableIssues.length > 0)
+})
+
+test('empty projections need verified history and cannot hide a saved workout awaiting results', () => {
+  const empty = {
+    sessions: [], records: [], recent: { workouts: [], firstWorkoutAt: null },
+    rangeDays: 30, fetchedAt: now, sessionsError: false, freshnessUncertain: false,
+  }
+  assert.equal(progressView(empty).content, 'empty')
+  const cutoff = now - 30 * 86_400_000
+  const earlier = { workouts: [{ finishedAt: cutoff - 1 }], firstWorkoutAt: null }
+  assert.equal(progressView({ ...empty, recent: earlier }).content, 'earlier')
+  const pending = { workouts: [{ finishedAt: cutoff }], firstWorkoutAt: null }
+  for (const change of [
+    { records: null }, { sessionsError: true }, { freshnessUncertain: true, recent: null },
+    { recent: pending }, { records: [record] }, { recent: { workouts: [], firstWorkoutAt: now } },
+  ]) {
+    const view = progressView({ ...empty, ...change })
+    assert.equal(view.content, 'unknown')
+    assert.ok(view.retryableIssues.length > 0)
+  }
 })
 
 test('disposed range/account request cannot publish after a newer request', async () => {

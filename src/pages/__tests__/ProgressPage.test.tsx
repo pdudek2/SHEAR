@@ -48,6 +48,13 @@ const mockLoadProgressData = vi.mocked(loadProgressData)
 const heroText = () => document.querySelector('.progress-hero')?.textContent ?? ''
 const workoutCount = () => document.querySelector('.progress-hero-count')?.textContent
 
+function expectUnknownHistory() {
+  expect(screen.queryByText('Earlier workouts are still saved.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/No workouts/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Show year|Go to Today/ })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+}
+
 function session(
   id: string,
   daysAgo: number,
@@ -389,12 +396,51 @@ describe('ProgressPage', () => {
     expect(consoleError).toHaveBeenCalledTimes(1)
     expect(consoleError).toHaveBeenCalledWith('[ProgressPage] records load failed', recordsError)
 
-    // Without sessions the records decide between "No workouts yet" and an empty range, so the failure shows.
     view.unmount()
     mockLoadProgressData.mockResolvedValue({ ...successfulLoad(), records: { status: 'error', error: recordsError } })
     render(<ProgressPage />)
     expect(await screen.findByText('Could not refresh workout data.')).toBeInTheDocument()
-    expect(screen.queryByText('No workouts yet', { exact: true })).not.toBeInTheDocument()
+    expectUnknownHistory()
+
+    mockLoadProgressData.mockResolvedValueOnce(successfulLoad())
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: 'Go to Today' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
+  it('does not confirm an empty history from an uncertain load or a failed refresh of empty sessions', async () => {
+    mockLoadProgressData
+      .mockResolvedValueOnce(successfulLoad({ recentWorkouts: null, freshness: 'uncertain' }))
+      .mockResolvedValueOnce({
+        ...successfulLoad(),
+        sessions: { status: 'error', error: new Error('sessions unavailable') },
+      })
+    render(<ProgressPage />)
+    await screen.findByRole('button', { name: 'Try again' })
+    expectUnknownHistory()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText('Could not refresh workout data.')
+    expectUnknownHistory()
+  })
+
+  it('offers retry until a saved workout at the start of the range has results', async () => {
+    const finishedAt = NOW - 90 * DAY_MS
+    const workout = { id: 'workout-first', startedAt: finishedAt - 60_000, finishedAt, materialized: false, exercises: [] }
+    mockLoadProgressData
+      .mockResolvedValueOnce(successfulLoad({ recentWorkouts: [workout], freshness: 'uncertain' }))
+      .mockResolvedValueOnce(successfulLoad({ recentWorkouts: [workout] }))
+      .mockResolvedValueOnce(successfulLoad({ sessions: [session('first', 90)] }))
+
+    render(<ProgressPage />)
+    await screen.findByRole('button', { name: 'Try again' })
+    expectUnknownHistory()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByRole('button', { name: 'Try again' })
+    expectUnknownHistory()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('region', { name: 'All exercises' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
   it('shows a sessions-unavailable notice without analytics when sessions fail', async () => {
@@ -439,7 +485,7 @@ describe('ProgressPage', () => {
   it('replaces empty-range analytics with one longer-range action', async () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [session('older', 60)],
-      records: [record('record-1')],
+      records: [record('record-1', { lastPerformedAt: NOW - 60 * DAY_MS })],
     }))
 
     render(<ProgressPage />)
@@ -458,12 +504,18 @@ describe('ProgressPage', () => {
     expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365)
   })
 
-  it('treats saved records without recent sessions as an empty range, not as no data', async () => {
-    mockLoadProgressData.mockResolvedValue(successfulLoad({ records: [record('record-1')] }))
+  it.each([
+    { records: [record('record-1', { lastPerformedAt: NOW - 200 * DAY_MS })] },
+    { firstWorkoutAt: NOW - 200 * DAY_MS },
+    { recentWorkouts: [{ id: 'older', startedAt: NOW - 200 * DAY_MS, finishedAt: NOW - 200 * DAY_MS, materialized: true, exercises: [] }] },
+  ])('offers a wider range for confirmed earlier history without sessions (%#)', async (history) => {
+    mockLoadProgressData.mockResolvedValue(successfulLoad(history))
 
     render(<ProgressPage />)
 
     expect((await screen.findByText('No workouts in this date range')).closest('[role="status"]')).toBeInTheDocument()
+    expect(screen.getByText('Earlier workouts are still saved.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Show year' })).toBeVisible()
     expect(screen.queryByText('No workouts yet', { exact: true })).not.toBeInTheDocument()
   })
 

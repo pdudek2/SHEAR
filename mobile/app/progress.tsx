@@ -11,7 +11,7 @@ import { pluralize } from '../../src/lib/pluralize'
 import { formatCompactVolume } from '../../src/shared/weightUnits'
 import { weekCountLabel } from '../../src/lib/workoutCopy'
 import { weekMeasure } from '../../src/shared/week'
-import { formatCountChange, summarizeAllExercises, workoutVolume, type ExerciseSummaryRow, type ProgressSessionLite } from '../../src/shared/progress'
+import { formatCountChange, progressView, summarizeAllExercises, workoutVolume, type ExerciseSummaryRow, type ProgressSessionLite } from '../../src/shared/progress'
 import { initialView, sections, type ResultsView } from '../../src/shared/results'
 import { periods } from '../../src/shared/workoutHistory'
 import stairs from '../../src/assets/session/stairs.png'
@@ -65,7 +65,7 @@ function ProgressContent({ uid }: { uid: string }) {
   const [loading, setLoading] = useState(true)
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => recallProgress(uid))
   // Null until the latest workouts and the goal are read, and again when either read fails: no tiles then, not an empty week.
-  const [recent, setRecent] = useState<{ workouts: SavedWorkout[]; goal: number; at: number } | null>(null)
+  const [recent, setRecent] = useState<{ workouts: SavedWorkout[]; goal: number; at: number; firstWorkoutAt: number | null } | null>(null)
   const router = useRouter()
 
   useFocusEffect(useCallback(() => {
@@ -75,7 +75,9 @@ function ProgressContent({ uid }: { uid: string }) {
       recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
       sessions: readProgressSessions, records: readProgressRecordSample, firstWorkout: id => readFirstWorkoutAt(id, 'finishedAt'), weeklyGoal: readWeeklyGoal,
     }), (result) => {
-      setRecent(result.recentWorkouts && result.weeklyGoal !== null ? { workouts: result.recentWorkouts, goal: result.weeklyGoal, at: result.fetchedAt } : null)
+      setRecent(result.recentWorkouts && result.weeklyGoal !== null ? {
+        workouts: result.recentWorkouts, goal: result.weeklyGoal, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt,
+      } : null)
       setSnapshot((previous) => {
         const next = mergeProgressSnapshot(previous, result, rangeDays)
         rememberProgress(uid, next, since)
@@ -92,21 +94,19 @@ function ProgressContent({ uid }: { uid: string }) {
   const coverage = (snapshot?.sessions?.rangeDays ?? 0) >= rangeDays
   const sessions = coverage ? snapshot?.sessions?.sessions ?? noSessions : noSessions
   const fetchedAt = coverage ? snapshot?.sessions?.fetchedAt ?? 0 : 0
-  const records = snapshot?.records?.records ?? []
-  const currentSessions = useMemo(() => sessions.filter((session) => session.finishedAt >= fetchedAt - rangeDays * 86_400_000), [sessions, fetchedAt, rangeDays])
   const firstWorkoutAt = coverage ? snapshot?.sessions?.firstWorkoutAt ?? null : null
   const summary = useMemo(() => summarizeAllExercises(sessions, rangeDays, fetchedAt, firstWorkoutAt), [sessions, rangeDays, fetchedAt, firstWorkoutAt])
   const selected = summary.exercises.find(row => row.key === view.exercise)
-  const rangeEmpty = coverage && currentSessions.length === 0 && !(sessions.length === 0 && records.length === 0 && !!snapshot?.records && !snapshot.sessionsError && !snapshot.recordsError)
-  const empty = coverage && !rangeEmpty && sessions.length === 0 && records.length === 0 && !!snapshot?.records && !snapshot.sessionsError && !snapshot.recordsError
-  // Records only decide whether an empty range means an empty account.
-  const sessionsStale = !!(snapshot?.sessionsError || (snapshot?.recordsError && sessions.length === 0))
-  const retryable = !!snapshot?.freshnessUncertain || sessionsStale
+  const { content, retryableIssues } = progressView({
+    sessions: coverage ? sessions : null,
+    records: snapshot?.recordsError ? null : snapshot?.records?.records ?? null,
+    recent, rangeDays, fetchedAt, sessionsError: !!snapshot?.sessionsError, freshnessUncertain: !!snapshot?.freshnessUncertain,
+  })
+  const retryable = retryableIssues.length > 0
   const nothingLoaded = !snapshot?.sessions && !snapshot?.records
   // With nothing loaded one connection message says it all; partial data lists what is stale.
   const notices = retryable && nothingLoaded ? ['Check your connection and try again.'] : [
-    ...(snapshot?.freshnessUncertain ? ['Could not confirm data freshness. Recent workouts may not be visible yet.'] : []),
-    ...(sessionsStale ? ['Could not refresh workout data.'] : []),
+    ...retryableIssues,
     ...(snapshot?.records?.truncated ? ['1,000 records · partial'] : []),
     ...(coverage && snapshot?.sessions?.truncated ? ['Workout analytics include the 5,000 most recent entries.'] : []),
   ]
@@ -132,7 +132,7 @@ function ProgressContent({ uid }: { uid: string }) {
     </HistoryHeader>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
       onScroll={event => { position.current.y = event.nativeEvent.contentOffset.y }} scrollEventThrottle={32}>
-      {!selected && !(view.muscle && !view.exercise && currentSessions.length) && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
+      {!selected && !(view.muscle && !view.exercise && content === 'results') && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
         {overview && <Image source={stairs} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height }]} />}
         <View style={[StyleSheet.absoluteFill, overview ? styles.shade : styles.fade]} />
         <Text accessibilityRole="header" style={[styles.title, width < 380 && { fontSize: 35 }]}>{overview ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</Text>
@@ -140,11 +140,11 @@ function ProgressContent({ uid }: { uid: string }) {
         {!coverage && !notices.length && !loading && <Text style={styles.subtitle}>Workout data is temporarily unavailable.</Text>}
       </View>}
 
-      {loading && !coverage && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading progress…</Text></View>}
+      {loading && content === 'unknown' && !retryable && <View style={styles.loading}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading progress…</Text></View>}
       {notices.length > 0 && <View accessibilityRole="alert" style={styles.notice}><View style={styles.noticeText}><Text style={styles.noticeTitle}>{retryable ? (nothingLoaded ? 'Could not load data' : 'Data needs refreshing') : 'Data range has been limited'}</Text>{notices.map((notice) => <Text key={notice} style={styles.noticeCopy}>{notice}</Text>)}</View>{retryable && <Pressable accessibilityRole="button" disabled={loading} onPress={() => setAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.link}>{loading ? 'Refreshing…' : 'Try again'}</Text></Pressable>}</View>}
 
 
-      {coverage && currentSessions.length > 0 && <View key={view.exercise ?? view.muscle ?? view.section} onLayout={restore}>
+      {content === 'results' && <View key={view.exercise ?? view.muscle ?? view.section} onLayout={restore}>
         {selected ? <LiftDetail row={selected} units={units} range={range} view={view} update={update}
           workout={workout} />
           : view.exercise ? <Text style={styles.muted}>No workouts in this date range</Text>
@@ -156,8 +156,8 @@ function ProgressContent({ uid }: { uid: string }) {
             select={muscle => { position.current.list = position.current.y; position.current.target = 0; update({ muscle }) }} />}
       </View>}
 
-      {rangeEmpty && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts in this date range</Text><Text style={styles.muted}>Earlier workouts are still saved.</Text>{rangeDays < 365 && <Pressable accessibilityRole="button" onPress={() => setRangeDays(365)} style={styles.emptyAction}><Text style={styles.link}>Show year</Text></Pressable>}</View>}
-      {empty && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts yet</Text><Pressable accessibilityRole="button" onPress={() => router.navigate('/dashboard')} style={styles.emptyAction}><Text style={styles.link}>Go to Today</Text></Pressable></View>}
+      {content === 'earlier' && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts in this date range</Text><Text style={styles.muted}>Earlier workouts are still saved.</Text>{rangeDays < 365 && <Pressable accessibilityRole="button" onPress={() => setRangeDays(365)} style={styles.emptyAction}><Text style={styles.link}>Show year</Text></Pressable>}</View>}
+      {content === 'empty' && <View style={styles.empty}><Text style={styles.emptyTitle}>No workouts yet</Text><Pressable accessibilityRole="button" onPress={() => router.navigate('/dashboard')} style={styles.emptyAction}><Text style={styles.link}>Go to Today</Text></Pressable></View>}
     </ScrollView>
   <BottomNavigation />
   </HeaderScreen>
