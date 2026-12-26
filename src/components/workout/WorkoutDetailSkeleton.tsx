@@ -3,10 +3,10 @@ import { readWorkoutResult } from '../../lib/savedWorkoutView'
 import BrandMark from '../BrandMark'
 import { Bone } from '../ui/PageSkeleton'
 
-export default function WorkoutDetailSkeleton() {
+export default function WorkoutDetailSkeleton({ afterFinish = false }: { afterFinish?: boolean }) {
   const { id } = useParams()
   const { state } = useLocation()
-  const saved = readWorkoutResult(state, id)
+  const saved = afterFinish || readWorkoutResult(state, id)
   return (
     <div className="workout-detail-page workout-detail-content" data-recap={saved ? 'loading' : 'archive-loading'}>
       <div className="recap-bar">

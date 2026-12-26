@@ -47,10 +47,21 @@ test('offline edit survives a full reload through Dashboard and can finish', asy
     await route.continue()
   })
   try {
-    await page.getByRole('button', { name: 'Finish', exact: true }).click()
+    const [nextView] = await Promise.all([
+      page.evaluate(() => new Promise<string>(resolve => {
+        const observer = new MutationObserver(() => {
+          const view = document.querySelector('#workout-session-entry-title, [data-recap]')
+          if (!view) return
+          observer.disconnect()
+          resolve(view.hasAttribute('data-recap') ? 'summary' : 'new workout')
+        })
+        observer.observe(document.body, { childList: true, subtree: true })
+      })),
+      page.getByRole('button', { name: 'Finish', exact: true }).click(),
+    ])
+    expect(nextView).toBe('summary')
     await expect(page).toHaveURL(/\/workout\/phase-1-recovery$/)
     await expect(page.getByRole('main').getByRole('status')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Start a new session' })).toHaveCount(0)
   } finally {
     releaseSummary()
   }

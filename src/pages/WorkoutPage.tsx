@@ -45,6 +45,7 @@ import { workoutVolume } from '../shared/progress'
 import { exercises as exerciseDb } from '../data/exercises'
 import { isActiveSessionStale } from '../lib/sessionDuration'
 import WorkoutSetPanel from '../components/workout/WorkoutSetPanel'
+import WorkoutDetailSkeleton from '../components/workout/WorkoutDetailSkeleton'
 import { formatCompactVolume, kgToDisplayWeight } from '../lib/weightUnits'
 import { completedSetError, firstUnweightedOpenSet, loggableSetCount, MAX_SESSION_EXERCISES, needsWeightConfirm } from '../shared/workoutLimits'
 import { lastSessionBest, weightSlip } from '../shared/setInput'
@@ -729,6 +730,7 @@ export default function WorkoutPage() {
   useEffect(() => { loadExercises() }, [loadProgression, exerciseKeys])
 
   const saving = closureState === 'submitting'
+  const [openingSummary, setOpeningSummary] = useState<{ uid: string; locationKey: string } | null>(null)
   const [finishFailed, setFinishFailed] = useState(false)
   if (finishFailed && activeSessionSyncStatus === 'idle') setFinishFailed(false)
   const closureLocked = closureState !== 'idle' && closureState !== 'closure_rejected'
@@ -762,7 +764,11 @@ export default function WorkoutPage() {
 
       const result = await finishWorkoutLifecycle({
         request: () => finalizeWorkout(intent.session.sessionId, prepared.sessionRevision),
-        clearConfirmed: () => confirmClosure({ ...intent, sessionRevision: prepared.sessionRevision }),
+        clearConfirmed: () => {
+          // Clearing the workout can render the empty route before navigation commits.
+          setOpeningSummary({ uid, locationKey: location.key })
+          return confirmClosure({ ...intent, sessionRevision: prepared.sessionRevision })
+        },
       })
       if (useAuthStore.getState().user?.uid !== uid) return
       if (result.status === 'closure_unconfirmed') {
@@ -780,6 +786,7 @@ export default function WorkoutPage() {
         },
       })
     } catch (error) {
+      setOpeningSummary(null)
       if (useAuthStore.getState().user?.uid !== uid) return
       console.error('[finish workout closure error]', error)
       await handleClosureError(error, 'finish')
@@ -1165,6 +1172,9 @@ export default function WorkoutPage() {
       )}
     </>
   )
+  if (!active && openingSummary && openingSummary.uid === uid && openingSummary.locationKey === location.key) {
+    return <WorkoutDetailSkeleton afterFinish />
+  }
   if (!active && closureLocked) return closureFeedback
 
   if (staleSession && !confirming) {

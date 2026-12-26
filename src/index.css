@@ -258,7 +258,7 @@ body:has(.bottom-nav[aria-hidden="true"]) {
     animation: route-rise var(--dur-base) var(--ease-out) both;
   }
 
-  .route-content[data-entering] > :not(.train-subnav) > :not(.train-subnav) {
+  .route-content[data-entering] > :not(.train-subnav, [data-recap="loading"], [data-recap="complete"]) > :not(.train-subnav) {
     animation: route-fade var(--dur-base) var(--ease-out) both;
   }
 }
