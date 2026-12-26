@@ -7,7 +7,7 @@ import {
   type UserCredential,
 } from 'firebase/auth'
 import { auth } from './firebaseAuth'
-import { claimLandingPlan, readLandingPlan } from './landingPlanStorage'
+import { claimLandingPlan, clearGuestLandingPlan, readLandingPlan } from './landingPlanStorage'
 
 export { getAuthErrorMessage } from '../shared/authErrors'
 import { useAuthStore } from '../store/authStore'
@@ -63,7 +63,10 @@ export function initAuthListener() {
   unsubscribe = onAuthStateChanged(auth, (user) => {
     const nextUid = user?.uid ?? null
 
-    if (previousUid !== nextUid) clearUserState?.()
+    if (previousUid !== nextUid) {
+      if (previousUid) clearGuestLandingPlan()
+      clearUserState?.()
+    }
     previousUid = nextUid
     setUser(user)
     setLoading(false)

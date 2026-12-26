@@ -25,6 +25,10 @@ export function claimLandingPlan(uid: string, text: string) {
   } catch { /* storage blocked */ }
 }
 
+export function clearGuestLandingPlan() {
+  try { sessionStorage.removeItem(LANDING_PLAN_KEY) } catch { /* storage blocked */ }
+}
+
 export function clearLandingPlan(uid: string) {
   const key = claimedKey(uid)
   try { sessionStorage.removeItem(key) } catch { /* storage blocked */ }

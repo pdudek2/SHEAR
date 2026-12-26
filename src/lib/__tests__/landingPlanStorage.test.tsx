@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { loginUser, registerUser } from '../auth'
+import { initAuthListener, loginUser, registerUser } from '../auth'
 import { clearLandingPlan, readLandingPlan, saveLandingPlan } from '../landingPlanStorage'
 
 const authenticate = vi.hoisted(() => vi.fn())
+let notify: (user: { uid: string } | null) => void
 vi.mock('../firebaseAuth', () => ({ auth: {} }))
 vi.mock('firebase/auth', () => ({
   createUserWithEmailAndPassword: authenticate,
   signInWithEmailAndPassword: authenticate,
+  onAuthStateChanged: (_auth: unknown, handler: typeof notify) => { notify = handler; return () => {} },
 }))
 
 afterEach(() => {
@@ -39,6 +41,20 @@ it('a late sign-in does not claim another plan pasted while it was pending', asy
   await pending
   expect(readLandingPlan('a')).toBeNull()
   expect(readLandingPlan()).toBe('Second')
+})
+
+it('a guest handoff cannot outlive an account that signed in from another tab', async () => {
+  const stop = initAuthListener()
+  notify(null)
+  saveLandingPlan('First')
+  notify({ uid: 'a' })
+  expect(readLandingPlan('a')).toBeNull()
+  notify(null)
+  expect(readLandingPlan()).toBeNull()
+  authenticate.mockResolvedValueOnce({ user: { uid: 'b' } })
+  await loginUser('b@example.test', 'demo')
+  expect(readLandingPlan('b')).toBeNull()
+  stop()
 })
 
 it('does not present a legacy unowned plan or carry it into a new account', async () => {
