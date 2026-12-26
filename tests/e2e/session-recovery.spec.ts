@@ -1,11 +1,12 @@
-import { test, expect } from './fixtures'
+import { test, expect, type Page } from './fixtures'
+import { openWorkoutDiscardDialog } from './support/accountCleanup'
 import { selectSet } from './support/workoutActions'
 import { expectAppReady } from './support/appReady'
-import { readCachedActiveSessionWrite, readLocalActiveSessionRecovery, setFirestoreNetworkEnabled } from './support/firestoreBrowserBridge'
+import { readLocalActiveSessionRecovery, setFirestoreNetworkEnabled } from './support/firestoreBrowserBridge'
 import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
 import {
   cleanupWorkoutLifecycleState, closeWorkoutLifecycleEmulator,
-  readLifecycleActiveSession, seedLifecycleActiveSession,
+  readLifecycleActiveSession, readLifecycleClosedSession, seedLifecycleActiveSession,
 } from './support/workoutLifecycleEmulator'
 
 const repsLabel = 'Reps, Phase 1 Bench Press, set 1'
@@ -64,11 +65,7 @@ test('finish without a network says so in view and finishes once it is back', as
   expect(await readLifecycleActiveSession()).toBeNull()
 })
 
-test('navigation before debounce saves the last edit and resumes without a false conflict', async ({ page }, testInfo) => {
-  await page.goto('/workout/new')
-  await expectAppReady(page, '/workout/new')
-  await selectSet(page, 1)
-  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+async function editAndLeave(page: Page) {
   // Dispatch the edit and normal client navigation in one browser task, below the 400ms debounce.
   await page.evaluate((label) => {
     const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!
@@ -80,13 +77,100 @@ test('navigation before debounce saves the last edit and resumes without a false
         && element.getBoundingClientRect().width > 0)!
     leave.click()
   }, repsLabel)
-  await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
-  await expect.poll(serverReps, { timeout: 20_000 }).toBe('9')
-  // The server can hold the write before the browser hears back; leaving then would abort the commit.
-  await expect.poll(() => readCachedActiveSessionWrite(page)).toMatchObject({ hasPendingWrites: false })
+}
+
+async function lastEditSaved(page: Page) {
+  const saved = await page.waitForResponse(response => response.url().includes('/documents:commit') && response.ok()
+    && response.request().postData()?.includes('phase-1-recovery') === true)
+  expect(await saved.finished()).toBeNull()
+}
+
+for (const storage of ['writable', 'full']) {
+  test(`navigation before debounce saves the last edit with ${storage} storage`, async ({ page }, testInfo) => {
+    if (storage === 'full') {
+      await page.addInitScript(() => {
+        const set = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('ironlog-active-session-backup:')) throw new DOMException('Storage full', 'QuotaExceededError')
+          set.call(this, key, value)
+        }
+      })
+    }
+    await page.goto('/workout/new')
+    await expectAppReady(page, '/workout/new')
+    await selectSet(page, 1)
+    await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+    const saved = lastEditSaved(page)
+    await editAndLeave(page)
+    await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
+    await saved
+    expect(await serverReps()).toBe('9')
+    await page.goto('/workout/new')
+    await selectSet(page, 1)
+    await expect(page.getByLabel(repsLabel)).toHaveValue('9')
+    await expect(page.getByText('The session changed on another device.', { exact: true })).not.toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('navigation-recovered.png'), fullPage: true })
+  })
+}
+
+async function holdFirstEdit(page: Page, afterCommit?: () => Promise<void>) {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/documents:commit*', async route => {
+    await held
+    const response = await route.fetch()
+    await afterCommit?.()
+    await route.fulfill({ response })
+  }, { times: 1 })
+
+  const firstSave = page.waitForRequest('**/documents:commit*')
+  await page.getByLabel(repsLabel).fill('6')
+  await firstSave
+  return release
+}
+
+test('a second workout tab cannot replace the last edit queued behind an older save', async ({ context, page }, testInfo) => {
+  const other = await context.newPage()
+  for (const tab of [other, page]) {
+    await tab.goto('/workout/new')
+    await expectAppReady(tab, '/workout/new')
+    await selectSet(tab, 1)
+    await expect(tab.getByLabel(repsLabel)).toHaveValue('5')
+  }
+
+  const release = await holdFirstEdit(page, async () => {
+    await expect(other.getByLabel(repsLabel)).toHaveValue('6')
+  })
+  try {
+    await editAndLeave(page)
+    await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
+  } finally {
+    release()
+  }
+  await expect(other.getByLabel(repsLabel)).toHaveValue('9')
+  expect(await serverReps()).toBe('9')
+})
+
+test('discard uses the revision saved by this tab while the confirmation was open', async ({ page }) => {
   await page.goto('/workout/new')
+  await expectAppReady(page, '/workout/new')
   await selectSet(page, 1)
-  await expect(page.getByLabel(repsLabel)).toHaveValue('9')
-  await expect(page.getByText('The session changed on another device.', { exact: true })).not.toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('navigation-recovered.png'), fullPage: true })
+  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+
+  const saved = lastEditSaved(page)
+  const release = await holdFirstEdit(page)
+  await page.route('**/api/discard-session', async route => {
+    await saved
+    await route.continue()
+  })
+  try {
+    const dialog = await openWorkoutDiscardDialog(page)
+    await dialog.getByRole('button', { name: 'Discard workout', exact: true }).click()
+  } finally {
+    release()
+  }
+
+  await expect(page).toHaveURL('/dashboard')
+  expect(await readLifecycleActiveSession()).toBeNull()
+  expect(await readLifecycleClosedSession('phase-1-recovery')).toMatchObject({ outcome: 'discarded' })
 })

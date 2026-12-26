@@ -171,7 +171,7 @@ test.describe('Template launch contract', () => {
           && entry.message.includes('409 (Conflict)') && entry.url?.includes('/api/discard-session') === true,
         async () => {
           await dialog.getByRole('button', { name: 'Start plan' }).click()
-          await page.getByText('The session changed on another device.').or(
+          await page.getByText(/^The session changed\b/).or(
             page.getByRole('button', { name: 'Finish', exact: true }),
           ).first().waitFor()
         },
