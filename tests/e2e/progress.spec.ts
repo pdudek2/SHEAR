@@ -167,7 +167,7 @@ test.describe('Progress analytics', () => {
     await gotoProgressReady(page)
 
     await expect(page.getByRole('status').filter({ hasText: 'No workouts in this date range' })).toBeVisible()
-    await expect(page.locator('.progress-analysis-grid')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'All exercises' })).toHaveCount(0)
   })
 
   test('mobile content fits without overflow and clears the bottom navigation', async ({ page }) => {
