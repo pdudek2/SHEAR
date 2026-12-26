@@ -1,11 +1,16 @@
 import { createElement, type ReactNode } from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
+import type { User } from 'firebase/auth'
 import TemplateEditorPage from '../TemplateEditorPage'
+import PastePlanSheet from '../../components/PastePlanSheet'
+import FirstToday from '../../components/FirstToday'
+import { useAuthStore } from '../../store/authStore'
 import { importPlanText } from '../../shared/planImport'
 import { saveTemplateDraft } from '../../lib/templateDraftStorage'
+import { readLandingPlan, saveLandingPlan } from '../../lib/landingPlanStorage'
 
 const mocks = vi.hoisted(() => ({
   createTemplate: vi.fn(),
@@ -13,10 +18,9 @@ const mocks = vi.hoisted(() => ({
   createUserExercise: vi.fn(),
 }))
 
-vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg' } }) }))
-vi.mock('../../store/authStore', () => {
-  const state = { user: { uid: 'user-1' } }
-  return { useAuthStore: Object.assign(() => state, { getState: () => state }) }
+vi.mock('../../store/profileStore', () => {
+  const state = { profile: { units: 'kg' } }
+  return { useProfileStore: (select = (value: typeof state): unknown => value) => select(state) }
 })
 vi.mock('../../lib/userExercisesService', () => ({
   getUserExercises: async () => [],
@@ -75,10 +79,17 @@ function renderPasted(planText?: string) {
   const router = createMemoryRouter([
     { path: '/templates/new', element: <TemplateEditorPage /> },
     { path: '/templates', element: <p>Plans list</p> },
-  ], { initialEntries: [{ pathname: '/templates/new', state: { pasted, planText } }] })
+  ], { initialEntries: [{ pathname: '/templates/new', state: { pasted, planText, ownerUid: 'user-1' } }] })
   render(<RouterProvider router={router} />)
   return router
 }
+
+const signIn = (uid: string) => useAuthStore.setState({ user: { uid } as User })
+
+beforeEach(() => {
+  localStorage.clear()
+  signIn('user-1')
+})
 
 describe('TemplateEditorPage with a pasted plan', () => {
   it('reviews a paste from Plans and restores the original text on back', async () => {
@@ -179,5 +190,102 @@ describe('TemplateEditorPage with a pasted plan', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save plan' }))
     expect(toast.error).toHaveBeenCalledWith(message)
     expect(mocks.createTemplate).not.toHaveBeenCalled()
+  })
+})
+
+describe('who a pasted plan belongs to', () => {
+  const text = 'Private day\nBench press 4x8 67 kg'
+
+  async function pasteFromPlans() {
+    const router = createMemoryRouter([
+      { path: '/templates', element: <PastePlanSheet onClose={() => undefined} /> },
+      { path: '/templates/new', element: <TemplateEditorPage /> },
+    ], { initialEntries: ['/templates'] })
+    render(<RouterProvider router={router} />)
+    fireEvent.change(screen.getByLabelText('Plan text'), { target: { value: text } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+    await screen.findByRole('button', { name: 'Plan text' })
+    return router
+  }
+
+  async function leaveAndReturn(router: Awaited<ReturnType<typeof pasteFromPlans>>, uid: string) {
+    await act(() => router.navigate(-1))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' })))
+    expect(router.state.location.pathname).toBe('/templates')
+    act(() => signIn(uid))
+    await act(() => router.navigate(1))
+    expect(router.state.location.pathname).toBe('/templates/new')
+  }
+
+  function expectNothingPasted(router: Awaited<ReturnType<typeof pasteFromPlans>>) {
+    expect(screen.queryByRole('button', { name: 'Plan text' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+    expect(router.state.location.state).toBeNull()
+  }
+
+  it('Forward gives the plan back to the account that pasted it', async () => {
+    await leaveAndReturn(await pasteFromPlans(), 'user-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Plan text' }))
+    expect(screen.getByLabelText('Plan text')).toHaveValue(text)
+  })
+
+  it('Forward by the next account opens an empty editor and drops the plan from history', async () => {
+    const router = await pasteFromPlans()
+    await leaveAndReturn(router, 'user-2')
+    expectNothingPasted(router)
+  })
+
+  it('an account that changes under an open editor does not inherit its plan', async () => {
+    const router = await pasteFromPlans()
+    await act(async () => signIn('user-2'))
+    expectNothingPasted(router)
+  })
+
+  it('a history entry from a version that recorded no owner is not shown to anyone', async () => {
+    const router = createMemoryRouter([{ path: '/templates/new', element: <TemplateEditorPage /> }],
+      { initialEntries: [{ pathname: '/templates/new', state: { pasted: importPlanText(text), planText: text } }] })
+    await act(async () => { render(<RouterProvider router={router} />) })
+    expectNothingPasted(router)
+  })
+
+  it('a save that lands after the account changed leaves the next account alone', async () => {
+    const saved = Promise.withResolvers<void>()
+    mocks.createTemplate.mockReset().mockReturnValue(saved.promise)
+    vi.mocked(toast.success).mockReset()
+    const router = await pasteFromPlans()
+    fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+    await act(async () => signIn('user-2'))
+    saveLandingPlan('Squat 3x5')
+    await act(async () => saved.resolve())
+    expect(mocks.createTemplate.mock.calls[0]?.[0]).toBe('user-1')
+    expect(router.state.location.pathname).toBe('/templates/new')
+    expect(readLandingPlan()).toBe('Squat 3x5')
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
+  it('a landing plan goes to the first account that is offered it, and only to that one', async () => {
+    saveLandingPlan(text)
+    const openTrain = () => {
+      const router = createMemoryRouter([
+        { path: '/dashboard', element: <FirstToday onCreated={() => undefined} onEmpty={() => undefined} opening={false} /> },
+        { path: '/templates/new', element: <TemplateEditorPage /> },
+      ], { initialEntries: ['/dashboard'] })
+      return render(<RouterProvider router={router} />)
+    }
+    openTrain().unmount()
+    expect(readLandingPlan()).toBeNull()
+
+    signIn('user-2')
+    const second = openTrain()
+    expect(screen.getByRole('button', { name: 'Paste a plan' })).toBeInTheDocument()
+    second.unmount()
+
+    signIn('user-1')
+    openTrain()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save your pasted plan' })))
+    mocks.createTemplate.mockReset().mockResolvedValue(undefined)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save plan' })))
+    expect(mocks.createTemplate.mock.calls[0]?.[0]).toBe('user-1')
+    expect(screen.getByRole('button', { name: 'Paste a plan' })).toBeInTheDocument()
   })
 })

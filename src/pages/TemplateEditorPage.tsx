@@ -5,7 +5,7 @@ import { dayMinutes, move } from '../shared/coachPreview'
 import { dayCounts } from '../shared/planOverview'
 import '../plans.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2, Check } from 'lucide-react'
 import { toast } from 'sonner'
@@ -25,7 +25,7 @@ import {
   clearTemplateDraft,
   readTemplateDraft,
 } from '../lib/templateDraftStorage'
-import { clearLandingPlan } from '../lib/landingPlanStorage'
+import { claimLandingPlan, clearLandingPlan } from '../lib/landingPlanStorage'
 import {
   createTemplate,
   getTemplate,
@@ -134,7 +134,17 @@ function TemplateEditorLoadingSkeleton({ title }: { title: string }) {
   )
 }
 
+// The browser keeps router state across sign-out and reload, so a pasted plan opens only for the account that pasted it.
 export default function TemplateEditorPage() {
+  const { user } = useAuthStore()
+  const { pathname, search, state } = useLocation()
+  if ((state?.pasted || state?.planText) && (!user || state.ownerUid !== user.uid)) {
+    return <Navigate to={{ pathname, search }} replace state={null} />
+  }
+  return <TemplateEditor key={user?.uid} />
+}
+
+function TemplateEditor() {
   const { user } = useAuthStore()
   const { profile } = useProfileStore()
   const units = profile?.units ?? 'kg'
@@ -161,6 +171,11 @@ export default function TemplateEditorPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [template, setTemplate] = useState<WorkoutTemplate | null>(null)
   const [editBaseline, setEditBaseline] = useState<string | null>(null)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const saveAttempt = useRef<{ payload: string; operationId: string } | null>(null)
   const [name, setName] = useState(() => pasted?.name ?? initialDraft?.name ?? '')
   const [days, setDays] = useState<DraftDay[]>(() => (
@@ -493,11 +508,15 @@ export default function TemplateEditorPage() {
     try {
       if (isEdit && id) {
         await updateTemplate(id, payload, editBaseline ? { operationId, baseline: editBaseline } : undefined)
+        if (!mounted.current) return
         toast.success('Plan updated')
       } else {
+        claimLandingPlan(user.uid)
         await createTemplate(user.uid, payload, operationId)
+        clearLandingPlan(user.uid)
+        // Leaving is blocked while saving, so an unmounted editor means the account changed.
+        if (!mounted.current) return
         clearTemplateDraft()
-        clearLandingPlan()
         toast.success('Plan saved')
       }
       setSavedSnapshot(serializeDraftState(payload.name, payload.days))

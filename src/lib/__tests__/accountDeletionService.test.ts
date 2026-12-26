@@ -29,13 +29,14 @@ describe('clearLocalAccountData', () => {
   it("removes this account's keys and the shared ones, and keeps another account's recovery keys", () => {
     const local = memory({
       'ironlog-active-session-backup:me': '1', 'ironlog:workout-closure:me': '1', 'ironlog:workout-delete-recovery:me': '1',
-      'ironlog.openrouterApiKey:me': 'k', 'ironlog.openrouterModel': 'm', 'ironlog:landing-plan': 'p', 'ironlog:train-cover-played': '1',
+      'ironlog.openrouterApiKey:me': 'k', 'ironlog.openrouterModel': 'm', 'ironlog:landing-plan': 'p', 'ironlog:landing-plan:me': 'p', 'ironlog:train-cover-played': '1',
       'ironlog-active-session-backup:other': '1', 'ironlog:workout-closure:other': '1', 'ironlog.openrouterApiKey:other': 'k',
+      'ironlog:landing-plan:other': 'p',
     })
     const session = memory({ 'ironlog:template-draft': 'd' })
     clearLocalAccountData('me', local, session)
     expect(Array.from({ length: local.length }, (_, i) => local.key(i)).sort()).toEqual([
-      'ironlog-active-session-backup:other', 'ironlog.openrouterApiKey:other', 'ironlog:workout-closure:other',
+      'ironlog-active-session-backup:other', 'ironlog.openrouterApiKey:other', 'ironlog:landing-plan:other', 'ironlog:workout-closure:other',
     ])
     expect(session.length).toBe(0)
   })

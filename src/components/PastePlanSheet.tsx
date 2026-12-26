@@ -32,7 +32,7 @@ export default function PastePlanSheet({ onClose, returnTo }: { onClose: () => v
       fieldRef.current?.focus()
       return
     }
-    navigate('/templates/new', { state: { pasted, planText: text, ...(returnTo ? { returnTo } : {}) } })
+    navigate('/templates/new', { state: { pasted, planText: text, ownerUid: user?.uid, ...(returnTo ? { returnTo } : {}) } })
   }
 
   return (
