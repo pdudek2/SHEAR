@@ -39,6 +39,11 @@ export type SessionSyncStatus = 'saved' | 'local' | 'saving' | 'failed' | 'confl
 export type SessionConflictKind = 'changed' | 'replaced' | 'closed'
 export type EditTarget = readonly [action: string, exerciseId?: string, setId?: string]
 
+export function hasRejectedSetValue(targets: readonly EditTarget[] | undefined, exerciseId: string, setId: string): boolean {
+  return targets?.some(([action, exercise, set]) => (action === 'weight' || action === 'reps')
+    && exercise === exerciseId && set === setId) ?? false
+}
+
 export type ActiveSessionState =
   | { status: 'loading'; session: null; units: Units }
   | { status: 'cache-miss'; session: null; units: Units }
@@ -427,6 +432,8 @@ export class ActiveSessionController {
 
   setDone(exerciseId: string, setId: string, done: boolean): Promise<ActiveWorkout | null> {
     return this.mutate(['done', exerciseId, setId], (session) => {
+      if (done && this.rejected?.sessionId === session.sessionId
+        && hasRejectedSetValue(this.rejected.targets, exerciseId, setId)) return session
       this.weightCorrection = null
       return setSetDone(session, exerciseId, setId, done)
     })

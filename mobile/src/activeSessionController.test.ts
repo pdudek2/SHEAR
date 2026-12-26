@@ -229,6 +229,26 @@ test('a step queued before a refusal cannot clear it, a later one can', async ()
   }
 })
 
+test('logging a set queued behind its rejected input cannot log the older value', async () => {
+  const h = harness()
+  await loadServer(h)
+  const gate = deferred<void>()
+  h.slots.writeGate = gate.promise
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  const logged = h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  gate.reject(new Error('disk full'))
+  assert.equal(await logged, null)
+  const set = ready(h.states).session.exercises[0]!.sets[0]!
+  assert.equal(set.weight, '65')
+  assert.equal(set.done, false)
+  assert.deepEqual(ready(h.states).rejectedEdits, [['weight', 'exercise-user-a', 'set-user-a']])
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  const corrected = await h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  assert.equal(corrected?.exercises[0]!.sets[0]!.weight, '70')
+  assert.equal(corrected?.exercises[0]!.sets[0]!.done, true)
+  h.controller.dispose()
+})
+
 test('only a persisted removal clears refusals for the removed set or exercise', async () => {
   const h = harness()
   await loadServer(h)

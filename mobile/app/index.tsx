@@ -50,7 +50,7 @@ import {
 import { workoutScrollTarget } from '../src/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
 import { entryDestination } from '../src/trainFit'
-import type { EditTarget } from '../src/activeSessionController'
+import { hasRejectedSetValue, type EditTarget } from '../src/activeSessionController'
 import { emptySessionView, type ClosureChoice, type ClosureState } from '../src/workoutClosure'
 import { groupHistory, historyAction, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
@@ -1143,7 +1143,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
   const toggleSet = guardClosureInteraction(canEditCurrentSession, async (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
     // The field may still show the refused value, so logging would store another one.
-    if (done && rejection && rejectedEdits.some(([action, exercise, set]) => (action === 'weight' || action === 'reps') && exercise === exerciseId && set === setId)) {
+    if (done && rejection && hasRejectedSetValue(rejectedEdits, exerciseId, setId)) {
       showRejection(rejection)
       return
     }
