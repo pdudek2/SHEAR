@@ -53,7 +53,8 @@ export default function AppLayout() {
 
   useEffect(() => {
     const focusFrame = window.requestAnimationFrame(() => {
-      mainRef.current?.focus({ preventScroll: true })
+      const main = mainRef.current
+      if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true })
     })
 
     return () => window.cancelAnimationFrame(focusFrame)
