@@ -24,12 +24,13 @@ test('a start after a killed browser does not wait for the dead tab\'s lease', a
   await expectAppReady(page, '/dashboard')
   const previous = await leaseOwner(page)
   expect(previous).not.toBeNull()
-  const key = `firestore_clients_${FIRESTORE}_${previous}`
-  const state = await page.evaluate(key => localStorage.getItem(key), key)
-  expect(state).not.toBeNull()
-  // Same origin without the app, so no running Firestore loses its lease to the planted one.
+  // An abrupt exit can persist the lease in IndexedDB but lose the last localStorage writes.
   await page.goto('/app-icon-source.svg')
-  await page.evaluate(([key, state]) => localStorage.setItem(key, state), [key, state!])
+  await page.evaluate((prefix) => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.includes(prefix)) localStorage.removeItem(key)
+    }
+  }, FIRESTORE)
   expect(await leaseOwner(page, previous!)).toBe(previous)
   await page.goto('/profile')
   await expectAppReady(page, '/profile')
