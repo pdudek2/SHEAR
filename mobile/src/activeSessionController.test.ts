@@ -205,6 +205,30 @@ test('re-entering the current value clears only that field without another journ
   h.controller.dispose()
 })
 
+test('a step queued before a refusal cannot clear it, a later one can', async () => {
+  const steps = {
+    weight: (c: ActiveSessionController) => c.adjustSet('exercise-user-a', 'set-user-a', 'weight', 2.5),
+    addSet: (c: ActiveSessionController) => c.addSet('exercise-user-a'),
+  }
+  for (const [name, step] of Object.entries(steps)) {
+    const h = harness()
+    await loadServer(h)
+    const gate = deferred<void>()
+    h.slots.writeGate = gate.promise
+    step(h.controller)
+    step(h.controller)
+    gate.reject(new Error('disk full'))
+    await settle()
+    const { exercises: [exercise] } = ready(h.states).session
+    assert.deepEqual([exercise!.sets[0]!.weight, exercise!.sets.length], name === 'weight' ? ['67.5', 1] : ['65', 2])
+    assert.equal(ready(h.states).rejectedEdits?.length, 1, name)
+    step(h.controller)
+    await settle()
+    assert.equal(ready(h.states).rejectedEdits, undefined, name)
+    h.controller.dispose()
+  }
+})
+
 test('only a persisted removal clears refusals for the removed set or exercise', async () => {
   const h = harness()
   await loadServer(h)

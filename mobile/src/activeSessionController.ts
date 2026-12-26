@@ -366,7 +366,7 @@ export class ActiveSessionController {
   }
 
   adjustSet(exerciseId: string, setId: string, field: SetField, delta: number): void {
-    this.mutate([field, exerciseId, setId], (session) => this.corrected(session, adjustSetValue(session, exerciseId, setId, field, delta), exerciseId, setId, field))
+    this.mutate([field, exerciseId, setId], (session) => this.corrected(session, adjustSetValue(session, exerciseId, setId, field, delta), exerciseId, setId, field), 'step')
   }
 
   // Runs inside the queued update, so the correction follows the order the edits are applied in.
@@ -433,7 +433,7 @@ export class ActiveSessionController {
   }
 
   addSet(exerciseId: string): void {
-    this.mutate(['addSet', exerciseId], (session) => addSet(session, exerciseId))
+    this.mutate(['addSet', exerciseId], (session) => addSet(session, exerciseId), 'step')
   }
 
   removeSet(exerciseId: string, setId: string): void {
@@ -490,12 +490,12 @@ export class ActiveSessionController {
     this.rejected = { sessionId: session.sessionId, targets, logSets }
   }
 
-  private resolveEdits(session: ActiveWorkout, target: EditTarget): boolean {
+  private resolveEdits(session: ActiveWorkout, target: EditTarget, answerable?: readonly EditTarget[]): boolean {
     const previous = this.rejected
     if (previous?.sessionId !== session.sessionId) return false
     const removing = ['removeSet', 'removeExercise', 'replaceExercise', 'cutRest'].includes(target[0])
     const targets = previous.targets.filter(edit => {
-      if (sameTarget(edit, target)) return false
+      if (sameTarget(edit, target)) return !!answerable && !answerable.includes(edit)
       const [action, exerciseId, setId] = edit
       if (action === 'logOpenSets' && (removing || target[0] === 'done')) {
         return session.exercises.some(ex => ex.sets.some(set => !set.done && previous.logSets?.get(ex.clientId)?.has(set.clientId)))
@@ -508,9 +508,11 @@ export class ActiveSessionController {
     return true
   }
 
-  private async mutate(target: EditTarget, change: (session: ActiveWorkout) => ActiveWorkout, source?: 'input'): Promise<ActiveWorkout | null> {
+  private async mutate(target: EditTarget, change: (session: ActiveWorkout) => ActiveWorkout, source?: 'input' | 'step'): Promise<ActiveWorkout | null> {
     const uid = this.uid
     const generation = this.generation
+    // A step adds to the value, so one queued before a refusal cannot make up for the step that was lost.
+    const answerable = source === 'step' ? this.rejected?.targets ?? [] : undefined
     if (!uid || this.finishing) return null
     this.pendingEdits += 1
     let accepted: ActiveWorkout | null = null
@@ -543,7 +545,7 @@ export class ActiveSessionController {
       }
       if (!this.isCurrent(uid, generation)) return
       accepted = next
-      this.resolveEdits(next, target)
+      this.resolveEdits(next, target, answerable)
       this.draft = draft
       this.emitDraft(this.conflict ? 'conflict' : 'local')
       if (this.storageFailed) {

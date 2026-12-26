@@ -12,17 +12,17 @@ test('keeps newer focused text while older local submissions are published', () 
   const second = setInputToStoredValue('12', 'weight', 'lbs')
 
   const olderAcknowledgement = reconcileSetInputSubmissions([first, second], first)
-  assert.equal(olderAcknowledgement.acknowledged, true)
+  assert.equal(olderAcknowledgement.keepText, true)
   assert.deepEqual(olderAcknowledgement.pending, [second])
 
   const latestAcknowledgement = reconcileSetInputSubmissions(olderAcknowledgement.pending, second)
-  assert.equal(latestAcknowledgement.acknowledged, true)
+  assert.equal(latestAcknowledgement.keepText, true)
   assert.deepEqual(latestAcknowledgement.pending, [])
 })
 
 test('treats a value outside the local submission sequence as an external adjustment', () => {
   const reconciliation = reconcileSetInputSubmissions(['10', '20'], '22.5')
-  assert.equal(reconciliation.acknowledged, false)
+  assert.equal(reconciliation.keepText, false)
   assert.deepEqual(reconciliation.pending, [])
 })
 
@@ -34,8 +34,13 @@ test('does not parse a numeric prefix from malformed pounds input', () => {
 })
 
 // Rejection must reconcile even when the stored prop remains unchanged.
-test('rejected input clears outstanding submissions before blur and permits the next edit', () => {
-  const rejected = reconcileSetInputSubmissions(['9', '10'], '8', true)
-  assert.deepEqual(rejected, { pending: [], acknowledged: false })
-  assert.deepEqual(reconcileSetInputSubmissions(['11'], '11'), { pending: [], acknowledged: true })
+test('rejected input keeps the text being typed until its edit ends, then returns to the stored value', () => {
+  const typed = reconcileSetInputSubmissions(['7'], '65', true, true)
+  assert.deepEqual(typed, { pending: ['7'], keepText: true })
+  assert.deepEqual(reconcileSetInputSubmissions([...typed.pending, '70'], '70', false, true), { pending: [], keepText: true })
+  assert.deepEqual(reconcileSetInputSubmissions(typed.pending, '65', false, true), { pending: [], keepText: false })
+  assert.deepEqual(reconcileSetInputSubmissions(['7', '70'], '7', true, true), { pending: ['70'], keepText: true })
+  assert.deepEqual(reconcileSetInputSubmissions(['7', '70'], '7', true), { pending: [], keepText: false })
+  // Nothing typed is outstanding when a refused step belongs to the same field.
+  assert.deepEqual(reconcileSetInputSubmissions([], '70', true, true), { pending: [], keepText: false })
 })

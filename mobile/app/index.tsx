@@ -299,9 +299,9 @@ function SetValueInput({ value, units, field, label, unit, rejectedEdit, inputRe
       setText(displayed)
       return
     }
-    const reconciliation = reconcileSetInputSubmissions(pendingSubmissions.current, value, rejectedEdit !== null)
+    const reconciliation = reconcileSetInputSubmissions(pendingSubmissions.current, value, rejectedEdit !== null, focused.current)
     pendingSubmissions.current = reconciliation.pending
-    if (!reconciliation.acknowledged || (!focused.current && reconciliation.pending.length === 0)) {
+    if (!reconciliation.keepText || (!focused.current && reconciliation.pending.length === 0)) {
       setText(displayed)
     }
   }, [displayed, value, rejectedEdit, units])
@@ -313,6 +313,7 @@ function SetValueInput({ value, units, field, label, unit, rejectedEdit, inputRe
     onBlur={() => {
       focused.current = false
       setTyping(false)
+      if (rejectedEdit) pendingSubmissions.current = []
       if (pendingSubmissions.current.length === 0) setText(displayed)
     }}
     onChangeText={(next) => {
@@ -863,6 +864,8 @@ function rejectedEditMessage(session: ActiveWorkout, targets: readonly EditTarge
   return 'A change was not saved. Enter it again.'
 }
 
+const showRejection = (rejection: string) => showDialog('Device save failed', `${rejection} To continue without saving the change, dismiss the warning.`)
+
 function SessionScreen({ user }: { user: AuthUser }) {
   const scroll = useRef<ScrollView>(null)
   const scrollY = useRef(0)
@@ -976,7 +979,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const closable = (action: () => void) => () => {
     if (!isFocused || state.status !== 'ready' || sessionLocked) return
     if (!active.savedSession(state.session)) {
-      if (rejection) return showDialog('Device save failed', `${rejection} To continue without saving the change, dismiss the warning.`)
+      if (rejection) return showRejection(rejection)
       if (retrySync) {
         const reason = state.canRetryStorage ? 'This device could not finish saving your workout.' : 'Your latest changes are not saved yet.'
         if (resumePrompt) return showDialog('Waiting for sync', reason, [{ text: 'Retry', onPress: retrySync }])
@@ -1139,6 +1142,11 @@ function SessionScreen({ user }: { user: AuthUser }) {
   useFocusEffect(revealCurrent)
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
   const toggleSet = guardClosureInteraction(canEditCurrentSession, async (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
+    // The field may still show the refused value, so logging would store another one.
+    if (done && rejection && rejectedEdits.some(([action, exercise, set]) => (action === 'weight' || action === 'reps') && exercise === exerciseId && set === setId)) {
+      showRejection(rejection)
+      return
+    }
     const error = done && liveSession ? setDoneError(liveSession, exerciseId, setId) : null
     if (error) { showDialog('Set not logged', error); return }
     const logged = liveSession?.exercises.find(({ clientId }) => clientId === exerciseId)
@@ -1240,7 +1248,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
     </View>
     {retrySync && <Pressable accessibilityRole="button" onPress={retrySync} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
     {state.syncStatus === 'conflict' && <Pressable accessibilityRole="button" onPress={confirmDiscardLocal} style={styles.syncAction}><Text style={styles.syncActionText}>Use latest</Text></Pressable>}
-    {rejectedEdits && <Pressable accessibilityRole="button" accessibilityHint="Continue without the unsaved changes" onPress={() => active.dismissRejectedEdits(rejectedEdits)} style={styles.syncAction}><Text style={styles.syncActionText}>Dismiss</Text></Pressable>}
+    {rejectedEdits && <Pressable accessibilityRole="button" accessibilityHint="Continue without the unsaved changes" onPress={() => { Keyboard.dismiss(); active.dismissRejectedEdits(rejectedEdits) }} style={styles.syncAction}><Text style={styles.syncActionText}>Dismiss</Text></Pressable>}
   </View>
   const syncLine = state.status === 'ready' && !rejectedEdits && (state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) &&
     <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : 'Saved on device'}</Text>
