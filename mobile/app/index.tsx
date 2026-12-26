@@ -50,7 +50,8 @@ import {
 import { workoutScrollTarget } from '../src/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
 import { entryDestination } from '../src/trainFit'
-import { emptySessionView, type ClosureState } from '../src/workoutClosure'
+import type { EditTarget } from '../src/activeSessionController'
+import { emptySessionView, type ClosureChoice, type ClosureState } from '../src/workoutClosure'
 import { groupHistory, historyAction, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
 import {
@@ -763,11 +764,12 @@ function SetStepper({ label, step, onStep }: { label: string; step: number; onSt
     style={({ pressed }) => [styles.panelStep, pressed && styles.setStepperPressed]}><Text style={styles.panelStepText}>{step > 0 ? '+' : '−'}</Text></Pressable>
 }
 
-function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, rejectedEdit, editing, rest, hint, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish }: {
-  exercise: WorkoutExercise; setIndex: number; letter: string | null; backTo: string | null; rowHidden: boolean; units: Units; rejectedEdit: object | null; editing: EditingActions; rest: React.ReactNode; hint: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
+function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, rejectedEdits, editing, rest, hint, inset, weightRef, nextName, finishing, onLog, onClearSelection, onNext, onFinish }: {
+  exercise: WorkoutExercise; setIndex: number; letter: string | null; backTo: string | null; rowHidden: boolean; units: Units; rejectedEdits?: readonly EditTarget[]; editing: EditingActions; rest: React.ReactNode; hint: React.ReactNode; inset: number; weightRef: React.Ref<TextInput>
   nextName: string | null; finishing: boolean; onLog: () => void; onClearSelection: () => void; onNext: () => void; onFinish: () => void
 }) {
   const set = setIndex >= 0 ? exercise.sets[setIndex] : undefined
+  const rejectedInput = (field: 'weight' | 'reps') => rejectedEdits?.find(([action, ex, id]) => action === field && ex === exercise.clientId && id === set?.clientId) ?? null
   const number = setIndex + 1
   const adjust = (field: 'weight' | 'reps', delta: number) => set && editing.adjustSet(exercise.clientId, set.clientId, field, delta)
   const action = set?.done ? backTo ?? 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
@@ -778,13 +780,13 @@ function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, reject
     {set && <View style={styles.panelNums}>
       <View style={styles.panelNum}>
         <SetStepper label="weight" step={-weightStep(units)} onStep={() => adjust('weight', displayWeightDeltaToKg(-weightStep(units), units))} />
-        <View style={styles.panelValue}><SetValueInput key={`${set.clientId}:weight`} rejectedEdit={rejectedEdit} value={set.weight} units={units} field="weight" inputRef={weightRef}
+        <View style={styles.panelValue}><SetValueInput key={`${set.clientId}:weight`} rejectedEdit={rejectedInput('weight')} value={set.weight} units={units} field="weight" inputRef={weightRef}
           label={`Weight, ${exercise.name}, set ${number}, ${units}`} unit={units} onChange={(value) => editing.updateSet(exercise.clientId, set.clientId, 'weight', value)} /></View>
         <SetStepper label="weight" step={weightStep(units)} onStep={() => adjust('weight', displayWeightDeltaToKg(weightStep(units), units))} />
       </View>
       <View style={styles.panelNum}>
         <SetStepper label="reps" step={-1} onStep={() => adjust('reps', -1)} />
-        <View style={styles.panelValue}><SetValueInput key={`${set.clientId}:reps`} rejectedEdit={rejectedEdit} value={set.reps} units={units} field="reps"
+        <View style={styles.panelValue}><SetValueInput key={`${set.clientId}:reps`} rejectedEdit={rejectedInput('reps')} value={set.reps} units={units} field="reps"
           label={`Reps, ${exercise.name}, set ${number}`} unit="reps" onChange={(value) => editing.updateSet(exercise.clientId, set.clientId, 'reps', value)} /></View>
         <SetStepper label="reps" step={1} onStep={() => adjust('reps', 1)} />
       </View>
@@ -811,7 +813,7 @@ const CLOSURE_COPY: Record<ClosureNoticeStatus, { title: string; copy: string; a
   auth_required: { title: 'Your sign-in session needs refreshing.', copy: 'Your workout data is preserved. Sign in again, then retry closing the session.', action: 'Sign in again' },
   session_mismatch: { title: 'This session is no longer active on the server.', copy: 'Could not automatically sync the session opened on another device.', action: 'Try again' },
   closure_conflict: { title: 'The server rejected closing this session.', copy: 'This session was already closed with a different outcome, and automatic reconciliation failed.', action: 'Try again' },
-  active_session_changed: { title: 'The session changed on another device.', copy: 'Load the latest workout and review your sets before trying again.', action: 'Load current session' },
+  active_session_changed: { title: 'The session changed on another device.', copy: 'Review the current workout before trying again.', action: 'Load current session' },
 }
 
 function ClosureNotice({ closure, savingInButton, onRetry, onDismiss, onSignIn }: { closure: ClosureState; savingInButton: boolean; onRetry: () => void; onDismiss: () => void; onSignIn: () => void }) {
@@ -847,6 +849,22 @@ function guardClosureInteraction<Args extends unknown[], Result>(canEdit: () => 
   return (...args: Args): Result | undefined => canEdit() ? action(...args) : blockedResult
 }
 
+function reportClosureRefusal(result: void | 'not_ready') {
+  if (result === 'not_ready') showDialog('Close request not sent', 'The workout changed or is still syncing. Check your sets once you’re connected, then try again.')
+}
+
+function rejectedEditMessage(session: ActiveWorkout, targets: readonly EditTarget[]) {
+  if (targets.length > 1) return 'Some changes were not saved. Enter them again.'
+  const [action, exerciseId, setId] = targets[0]!
+  const exercise = session.exercises.find(item => item.clientId === exerciseId)
+  const index = exercise?.sets.findIndex(set => set.clientId === setId) ?? -1
+  if (exercise && index >= 0) {
+    const change = action === 'done' && !exercise.sets[index]!.done ? 'logged' : 'updated'
+    return `Set ${index + 1} was not ${change}. Enter it again.`
+  }
+  return 'A change was not saved. Enter it again.'
+}
+
 function SessionScreen({ user }: { user: AuthUser }) {
   const scroll = useRef<ScrollView>(null)
   const scrollY = useRef(0)
@@ -867,7 +885,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
     state, retry, retrySave, discardLocalChanges,
     updateSet, adjustSet, applyOverload, prefillSets, prefillWeights, logOpenSets, setDone, addSet, removeSet, addExercise, removeExercise, replaceExercise, setLabel, cutRest, refreshStart,
   } = active
-  const syncProblem = state.status === 'ready' && ['failed', 'storage-error', 'conflict'].includes(state.syncStatus)
+  const rejectedEdits = state.status === 'ready' ? state.rejectedEdits : undefined
+  const rejection = state.session && rejectedEdits && rejectedEditMessage(state.session, rejectedEdits)
+  const syncProblem = state.status === 'ready' && (!!rejectedEdits || ['failed', 'storage-error', 'conflict'].includes(state.syncStatus))
   const { width, height, fontScale } = useWindowDimensions()
   const compact = height - keyboardHeight < 460
     || (keyboardHeight > 0 && state.status === 'ready' && (state.stale || syncProblem))
@@ -881,8 +901,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
     scrolledAway.current = null
     requestCut(null)
   }, []))
-  const [finishPrompt, setFinishPrompt] = useState<string | null>(null)
-  const [finishEmptyPrompt, setFinishEmptyPrompt] = useState<string | null>(null)
+  const [finishPrompt, setFinishPrompt] = useState<ActiveWorkout | null>(null)
   const [loggingAll, setLoggingAll] = useState<string | null>(null)
   const finishGate = useRef<() => boolean>(() => false)
   const [picking, setPicking] = useState(false)
@@ -900,7 +919,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
     setRest(next)
   }
   const insets = useSafeAreaInsets()
-  const { closure, completed, locked: closureLocked, handingOff, canEdit: canEditClosure, start: startClosure, retry: retryClosure, dismiss: dismissClosure } = closureRuntime
+  const { closure, completed, locked: closureLocked, handingOff, canEdit: canEditClosure, dismiss: dismissClosure } = closureRuntime
+  const startClosure = (choice: ClosureChoice, expected: ActiveWorkout) => void closureRuntime.start(choice, expected).then(reportClosureRefusal)
+  const retryClosure = () => void closureRuntime.retry().then(reportClosureRefusal)
   // Log all and finish holds the session like a finish while its sets reach the server.
   const loggingAllNow = loggingAll !== null && state.status === 'ready' && state.session.sessionId === loggingAll
   const locked = closureLocked || loggingAllNow
@@ -932,7 +953,6 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const sessionId = session?.sessionId, startedAt = session?.startedAt
   const oldSession = useMemo(() => startedAt !== undefined && isActiveSessionStale({ startedAt }), [sessionId, startedAt, isFocused])
   const resumePrompt = oldSession && !sessionClosed
-  const restartAfterDiscard = useRef<string | null>(null)
   // App start (cold, or after Android Back destroyed the activity) opens a fresh `/`; web sends `/` to `/dashboard`.
   // Every later entry to `/` arrives with a session or an unfinished closure, so only this instance's first settled state decides.
   const [landing, setLanding] = useState(true)
@@ -943,10 +963,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   useEffect(() => {
     if (state.status !== 'empty' || closure.status !== 'ready' || completed?.action !== 'discard' || handledDiscard.sessionId === completed.sessionId) return
     handledDiscard.sessionId = completed.sessionId
-    const restart = restartAfterDiscard.current === completed.sessionId
-    restartAfterDiscard.current = null
     if (!isFocused) return
-    if (restart) void launch?.start({ kind: 'empty' })
+    if (completed.restart) void launch?.start({ kind: 'empty' })
     else router.replace('/dashboard')
   }, [state.status, closure.status, completed, isFocused, launch, router])
   // Only a server-confirmed absence with no closure result goes Home; a workout, a closure under recovery or a later visit stays here.
@@ -962,16 +980,15 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const closable = (action: () => void) => () => {
     if (!isFocused || state.status !== 'ready' || sessionLocked) return
     if (!active.savedSession(state.session)) {
+      if (rejection) return showDialog('Device save failed', `${rejection} To continue without saving the change, dismiss the warning.`)
       if (retrySync) {
         const reason = state.canRetryStorage ? 'This device could not finish saving your workout.' : 'Your latest changes are not saved yet.'
         if (resumePrompt) return showDialog('Waiting for sync', reason, [{ text: 'Retry', onPress: retrySync }])
         return showDialog('Waiting for sync', `${reason} Tap Retry in the sync notice, then try again.`)
       }
-      showDialog('Waiting for sync', state.syncStatus === 'storage-error'
-        ? 'This device could not save your last change. Enter it again before closing the workout.'
-        : state.stale ? 'Reconnect to confirm the workout is still active, then try again.'
-          : state.syncStatus === 'conflict' ? 'This workout changed on another device. Resolve it in the sync notice first.'
-            : 'Your latest changes are still syncing. Try again once they are saved.')
+      showDialog('Waiting for sync', state.stale ? 'Reconnect to confirm the workout is still active, then try again.'
+        : state.syncStatus === 'conflict' ? 'This workout changed on another device. Resolve it in the sync notice first.'
+          : 'Your latest changes are still syncing. Try again once they are saved.')
       return
     }
     action()
@@ -987,7 +1004,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
     { text: 'Back', style: 'cancel' },
     { text: 'Discard workout', style: 'destructive', onPress: () => session && startClosure('discard', session) },
   ]))
-  const discardOld = closable(() => { if (session) { restartAfterDiscard.current = session.sessionId; startClosure('discard', session) } })
+  const discardOld = closable(() => { if (session) startClosure('discard-and-restart', session) })
   const discardEmpty = () => showDialog('Finish without saving?', 'No sets are marked complete. The session will be discarded without saving a workout.', [
     { text: 'Back', style: 'cancel' },
     { text: 'Discard session', style: 'destructive', onPress: () => session && startClosure('discard', session) },
@@ -995,43 +1012,41 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const finish = closable(() => {
     if (!session) return
     const sets = session.exercises.flatMap((exercise) => exercise.sets)
-    if (!sets.some((set) => set.done)) return loggableSetCount(session.exercises) > 0 ? setFinishEmptyPrompt(session.sessionId) : discardEmpty()
+    if (!sets.some((set) => set.done)) return loggableSetCount(session.exercises) > 0 ? setFinishPrompt(session) : discardEmpty()
     if (!session.sessionRevision) {
       showDialog('Waiting for sync', 'This workout has not been saved from this app yet. Change any set, then try again.')
       return
     }
     if (sets.every((set) => set.done)) return startClosure('finish', session)
-    setFinishPrompt(session.sessionId)
+    setFinishPrompt(session)
   })
   // The finish waits for the logged sets to reach the server and closes on their revision; a failed save leaves them logged.
-  const logAllAndFinish = guardClosureInteraction(canEditCurrentSession, (confirmed = false) => {
-    if (!session) return
-    const unweighted = confirmed ? null : firstUnweightedOpenSet(session.exercises, (exercise) => catalogueMeta(exercise.exerciseId, exercise.exerciseSource))
+  const logAllAndFinish = guardClosureInteraction(canEditCurrentSession, (expected: ActiveWorkout, confirmed = false) => {
+    if (!active.savedSession(expected)) return reportClosureRefusal('not_ready')
+    const unweighted = confirmed ? null : firstUnweightedOpenSet(expected.exercises, (exercise) => catalogueMeta(exercise.exerciseId, exercise.exerciseSource))
     if (unweighted) {
-      const exercise = session.exercises[unweighted.exerciseIndex]!
+      const exercise = expected.exercises[unweighted.exerciseIndex]!
       const setId = exercise.sets[unweighted.setIndex]!.clientId
       // As for one set: Back and the backdrop run the cancel button, and onDismiss undoes it.
       showDialog('No weight entered', 'Log this set without weight?', [
         { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); setWeightFocus(Date.now()) } },
-        { text: 'Log without weight', onPress: () => latestLogAll.current(true) },
+        { text: 'Log without weight', onPress: () => latestLogAll.current(expected, true) },
       ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
       return
     }
-    const sessionId = session.sessionId
-    setLoggingAll(sessionId)
-    void logOpenSets().then((saved) => {
-      const finish = saved?.sessionId === sessionId && finishGate.current()
+    setLoggingAll(expected.sessionId)
+    void logOpenSets(expected).then((saved) => {
       setLoggingAll(null)
-      if (finish && saved) void startClosure('finish', saved)
+      if (!finishGate.current()) return
+      if (saved?.sessionId === expected.sessionId) startClosure('finish', saved)
+      else showDialog('Workout not finished', 'Check which sets were logged. Wait for sync, then try Finish again.')
     })
   })
   const latestLogAll = useRef(logAllAndFinish)
   latestLogAll.current = logAllAndFinish
-  const finishEmptySession = finishEmptyPrompt && session?.sessionId === finishEmptyPrompt ? session : null
-  const loggableSets = finishEmptySession ? loggableSetCount(finishEmptySession.exercises) : 0
-  const finishSession = finishPrompt && session?.sessionId === finishPrompt ? session : null
-  const finishSets = finishSession?.exercises.flatMap((exercise) => exercise.sets) ?? []
+  const finishSets = finishPrompt?.exercises.flatMap((exercise) => exercise.sets) ?? []
   const loggedSets = finishSets.filter((set) => set.done).length
+  const finishCount = loggedSets || (finishPrompt ? loggableSetCount(finishPrompt.exercises) : 0)
 
   const confirmDiscardLocal = () => showDialog(
     'Use latest workout?',
@@ -1127,7 +1142,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   }, [checkRow])
   useFocusEffect(revealCurrent)
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
-  const toggleSet = guardClosureInteraction(canEditCurrentSession, (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
+  const toggleSet = guardClosureInteraction(canEditCurrentSession, async (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
     const error = done && liveSession ? setDoneError(liveSession, exerciseId, setId) : null
     if (error) { showDialog('Set not logged', error); return }
     const logged = liveSession?.exercises.find(({ clientId }) => clientId === exerciseId)
@@ -1147,18 +1162,18 @@ function SessionScreen({ user }: { user: AuthUser }) {
       ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
       return
     }
-    setDone(exerciseId, setId, done)
+    const saved = await setDone(exerciseId, setId, done)
+    if (!saved || saved.sessionId !== liveSession?.sessionId) return
     // The set taken back is the one to redo, also when a pair has moved on to the next round.
     if (!done) { changeRest(null); selectMemberSet(exerciseId, setId); return }
     setLastLogged({ exerciseId, setId, draw: true })
     setSelectedSet(null)
-    const exerciseIndex = liveSession ? liveSession.exercises.findIndex(({ clientId }) => clientId === exerciseId) : -1
-    const exercise = liveSession?.exercises[exerciseIndex]
-    if (!liveSession || !exercise) return
-    const after = liveSession.exercises.map((entry) => entry.clientId !== exerciseId ? entry : { ...entry, sets: entry.sets.map((set) => set.clientId === setId ? { ...set, done: true } : set) })
+    const after = saved.exercises
+    const exerciseIndex = after.findIndex(({ clientId }) => clientId === exerciseId)
     // shortcut: user exercises count as unknown compounds here (120 s); pass their metadata if the rest feels wrong.
-    const restSeconds = restAfterSet(after, exerciseIndex, sessionRoles(after), liveSession.compression?.shortRest === true)
-    changeRest(restSeconds > 0 ? { sessionId: liveSession.sessionId, startedAt: Date.now(), totalSec: restSeconds } : null)
+    const restSeconds = restAfterSet(after, exerciseIndex, sessionRoles(after), saved.compression?.shortRest === true)
+    const completedAt = after[exerciseIndex]!.sets.find(set => set.clientId === setId)?.completedAt
+    changeRest(restSeconds > 0 ? { sessionId: saved.sessionId, startedAt: typeof completedAt === 'number' ? completedAt : Date.now(), totalSec: restSeconds } : null)
     // The next exercise waits for "Go to", so the logged set and Undo stay on screen; a pair or circuit moves on by itself.
     // Inside an open round the next member takes the screen, even if this one was picked with Go to.
     const partner = nextGroupMember(after, exerciseIndex)
@@ -1205,7 +1220,6 @@ function SessionScreen({ user }: { user: AuthUser }) {
     removeExercise: guardClosureInteraction(canEditCurrentSession, removeExercise),
     replaceExercise: guardClosureInteraction(canEditCurrentSession, replaceExercise, ''),
   }
-  const rejectedEditState = state.status === 'ready' && state.syncStatus === 'storage-error' ? state : null
   const allSets = session?.exercises.flatMap((exercise) => exercise.sets) ?? []
   const sessionSetCount = { done: allSets.filter((set) => set.done).length, total: allSets.length }
   // Train's request opens the sheet of the session it showed, if sets are left, once this screen settles; either way it is used up.
@@ -1217,7 +1231,22 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const hideSaved = handingOff || (!isFocused && completed?.action === 'finish')
   const emptyView = state.status === 'empty' ? emptySessionView(closure) : null
   const closureNotice = closure && <ClosureNotice closure={closure} savingInButton={state.status === 'ready' || emptyView === 'saving'} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />
-  const syncLine = state.status === 'ready' && (state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) &&
+  const syncNotice = state.status === 'ready' && syncProblem && <View pointerEvents={sessionLocked ? 'none' : 'auto'} accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.syncNotice, styles.syncRow]}>
+    <View style={styles.flex}>
+      <Text style={styles.syncTitle}>{state.syncStatus === 'conflict'
+        ? state.conflict === 'closed' ? 'Workout closed elsewhere' : state.conflict === 'replaced' ? 'A different workout is active' : 'Workout changed elsewhere'
+        : state.syncStatus === 'failed' ? 'Sync paused' : 'Device save failed'}</Text>
+      <Text style={styles.syncCopy}>{rejection
+        ? rejection + (retrySync ? ' Retry only syncs earlier edits.' : state.syncStatus === 'conflict' ? ' “Use latest” discards local edits.' : '')
+        : state.syncStatus === 'conflict' ? 'Your local edits are preserved. Review them, or use the latest server state.'
+          : state.syncStatus === 'failed' ? 'Your edits are preserved on this device. Retry when connected.'
+            : 'Your workout is on this device. Retry to finish syncing.'}</Text>
+    </View>
+    {retrySync && <Pressable accessibilityRole="button" onPress={retrySync} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
+    {state.syncStatus === 'conflict' && <Pressable accessibilityRole="button" onPress={confirmDiscardLocal} style={styles.syncAction}><Text style={styles.syncActionText}>Use latest</Text></Pressable>}
+    {rejectedEdits && <Pressable accessibilityRole="button" accessibilityHint="Continue without the unsaved changes" onPress={() => active.dismissRejectedEdits(rejectedEdits)} style={styles.syncAction}><Text style={styles.syncActionText}>Dismiss</Text></Pressable>}
+  </View>
+  const syncLine = state.status === 'ready' && !rejectedEdits && (state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) &&
     <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : 'Saved on device'}</Text>
   const selectSet = (setId: string) => { if (currentId) setSelectedSet({ exerciseId: currentId, setId }) }
 
@@ -1262,20 +1291,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
             </View></Delayed>
           )}
 
-          {syncProblem && <View accessibilityLiveRegion="polite" style={[styles.syncNotice, styles.syncRow]}>
-            <View style={styles.flex}>
-              <Text style={styles.syncTitle}>{state.syncStatus === 'conflict'
-                ? state.conflict === 'closed' ? 'Workout closed elsewhere' : state.conflict === 'replaced' ? 'A different workout is active' : 'Workout changed elsewhere'
-                : state.syncStatus === 'failed' ? 'Sync paused' : 'Device save failed'}</Text>
-              <Text style={styles.syncCopy}>{state.syncStatus === 'conflict'
-                ? 'Your local edits are preserved. Review them, or use the latest server state.'
-                : state.syncStatus === 'failed' ? 'Your edits are preserved on this device. Retry when connected.'
-                  : state.canRetryStorage ? 'Your workout is on this device. Retry to finish syncing.'
-                    : 'The latest change could not be saved. Enter it again.'}</Text>
-            </View>
-            {retrySync && <Pressable accessibilityRole="button" onPress={retrySync} style={styles.syncAction}><Text style={styles.syncActionText}>Retry</Text></Pressable>}
-            {state.syncStatus === 'conflict' && <Pressable accessibilityRole="button" onPress={confirmDiscardLocal} style={styles.syncAction}><Text style={styles.syncActionText}>Use latest</Text></Pressable>}
-          </View>}
+          {syncNotice}
 
           {liveSession.exercises.length > 0 ? <View style={styles.sessionTop}>
             <View style={styles.progressRow}>
@@ -1354,11 +1370,12 @@ function SessionScreen({ user }: { user: AuthUser }) {
 
         {resumePrompt && session && (
           <View style={styles.resumePanel}>
+            {syncNotice}
             <Text style={styles.resumeEyebrow}>Active session</Text>
             <Text accessibilityRole="header" style={styles.resumeTitle}>Resume an old session?</Text>
             <Text style={styles.resumeCopy}>You have an active session from {getStaleSessionAgeLabel(session.startedAt)} ago. Resume your exercises with a refreshed timer, or discard the session and start again.</Text>
             <View style={styles.resumeActions}>
-              <ActionButton label="Continue" disabled={sessionLocked} onPress={guardClosureInteraction(canEditCurrentSession, refreshStart)} />
+              <ActionButton label="Continue" disabled={sessionLocked} onPress={guardClosureInteraction(canEditCurrentSession, () => { dismissClosure(); refreshStart() })} />
               <ActionButton label="Discard and start again" disabled={sessionLocked} onPress={discardOld} secondary />
             </View>
           </View>
@@ -1373,7 +1390,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
       )}
       </ScrollView>
       {panelVisible && <SetPanel exercise={panelExercise} setIndex={currentSetIndex} letter={panelLetter} backTo={backTo} rowHidden={hiddenRow !== null && hiddenRow === rowKey} units={state.status === 'ready' ? state.units : 'kg'}
-        rejectedEdit={rejectedEditState} inset={insets.bottom} weightRef={weightInput} finishing={closure?.status === 'submitting'}
+        rejectedEdits={rejectedEdits} inset={insets.bottom} weightRef={weightInput} finishing={closure?.status === 'submitting'}
         nextName={nextExerciseIndex >= 0 ? liveSession?.exercises[nextExerciseIndex]?.name ?? null : null}
         editing={panelEditing}
         hint={<ProgressionHint key={panelExercise.clientId} history={history} exercise={panelExercise} metadata={metadata}
@@ -1425,28 +1442,18 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </Pressable>
         </>}
       </BottomSheet>}
-      {finishEmptySession && <BottomSheet title="Finish workout?" onClose={() => setFinishEmptyPrompt(null)}>
+      {finishPrompt && <BottomSheet title="Finish workout?" onClose={() => setFinishPrompt(null)}>
         {(close) => <>
-          <Text style={styles.sheetCopy}>No sets are marked complete.</Text>
-          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => logAllAndFinish())}
+          <Text style={styles.sheetCopy}>{loggedSets
+            ? `${loggedSets} ${pluralize(loggedSets, 'set', 'sets')} logged, ${finishSets.length - loggedSets} not logged. Only logged sets are saved.`
+            : 'No sets are marked complete.'}</Text>
+          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => loggedSets ? startClosure('finish', finishPrompt) : logAllAndFinish(finishPrompt))}
             style={({ pressed }) => [styles.sheetAction, styles.buttonPrimary, styles.buttonFlat, sessionLocked && styles.buttonDisabled, pressed && styles.buttonPressed]}>
-            <Text style={styles.buttonText}>Log {loggableSets} {pluralize(loggableSets, 'set', 'sets')} and finish</Text>
+            <Text style={styles.buttonText}>{loggedSets ? 'Save' : 'Log'} {finishCount} {pluralize(finishCount, 'set', 'sets')} and finish</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => startClosure('discard', finishEmptySession))} style={({ pressed }) => [styles.sheetAction, styles.sheetActionQuiet, pressed && styles.buttonPressed]}>
+          {!loggedSets && <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => startClosure('discard', finishPrompt))} style={({ pressed }) => [styles.sheetAction, styles.sheetActionQuiet, pressed && styles.buttonPressed]}>
             <Text style={[styles.buttonText, styles.buttonSecondaryText]}>Discard session</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => close()} style={({ pressed }) => [styles.sheetAction, styles.sheetActionQuiet, pressed && styles.buttonPressed]}>
-            <Text style={[styles.buttonText, styles.buttonSecondaryText]}>Keep training</Text>
-          </Pressable>
-        </>}
-      </BottomSheet>}
-      {finishSession && <BottomSheet title="Finish workout?" onClose={() => setFinishPrompt(null)}>
-        {(close) => <>
-          <Text style={styles.sheetCopy}>{loggedSets} {pluralize(loggedSets, 'set', 'sets')} logged, {finishSets.length - loggedSets} not logged. Only logged sets are saved.</Text>
-          <Pressable accessibilityRole="button" disabled={sessionLocked} onPress={() => close(() => startClosure('finish', finishSession))}
-            style={({ pressed }) => [styles.sheetAction, styles.buttonPrimary, styles.buttonFlat, sessionLocked && styles.buttonDisabled, pressed && styles.buttonPressed]}>
-            <Text style={styles.buttonText}>Save {loggedSets} {pluralize(loggedSets, 'set', 'sets')} and finish</Text>
-          </Pressable>
+          </Pressable>}
           <Pressable accessibilityRole="button" onPress={() => close()} style={({ pressed }) => [styles.sheetAction, styles.sheetActionQuiet, pressed && styles.buttonPressed]}>
             <Text style={[styles.buttonText, styles.buttonSecondaryText]}>Keep training</Text>
           </Pressable>

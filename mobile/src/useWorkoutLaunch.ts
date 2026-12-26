@@ -58,13 +58,18 @@ export function useWorkoutLaunch(uid: string) {
   const canReplace = () => {
     const value = current.current.active.state
     return current.current.user?.uid === uid && current.current.closure.closure.status === 'ready'
-      && value.status === 'ready' && !value.stale && value.syncStatus === 'saved' && !!value.session.sessionRevision
+      && value.status === 'ready' && !!current.current.active.savedSession(value.session)?.sessionRevision
   }
   const start = (target: LaunchTarget) => {
     initiatingPath.current = current.current.pathname
     const value = current.current.active.state
     if (target.kind !== 'template' || value.status !== 'ready') return controller.launch(target, canStart)
-    if (!canReplace()) { showDialog('Waiting for sync', 'Reconnect and wait for your changes to be saved before replacing this workout.'); return Promise.resolve() }
+    if (!canReplace()) {
+      showDialog('Waiting for sync', value.rejectedEdits
+        ? 'A change was not saved. Return to your workout to enter it again or dismiss the warning.'
+        : 'Reconnect and wait for your changes to be saved before replacing this workout.')
+      return Promise.resolve()
+    }
     const replaces = { sessionId: value.session.sessionId, sessionRevision: value.session.sessionRevision! }
     const path = current.current.pathname
     setConfirmation({ uid, path, confirm: () => {

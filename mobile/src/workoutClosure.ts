@@ -3,6 +3,8 @@ import { classifyClosureFailure, type ClosureFailureState } from '../../src/lib/
 import type { ActiveWorkout } from './session'
 
 export type ClosureAction = 'finish' | 'discard'
+export type ClosureChoice = ClosureAction | 'discard-and-restart'
+type ClosureAttempt = Promise<void | 'not_ready'>
 
 /** Durable record of a closure the server may already have applied; retried verbatim, the server is idempotent. */
 export interface ClosureIntent {
@@ -21,7 +23,7 @@ export interface ClosureIntentStorage {
 
 export type ClosureResult =
   | { action: 'finish'; workoutId: string; status: 'materialized' | 'projection_pending' }
-  | { action: 'discard'; sessionId: string; status: 'discarded' }
+  | { action: 'discard'; sessionId: string; status: 'discarded'; restart?: true }
 
 export type ClosureJournalLoad =
   | { status: 'empty'; generation: number }
@@ -265,6 +267,7 @@ interface ClosureRecoveryResolution {
 export class WorkoutClosureController {
   private state: ClosureState = { status: 'loading' }
   private completed: ClosureResult | null = null
+  private restartAfterDiscard: ClosureIntent | null = null
   private consumedFinishId: string | null = null
   private token = 0
   private inFlight = false
@@ -300,10 +303,11 @@ export class WorkoutClosureController {
       || this.state.status === 'intent_storage_failed')
   }
 
-  startClosure(action: ClosureAction, session: ActiveWorkout): Promise<void> {
-    if (this.disposed || this.inFlight || (this.state.status !== 'ready' && this.state.status !== 'intent_storage_failed')) return Promise.resolve()
+  startClosure(choice: ClosureChoice, session: ActiveWorkout | null): ClosureAttempt {
+    if (this.inFlight || !this.canEdit()) return Promise.resolve()
+    if (!session) return this.refuseUnsent()
     const intent: ClosureIntent = {
-      action,
+      action: choice === 'discard-and-restart' ? 'discard' : choice,
       sessionId: session.sessionId,
       sessionRevision: session.sessionRevision,
       createdAt: Date.now(),
@@ -311,22 +315,22 @@ export class WorkoutClosureController {
     try {
       parseIntent(this.uid, { uid: this.uid, ...intent })
     } catch {
-      return Promise.resolve()
+      return this.refuseUnsent()
     }
+    this.restartAfterDiscard = choice === 'discard-and-restart' ? intent : null
     this.completed = null
     return this.submit(intent, true)
   }
 
   /** `saved` is the session as the server holds it now, or null while local edits are not there yet. */
-  retry(saved: ActiveWorkout | null = null): Promise<void> {
+  retry(saved: ActiveWorkout | null = null): ClosureAttempt {
     if (this.disposed || this.inFlight) return Promise.resolve()
     if (this.state.status === 'read_failed' || this.state.status === 'corrupt') return this.readIntent()
     if (this.state.status === 'intent_storage_failed') {
       // Never sent, and editing went on: a session edited since is closed by a new Finish or Discard, not by this intent.
       const { intent } = this.state
       if (saved?.sessionId === intent.sessionId && saved.sessionRevision === intent.sessionRevision) return this.submit(intent, true)
-      this.dismiss()
-      return Promise.resolve()
+      return this.refuseUnsent()
     }
     if (this.state.status === 'retry_storage_failed') return this.submit(this.state.intent, false)
     if (this.state.status === 'resolution_storage_failed' && this.resolution) return this.retryResolution()
@@ -335,11 +339,17 @@ export class WorkoutClosureController {
     return Promise.resolve()
   }
 
+  private refuseUnsent(): ClosureAttempt {
+    this.dismiss()
+    return Promise.resolve('not_ready')
+  }
+
   dismiss(): void {
     if (this.disposed) return
     const dismissable = this.state.status === 'intent_storage_failed'
       || (this.state.status !== 'ready' && 'intent' in this.state && RESOLVED_BY_RELOAD.includes(this.state.status as ClosureFailureState))
     if (!dismissable) return
+    this.restartAfterDiscard = null
     this.resolution = null
     this.publish({ status: 'ready' })
   }
@@ -354,7 +364,7 @@ export class WorkoutClosureController {
     this.inFlight = false
     this.resolution = null
     this.publish({ status: 'loading' })
-    return this.journal.load(this.uid).then((result) => {
+    return this.journal.load(this.uid).then(async (result) => {
       if (!this.current(token)) return
       if (result.status === 'corrupt') {
         this.publish({ status: 'corrupt' })
@@ -362,7 +372,7 @@ export class WorkoutClosureController {
         this.publish({ status: 'closure_unconfirmed', intent: result.intent, locked: true })
         // A finish (always stored with its revision) is sent again once on its own: the server refuses it if the
         // session changed meanwhile and answers a repeat with the same workout. Discards stay manual.
-        if (result.intent.action === 'finish') return this.retry()
+        if (result.intent.action === 'finish') await this.retry()
       } else {
         this.publish({ status: 'ready' })
       }
@@ -406,6 +416,10 @@ export class WorkoutClosureController {
   }
 
   private async resolve(token: number, resolution: ClosureRecoveryResolution): Promise<void> {
+    if (resolution.result?.action === 'discard' && this.restartAfterDiscard === resolution.intent) {
+      resolution.result = { ...resolution.result, restart: true }
+    }
+    this.restartAfterDiscard = null
     this.resolution = resolution
     try {
       const cleared = await this.journal.clear(this.uid, resolution.generation)

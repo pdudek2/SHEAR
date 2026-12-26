@@ -160,6 +160,78 @@ test('persists before publishing an edit and rejects memory-only fallback', asyn
   assert.equal(failed.syncStatus, 'storage-error')
   assert.ok(!failed.canRetryStorage)
   assert.equal(h.saves.length, 0)
+  h.listeners[0]!.next(snapshot('user-a'))
+  await settle()
+  assert.equal(h.controller.savedSession(), null)
+  assert.ok(failed.rejectedEdits)
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  await settle()
+  h.controller.dismissRejectedEdits(failed.rejectedEdits)
+  assert.equal(ready(h.states).rejectedEdits?.length, 2)
+  h.slots.failWrite = false
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  await settle()
+  assert.equal(ready(h.states).rejectedEdits?.length, 1)
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'reps', '9')
+  await settle()
+  assert.equal(ready(h.states).rejectedEdits, undefined)
+  h.controller.dispose()
+})
+
+test('recovering an earlier edit cannot acknowledge a set the device refused', async () => {
+  for (const recovery of ['timer', 'retry', 'listener', 'conflict'] as const) {
+    const h = harness()
+    await loadServer(h)
+    h.controller.setLabel('Pull')
+    await settle()
+    h.slots.failWrite = recovery === 'timer'
+    await advance(400)
+    if (recovery === 'retry') h.saves[0]!.result.reject(new Error('denied'))
+    if (recovery === 'listener') h.listeners[0]!.error(new Error('offline'))
+    if (recovery === 'conflict') h.listeners[0]!.next(snapshot('user-a', 'web'))
+    h.slots.failWrite = true
+    assert.equal(await h.controller.setDone('exercise-user-a', 'set-user-a', true), null)
+    const refused = ready(h.states)
+    assert.ok(refused.rejectedEdits, recovery)
+    assert.equal(refused.session.exercises[0]!.sets[0]!.done, false)
+    assert.equal(refused.syncStatus, recovery === 'timer' ? 'storage-error' : recovery === 'conflict' ? 'conflict' : 'failed')
+    h.slots.failWrite = false
+    if (recovery === 'conflict') h.controller.discardLocalChanges()
+    else {
+      if (recovery === 'timer') await advance(2_000)
+      else h.controller.retrySave()
+      await settle()
+      const { session: sent, requested } = h.saves.at(-1)!
+      assert.equal(sent.label, 'Pull')
+      assert.equal(sent.exercises[0]!.sets[0]!.done, false)
+      h.listeners.at(-1)!.next({ ...snapshot('user-a'), data: session('user-a', requested, 'Pull') })
+    }
+    await settle()
+    const current = ready(h.states)
+    assert.ok(current.rejectedEdits, recovery)
+    assert.equal(h.controller.savedSession(), null)
+    assert.deepEqual(await new TwoSlotSessionJournal(h.slots).load('user-a'), { status: 'empty' })
+    h.controller.dismissRejectedEdits(current.rejectedEdits)
+    assert.equal(h.controller.savedSession(), current.session)
+    h.controller.dispose()
+  }
+})
+
+test('a refused weight correction leaves the next open set eligible when entered again', async () => {
+  const h = harness()
+  await loadServer(h)
+  h.controller.addSet('exercise-user-a')
+  const logged = await h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  assert.equal(logged?.exercises[0]!.sets[0]!.done, true)
+  const correct = () => h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  h.slots.failWrite = true
+  correct()
+  await settle()
+  h.slots.failWrite = false
+  correct()
+  await settle()
+  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => set.weight), ['70', '70'])
+  h.controller.dispose()
 })
 
 test('a lasting device failure pauses automatic retries and Retry settles only the current durable draft', async () => {
@@ -299,6 +371,10 @@ test('closure checks the live revision and refuses queued edits and listener eve
   const latest = ready(h.states).session
   assert.equal(h.controller.savedSession(initial), null)
   assert.equal(h.controller.savedSession(), latest)
+  const staleLog = h.controller.logOpenSets(initial)
+  await settle()
+  assert.equal(h.slots.writeCount, 0)
+  assert.equal(await staleLog, null)
   const disk = deferred<void>()
   h.slots.writeGate = disk.promise
   h.controller.setDone('exercise-user-a', 'set-user-a', true)

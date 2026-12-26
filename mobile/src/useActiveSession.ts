@@ -50,6 +50,7 @@ export function useActiveSession(uid: string | null) {
     retry: () => controller.retry(),
     refreshUnits: controller.refreshUnits.bind(controller),
     retrySave: () => controller.retrySave(),
+    dismissRejectedEdits: controller.dismissRejectedEdits.bind(controller),
     discardLocalChanges: () => controller.discardLocalChanges(),
     updateSet: controller.updateSet.bind(controller),
     adjustSet: controller.adjustSet.bind(controller),

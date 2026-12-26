@@ -245,6 +245,9 @@ test('an initial intent write failure makes no API call and offers a safe return
   assert.equal(h.calls.length, 0)
   h.controller.dismiss()
   assert.equal(lastState(h.states).status, 'ready')
+  await h.controller.startClosure('discard-and-restart', session())
+  assert.equal(await h.controller.startClosure('finish', null), 'not_ready')
+  assert.equal(lastState(h.states).status, 'ready')
 })
 
 test('a close request the device could not store is sent again only for the session it was made for', async () => {
@@ -256,19 +259,44 @@ test('a close request the device could not store is sent again only for the sess
       h.slots.failWrite = true
       await h.controller.startClosure(action, session())
       h.slots.failWrite = false
-      void h.controller.retry(saved)
-      await wait()
+      assert.equal(await h.controller.retry(saved), 'not_ready')
       assert.deepEqual(h.calls, [])
       assert.equal(lastState(h.states).status, 'ready')
     }
     const h = harness()
     await h.controller.start()
+    assert.equal(await h.controller.startClosure(action, null), 'not_ready')
+    assert.equal(h.slots.writeCount, 0)
     h.slots.failWrite = true
     await h.controller.startClosure(action, session())
     h.slots.failWrite = false
     void h.controller.retry(session())
     await wait()
     assert.equal(h.calls[0]?.sessionRevision, 'revision-a')
+  }
+})
+
+test('only the confirmed discard that requested a restart can start another workout', async () => {
+  for (const outcome of ['changed', 'lost reply'] as const) {
+    const h = harness()
+    await h.controller.start()
+    const first = h.controller.startClosure('discard-and-restart', session())
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(h.calls[0]?.action, 'discard')
+    h.requests[0]!.reject(outcome === 'changed'
+      ? new ClosureRequestError('definitive', 'Changed', 409, 'active_session_changed')
+      : new Error('offline'))
+    await first
+    if (outcome === 'changed') h.controller.dismiss()
+    const next = outcome === 'changed'
+      ? h.controller.startClosure('discard', session('session-a', 'revision-b'))
+      : h.controller.retry()
+    await new Promise(resolve => setImmediate(resolve))
+    if (outcome === 'lost reply') assert.deepEqual(h.calls[1], h.calls[0])
+    const result = { action: 'discard', sessionId: 'session-a', status: 'discarded' } as const
+    h.requests[1]!.resolve(result)
+    await next
+    assert.deepEqual(h.states.at(-1)?.completed, outcome === 'changed' ? result : { ...result, restart: true })
   }
 })
 

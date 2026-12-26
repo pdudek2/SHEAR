@@ -10,7 +10,7 @@ import {
   isClosureLocked,
   requestClosure,
   WorkoutClosureController,
-  type ClosureAction,
+  type ClosureChoice,
   type ClosureResult,
   type ClosureState,
 } from './workoutClosure'
@@ -55,10 +55,7 @@ export function useWorkoutClosure(uid: string, savedSession: ActiveSessionContro
     // The saved workout is about to replace the workout screen.
     handingOff: !!current.completed && pathname === '/' && controller.finishNavigationPending(),
     canEdit: () => controller.canEdit(),
-    start: (action: ClosureAction, session: ActiveWorkout) => {
-      const saved = savedSession(session)
-      return saved ? controller.startClosure(action, saved) : Promise.resolve()
-    },
+    start: (choice: ClosureChoice, session: ActiveWorkout) => controller.startClosure(choice, savedSession(session)),
     retry: () => controller.retry(savedSession()),
     dismiss: () => controller.dismiss(),
   }
