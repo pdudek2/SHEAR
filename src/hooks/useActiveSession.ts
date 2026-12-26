@@ -202,6 +202,8 @@ export function useActiveSession(uid: string | null) {
         throw new Error('Active session write superseded.')
       }
       const expectedRevision = revision.value
+      // The write we queued behind may already have confirmed this exact edit.
+      if (finalWrite && !hasUnsyncedLocalChangesRef.current && expectedRevision) return { sessionRevision: expectedRevision }
       // A null expectation also permits creating a missing document.
       if (expectedRevision === null && volatileSessionEdit(snapshot)) throw new ActiveSessionConflictError()
       const own = revision.unanswered ?? []
@@ -905,9 +907,10 @@ export function useActiveSession(uid: string | null) {
     })
 
     function flushPendingSession(finalWrite = false) {
-      cancelPendingPersistence()
       const snapshot = activeRef.current
-      if (!snapshot || isConfirmedClosedSessionId(snapshot.sessionId, confirmedClosedSessionIdsRef.current)) return
+      if (!snapshot || !hasUnsyncedLocalChangesRef.current || isConfirmedClosedSessionId(snapshot.sessionId, confirmedClosedSessionIdsRef.current)) return
+      if (!finalWrite && !timerRef.current && pendingSaveRevision(currentUid, snapshot.sessionId, activeSessionRevisionRef.current)) return
+      cancelPendingPersistence()
       if (!shouldPersistActiveSession(snapshot, closureIntentRef.current) || hasStoredClosure(currentUid)) return
       if (finalWrite && useAuthStore.getState().user?.uid !== currentUid) return
       const known = activeSessionRevisionRef.current.backup

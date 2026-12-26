@@ -747,6 +747,47 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-initial')
   })
 
+  it('does not rotate a saved revision when the tab is hidden or unloaded', async () => {
+    openEditableSession()
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    const hide = async () => act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    await hide()
+    expect(saveActiveSession).not.toHaveBeenCalled()
+
+    const pending = createDeferred<{ sessionRevision: string }>()
+    saveActiveSession.mockReturnValueOnce(pending.promise)
+    const logged = logSet()
+    await hide()
+    expect(saveActiveSession).toHaveBeenCalledWith('user-1', logged, 'revision-initial')
+    await act(async () => pending.resolve({ sessionRevision: 'confirmed' }))
+    await hide()
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
+    expect(readActiveSessionBackupRecord('user-1')).toMatchObject({ baseRevision: 'confirmed', unsynced: false })
+  })
+
+  it.each(['same set', 'later edit', 'offline'] as const)('leaves during a pending save with %s', async scenario => {
+    vi.useFakeTimers()
+    const { unmount } = openEditableSession()
+    const reply = createDeferred<{ sessionRevision: string }>()
+    saveActiveSession.mockReturnValueOnce(reply.promise)
+    logSet()
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    if (scenario === 'later edit') act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '8'))
+    unmount()
+    await act(async () => {
+      if (scenario === 'offline') reply.reject(new Error('offline'))
+      else reply.resolve({ sessionRevision: 'confirmed' })
+    })
+    expect(saveActiveSession).toHaveBeenCalledTimes(scenario === 'same set' ? 1 : 2)
+    const saved = readActiveSessionBackupRecord('user-1')
+    expect(saved?.unsynced).toBe(false)
+    expect(saved?.session.exercises[0].sets[0].reps).toBe(scenario === 'later edit' ? '8' : '5')
+    expect(saved?.baseRevision).toBe(scenario === 'same set' ? 'confirmed' : 'revision-saved')
+  })
+
   it('sends an edit whose save failed offline again when the browser is back online, and only then', async () => {
     vi.useFakeTimers()
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -1673,7 +1714,7 @@ describe('useActiveSession snapshot authority', () => {
     const saveError = new Error('permission-denied')
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     saveActiveSession.mockImplementationOnce(() => closedWrite.promise)
-    useWorkoutStore.getState().hydrateFromDoc(remoteSession)
+    writeActiveSessionBackup('user-1', remoteSession, { baseRevision: null, unsynced: true })
     const { result } = renderHook(() => useActiveSession('user-1'))
 
     await act(async () => {
@@ -1714,7 +1755,7 @@ describe('useActiveSession snapshot authority', () => {
     saveActiveSession
       .mockImplementationOnce(() => closedWrite.promise)
       .mockImplementationOnce(() => replacementWrite.promise)
-    useWorkoutStore.getState().hydrateFromDoc(remoteSession)
+    writeActiveSessionBackup('user-1', remoteSession, { baseRevision: null, unsynced: true })
     const { result } = renderHook(() => useActiveSession('user-1'))
 
     await act(async () => {
@@ -1858,7 +1899,7 @@ describe('useActiveSession snapshot authority', () => {
     const oldUserError = new Error('old user write failed')
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     saveActiveSession.mockImplementationOnce(() => oldUserWrite.promise)
-    useWorkoutStore.getState().hydrateFromDoc(remoteSession)
+    writeActiveSessionBackup('user-1', remoteSession, { baseRevision: null, unsynced: true })
     const { result, rerender } = renderHook(
       ({ uid }: { uid: string }) => useActiveSession(uid),
       { initialProps: { uid: 'user-1' } },
@@ -1893,7 +1934,7 @@ describe('useActiveSession snapshot authority', () => {
     saveActiveSession
       .mockImplementationOnce(() => oldUserWrite.promise)
       .mockImplementationOnce(() => currentUserWrite.promise)
-    useWorkoutStore.getState().hydrateFromDoc(remoteSession)
+    writeActiveSessionBackup('user-1', remoteSession, { baseRevision: null, unsynced: true })
     const { result, rerender } = renderHook(
       ({ uid }: { uid: string }) => useActiveSession(uid),
       { initialProps: { uid: 'user-1' } },
