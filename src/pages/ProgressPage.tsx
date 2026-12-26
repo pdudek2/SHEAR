@@ -22,7 +22,6 @@ interface ProgressSnapshot {
   rangeDays: number
   sessions: ProgressSessionLite[]
   sessionsTruncated: boolean
-  recordsTruncated: boolean
   firstWorkoutAt: number | null
   // Read only to tell an account without workouts from a range without them.
   records: RecordSummary[]
@@ -158,7 +157,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             next = {
               rangeDays: requestedRangeDays,
               sessions: result.sessions.value.sessions,
-              recordsTruncated: next?.recordsTruncated ?? false,
               sessionsTruncated: result.sessions.value.truncated,
               firstWorkoutAt: result.firstWorkoutAt ?? previous?.firstWorkoutAt ?? null,
               records: next?.records ?? [],
@@ -173,7 +171,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
               sessionsTruncated: next?.sessionsTruncated ?? false,
               firstWorkoutAt: next?.firstWorkoutAt ?? null,
               records: result.records.value.records,
-              recordsTruncated: result.records.value.truncated,
               fetchedAt: next?.fetchedAt ?? 0,
             }
           }
@@ -227,7 +224,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   if (hasRangeCoverage && snapshot?.sessionsTruncated) {
     limitNotices.push('Workout analytics include the 5,000 most recent entries.')
   }
-  if (snapshot?.recordsTruncated) limitNotices.push('1,000 records · partial')
   const issues = [...retryableIssues, ...limitNotices]
   const detail = !!(view.exercise || view.muscle)
   function back() {

@@ -108,9 +108,10 @@ export async function getProgressSessions(
   }
 }
 
-// One match fully answers Progress's existence check, so the record list limit doesn't apply.
-export async function getProgressRecordSample(uid: string): Promise<ProgressRecordsResult> {
-  const snap = confirmedQuery(await getDocs(query(collection(db, 'records'), where('userId', '==', uid), limit(1))))
+export async function getLatestProgressRecord(uid: string): Promise<ProgressRecordsResult> {
+  const snap = confirmedQuery(await getDocs(query(
+    collection(db, 'records'), where('userId', '==', uid), orderBy('lastPerformedAt', 'desc'), limit(1),
+  )))
   if (snap.metadata?.fromCache) throw new Error('Only cached records were available.')
   return {
     records: snap.docs.map(document => normalizeRecord(document.id, document.data())),

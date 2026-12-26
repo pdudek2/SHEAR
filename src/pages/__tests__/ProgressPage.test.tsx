@@ -94,7 +94,6 @@ function successfulLoad(options: {
   sessions?: ProgressSessionLite[]
   records?: RecordSummary[]
   sessionsTruncated?: boolean
-  recordsTruncated?: boolean
   freshness?: ProgressLoadResult['freshness']
   fetchedAt?: number
   firstWorkoutAt?: number | null
@@ -112,7 +111,7 @@ function successfulLoad(options: {
       status: 'success',
       value: {
         records: options.records ?? [],
-        truncated: options.recordsTruncated ?? false,
+        truncated: false,
       },
     },
     firstWorkoutAt: options.firstWorkoutAt ?? null,
@@ -524,7 +523,6 @@ describe('ProgressPage', () => {
       sessions: [session('recent', 2)],
       records: [record('record-1')],
       sessionsTruncated: true,
-      recordsTruncated: true,
       freshness: 'uncertain',
     }))
 
@@ -536,7 +534,6 @@ describe('ProgressPage', () => {
       return settledNotice
     })
     expect(notice).toHaveTextContent('Workout analytics include the 5,000 most recent entries.')
-    expect(notice).toHaveTextContent('1,000 records')
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
   })
 
@@ -545,7 +542,6 @@ describe('ProgressPage', () => {
       sessions: [session('recent', 2)],
       records: [record('record-1')],
       sessionsTruncated: true,
-      recordsTruncated: true,
     }))
 
     render(<ProgressPage />)
@@ -557,7 +553,6 @@ describe('ProgressPage', () => {
     })
     expect(notice).toHaveTextContent('Data range has been limited')
     expect(notice).toHaveTextContent('Workout analytics include the 5,000 most recent entries.')
-    expect(notice).toHaveTextContent('1,000 records')
     expect(within(notice).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
