@@ -45,6 +45,8 @@ export type ActiveSessionState =
   | { status: 'ready'; session: ActiveWorkout; units: Units; stale: boolean; syncStatus: SessionSyncStatus; conflict?: SessionConflictKind }
   | { status: 'error'; session: null; units: Units; message: string }
 
+const STORAGE_RETRY_MS = 2_000
+
 const INITIAL_SESSION_STATE: ActiveSessionState = { status: 'loading', session: null, units: 'kg' }
 
 export function stateForAccount(
@@ -510,19 +512,21 @@ export class ActiveSessionController {
       if (revision === draft.pending.requestRevision) {
         this.conflict = null
         this.failed = false
+        // Confirmed even if the journal write below fails, so the request's own late answer changes nothing.
+        this.inFlightRevision = null
+        this.completedRevision = revision
+        this.saveToken += 1
         if (sameContent(draft.session, draft.pending.snapshot)) {
           try {
             await this.journal.clear(uid)
           } catch {
-            if (this.isCurrent(uid, generation)) this.emitDraft('storage-error', false)
+            this.retryStorage(uid, generation)
             return
           }
           if (!this.isCurrent(uid, generation)) return
           this.draft = null
-          this.inFlightRevision = null
           this.completedRevision = null
           this.blockedRevision = null
-          this.saveToken += 1
           this.emitReady(remote, false, 'saved')
           return
         }
@@ -535,15 +539,13 @@ export class ActiveSessionController {
         try {
           await this.journal.writeDraft(uid, rebased)
         } catch {
-          if (this.isCurrent(uid, generation)) this.emitDraft('storage-error', false)
+          this.retryStorage(uid, generation)
           return
         }
         if (!this.isCurrent(uid, generation)) return
         this.draft = rebased
-        this.inFlightRevision = null
         this.completedRevision = null
         this.blockedRevision = null
-        this.saveToken += 1
         this.emitDraft('local', false)
         this.scheduleSave(0)
         return
@@ -562,7 +564,7 @@ export class ActiveSessionController {
       try {
         await this.journal.clear(uid)
       } catch {
-        if (this.isCurrent(uid, generation)) this.emitDraft('storage-error', false)
+        this.retryStorage(uid, generation)
         return
       }
       if (!this.isCurrent(uid, generation)) return
@@ -576,6 +578,19 @@ export class ActiveSessionController {
     }
     this.emitDraft('local', false)
     this.scheduleSave(0)
+  }
+
+  // The server may have nothing new to report, so a failed journal write settles the draft again on its own timer.
+  private retryStorage(uid: string, generation: number): void {
+    if (!this.isCurrent(uid, generation)) return
+    this.emitDraft('storage-error', false)
+    this.cancelSave()
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      this.enqueue(async () => {
+        if (this.isCurrent(uid, generation) && this.authoritative !== undefined) await this.reconcileDraft(uid, generation, this.authoritative)
+      })
+    }, STORAGE_RETRY_MS)
   }
 
   private scheduleSave(delay: number): void {
@@ -600,7 +615,7 @@ export class ActiveSessionController {
     try {
       await this.journal.writeDraft(uid, pendingDraft)
     } catch {
-      if (this.isCurrent(uid, generation)) this.emitDraft('storage-error', false)
+      this.retryStorage(uid, generation)
       return
     }
     if (!this.isCurrent(uid, generation)) return

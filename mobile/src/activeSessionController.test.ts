@@ -148,6 +148,55 @@ test('persists before publishing an edit and rejects memory-only fallback', asyn
   assert.equal(h.saves.length, 0)
 })
 
+test('sets still reach the server after one failed device write, before the save or at its acknowledgement', async () => {
+  for (const failing of ['before the save', 'at the acknowledgement'] as const) {
+    const h = harness()
+    const initial = await loadServer(h)
+    const exercise = initial.session.exercises[0]!
+    const set = exercise.sets[0]!
+    h.controller.updateSet(exercise.clientId, set.clientId, 'reps', '9')
+    await wait()
+    if (failing === 'at the acknowledgement') {
+      h.controller.retrySave()
+      await wait()
+      h.saves[0]!.result.resolve()
+      await wait()
+    }
+    h.slots.failWrite = true
+    if (failing === 'at the acknowledgement') h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
+    await wait(450)
+    assert.equal(ready(h.states).syncStatus, 'storage-error', failing)
+    h.slots.failWrite = false
+    h.controller.updateSet(exercise.clientId, set.clientId, 'weight', '70')
+    // The listener stays quiet: nothing on the server changes and the connection never drops.
+    await wait(3_000)
+    assert.equal(h.saves.at(-1)?.session.exercises[0]?.sets[0]?.weight, '70', failing)
+    h.controller.dispose()
+  }
+})
+
+test('a failed device write is retried without another edit, so Finish is not blocked after the last set', async () => {
+  const h = harness()
+  const initial = await loadServer(h)
+  h.controller.updateSet(initial.session.exercises[0]!.clientId, initial.session.exercises[0]!.sets[0]!.clientId, 'reps', '9')
+  await wait()
+  h.slots.failWrite = true
+  await wait(450)
+  assert.equal(h.saves.length, 0)
+  h.slots.failWrite = false
+  await wait(3_000)
+  assert.equal(h.saves.length, 1)
+  h.slots.failWrite = true
+  h.saves[0]!.result.resolve()
+  const { requested, session: sent } = h.saves[0]!
+  h.listeners[0]!.next({ ...snapshot('user-a', requested), data: { ...session('user-a', requested), exercises: sent.exercises } })
+  await wait()
+  h.slots.failWrite = false
+  await wait(3_000)
+  assert.equal(ready(h.states).syncStatus, 'saved')
+  assert.equal(h.saves.length, 1)
+})
+
 test('keeps edits made during a write and advances only after authoritative acknowledgement', async () => {
   const h = harness()
   const initial = await loadServer(h)
