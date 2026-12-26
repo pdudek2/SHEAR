@@ -1,7 +1,8 @@
 import type { ActiveWorkout } from '../store/workoutStore'
 import { readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
-import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer } from './activeSessionService'
-import { discardWorkoutSession } from './workoutClosureService'
+import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer, type ClaimedActiveSession } from './activeSessionService'
+import { discardWorkoutSession, WorkoutClosureError } from './workoutClosureService'
+import { clearWorkoutClosureIntent, readWorkoutClosureIntent, writeWorkoutClosureIntent } from './workoutClosureIntent'
 import { getExerciseSessions } from './exerciseDetailService'
 import {
   buildActiveWorkoutFromTemplate,
@@ -11,9 +12,11 @@ import {
   type WorkoutTemplate,
 } from './templateService'
 
-export interface SessionVersion {
-  sessionId: string
-  sessionRevision: string | null
+export class TemplateRecoveryError extends Error {
+  constructor(message = 'Open your workout and resolve the previous request first.') {
+    super(message)
+    this.name = 'TemplateRecoveryError'
+  }
 }
 
 export interface TemplateWorkoutCandidate {
@@ -22,22 +25,22 @@ export interface TemplateWorkoutCandidate {
 }
 
 export class TemplateLaunchConflictError extends Error {
-  readonly current: SessionVersion
+  readonly current: ClaimedActiveSession
 
-  constructor(current: SessionVersion) {
+  constructor(current: ClaimedActiveSession) {
     super('A workout is already active.')
     this.name = 'TemplateLaunchConflictError'
     this.current = current
   }
 }
 
-export async function templateReplacementTarget(uid: string, sessionId: string): Promise<SessionVersion> {
+export async function templateReplacementTarget(uid: string, sessionId: string): Promise<ClaimedActiveSession> {
   const backup = readActiveSessionBackupRecord(uid)
-  if (backup?.session.sessionId === sessionId) return { sessionId, sessionRevision: backup.baseRevision }
+  if (backup?.session.sessionId === sessionId) return { session: backup.session, sessionRevision: backup.baseRevision }
 
   const current = await loadActiveSessionFromServer(uid)
   if (current.session?.sessionId !== sessionId) throw new ActiveSessionConflictError()
-  return { sessionId, sessionRevision: current.sessionRevision }
+  return { session: current.session, sessionRevision: current.sessionRevision }
 }
 
 export async function loadTemplateExerciseHistory(
@@ -90,16 +93,51 @@ export async function prepareTemplateWorkout(
   return { workout, launch }
 }
 
+function pendingClosure(uid: string) {
+  try {
+    return readWorkoutClosureIntent(uid)
+  } catch {
+    throw new TemplateRecoveryError('Could not read the previous workout request. Check site storage and try again.')
+  }
+}
+
+async function discardForReplacement(uid: string, replaces: ClaimedActiveSession) {
+  const { session, sessionRevision } = replaces
+  const previous = pendingClosure(uid)
+  const intent = previous ?? { action: 'discard' as const, session, discardRevision: sessionRevision, createdAt: Date.now() }
+  if (intent.action !== 'discard' || intent.session.sessionId !== session.sessionId
+    || (intent.discardRevision ?? null) !== sessionRevision) {
+    throw new TemplateRecoveryError()
+  }
+  if (!previous) {
+    try {
+      writeWorkoutClosureIntent(uid, intent)
+    } catch {
+      throw new TemplateRecoveryError('Could not save the workout request. Check site storage and try again.')
+    }
+  }
+  try {
+    await discardWorkoutSession(session.sessionId, sessionRevision)
+  } catch (error) {
+    if (error instanceof WorkoutClosureError && error.kind === 'definitive') {
+      clearWorkoutClosureIntent(uid, undefined, intent)
+    }
+    throw error
+  }
+  clearWorkoutClosureIntent(uid, undefined, intent)
+}
+
 export async function createPersistedTemplateWorkout(
   uid: string,
   candidate: ActiveWorkout,
-  replaces: SessionVersion | null,
+  replaces: ClaimedActiveSession | null,
 ): Promise<ActiveWorkout> {
-  if (replaces) await discardWorkoutSession(replaces.sessionId, replaces.sessionRevision)
+  if (replaces) await discardForReplacement(uid, replaces)
+  if (pendingClosure(uid)) throw new TemplateRecoveryError()
 
   const { session, sessionRevision } = await claimActiveSession(uid, candidate)
   if (session.sessionId !== candidate.sessionId) {
-    throw new TemplateLaunchConflictError({ sessionId: session.sessionId, sessionRevision })
+    throw new TemplateLaunchConflictError({ session, sessionRevision })
   }
   // A retry can find the original launch with later edits from another tab or device.
   const backup = readActiveSessionBackupRecord(uid)

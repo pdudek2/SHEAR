@@ -17,7 +17,7 @@ export function writeWorkoutClosureIntent(
   intent: WorkoutClosureIntent,
   storage: Storage = getLocalStorage(),
 ): void {
-  const value = JSON.stringify({ uid, intent } satisfies StoredWorkoutClosureIntent)
+  const value = serializeClosure(uid, intent)
   // A full disk refuses even an identical value, which would block repeating a request that is already stored.
   if (storage.getItem(storageKey(uid)) !== value) storage.setItem(storageKey(uid), value)
 }
@@ -40,12 +40,20 @@ export function readWorkoutClosureIntent(
   }
 }
 
+function serializeClosure(uid: string, intent: WorkoutClosureIntent) {
+  return JSON.stringify({ uid, intent } satisfies StoredWorkoutClosureIntent)
+}
+
 export function clearWorkoutClosureIntent(
   uid: string,
   storage?: Storage,
+  expected?: WorkoutClosureIntent,
 ): void {
   try {
-    (storage ?? getLocalStorage()).removeItem(storageKey(uid))
+    const target = storage ?? getLocalStorage()
+    const key = storageKey(uid)
+    if (expected && target.getItem(key) !== serializeClosure(uid, expected)) return
+    target.removeItem(key)
   } catch (error) {
     // The server recognizes a repeat of a settled request, so a leftover must not undo a confirmed outcome.
     console.error('[workout closure storage error]', error)

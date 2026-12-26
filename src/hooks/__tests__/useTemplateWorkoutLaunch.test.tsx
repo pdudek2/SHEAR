@@ -297,7 +297,7 @@ describe('useTemplateWorkoutLaunch', () => {
       template,
       dayIndex: 0,
       requestKey: 'templates:template-a:primary',
-      replaces: { sessionId: workout.sessionId, sessionRevision: 'revision-1' },
+      replaces: { session: workout, sessionRevision: 'revision-1' },
     })
     expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
   })
@@ -315,7 +315,7 @@ describe('useTemplateWorkoutLaunch', () => {
     rerender()
     await act(() => result.current.confirmTemplateLaunch())
 
-    const original = { sessionId: workout.sessionId, sessionRevision: 'revision-1' }
+    const original = { session: workout, sessionRevision: 'revision-1' }
     const candidate = result.current.launchOperation?.candidate?.workout
     expect(result.current.launchOperation).toMatchObject({ replaces: original, status: 'error' })
     expect(mocks.createPersistedTemplateWorkout).toHaveBeenCalledWith('user-1', candidate, original)
@@ -435,9 +435,9 @@ describe('useTemplateWorkoutLaunch', () => {
   })
 
   it('asks about the first server conflict and retires the confirmation if another workout arrives', async () => {
-    const current = { sessionId: 'server-session', sessionRevision: 'revision-server' }
+    const current = { session: { ...workout, sessionId: 'server-session' }, sessionRevision: 'revision-server' }
     mocks.createPersistedTemplateWorkout.mockRejectedValueOnce(new TemplateLaunchConflictError(current))
-      .mockRejectedValueOnce(new TemplateLaunchConflictError({ sessionId: 'winner', sessionRevision: 'newer' }))
+      .mockRejectedValueOnce(new TemplateLaunchConflictError({ session: { ...workout, sessionId: 'winner' }, sessionRevision: 'newer' }))
     const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
 
     await act(async () => {

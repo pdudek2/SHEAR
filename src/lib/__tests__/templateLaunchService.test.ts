@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../exerciseDetailService', () => ({ getExerciseSessions: vi.fn() }))
 vi.mock('../firebase', () => ({ db: {} }))
 vi.mock('../activeSessionBackup', () => ({ readActiveSessionBackupRecord: vi.fn(), writeActiveSessionBackup: vi.fn() }))
 vi.mock('firebase/firestore', () => ({ doc: () => ({}), getDocFromServer: vi.fn(), runTransaction: vi.fn() }))
-vi.mock('../workoutClosureService', () => ({ discardWorkoutSession: vi.fn() }))
+vi.mock('../workoutClosureService', async importOriginal => ({
+  ...await importOriginal<typeof import('../workoutClosureService')>(),
+  discardWorkoutSession: vi.fn(),
+}))
 
 import { getDocFromServer, runTransaction } from 'firebase/firestore'
 import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
 import { ActiveSessionConflictError } from '../activeSessionService'
-import { discardWorkoutSession } from '../workoutClosureService'
+import { discardWorkoutSession, WorkoutClosureError } from '../workoutClosureService'
+import { readWorkoutClosureIntent, writeWorkoutClosureIntent } from '../workoutClosureIntent'
 import { getExerciseSessions } from '../exerciseDetailService'
 import { createPersistedTemplateWorkout, prepareTemplateWorkout, templateReplacementTarget } from '../templateLaunchService'
 import type { WorkoutTemplate } from '../templateService'
@@ -59,7 +63,15 @@ describe('template workout launch', () => {
   const set = vi.fn()
   const get = async () => ({ exists: () => active !== null, data: () => active })
 
+  afterEach(() => vi.unstubAllGlobals())
+
   beforeEach(() => {
+    const saved = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value) },
+      removeItem: (key: string) => { saved.delete(key) },
+    })
     vi.clearAllMocks()
     active = null
     vi.mocked(getDocFromServer).mockImplementation(get as never)
@@ -99,6 +111,9 @@ describe('template workout launch', () => {
     vi.mocked(getExerciseSessions).mockRejectedValue(new Error('history unavailable'))
     active = { sessionId: 'replaced-session', startedAt: 1, exercises: [], sessionRevision }
     vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
+      expect(readWorkoutClosureIntent('user-1')).toMatchObject({
+        action: 'discard', session: { sessionId: 'replaced-session' }, discardRevision: sessionRevision,
+      })
       active = null
       return { status: 'discarded' }
     })
@@ -108,7 +123,56 @@ describe('template workout launch', () => {
 
     expect(workout.exercises[0].sets[0]).toEqual({ weight: '100', reps: '5', done: false })
     expect(discardWorkoutSession).toHaveBeenCalledWith('replaced-session', sessionRevision)
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
     expect(set).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ sessionId: candidate.sessionId }))
+  })
+
+  it('keeps an ambiguous discard recoverable without claiming the plan or erasing an earlier finish', async () => {
+    active = { sessionId: 'replaced-session', startedAt: 1, exercises: [], sessionRevision: 'rev-a' }
+    const original = await templateReplacementTarget('user-1', 'replaced-session')
+    const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    const ambiguous = new WorkoutClosureError('ambiguous', 'Lost reply')
+    vi.mocked(discardWorkoutSession).mockRejectedValueOnce(ambiguous)
+    await expect(createPersistedTemplateWorkout('user-1', workout, original)).rejects.toBe(ambiguous)
+    expect(readWorkoutClosureIntent('user-1')).toMatchObject({
+      action: 'discard', session: { sessionId: 'replaced-session' }, discardRevision: 'rev-a',
+    })
+    expect(set).not.toHaveBeenCalled()
+
+    const later = { action: 'finish' as const, session: workout, createdAt: 2, sessionRevision: 'rev-b' }
+    writeWorkoutClosureIntent('user-1', later)
+    await expect(createPersistedTemplateWorkout('user-1', workout, original)).rejects.toThrow()
+    expect(readWorkoutClosureIntent('user-1')).toEqual(later)
+    expect(discardWorkoutSession).toHaveBeenCalledTimes(1)
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('preserves a later finish during a discard and requires recovery before any new claim', async () => {
+    active = { sessionId: 'old', startedAt: 1, exercises: [], sessionRevision: 'rev-a' }
+    const original = await templateReplacementTarget('user-1', 'old')
+    const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    const later = { action: 'finish' as const, session: { ...workout, sessionId: 'later' }, createdAt: 2 }
+    vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
+      active = null
+      writeWorkoutClosureIntent('user-1', later)
+      return { status: 'discarded' }
+    })
+
+    await expect(createPersistedTemplateWorkout('user-1', workout, original)).rejects.toThrow()
+    await expect(createPersistedTemplateWorkout('user-1', workout, null)).rejects.toThrow()
+    expect(readWorkoutClosureIntent('user-1')).toEqual(later)
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('leaves the session alone when storage rejects the replacement intent', async () => {
+    active = { sessionId: 'replaced-session', startedAt: 1, exercises: [], sessionRevision: 'rev-a' }
+    const original = await templateReplacementTarget('user-1', 'replaced-session')
+    const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    localStorage.setItem = () => { throw new DOMException('Full', 'QuotaExceededError') }
+
+    await expect(createPersistedTemplateWorkout('user-1', workout, original)).rejects.toThrow()
+    expect(discardWorkoutSession).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
   })
 
   it('refuses to target a different server session if the local revision is unavailable', async () => {
@@ -128,17 +192,18 @@ describe('template workout launch', () => {
     active = { sessionId, startedAt: 1, exercises: [], sessionRevision }
     const confirmed = await templateReplacementTarget('user-1', 'replaced-session')
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
-    vi.mocked(discardWorkoutSession).mockRejectedValueOnce(new Error('closure conflict'))
+    vi.mocked(discardWorkoutSession).mockRejectedValueOnce(new WorkoutClosureError('definitive', 'closure conflict', { status: 409 }))
 
     await expect(createPersistedTemplateWorkout('user-1', candidate, confirmed)).rejects.toThrow('closure conflict')
 
     expect(discardWorkoutSession).toHaveBeenCalledWith('replaced-session', 'revision-1')
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
     expect(set).not.toHaveBeenCalled()
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()
   })
 
   it('preserves a workout started between discard and claim, including a blank one', async () => {
-    const confirmed = { sessionId: 'replaced-session', sessionRevision: 'revision-1' }
+    const confirmed = { session: { sessionId: 'replaced-session', startedAt: 1, exercises: [] }, sessionRevision: 'revision-1' }
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
       active = { sessionId: 'new-session', startedAt: 2, exercises: [], sessionRevision: 'new-revision' }
@@ -146,7 +211,7 @@ describe('template workout launch', () => {
     })
 
     await expect(createPersistedTemplateWorkout('user-1', candidate, confirmed))
-      .rejects.toMatchObject({ current: { sessionId: 'new-session', sessionRevision: 'new-revision' } })
+      .rejects.toMatchObject({ current: { session: { sessionId: 'new-session' }, sessionRevision: 'new-revision' } })
     expect(discardWorkoutSession).toHaveBeenCalledExactlyOnceWith('replaced-session', 'revision-1')
     expect(set).not.toHaveBeenCalled()
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()

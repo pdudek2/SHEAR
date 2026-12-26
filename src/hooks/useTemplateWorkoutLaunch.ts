@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ActiveSessionConflictError } from '../lib/activeSessionService'
+import { ActiveSessionConflictError, type ClaimedActiveSession } from '../lib/activeSessionService'
 import {
   createPersistedTemplateWorkout,
   prepareTemplateWorkout,
   templateReplacementTarget,
   TemplateLaunchConflictError,
-  type SessionVersion,
+  TemplateRecoveryError,
   type TemplateWorkoutCandidate,
 } from '../lib/templateLaunchService'
 import { WorkoutClosureError } from '../lib/workoutClosureService'
@@ -29,7 +29,7 @@ export interface TemplateLaunchTarget {
 
 export interface TemplateLaunchOperation {
   target: TemplateLaunchTarget
-  replaces: SessionVersion | null
+  replaces: ClaimedActiveSession | null
   candidate?: TemplateWorkoutCandidate
   status: 'pending' | 'error'
   errorMessage: string | null
@@ -59,7 +59,7 @@ export function useTemplateWorkoutLaunch(
   const active = useWorkoutStore((state) => state.active)
   const hydrateFromDoc = useWorkoutStore((state) => state.hydrateFromDoc)
   const navigate = useNavigate()
-  const [pendingLaunch, setPendingLaunch] = useState<(TemplateLaunchTarget & { replaces: SessionVersion }) | null>(null)
+  const [pendingLaunch, setPendingLaunch] = useState<(TemplateLaunchTarget & { replaces: ClaimedActiveSession }) | null>(null)
   const [launchOperation, setLaunchOperation] = useState<TemplateLaunchOperation | null>(null)
   const [launchStateUid, setLaunchStateUid] = useState(uid)
   const launchLockRef = useRef(false)
@@ -92,7 +92,7 @@ export function useTemplateWorkoutLaunch(
 
   const beginLaunch = useCallback(async (
     target: TemplateLaunchTarget,
-    replaces: SessionVersion | null,
+    replaces: ClaimedActiveSession | null,
     candidate?: TemplateWorkoutCandidate,
   ) => {
     if (!uid || launchLockRef.current) return
@@ -161,13 +161,13 @@ export function useTemplateWorkoutLaunch(
         toast.error('The session changed on another device.')
         return
       }
-      console.error('[useTemplateWorkoutLaunch] launch failed', error)
+      if (!(error instanceof TemplateRecoveryError)) console.error('[useTemplateWorkoutLaunch] launch failed', error)
       setLaunchOperation({
         target,
         replaces,
         candidate,
         status: 'error',
-        errorMessage: 'Could not start the plan.',
+        errorMessage: error instanceof TemplateRecoveryError ? error.message : 'Could not start the plan.',
       })
     } finally {
       if (launchGenerationRef.current === generation) {

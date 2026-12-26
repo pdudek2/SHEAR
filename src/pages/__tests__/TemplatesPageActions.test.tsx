@@ -305,7 +305,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaces: { sessionId: 'active-session', sessionRevision: 'revision-1' },
+        replaces: { session: { sessionId: 'active-session', startedAt: 1, exercises: [] }, sessionRevision: 'revision-1' },
         status: 'error',
         errorMessage: 'Could not start the plan.',
       },
