@@ -9,7 +9,6 @@ import PastePlanSheet from '../../components/PastePlanSheet'
 import FirstToday from '../../components/FirstToday'
 import { useAuthStore } from '../../store/authStore'
 import { importPlanText } from '../../shared/planImport'
-import { saveTemplateDraft } from '../../lib/templateDraftStorage'
 import { claimLandingPlan, readLandingPlan, saveLandingPlan } from '../../lib/landingPlanStorage'
 
 const mocks = vi.hoisted(() => ({
@@ -181,12 +180,13 @@ describe('TemplateEditorPage with a pasted plan', () => {
   it.each([
     ['plan', 'P'.repeat(121), 'Upper', 'Shorten the plan name to 120 characters.'],
     ['day', 'Upper / Lower', 'D'.repeat(81), 'Shorten the name of day 1 to 80 characters.'],
-  ])('a Coach draft whose %s name is longer than the server takes is stopped before saving', async (_field, plan, day, message) => {
-    // Pasted text is cut to length by the parser; a Coach draft is not
-    saveTemplateDraft({ name: plan, days: [{ name: day, exercises: [
-      { exerciseId: 'squat', exerciseSource: 'global', name: 'Squat', sets: 4, targetReps: 6, targetWeight: 90 },
-    ] }] })
-    const router = createMemoryRouter([{ path: '/templates/new', element: <TemplateEditorPage /> }], { initialEntries: ['/templates/new?draft=ai'] })
+  ])('an imported %s name longer than the server takes is stopped before saving', async (_field, plan, day, message) => {
+    const pasted = importPlanText('Upper\nSquat 4x6 90 kg')!
+    pasted.name = plan
+    pasted.days[0].name = day
+    const router = createMemoryRouter([{ path: '/templates/new', element: <TemplateEditorPage /> }], {
+      initialEntries: [{ pathname: '/templates/new', state: { pasted, ownerUid: 'user-1' } }],
+    })
     render(<RouterProvider router={router} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Save plan' }))
     expect(toast.error).toHaveBeenCalledWith(message)
@@ -247,6 +247,21 @@ describe('who a pasted plan belongs to', () => {
       { initialEntries: [{ pathname: '/templates/new', state: { pasted: importPlanText(text), planText: text } }] })
     await act(async () => { render(<RouterProvider router={router} />) })
     expectNothingPasted(router)
+  })
+
+  it('a legacy Coach link cannot restore a previous account’s unowned tab draft', async () => {
+    sessionStorage.setItem('ironlog:template-draft', JSON.stringify({
+      name: 'Private A',
+      days: [{ name: 'Push A', exercises: [
+        { exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: 4, targetReps: 8, targetWeight: 67 },
+      ] }],
+    }))
+    signIn('user-2')
+    const router = createMemoryRouter([{ path: '/templates/new', element: <TemplateEditorPage /> }],
+      { initialEntries: ['/templates/new?draft=ai'] })
+    render(<RouterProvider router={router} />)
+    expectNothingPasted(router)
+    expect(screen.getByRole('button', { name: 'Save plan' })).toBeDisabled()
   })
 
   it('a save that lands after the account changed leaves the next account alone', async () => {

@@ -39,7 +39,6 @@ vi.mock('../../lib/chatService', () => ({
   streamChatReply: mocks.streamChatReply,
 }))
 vi.mock('../../lib/templateService', () => ({ createTemplate: vi.fn() }))
-vi.mock('../../lib/templateDraftStorage', () => ({ saveTemplateDraft: vi.fn() }))
 vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: vi.fn(async () => []) }))
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }))

@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 import type { TemplateInput } from '../../../src/lib/templateService'
+import type { ImportedPlan } from '../../../src/shared/planImport'
+import { expectAppReady } from './appReady'
 
 const exercises = [
   ['bench-press', 'Bench Press'],
@@ -27,15 +29,27 @@ export const LARGE_TEMPLATE_DRAFT = {
 
 export async function openTemplateDraft(page: Page, draft: TemplateInput): Promise<void> {
   await page.goto('/templates')
-  await page.evaluate((templateDraft) => {
-    sessionStorage.setItem('ironlog:template-draft', JSON.stringify(templateDraft))
+  await expectAppReady(page, '/templates')
+  await page.evaluate(async (templateDraft) => {
+    const modulePath = '/src/lib/firebaseAuth.ts'
+    const { auth } = await import(/* @vite-ignore */ modulePath) as typeof import('../../../src/lib/firebaseAuth')
+    if (!auth.currentUser) throw new Error('Missing authenticated user')
+    const pasted: ImportedPlan = {
+      name: templateDraft.name,
+      days: templateDraft.days.map(day => ({
+        name: day.name,
+        rows: day.exercises.map(exercise => ({ ...exercise, exercise, detail: null, check: null, unmatched: null })),
+      })),
+      skipped: [],
+    }
 
     const currentState = history.state as { idx?: number } | null
     history.pushState({
       ...currentState,
       key: 'template-draft',
+      usr: { ownerUid: auth.currentUser.uid, pasted },
       idx: (currentState?.idx ?? 0) + 1,
-    }, '', '/templates/new?draft=ai')
+    }, '', '/templates/new')
     window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
   }, draft)
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(draft.name)
