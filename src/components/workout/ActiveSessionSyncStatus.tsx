@@ -1,6 +1,6 @@
 import type { Ref } from 'react'
 
-export type ActiveSessionSyncStatusValue = 'idle' | 'retrying' | 'failed' | 'conflict'
+export type ActiveSessionSyncStatusValue = 'idle' | 'retrying' | 'failed' | 'conflict' | 'unsaved'
 
 interface ActiveSessionSyncStatusProps {
   status: ActiveSessionSyncStatusValue
@@ -27,11 +27,15 @@ export function ActiveSessionSyncStatus({ status, finishFailed = false, alertRef
       <p className="text-sm font-semibold text-white">
         {conflict
           ? 'The session changed on another device.'
-          : finishFailed ? 'Could not finish the workout.' : 'Could not sync the active session.'}
+          : finishFailed ? 'Could not finish the workout.'
+          : status === 'unsaved' ? 'Your latest changes aren’t saved yet.'
+          : 'Could not sync the active session.'}
       </p>
       <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
         {conflict
           ? 'A newer version is available on the server. Loading it will replace unsaved changes on this device.'
+          : retrying ? 'Keep this tab open while your workout syncs.'
+          : status === 'unsaved' ? 'Your changes are only in this tab. Try again before closing or reloading it.'
           : finishFailed
             ? 'Your sets are saved on this device. Check your connection and try again.'
             : 'Your data is saved on this device. Retry saving or wait for the server to sync.'}

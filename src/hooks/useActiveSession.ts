@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { stripWorkoutClientIds, useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
+import { useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
 import {
   ActiveSessionConflictError,
   attemptedRevisionOf,
@@ -16,7 +16,18 @@ import {
   writeActiveSessionBackup,
   type ActiveSessionBackupRecord,
 } from '../lib/activeSessionBackup'
-import { enqueueSessionSave, pendingSaveRevision, pendingSessionSave, type RevisionLineage, type SessionSave } from '../lib/activeSessionSaveQueue'
+import {
+  confirmVolatileSessionEdit,
+  enqueueSessionSave,
+  pendingSaveRevision,
+  pendingSessionSave,
+  sameBackup,
+  serializeActiveWorkout,
+  setVolatileSessionRevision,
+  volatileSessionEdit,
+  type RevisionLineage,
+  type SessionSave,
+} from '../lib/activeSessionSaveQueue'
 import {
   getStaleSessionAgeLabel,
   isActiveSessionStale,
@@ -65,26 +76,6 @@ const COMPLETED_STALE_SESSION_OPERATION = { status: 'completed' } as const
 const IGNORED_STALE_SESSION_OPERATION = { status: 'ignored' } as const
 const FAILED_STALE_SESSION_SYNC_OPERATION = { status: 'sync_failed' } as const
 const ACTIVE_SESSION_READY_TIMEOUT_MS = 8_000
-
-function serializeActiveWorkout(value: ActiveWorkout | null): string {
-  return JSON.stringify(value ? {
-    sessionId: value.sessionId,
-    startedAt: value.startedAt,
-    templateId: value.templateId || null,
-    planDayId: value.planDayId || null,
-    label: value.label?.trim() || null,
-    exercises: stripWorkoutClientIds(value).exercises,
-    compression: value.compression ?? null,
-    proposals: value.proposals ?? null,
-  } : null)
-}
-
-function sameBackup(previous: ActiveSessionBackupRecord | null | undefined, backup: ActiveSessionBackupRecord) {
-  return previous?.uid === backup.uid && previous.savedAt === backup.savedAt
-    && previous.baseRevision === backup.baseRevision && previous.unsynced === backup.unsynced
-    && JSON.stringify(previous.unanswered) === JSON.stringify(backup.unanswered)
-    && JSON.stringify(previous.session) === JSON.stringify(backup.session)
-}
 
 function isPendingNavigationEdit(save: SessionSave | undefined, backup: ActiveSessionBackupRecord | null) {
   // A refused write can leave the last known backup on disk, even from a previous session.
@@ -180,6 +171,7 @@ export function useActiveSession(uid: string | null) {
   const closureStateRef = useRef<ClosureUiState>('idle')
   useEffect(() => { closureStateRef.current = closureState }, [closureState])
   const [activeSessionSyncStatus, setActiveSessionSyncStatus] = useState<ActiveSessionSyncStatusValue>('idle')
+  const [memoryOnly, setMemoryOnly] = useState(false)
 
   function writeSessionBackup(
     currentUid: string,
@@ -188,14 +180,15 @@ export function useActiveSession(uid: string | null) {
     mode: 'replace' | 'if-empty' = 'replace',
   ) {
     const { value, unanswered, backup } = activeSessionRevisionRef.current
-    if (!unsynced) {
-      const current = readActiveSessionBackupRecord(currentUid)
-      if (current?.unsynced && !sameBackup(backup, current)) return
-    }
-    const stored = writeActiveSessionBackup(currentUid, snapshot, {
+    const current = readActiveSessionBackupRecord(currentUid)
+    const otherDraft = current?.unsynced && !sameBackup(backup, current)
+    const stored = !otherDraft && writeActiveSessionBackup(currentUid, snapshot, {
       baseRevision: value, unsynced, ...(unanswered?.length ? { unanswered } : {}),
     }, mode)
     if (stored) activeSessionRevisionRef.current.backup = stored
+    if (unsynced && !stored) setVolatileSessionRevision(currentUid, snapshot, activeSessionRevisionRef.current)
+    else if (stored && value) setVolatileSessionRevision(currentUid, snapshot, null)
+    setMemoryOnly(unsynced && !stored)
   }
 
   function saveSessionWithRevision(
@@ -215,6 +208,8 @@ export function useActiveSession(uid: string | null) {
         throw new Error('Active session write superseded.')
       }
       const expectedRevision = revision.value
+      // A null expectation also permits creating a missing document.
+      if (expectedRevision === null && volatileSessionEdit(snapshot)) throw new ActiveSessionConflictError()
       const own = revision.unanswered ?? []
       const stillActive = () => useAuthStore.getState().user?.uid === currentUid
         && useWorkoutStore.getState().active?.sessionId === snapshot.sessionId
@@ -229,8 +224,12 @@ export function useActiveSession(uid: string | null) {
             ? { baseRevision: savedRevision, unsynced: serializeActiveWorkout(latest.session) !== serializeActiveWorkout(snapshot) }
             : { baseRevision: expectedRevision, unsynced: latest.unsynced, unanswered: revision.unanswered }
           const stored = writeActiveSessionBackup(currentUid, latest.session, sync)
-          if (stored) revision.backup = stored
-        } else if (savedRevision && finalWrite && latest.unsynced && active === snapshot) {
+          if (stored) {
+            revision.backup = stored
+            return
+          }
+        }
+        if (savedRevision && latest.unsynced && active === snapshot) {
           // A smaller, unsent draft left by a full disk would win over the confirmed set on restart.
           clearActiveSessionBackup(currentUid, snapshot.sessionId)
         }
@@ -245,11 +244,23 @@ export function useActiveSession(uid: string | null) {
           revision.unanswered = [...own, attempted]
           recordReply()
         }
+        if (entry.edit && stillActive() && useWorkoutStore.getState().active === snapshot) {
+          const backup = readActiveSessionBackupRecord(currentUid)
+          if (!backup || !sameBackup(revision.backup, backup)) setVolatileSessionRevision(currentUid, snapshot, revision)
+          if (volatileSessionEdit(snapshot)?.uid === currentUid) {
+            toast.error('Could not confirm your changes. Keep this tab open and return to the workout to retry.', { id: 'workout-not-synced' })
+          }
+        }
         throw error
       }
       if (!stillActive()) return saved
       revision.unanswered = undefined
       recordReply(saved.sessionRevision)
+      setVolatileSessionRevision(currentUid, snapshot, null)
+      if (useWorkoutStore.getState().active === snapshot && activeSessionRevisionRef.current === revision) {
+        hasUnsyncedLocalChangesRef.current = false
+        setMemoryOnly(false)
+      }
       // Advance only this runtime's lineage; another tab's backup cannot authorize a write.
       // The listener may already have moved the base to our own landed write; that is not someone else's
       if (revision.value === expectedRevision || (revision.value !== null && own.includes(revision.value))) {
@@ -481,10 +492,12 @@ export function useActiveSession(uid: string | null) {
       const authoritative = await loadActiveSessionFromServer(uid)
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return false
       const authoritativeSession = authoritative.session
-      activeSessionRevisionRef.current.value = authoritative.sessionRevision
+      const backup = readActiveSessionBackupRecord(uid)
+      const owned = backup && sameBackup(activeSessionRevisionRef.current.backup, backup)
+      activeSessionRevisionRef.current = { value: authoritative.sessionRevision }
       const previousSession = closureIntentRef.current?.session ?? activeRef.current
       if (closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
-      if (previousSession) clearActiveSessionBackup(uid, previousSession.sessionId)
+      if (previousSession && (!backup?.unsynced || owned)) clearActiveSessionBackup(uid, previousSession.sessionId)
       setPendingIntent(null)
       setClosureState('idle')
       staleSessionRef.current = null
@@ -492,6 +505,7 @@ export function useActiveSession(uid: string | null) {
       remoteSessionRef.current = authoritativeSession
       hadRemoteSessionRef.current = authoritativeSession !== null
       hasUnsyncedLocalChangesRef.current = false
+      setMemoryOnly(false)
       applyingRemoteRef.current = true
       activeRef.current = authoritativeSession
       if (authoritativeSession) {
@@ -565,10 +579,6 @@ export function useActiveSession(uid: string | null) {
   }, [uid])
 
   useEffect(() => {
-    activeRef.current = useWorkoutStore.getState().active
-  }, [])
-
-  useEffect(() => {
     if (!uid || ready) return
     const timeout = window.setTimeout(() => {
       setActiveSessionSyncStatus('failed')
@@ -591,7 +601,11 @@ export function useActiveSession(uid: string | null) {
     }
 
     const currentUid = uid
+    const { hydrateFromDoc, clearWorkout, active } = useWorkoutStore.getState()
+    const held = volatileSessionEdit(active)
+    if (held && held.uid !== currentUid) clearWorkout()
     const currentAtMount = useWorkoutStore.getState().active
+    activeRef.current = currentAtMount
     const backupAtMount = readActiveSessionBackupRecord(currentUid)
     let intentAtMount: WorkoutClosureIntent | null
     try {
@@ -609,10 +623,13 @@ export function useActiveSession(uid: string | null) {
     setClosureState(intentAtMount ? 'closure_unconfirmed' : 'idle')
     const mountedSessionId = currentAtMount?.sessionId ?? backupAtMount?.session.sessionId
     const queue = pendingSessionSave(currentUid, mountedSessionId)
-    const pendingEdit = isPendingNavigationEdit(queue, backupAtMount)
+    const heldRevision = held?.uid === currentUid ? held.revision : undefined
+    setMemoryOnly(!intentAtMount && Boolean(heldRevision))
+    const pendingEdit = Boolean(heldRevision) || isPendingNavigationEdit(queue, backupAtMount)
     const matchingBackup = backupAtMount?.session.sessionId === mountedSessionId ? backupAtMount : null
     hasUnsyncedLocalChangesRef.current = pendingEdit || matchingBackup?.unsynced === true
-    activeSessionRevisionRef.current = queue && (!queue.edit || pendingEdit) ? queue.revision : {
+    const queuedRevision = queue && (!queue.edit || pendingEdit) ? queue.revision : undefined
+    activeSessionRevisionRef.current = heldRevision ?? queuedRevision ?? {
       value: matchingBackup?.baseRevision ?? null,
       unanswered: matchingBackup?.unanswered,
       backup: backupAtMount,
@@ -623,10 +640,9 @@ export function useActiveSession(uid: string | null) {
     hadRemoteSessionRef.current = false
     remoteSessionRef.current = null
 
-    const { hydrateFromDoc, clearWorkout } = useWorkoutStore.getState()
     if (!intentAtMount && !pendingEdit && matchingBackup?.unsynced) {
-      activeRef.current = matchingBackup.session
       hydrateFromDoc(matchingBackup.session)
+      activeRef.current = useWorkoutStore.getState().active
     }
     if (intentAtMount) {
       applyingRemoteRef.current = true
@@ -675,6 +691,7 @@ export function useActiveSession(uid: string | null) {
         })
     }
 
+    let retriedEdit: ActiveWorkout | undefined
     const unsubscribeRemote = subscribeToActiveSession(
       currentUid,
       ({ session, sessionRevision, fromCache, hasPendingWrites }) => {
@@ -712,6 +729,8 @@ export function useActiveSession(uid: string | null) {
           && currentSerialized !== nextSerialized,
         )
         if (authoritative && !preserveLocalBaseRevision) {
+          if (current && currentSerialized === nextSerialized) confirmVolatileSessionEdit(currentUid, current)
+          setMemoryOnly(false)
           if (queue && pendingEdit) queue.edit = null
           if (current?.sessionId !== session?.sessionId) {
             activeSessionRevisionRef.current = { value: sessionRevision ?? null, backup: activeSessionRevisionRef.current.backup }
@@ -771,8 +790,11 @@ export function useActiveSession(uid: string | null) {
           setStaleSession(null)
           if (!matchingIntent && current && hasUnsyncedLocalChangesRef.current && currentSerialized !== nextSerialized) {
             writeSessionBackup(currentUid, current)
-            // A pending debounced save already carries the latest edit; sending it now too would queue a duplicate.
-            if (!timerRef.current) persistSession(current)
+            // Metadata updates can repeat the same snapshot after a failed transaction.
+            if (!timerRef.current && retriedEdit !== current) {
+              retriedEdit = current
+              persistSession(current)
+            }
             setReady(true)
             return
           }
@@ -889,7 +911,8 @@ export function useActiveSession(uid: string | null) {
     // A save that failed offline is otherwise only sent again with the next change or a reload.
     // Only this tab's own unsent edits: the backup flag is shared by every open tab.
     const handleOnline = () => {
-      if (hasUnsyncedLocalChangesRef.current && readActiveSessionBackupRecord(currentUid)?.unsynced !== false) flushPendingSession()
+      if (hasUnsyncedLocalChangesRef.current && (volatileSessionEdit(activeRef.current)?.uid === currentUid
+        || readActiveSessionBackupRecord(currentUid)?.unsynced !== false)) flushPendingSession()
     }
     window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('online', handleOnline)
@@ -1052,6 +1075,7 @@ export function useActiveSession(uid: string | null) {
       activeRef.current.sessionId,
       confirmedClosedSessionIdsRef.current,
     )) return
+    cancelPendingPersistence()
     const snapshot = activeRef.current
     const write = captureSessionWrite(
       snapshot.sessionId,
@@ -1072,7 +1096,6 @@ export function useActiveSession(uid: string | null) {
         sessionWriteOperationRef.current,
         confirmedClosedSessionIdsRef.current,
       )) return
-      hasUnsyncedLocalChangesRef.current = false
       setActiveSessionSyncStatus('idle')
     } catch (error) {
       if (!isSessionWriteCurrent(
@@ -1086,7 +1109,9 @@ export function useActiveSession(uid: string | null) {
   }
 
   return {
-    activeSessionSyncStatus,
+    activeSessionSyncStatus: memoryOnly && ready && (activeSessionSyncStatus === 'idle' || activeSessionSyncStatus === 'failed')
+      ? 'unsaved' as const
+      : activeSessionSyncStatus,
     beginClosure,
     beginDiscardClosure,
     closureIntent,

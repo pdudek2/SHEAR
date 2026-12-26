@@ -1,6 +1,26 @@
-import type { ActiveWorkout } from '../store/workoutStore'
-import type { ActiveSessionBackupRecord } from './activeSessionBackup'
+import { stripWorkoutClientIds, type ActiveWorkout } from '../store/workoutStore'
+import { clearActiveSessionBackup, readActiveSessionBackupRecord, type ActiveSessionBackupRecord } from './activeSessionBackup'
 import type { SavedActiveSession } from './activeSessionService'
+
+export function serializeActiveWorkout(value: ActiveWorkout | null): string {
+  return JSON.stringify(value ? {
+    sessionId: value.sessionId,
+    startedAt: value.startedAt,
+    templateId: value.templateId || null,
+    planDayId: value.planDayId || null,
+    label: value.label?.trim() || null,
+    exercises: stripWorkoutClientIds(value).exercises,
+    compression: value.compression ?? null,
+    proposals: value.proposals ?? null,
+  } : null)
+}
+
+export function sameBackup(previous: ActiveSessionBackupRecord | null | undefined, backup: ActiveSessionBackupRecord) {
+  return previous?.uid === backup.uid && previous.savedAt === backup.savedAt
+    && previous.baseRevision === backup.baseRevision && previous.unsynced === backup.unsynced
+    && JSON.stringify(previous.unanswered) === JSON.stringify(backup.unanswered)
+    && JSON.stringify(previous.session) === JSON.stringify(backup.session)
+}
 
 export interface RevisionLineage {
   value: string | null
@@ -15,6 +35,26 @@ export interface SessionSave {
 
 // The next screen can subscribe before the previous screen's last save has settled.
 const saves = new Map<string, { entry: SessionSave; promise: Promise<string | null> }>()
+
+// A failed backup belongs only to the exact edit still held by this tab's workout store.
+const volatileEdits = new WeakMap<ActiveWorkout, { uid: string; revision: RevisionLineage }>()
+
+export function volatileSessionEdit(session: ActiveWorkout | null) {
+  return session && volatileEdits.get(session)
+}
+
+export function setVolatileSessionRevision(uid: string, session: ActiveWorkout, revision: RevisionLineage | null) {
+  if (revision) volatileEdits.set(session, { uid, revision })
+  else if (volatileEdits.get(session)?.uid === uid) volatileEdits.delete(session)
+}
+
+export function confirmVolatileSessionEdit(uid: string, session: ActiveWorkout) {
+  const held = volatileEdits.get(session)
+  if (held?.uid !== uid) return
+  volatileEdits.delete(session)
+  const backup = readActiveSessionBackupRecord(uid)
+  if (backup?.unsynced && sameBackup(held.revision.backup, backup)) clearActiveSessionBackup(uid, session.sessionId)
+}
 
 export function pendingSessionSave(uid: string, sessionId: string | undefined) {
   return sessionId ? saves.get(`${uid}:${sessionId}`)?.entry : undefined

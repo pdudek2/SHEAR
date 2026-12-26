@@ -1,7 +1,12 @@
 import { useEffect } from 'react'
 
 import { subscribeToActiveSession } from '../lib/activeSessionService'
-import { pendingSessionSave } from '../lib/activeSessionSaveQueue'
+import {
+  confirmVolatileSessionEdit,
+  pendingSessionSave,
+  serializeActiveWorkout,
+  volatileSessionEdit,
+} from '../lib/activeSessionSaveQueue'
 import {
   clearActiveSessionBackup,
   readActiveSessionBackupRecord,
@@ -19,6 +24,8 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
 
   useEffect(() => {
     if (!uid || !enabled) return
+    const held = volatileSessionEdit(useWorkoutStore.getState().active)
+    if (held && held.uid !== uid) clearWorkout()
 
     // After a restart the server copy lacks what this device logged offline, and offline there is no server copy.
     const kept = readActiveSessionBackupRecord(uid)
@@ -33,9 +40,15 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
         closureIntent: null,
         authoritative,
       })
+      const pending = pendingSessionSave(uid, session?.sessionId)
+      if (current && authoritative && session?.sessionId === current.sessionId && volatileSessionEdit(current)?.uid === uid) {
+        if (serializeActiveWorkout(current) !== serializeActiveWorkout(session)) return
+        if (pending?.edit === current) pending.edit = null
+        confirmVolatileSessionEdit(uid, current)
+      }
       const backup = readActiveSessionBackupRecord(uid)
       const localEdits = (backup?.unsynced === true && backup.session.sessionId === session?.sessionId)
-        || (current !== null && pendingSessionSave(uid, session?.sessionId)?.edit === current)
+        || (current !== null && pending?.edit === current)
       // The workout screen resumes from this copy, so a newer server version of the same session replaces it
       // together with its revision, unless this device still holds edits the server has not saved.
       if (session && (decision === 'accept_remote' || (decision === 'keep_local' && authoritative && !localEdits))) {
