@@ -104,8 +104,23 @@ function sameContent(left: ActiveWorkout, right: ActiveWorkout): boolean {
     && JSON.stringify(left.exercises) === JSON.stringify(right.exercises) && JSON.stringify(left.compression ?? null) === JSON.stringify(right.compression ?? null)
 }
 
+function sameTarget([action, exerciseId, setId]: EditTarget, target: EditTarget): boolean {
+  return action === target[0] && exerciseId === target[1] && setId === target[2]
+}
+
+function requestedLogs(before: ActiveWorkout, after: ActiveWorkout) {
+  return new Map(after.exercises.map(({ clientId, sets }, i) => [
+    clientId,
+    new Set(sets.filter((set, j) => set.done && !before.exercises[i]!.sets[j]!.done).map(set => set.clientId)),
+  ]))
+}
+
+function sameRevision(left: ActiveWorkout, right: ActiveWorkout): boolean {
+  return left.sessionId === right.sessionId && left.sessionRevision === right.sessionRevision
+}
+
 function reuseStableIds(next: ActiveWorkout, previous: ActiveWorkout | null): ActiveWorkout {
-  if (!previous || previous.sessionId !== next.sessionId || previous.sessionRevision !== next.sessionRevision) return next
+  if (!previous || !sameRevision(next, previous)) return next
   return {
     ...next,
     exercises: next.exercises.map((exercise, exerciseIndex) => {
@@ -142,7 +157,7 @@ export class ActiveSessionController {
   private cachedSession: ActiveWorkout | null = null
   private draft: SessionDraft | null = null
   private storageFailed = false
-  private rejected?: { sessionId: string; targets: readonly EditTarget[] }
+  private rejected?: { sessionId: string; targets: readonly EditTarget[]; logSets?: ReadonlyMap<string, ReadonlySet<string>> }
   private conflict: SessionConflictKind | null = null
   // The logged set whose weight is being corrected and the open sets that follow it, chosen when the correction started.
   private weightCorrection: WeightCorrection | null = null
@@ -282,7 +297,7 @@ export class ActiveSessionController {
     const state = this.currentState
     if (!this.uid || this.pendingEdits || this.finishing || this.stale) return null
     if (state.status !== 'ready' || state.rejectedEdits || state.syncStatus !== 'saved' || state.session !== this.authoritative) return null
-    if (expected && (expected.sessionId !== state.session.sessionId || expected.sessionRevision !== state.session.sessionRevision)) return null
+    if (expected && !sameRevision(expected, state.session)) return null
     return state.session
   }
 
@@ -294,8 +309,12 @@ export class ActiveSessionController {
     const state = this.currentState
     if (!this.uid || state.status !== 'ready' || state.rejectedEdits !== targets) return
     this.rejected = undefined
+    this.emitStoredSession(state.session)
+  }
+
+  private emitStoredSession(session: ActiveWorkout): void {
     if (this.draft) this.emitDraft(this.draft.pending ? 'saving' : 'local')
-    else this.emitReady(state.session, 'saved')
+    else this.emitReady(session, 'saved')
   }
 
   retrySave(): void {
@@ -342,7 +361,8 @@ export class ActiveSessionController {
   }
 
   updateSet(exerciseId: string, setId: string, field: SetField, value: string): void {
-    this.mutate([field, exerciseId, setId], (session) => this.corrected(session, updateSetValue(session, exerciseId, setId, field, value), exerciseId, setId, field))
+    this.mutate([field, exerciseId, setId], (session) =>
+      this.corrected(session, updateSetValue(session, exerciseId, setId, field, value), exerciseId, setId, field), 'input')
   }
 
   adjustSet(exerciseId: string, setId: string, field: SetField, delta: number): void {
@@ -439,7 +459,7 @@ export class ActiveSessionController {
   }
 
   setLabel(label: string): void {
-    this.mutate(['label'], (session) => setLabel(session, label))
+    this.mutate(['label'], (session) => setLabel(session, label), 'input')
   }
 
   cutRest(choice: CutChoice, now: number, userExercises?: ReadonlyMap<string, ExerciseMeta>): void {
@@ -462,16 +482,33 @@ export class ActiveSessionController {
     this.clear()
   }
 
-  private recordEdit(sessionId: string, target: EditTarget, rejected: boolean): void {
-    if (!rejected && !this.rejected) return
-    const previous = this.rejected?.sessionId === sessionId ? this.rejected.targets : []
-    const targets = previous.filter(([action, exercise, set]) => action !== target[0] || exercise !== target[1] || set !== target[2])
-    if (!rejected && targets.length === previous.length) return
-    if (rejected) targets.push(target)
-    this.rejected = targets.length ? { sessionId, targets } : undefined
+  private rejectEdit(session: ActiveWorkout, target: EditTarget, attempted: ActiveWorkout): void {
+    const previous = this.rejected?.sessionId === session.sessionId ? this.rejected : undefined
+    const targets = previous?.targets.filter(edit => !sameTarget(edit, target)) ?? []
+    targets.push(target)
+    const logSets = target[0] === 'logOpenSets' ? requestedLogs(session, attempted) : previous?.logSets
+    this.rejected = { sessionId: session.sessionId, targets, logSets }
   }
 
-  private async mutate(target: EditTarget, change: (session: ActiveWorkout) => ActiveWorkout): Promise<ActiveWorkout | null> {
+  private resolveEdits(session: ActiveWorkout, target: EditTarget): boolean {
+    const previous = this.rejected
+    if (previous?.sessionId !== session.sessionId) return false
+    const removing = ['removeSet', 'removeExercise', 'replaceExercise', 'cutRest'].includes(target[0])
+    const targets = previous.targets.filter(edit => {
+      if (sameTarget(edit, target)) return false
+      const [action, exerciseId, setId] = edit
+      if (action === 'logOpenSets' && (removing || target[0] === 'done')) {
+        return session.exercises.some(ex => ex.sets.some(set => !set.done && previous.logSets?.get(ex.clientId)?.has(set.clientId)))
+      }
+      if (!removing || !exerciseId || action === 'addExercise') return true
+      return session.exercises.some(ex => ex.clientId === exerciseId && (!setId || ex.sets.some(set => set.clientId === setId)))
+    })
+    if (targets.length === previous.targets.length) return false
+    this.rejected = targets.length ? { ...previous, targets } : undefined
+    return true
+  }
+
+  private async mutate(target: EditTarget, change: (session: ActiveWorkout) => ActiveWorkout, source?: 'input'): Promise<ActiveWorkout | null> {
     const uid = this.uid
     const generation = this.generation
     if (!uid || this.finishing) return null
@@ -483,7 +520,10 @@ export class ActiveSessionController {
       if (!current) return
       const previousCorrection = this.weightCorrection
       const next = change(current)
-      if (sameContent(current, next)) return
+      if (sameContent(current, next)) {
+        if (source === 'input' && this.resolveEdits(current, target)) this.emitStoredSession(current)
+        return
+      }
       const draft: SessionDraft = {
         session: next,
         units: this.units,
@@ -495,7 +535,7 @@ export class ActiveSessionController {
       } catch {
         if (this.isCurrent(uid, generation)) {
           this.weightCorrection = previousCorrection
-          this.recordEdit(current.sessionId, target, true)
+          this.rejectEdit(current, target, next)
           if (this.draft) this.emitDraft('storage-error')
           else this.emitReady(current, 'storage-error')
         }
@@ -503,7 +543,7 @@ export class ActiveSessionController {
       }
       if (!this.isCurrent(uid, generation)) return
       accepted = next
-      this.recordEdit(current.sessionId, target, false)
+      this.resolveEdits(next, target)
       this.draft = draft
       this.emitDraft(this.conflict ? 'conflict' : 'local')
       if (this.storageFailed) {
@@ -532,6 +572,9 @@ export class ActiveSessionController {
         return
       }
       if (fromServer) this.confirmSession(this.cachedSession)
+      else if (this.cachedSession && (!this.authoritative || !sameRevision(this.cachedSession, this.authoritative))) {
+        this.authoritative = undefined
+      }
     }
 
     if (this.profileUnits && this.units !== this.profileUnits) {

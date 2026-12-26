@@ -178,6 +178,87 @@ test('persists before publishing an edit and rejects memory-only fallback', asyn
   h.controller.dispose()
 })
 
+test('re-entering the current value clears only that field without another journal write', async () => {
+  const h = harness()
+  const { session: initial } = await loadServer(h)
+  h.slots.failWrite = true
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '65')
+  await settle()
+  assert.equal(h.controller.savedSession(), initial)
+  assert.equal(h.slots.writeCount, 1)
+
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'reps', '10')
+  await settle()
+  h.slots.failWrite = false
+  h.controller.applyOverload('exercise-user-a', { weight: 70, reps: 1000 })
+  h.controller.adjustSet('exercise-user-a', 'set-user-a', 'reps', 1)
+  await h.controller.refreshUnits('user-a', 'lbs')
+  assert.equal(ready(h.states).rejectedEdits?.length, 2)
+  const writes = h.slots.writeCount
+  h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
+  await settle()
+  assert.deepEqual(ready(h.states).rejectedEdits, [['reps', 'exercise-user-a', 'set-user-a']])
+  assert.equal(h.slots.writeCount, writes)
+  assert.equal(h.controller.savedSession(), null)
+  h.controller.dispose()
+})
+
+test('only a persisted removal clears refusals for the removed set or exercise', async () => {
+  const h = harness()
+  await loadServer(h)
+  h.controller.addSet('exercise-user-a')
+  const other = h.controller.addExercise('bench-press', 'Bench Press', 'global')
+  await settle()
+  const [first, second] = ready(h.states).session.exercises
+  const remaining = first!.sets[1]!.clientId
+  const unrelated = second!.sets[0]!.clientId
+  h.slots.failWrite = true
+  await h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  h.controller.updateSet('exercise-user-a', remaining, 'weight', '75')
+  h.controller.updateSet(other, unrelated, 'weight', '85')
+  h.controller.removeSet('exercise-user-a', 'set-user-a')
+  await settle()
+  assert.equal(ready(h.states).rejectedEdits?.length, 4)
+  h.slots.failWrite = false
+  h.controller.removeSet('exercise-user-a', 'set-user-a')
+  await settle()
+  assert.deepEqual(ready(h.states).rejectedEdits, [['weight', 'exercise-user-a', remaining], ['weight', other, unrelated]])
+  h.controller.removeExercise('exercise-user-a')
+  await settle()
+  assert.deepEqual(ready(h.states).rejectedEdits, [['weight', other, unrelated]])
+  h.controller.dispose()
+})
+
+test('a refused log all is resolved only after the requested sets are logged by hand', async () => {
+  const h = harness()
+  await loadServer(h)
+  const data = session('user-a')
+  const sets = data.exercises[0]!.sets
+  sets.push({ ...sets[0]!, clientId: 'second' }, { ...sets[0]!, clientId: 'blank', reps: '' })
+  h.listeners[0]!.next({ ...snapshot('user-a'), data })
+  await settle()
+  h.slots.failWrite = true
+  assert.equal(await h.controller.logOpenSets(), null)
+  h.slots.failWrite = false
+  await h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  assert.deepEqual(ready(h.states).rejectedEdits, [['logOpenSets']])
+  h.slots.failWrite = true
+  assert.equal(await h.controller.setDone('exercise-user-a', 'second', true), null)
+  assert.equal(ready(h.states).rejectedEdits?.length, 2)
+  h.slots.failWrite = false
+  await h.controller.setDone('exercise-user-a', 'second', true)
+  assert.equal(ready(h.states).rejectedEdits, undefined)
+  assert.equal(h.controller.savedSession(), null)
+  await advance(400)
+  const { session: sent, requested } = h.saves[0]!
+  h.listeners[0]!.next({ ...snapshot('user-a'), data: { ...data, ...sent, sessionRevision: requested } })
+  await settle()
+  assert.deepEqual(h.controller.savedSession()?.exercises[0]!.sets.map(set => set.done), [true, true, false])
+  h.controller.dispose()
+})
+
 test('recovering an earlier edit cannot acknowledge a set the device refused', async () => {
   for (const recovery of ['timer', 'retry', 'listener', 'conflict'] as const) {
     const h = harness()
@@ -469,6 +550,26 @@ test('allows cached offline editing but does not write before an authoritative r
   h.listeners[0]!.next(snapshot('user-a'))
   await wait(30)
   assert.equal(h.saves.length, 1)
+})
+
+test('a different cached revision remains the basis for offline edits until the server confirms it', async () => {
+  const h = harness()
+  await loadServer(h)
+  const data = session('user-a', 'web')
+  data.exercises[0]!.sets.push({ clientId: 'new', weight: '70', reps: '7', done: false })
+  h.listeners[0]!.next({ ...snapshot('user-a'), data, fromCache: true })
+  await settle()
+  h.controller.updateSet('exercise-user-a', 'new', 'reps', '10')
+  await settle()
+  assert.equal(ready(h.states).session.exercises[0]!.sets[1]!.reps, '10')
+  await advance(400)
+  assert.equal(h.saves.length, 0)
+  assert.equal(h.controller.savedSession(), null)
+  h.listeners[0]!.next({ ...snapshot('user-a'), data })
+  await advance(0)
+  assert.equal(h.saves[0]?.expected, 'web')
+  assert.equal(h.saves[0]?.session.exercises[0]!.sets[1]!.reps, '10')
+  h.controller.dispose()
 })
 
 test('CAS-upgrades an authoritative legacy document with a null revision', async () => {
