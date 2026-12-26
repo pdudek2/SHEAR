@@ -309,6 +309,27 @@ describe('when the browser refuses the closure request storage', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   })
 
+  it('keeps damaged closure data and blocks editing until a readable request is available', async () => {
+    cleanup()
+    const key = 'ironlog:workout-closure:user-1'
+    localStorage.setItem(key, '{"uid":"user-1","intent":')
+    useWorkoutStore.getState().hydrateFromDoc(logged)
+    await openWorkout()
+
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument()
+    await press('Try again')
+    expect(localStorage.getItem(key)).toBe('{"uid":"user-1","intent":')
+    expect(finalizeWorkout).not.toHaveBeenCalled()
+    expect(discardWorkoutSession).not.toHaveBeenCalled()
+    expect(saveActiveSession).not.toHaveBeenCalled()
+
+    localStorage.setItem(key, JSON.stringify({ uid: 'user-1', intent: pendingFinish }))
+    await press('Try again')
+    await receive(logged)
+    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
+  })
+
   it('does not take an unreadable request for a missing one', async () => {
     cleanup()
     writeWorkoutClosureIntent('user-1', pendingFinish)

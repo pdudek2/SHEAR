@@ -986,12 +986,14 @@ export default function WorkoutPage() {
     await submitDiscard(closureIntent.session)
   }
 
-  if (closureState === 'storage_unreadable') {
+  if (closureState === 'storage_unreadable' || closureState === 'storage_damaged') {
     return (
       <div className="mx-auto max-w-lg">
         <ActionFeedback
           status="error"
-          message="Could not read your workout from this browser’s storage. Allow site data and try again."
+          message={closureState === 'storage_damaged'
+            ? 'The saved workout request is damaged. Your copy was kept. Check the latest workout on another device.'
+            : 'Could not read your workout from this browser’s storage. Allow site data and try again.'}
           onRetry={() => {
             setRecoveredFinish(readRecoveredFinish(user?.uid))
             retryClosureRead()

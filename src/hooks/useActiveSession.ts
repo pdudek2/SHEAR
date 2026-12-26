@@ -23,6 +23,7 @@ import {
 import { discardStaleSessionLifecycle } from '../lib/workoutLifecycle'
 import {
   clearWorkoutClosureIntent,
+  DamagedClosureError,
   readWorkoutClosureIntent,
   writeWorkoutClosureIntent,
   type WorkoutClosureIntent,
@@ -45,6 +46,7 @@ export type ClosureUiState =
   | 'idle'
   | 'submitting'
   | 'storage_unreadable'
+  | 'storage_damaged'
   | ClosureFailureState
 
 export type StaleSessionOperationResult =
@@ -550,7 +552,7 @@ export function useActiveSession(uid: string | null) {
       console.error('[workout closure storage error]', error)
       closureIntentRef.current = null
       setClosureIntent(null)
-      setClosureState('storage_unreadable')
+      setClosureState(error instanceof DamagedClosureError ? 'storage_damaged' : 'storage_unreadable')
       setReady(true)
       return
     }

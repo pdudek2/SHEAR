@@ -73,6 +73,7 @@ describe('workout closure intent', () => {
   })
 
   it.each([
+    ['empty value', ''],
     ['malformed JSON', '{'],
     ['wrong UID', JSON.stringify({ uid: 'user-2', intent: intent('finish') })],
     ['invalid action', JSON.stringify({ uid: 'user-1', intent: { ...intent('finish'), action: 'archive' } })],
@@ -101,11 +102,12 @@ describe('workout closure intent', () => {
       uid: 'user-1',
       intent: { ...intent('finish'), session: { ...session, templateId: { id: 'template-1' } } },
     })],
-  ])('returns null for %s', (_case, stored) => {
+  ])('reports %s and keeps the original for recovery', (_case, stored) => {
     const storage = new MemoryStorage()
     storage.setItem('ironlog:workout-closure:user-1', stored)
 
-    expect(readWorkoutClosureIntent('user-1', storage)).toBeNull()
+    expect(() => readWorkoutClosureIntent('user-1', storage)).toThrow()
+    expect(storage.getItem('ironlog:workout-closure:user-1')).toBe(stored)
   })
 
   it.each([

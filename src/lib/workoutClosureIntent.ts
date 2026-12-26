@@ -22,22 +22,30 @@ export function writeWorkoutClosureIntent(
   if (storage.getItem(storageKey(uid)) !== value) storage.setItem(storageKey(uid), value)
 }
 
+export class DamagedClosureError extends Error {
+  constructor() {
+    super('The saved workout request is damaged. Its original copy is still on this device.')
+    this.name = 'DamagedClosureError'
+  }
+}
+
 export function readWorkoutClosureIntent(
   uid: string,
   storage: Storage = getLocalStorage(),
 ): WorkoutClosureIntent | null {
   const raw = storage.getItem(storageKey(uid))
-  if (!raw) return null
+  if (raw === null) return null
 
+  let stored: unknown
   try {
-    const stored = JSON.parse(raw) as unknown
-    if (!isRecord(stored) || stored.uid !== uid || !isWorkoutClosureIntent(stored.intent)) {
-      return null
-    }
-    return stored.intent
+    stored = JSON.parse(raw)
   } catch {
-    return null
+    throw new DamagedClosureError()
   }
+  if (!isRecord(stored) || stored.uid !== uid || !isWorkoutClosureIntent(stored.intent)) {
+    throw new DamagedClosureError()
+  }
+  return stored.intent
 }
 
 function serializeClosure(uid: string, intent: WorkoutClosureIntent) {
