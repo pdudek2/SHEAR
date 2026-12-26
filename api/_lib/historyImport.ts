@@ -3,19 +3,22 @@ import type { Firestore } from 'firebase-admin/firestore'
 
 import { ApiError } from './errors.js'
 import { adminDb } from './firebaseAdmin.js'
-import { materializeWorkoutForUser } from './workoutProjection.js'
+import { deleteFinishedWorkoutForUser, materializeWorkoutForUser, type DeleteWorkoutReviewOptions } from './workoutProjection.js'
 import { INITIAL_PROJECTION_REVISION, projectionExerciseKeysFromWorkout } from './workoutProjectionFence.js'
 import { normalizeWorkoutExercises, validateWorkoutLabel, type ValidatedWorkoutExercise } from './workoutValidation.js'
 
 // Workouts from a history file (PRODUCT.md, „Specyfikacja punktu 4B”), written like finished ones: the workout, its
 // closure tombstone, then the projection into exerciseSessions and records.
 export const MAX_IMPORT_WORKOUTS = 10
+const MAX_IMPORT_ID_LENGTH = 80
 const MAX_KEY_LENGTH = 200
 const EARLIEST_STARTED_AT = Date.UTC(2000, 0, 1)
 // The client sends local dates up to tomorrow, so a late time tomorrow is almost two days ahead.
 const CLOCK_SLACK_MS = 48 * 60 * 60_000
 const REQUEST_FIELDS = new Set(['importId', 'workouts'])
 const WORKOUT_FIELDS = new Set(['key', 'startedAt', 'label', 'exercises'])
+const UNDO_FIELDS = new Set(['undoImport'])
+const UNDO_ITEM_FIELDS = new Set(['importId', 'key'])
 
 export interface ImportWorkoutsRequest {
   importId: string
@@ -40,7 +43,7 @@ function text(value: unknown, field: string, max: number): string {
 
 export function parseImportWorkoutsRequest(raw: unknown, now: number): ImportWorkoutsRequest {
   const body = record(raw, 'Invalid import payload.', REQUEST_FIELDS)
-  const importId = text(body.importId, 'importId', 80)
+  const importId = text(body.importId, 'importId', MAX_IMPORT_ID_LENGTH)
   if (!Array.isArray(body.workouts) || !body.workouts.length) badRequest('An import must contain at least one workout.')
   const list = body.workouts as unknown[]
   if (list.length > MAX_IMPORT_WORKOUTS) badRequest(`Import at most ${MAX_IMPORT_WORKOUTS} workouts at a time.`)
@@ -63,6 +66,18 @@ export function parseImportWorkoutsRequest(raw: unknown, now: number): ImportWor
 // One import run keeps its ids, so a retry adds nothing; a new run after Undo gets new ones.
 export function importedWorkoutId(userId: string, importId: string, key: string): string {
   return `import_${createHash('sha256').update(`${userId}\n${importId}\n${key}`).digest('hex').slice(0, 40)}`
+}
+
+export async function undoImportedWorkoutForUser(
+  userId: string,
+  raw: unknown,
+  options: Pick<DeleteWorkoutReviewOptions, 'db' | 'now' | 'checkpoints'> = {},
+) {
+  const body = record(raw, 'Invalid import undo request.', UNDO_FIELDS)
+  const item = record(body.undoImport, 'Invalid import item.', UNDO_ITEM_FIELDS)
+  const importId = text(item.importId, 'importId', MAX_IMPORT_ID_LENGTH)
+  const key = text(item.key, 'key', MAX_KEY_LENGTH)
+  return deleteFinishedWorkoutForUser(userId, importedWorkoutId(userId, importId, key), { ...options, undoImportId: importId })
 }
 
 type Materialize = (userId: string, workoutId: string, expectedRevision?: number) => Promise<void>

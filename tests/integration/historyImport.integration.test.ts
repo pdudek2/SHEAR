@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { importWorkoutsForUser, parseImportWorkoutsRequest } from '../../api/_lib/historyImport'
+import { importedWorkoutId, importWorkoutsForUser, parseImportWorkoutsRequest, undoImportedWorkoutForUser } from '../../api/_lib/historyImport'
 import { finalizeWorkoutForUser } from '../../api/_lib/workoutClosure'
 import { deleteFinishedWorkoutForUser } from '../../api/_lib/workoutProjection'
 import { clearReviewAdminDatabase, closeReviewAdminDatabase, getReviewAdminDatabase } from '../review/support/adminReviewDatabase'
@@ -74,5 +74,56 @@ describe('importWorkoutsForUser', () => {
     expect(await count('workouts')).toBe(0)
     expect((await run('run-2')).results.map((result) => result.status)).toEqual(['created', 'created'])
     expect([await count('workouts'), await count('records')]).toEqual([2, 2])
+  })
+
+  it('blocks late writes from a partially saved batch and resumes cleanup after the workout is gone', async () => {
+    const { importId, workouts: [saved, late] } = parseImportWorkoutsRequest(body('run-1'), NOW)
+    await importWorkoutsForUser(USER, { importId, workouts: [saved] }, { db })
+    const undo = (key: string, options = {}) => undoImportedWorkoutForUser(USER,
+      { undoImport: { importId: ` ${importId} `, key: ` ${key} ` } }, { db, ...options })
+    const interrupted = { checkpoints: { afterDeleteSessions: () => { throw new Error('interrupted') } } }
+
+    expect(await undo(saved.key, interrupted)).toEqual({ status: 'cleanup_pending' })
+    expect(await undo(late.key, { now: () => NOW })).toEqual({ status: 'deleted' })
+    expect(await undo(late.key, { now: () => NOW + 1 })).toEqual({ status: 'deleted' })
+    const marker = await db.collection('closedSessions').doc(importedWorkoutId(USER, importId, late.key)).get()
+    expect(marker.data()).toMatchObject({ userId: USER, outcome: 'discarded', workoutId: null, closedAt: NOW, undoImportId: importId })
+
+    expect((await run(importId)).results.map(result => result.status)).toEqual(['exists', 'exists'])
+    expect(await undo(saved.key, interrupted)).toEqual({ status: 'cleanup_pending' })
+    expect([await count('workouts'), await count('exerciseSessions'), await count('records')]).toEqual([0, 0, 1])
+    expect(await undo(saved.key)).toEqual({ status: 'deleted' })
+    expect(await count('records')).toBe(0)
+    expect(await undo(saved.key)).toEqual({ status: 'deleted' })
+  })
+
+  it('never undoes an ordinary workout, a different import or another owner at the derived id', async () => {
+    const { importId, workouts: [{ key, startedAt, label, exercises }] } = body('run-1')
+    const sessionId = importedWorkoutId(USER, importId, key)
+    const ref = db.collection('workouts').doc(sessionId)
+    for (const [metadata, status] of [
+      [{ userId: USER }, 409],
+      [{ userId: USER, imported: { source: 'csv', importId: 'other' } }, 409],
+      [{ userId: OTHER, imported: { source: 'csv', importId } }, 403],
+    ] as const) {
+      const workout = { sessionId, startedAt, finishedAt: startedAt, label, exercises, ...metadata }
+      await ref.set(workout)
+      await expect(undoImportedWorkoutForUser(USER, { undoImport: { importId, key } }, { db })).rejects.toMatchObject({ status })
+      expect((await ref.get()).data()).toEqual(workout)
+    }
+    expect(await count('closedSessions')).toBe(0)
+  })
+
+  it('does not acknowledge or replace an unrelated discard as its own cancellation', async () => {
+    const { importId, workouts: [{ key }] } = body('run-1')
+    const sessionId = importedWorkoutId(USER, importId, key)
+    const ref = db.collection('closedSessions').doc(sessionId)
+    const discarded = { userId: USER, sessionId, outcome: 'discarded', workoutId: null, closedAt: NOW }
+    for (const marker of [discarded, { ...discarded, undoImportId: 'other' }]) {
+      await ref.set(marker)
+      await expect(undoImportedWorkoutForUser(USER, { undoImport: { importId, key } }, { db }))
+        .rejects.toMatchObject({ status: 409, code: 'closure_conflict' })
+      expect((await ref.get()).data()).toEqual(marker)
+    }
   })
 })

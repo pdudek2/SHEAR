@@ -125,6 +125,7 @@ export interface DeletionReviewCheckpoints {
 
 export interface DeleteWorkoutReviewOptions {
   guard?: WorkoutMutationGuard | null
+  undoImportId?: string
   db?: Firestore
   now?: () => number
   checkpoints?: DeletionReviewCheckpoints
@@ -501,26 +502,42 @@ export async function deleteFinishedWorkoutForUser(
   const workoutDocumentId = validateFirestoreDocumentId(workoutId, 'workoutId')
   const workoutRef = database.collection('workouts').doc(workoutDocumentId)
   const tombstoneRef = database.collection('closedSessions').doc(workoutDocumentId)
+  const { undoImportId } = options
   const guard = parseWorkoutMutationGuard(options.guard)
   const operationRef = guard ? database.collection('workoutMutationOperations').doc(`${userId}_${guard.operationId}`) : null
   const requestHash = guard ? mutationRequestHash(userId, workoutDocumentId, 'delete', guard) : null
   const claim = await database.runTransaction(async (transaction) => {
     const [workoutSnap, tombstoneSnap, operationSnap] = await transaction.getAll(workoutRef, tombstoneRef, ...(operationRef ? [operationRef] : []))
+    if (undoImportId && !workoutSnap.exists && !tombstoneSnap.exists) {
+      transaction.create(tombstoneRef, {
+        userId, sessionId: workoutDocumentId, outcome: 'discarded', workoutId: null,
+        closedAt: (options.now ?? Date.now)(), undoImportId,
+      })
+      return null
+    }
+
     let storedFence: ProjectionFence | null = null
 
     if (tombstoneSnap.exists) {
-      const tombstone = requireOwnedDeletionTombstone(
-        tombstoneSnap.data(),
-        userId,
-        workoutDocumentId,
-      )
+      const marker = tombstoneSnap.data()!
+      if (
+        undoImportId && !workoutSnap.exists && marker.undoImportId === undoImportId
+        && marker.userId === userId && marker.sessionId === workoutDocumentId
+        && marker.outcome === 'discarded' && marker.workoutId === null && !parseProjectionFence(marker)
+      ) return null
+      const tombstone = requireOwnedDeletionTombstone(marker, userId, workoutDocumentId)
       storedFence = parseProjectionFence(tombstone)
     }
 
     let workout: StoredWorkout | undefined
     if (workoutSnap.exists) {
-      workout = parseStoredWorkout(workoutSnap.data())
+      const raw = workoutSnap.data()!
+      workout = parseStoredWorkout(raw)
       assertOwnership(userId, workout.userId)
+      if (undoImportId && (
+        raw.sessionId !== workoutDocumentId || raw.imported?.source !== 'csv'
+        || raw.imported.importId !== undoImportId || storedFence?.projectionState === 'deleted'
+      )) throw closureConflict()
       assertFinishedWorkout(workout)
     }
 
@@ -575,6 +592,8 @@ export async function deleteFinishedWorkoutForUser(
 
     return deletedFence
   })
+
+  if (claim === null) return { status: 'deleted' }
 
   try {
     await options.checkpoints?.afterDeleteClaim?.()
