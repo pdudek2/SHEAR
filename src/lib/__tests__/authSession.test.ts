@@ -20,6 +20,7 @@ it('clears private data before publishing a different user, including after a la
   const first = { uid: 'a' } as User
   notify(first)
   await prepareUserSession()
+  await vi.dynamicImportSettled()
   await useProfileStore.getState().loadProfile(first.uid)
   useDashboardStore.getState().setSnapshot(first.uid, { workouts: [], streak: 7 })
   useWorkoutStore.getState().startWorkout()

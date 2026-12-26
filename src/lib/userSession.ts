@@ -5,7 +5,7 @@ import { useWorkoutStore } from '../store/workoutStore'
 
 export const ready = retireDeadFirestoreTab()
 
-if (import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true') {
+if (import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true' && typeof window !== 'undefined') {
   void import('./emulatorTestBridge').then(({ installEmulatorTestBridge }) => {
     installEmulatorTestBridge()
   })
