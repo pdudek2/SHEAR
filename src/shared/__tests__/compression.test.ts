@@ -188,6 +188,9 @@ describe('calibration', () => {
     expect(calibration(samples(3900, 3600, 4200), []).factor).toBeCloseTo((3900 - 210) / 2860, 3)
     expect(calibration(samples(9000, 8000), [])).toEqual({ factor: 1.6, samples: 2, source: 'day' })
     expect(calibration(samples(12_000, 3000, 3000), []).samples).toBe(2)
+    const unused = { get realSec(): number { throw new Error('Already found five valid workouts') }, estimateSec: 2860 }
+    const day = [...samples(0, 12_000, 3100, 4000, 3300, 3400, 3600), unused]
+    expect(calibration(day, [unused])).toEqual({ factor: (3400 - 210) / 2860, samples: 5, source: 'day' })
   })
 
   it('falls back to all the user\'s days, then to the cold-start pace', () => {

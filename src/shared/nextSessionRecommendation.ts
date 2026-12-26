@@ -162,10 +162,12 @@ function doneEstimateSec(workout: RecommendationWorkout, meta: (exerciseId: stri
 }
 
 // A workout cut mid-session mixes long and short rests, so its model does not say how fast the user is.
-function calibrationSample(workout: RecommendationWorkout, meta: (exerciseId: string, source: ExerciseSource) => ExerciseMeta): CalibrationSample[] {
-  if (workout.startedAt === undefined || workout.compression?.cut) return []
-  const realSec = workoutSeconds(workout.startedAt, workout.exercises.flatMap((exercise) => exercise.sets))
-  return realSec === null ? [] : [{ realSec: realSec / 1000, estimateSec: doneEstimateSec(workout, meta) }]
+function* calibrationSamples(workouts: RecommendationWorkout[], meta: (exerciseId: string, source: ExerciseSource) => ExerciseMeta): Iterable<CalibrationSample> {
+  for (const workout of workouts) {
+    if (workout.startedAt === undefined || workout.compression?.cut) continue
+    const realSec = workoutSeconds(workout.startedAt, workout.exercises.flatMap((exercise) => exercise.sets))
+    if (realSec !== null) yield { realSec: realSec / 1000, estimateSec: doneEstimateSec(workout, meta) }
+  }
 }
 
 export function catalogueMeta(exerciseId: string, exerciseSource: ExerciseSource, userExercises?: ReadonlyMap<string, ExerciseMeta>): ExerciseMeta {
@@ -239,7 +241,7 @@ export function buildNextSessionRecommendation(
 
   const newest = [...workouts].sort((a, b) => b.finishedAt - a.finishedAt)
   const sameDay = newest.filter((workout) => options.planDayId && workout.templateId === options.templateId && workout.planDayId === options.planDayId)
-  const pace = calibration(sameDay.flatMap((workout) => calibrationSample(workout, meta)), newest.flatMap((workout) => calibrationSample(workout, meta)))
+  const pace = calibration(calibrationSamples(sameDay, meta), calibrationSamples(newest, meta))
   // Rotation: what the last workout of this day dropped or cut goes last today.
   const protectedKeys = new Map((sameDay[0]?.compression?.exercises ?? []).filter((entry) => entry.sets < entry.plannedSets)
     .map((entry) => [exerciseKey(entry), entry.sets === 0 ? 2 : 1] as const))
