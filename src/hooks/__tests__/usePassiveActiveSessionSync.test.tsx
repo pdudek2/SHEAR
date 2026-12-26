@@ -56,6 +56,16 @@ describe('usePassiveActiveSessionSync', () => {
     expect(readActiveSessionBackupRecord('user-1')).toMatchObject({ baseRevision: 'revision-1', unsynced: true })
   })
 
+  it.each([null, session('8')])('keeps another tab’s pending workout through an earlier server snapshot %j', (previous) => {
+    renderHook(() => usePassiveActiveSessionSync('user-1'))
+    const next = { ...session('10'), sessionId: 'new-session' }
+    const saved = writeActiveSessionBackup('user-1', next, { baseRevision: 'new', unsynced: true })
+    act(() => listener.current?.({ session: previous, sessionRevision: previous ? 'old' : null, fromCache: false, hasPendingWrites: false }))
+
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(saved)
+    expect(useWorkoutStore.getState().active?.sessionId).not.toBe(next.sessionId)
+  })
+
   it('shows and keeps unsaved edits after a reload empties the store', () => {
     writeActiveSessionBackup('user-1', session('7'), { baseRevision: 'revision-1', unsynced: true })
     useWorkoutStore.getState().clearWorkout()

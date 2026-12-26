@@ -187,7 +187,11 @@ export function useActiveSession(uid: string | null) {
     unsynced = hasUnsyncedLocalChangesRef.current,
     mode: 'replace' | 'if-empty' = 'replace',
   ) {
-    const { value, unanswered } = activeSessionRevisionRef.current
+    const { value, unanswered, backup } = activeSessionRevisionRef.current
+    if (!unsynced) {
+      const current = readActiveSessionBackupRecord(currentUid)
+      if (current?.unsynced && !sameBackup(backup, current)) return
+    }
     const stored = writeActiveSessionBackup(currentUid, snapshot, {
       baseRevision: value, unsynced, ...(unanswered?.length ? { unanswered } : {}),
     }, mode)
@@ -228,7 +232,7 @@ export function useActiveSession(uid: string | null) {
           if (stored) revision.backup = stored
         } else if (savedRevision && finalWrite && latest.unsynced && active === snapshot) {
           // A smaller, unsent draft left by a full disk would win over the confirmed set on restart.
-          clearActiveSessionBackup(currentUid)
+          clearActiveSessionBackup(currentUid, snapshot.sessionId)
         }
       }
 
@@ -313,7 +317,7 @@ export function useActiveSession(uid: string | null) {
     setStaleSession(null)
     applyingRemoteRef.current = true
     activeRef.current = null
-    if (uid) clearActiveSessionBackup(uid)
+    if (uid) clearActiveSessionBackup(uid, confirmedSessionId)
     useWorkoutStore.getState().clearWorkout()
   }
 
@@ -453,8 +457,9 @@ export function useActiveSession(uid: string | null) {
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return false
       const authoritativeSession = authoritative.session
       activeSessionRevisionRef.current.value = authoritative.sessionRevision
+      const previousSession = closureIntentRef.current?.session ?? activeRef.current
       if (closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
-      clearActiveSessionBackup(uid)
+      if (previousSession) clearActiveSessionBackup(uid, previousSession.sessionId)
       setPendingIntent(null)
       setClosureState('idle')
       staleSessionRef.current = null
@@ -525,7 +530,7 @@ export function useActiveSession(uid: string | null) {
       applyingRemoteRef.current = true
       activeRef.current = null
       useWorkoutStore.getState().clearWorkout()
-      clearActiveSessionBackup(uid)
+      clearActiveSessionBackup(uid, candidate.sessionId)
       setActiveSessionSyncStatus('failed')
       setReady(true)
       console.error('[active session claim error]', error)
@@ -774,8 +779,8 @@ export function useActiveSession(uid: string | null) {
           hasUnsyncedLocalChangesRef.current = false
           staleSessionRef.current = null
           setStaleSession(null)
-          clearActiveSessionBackup(currentUid)
           if (current) {
+            clearActiveSessionBackup(currentUid, current.sessionId)
             applyingRemoteRef.current = true
             activeRef.current = null
             clearWorkout()

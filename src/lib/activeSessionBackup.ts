@@ -82,10 +82,11 @@ export function writeActiveSessionBackup(
   }
 }
 
-export function clearActiveSessionBackup(uid: string): void {
+export function clearActiveSessionBackup(uid: string, sessionId: string): void {
   if (typeof window === 'undefined') return
 
   try {
+    if (readActiveSessionBackupRecord(uid)?.session.sessionId !== sessionId) return
     window.localStorage.removeItem(storageKey(uid))
   } catch {
     // Ignore localStorage delete failures.

@@ -1292,6 +1292,23 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
+  it.each(['response', 'deletion', 'snapshot', 'same session'])('protects another tab’s unsynced edits from a delayed %s', (event) => {
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    const server = { session: remoteSession, sessionRevision: 'old', fromCache: false, hasPendingWrites: false }
+    act(() => listener.current?.(server))
+    if (event === 'response') act(() => { result.current.beginClosure('discard', remoteSession) })
+    const sessionId = event === 'same session' ? remoteSession.sessionId : 'new-session'
+    const newer = { ...editableRemoteSession, sessionId, label: 'Unsynced in tab B' }
+    const saved = writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-b', unsynced: true })
+    act(() => {
+      if (event === 'response') result.current.confirmClosure()
+      else listener.current?.(event === 'deletion' ? { ...server, session: null, sessionRevision: null } : server)
+    })
+
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(saved)
+    expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
   it('keeps and persists a newer replacement when the closed session snapshot arrives late', async () => {
     useWorkoutStore.getState().hydrateFromDoc(remoteSession)
     const { result } = renderHook(() => useActiveSession('user-1'))
