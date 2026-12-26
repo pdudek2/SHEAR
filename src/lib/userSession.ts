@@ -11,6 +11,11 @@ if (import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true' && typeof window !== 
   })
 }
 
+export function prepareProfile(uid: string) {
+  const { profileUid, loadProfile } = useProfileStore.getState()
+  if (uid !== profileUid) void loadProfile(uid)
+}
+
 export function clearUserState() {
   useWorkoutStore.getState().clearWorkout()
   useDashboardStore.getState().clearSnapshot()

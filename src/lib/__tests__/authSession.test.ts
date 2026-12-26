@@ -21,7 +21,6 @@ it('clears private data before publishing a different user, including after a la
   notify(first)
   await prepareUserSession()
   await vi.dynamicImportSettled()
-  await useProfileStore.getState().loadProfile(first.uid)
   useDashboardStore.getState().setSnapshot(first.uid, { workouts: [], streak: 7 })
   useWorkoutStore.getState().startWorkout()
   const capture = () => ({
@@ -45,4 +44,23 @@ it('clears private data before publishing a different user, including after a la
   stop()
   const cleared = { profile: null, dashboard: null, workout: undefined }
   expect(changes).toEqual([cleared, cleared])
+})
+
+it('starts the private profile only for a current sign-in and keeps the loaded profile on reentry', async () => {
+  const stop = initAuthListener()
+  notify({ uid: 'a' } as User)
+  const pending = prepareUserSession()
+  notify(null)
+  await pending
+  expect(useProfileStore.getState().profileUid).toBeNull()
+
+  notify({ uid: 'b' } as User)
+  await prepareUserSession()
+  expect(useProfileStore.getState().profileUid).toBe('b')
+  const profile = { displayName: 'B', primaryGoal: 'strength', units: 'kg', weeklyGoal: 3, createdAt: 1 } as const
+  useProfileStore.getState().setProfile('b', profile)
+  await prepareUserSession()
+  expect(useProfileStore.getState().profile).toEqual(profile)
+  notify(null)
+  stop()
 })

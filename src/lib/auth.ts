@@ -41,6 +41,8 @@ export async function prepareUserSession() {
   const session = await import('./userSession')
   clearUserState = session.clearUserState
   await session.ready
+  const { user, loading } = useAuthStore.getState()
+  if (user && !loading) session.prepareProfile(user.uid)
 }
 
 let unsubscribe: (() => void) | null = null
