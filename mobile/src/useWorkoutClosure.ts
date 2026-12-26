@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'expo-router'
 
 import type { ActiveSessionController } from './activeSessionController'
@@ -48,8 +48,12 @@ export function useWorkoutClosure(uid: string, savedSession: ActiveSessionContro
     if (workoutId) router.replace({ pathname: '/workout/[workoutId]', params: { workoutId, saved: '1' } })
   }, [controller, current.completed, pathname, router])
 
+  const consumeDiscardNavigation = useCallback((activeId: string | null, focused: boolean) =>
+    controller.consumeDiscardNavigation(activeId, focused), [controller])
+
   return {
     closure: current.state,
+    consumeDiscardNavigation,
     completed: current.completed,
     locked: isClosureLocked(current.state),
     // The saved workout is about to replace the workout screen.

@@ -268,7 +268,7 @@ export class WorkoutClosureController {
   private state: ClosureState = { status: 'loading' }
   private completed: ClosureResult | null = null
   private restartAfterDiscard: ClosureIntent | null = null
-  private consumedFinishId: string | null = null
+  private consumedNavigationId: string | null = null
   private token = 0
   private inFlight = false
   private disposed = false
@@ -288,14 +288,23 @@ export class WorkoutClosureController {
 
   // From a finish result until its navigation is decided, so the workout screen paints no interim page.
   finishNavigationPending(): boolean {
-    return !this.disposed && this.completed?.action === 'finish' && this.consumedFinishId !== this.completed.workoutId
+    return !this.disposed && this.completed?.action === 'finish' && this.consumedNavigationId !== this.completed.workoutId
   }
 
   consumeFinishedNavigation(workoutFocused: boolean): string | null {
-    if (this.disposed || this.completed?.action !== 'finish' || this.consumedFinishId === this.completed.workoutId) return null
-    this.consumedFinishId = this.completed.workoutId
+    if (this.disposed || this.completed?.action !== 'finish' || this.consumedNavigationId === this.completed.workoutId) return null
+    this.consumedNavigationId = this.completed.workoutId
     // A late finish must not interrupt another screen or replay when the workout remounts.
     return workoutFocused ? this.completed.workoutId : null
+  }
+
+  consumeDiscardNavigation(activeSessionId: string | null, workoutFocused: boolean): 'restart' | 'train' | null {
+    const result = this.completed
+    if (this.disposed || this.state.status !== 'ready' || result?.action !== 'discard'
+      || result.sessionId === this.consumedNavigationId || activeSessionId === result.sessionId) return null
+    this.consumedNavigationId = result.sessionId
+    if (activeSessionId || !workoutFocused) return null
+    return result.restart ? 'restart' : 'train'
   }
 
   canEdit(): boolean {

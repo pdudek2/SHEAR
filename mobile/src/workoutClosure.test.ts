@@ -297,7 +297,22 @@ test('only the confirmed discard that requested a restart can start another work
     h.requests[1]!.resolve(result)
     await next
     assert.deepEqual(h.states.at(-1)?.completed, outcome === 'changed' ? result : { ...result, restart: true })
+    assert.equal(h.controller.consumeDiscardNavigation('session-a', true), null)
+    assert.equal(h.controller.consumeDiscardNavigation(null, true), outcome === 'changed' ? 'train' : 'restart')
+    assert.equal(h.controller.consumeDiscardNavigation(null, true), null)
   }
+})
+
+test('a session on another device consumes the old restart choice even before an empty snapshot', async () => {
+  const controller = new WorkoutClosureController(
+    'user-a', new ClosureIntentJournal(new MemorySlots()),
+    async ({ sessionId }) => ({ action: 'discard', sessionId, status: 'discarded' }),
+    () => {},
+  )
+  await controller.start()
+  await controller.startClosure('discard-and-restart', session())
+  assert.equal(controller.consumeDiscardNavigation('session-b', true), null)
+  assert.equal(controller.consumeDiscardNavigation(null, true), null)
 })
 
 test('a recovered ambiguous intent stays locked when retry persistence fails', async () => {

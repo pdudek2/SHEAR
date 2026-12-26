@@ -111,8 +111,6 @@ function ActionButton({ label, onPress, secondary = false, disabled = false }: {
 }
 
 const AnimatedPath = Animated.createAnimatedComponent(Path)
-// The discard whose result already decided where to land, so a later visit to `/` is not sent Home again.
-const handledDiscard = { sessionId: '' }
 
 function LoginForm() {
   const router = useRouter()
@@ -919,7 +917,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
     setRest(next)
   }
   const insets = useSafeAreaInsets()
-  const { closure, completed, locked: closureLocked, handingOff, canEdit: canEditClosure, dismiss: dismissClosure } = closureRuntime
+  const { closure, completed, consumeDiscardNavigation, locked: closureLocked, handingOff, canEdit: canEditClosure, dismiss: dismissClosure } = closureRuntime
   const startClosure = (choice: ClosureChoice, expected: ActiveWorkout) => void closureRuntime.start(choice, expected).then(reportClosureRefusal)
   const retryClosure = () => void closureRuntime.retry().then(reportClosureRefusal)
   // Log all and finish holds the session like a finish while its sets reach the server.
@@ -959,14 +957,12 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const destination = entryDestination(state.status, closure.status, !!completed)
   if (landing && destination === 'session') setLanding(false)
   const enteringTrain = landing && destination === 'train'
-  // Like web, a discarded workout returns Home; "Discard and start again" from the old-session prompt starts a new one instead.
   useEffect(() => {
-    if (state.status !== 'empty' || closure.status !== 'ready' || completed?.action !== 'discard' || handledDiscard.sessionId === completed.sessionId) return
-    handledDiscard.sessionId = completed.sessionId
-    if (!isFocused) return
-    if (completed.restart) void launch?.start({ kind: 'empty' })
-    else router.replace('/dashboard')
-  }, [state.status, closure.status, completed, isFocused, launch, router])
+    if (completed?.action !== 'discard' || (state.status !== 'empty' && state.status !== 'ready')) return
+    const action = consumeDiscardNavigation(sessionId ?? null, isFocused)
+    if (action === 'restart') void launch?.start({ kind: 'empty' })
+    if (action === 'train') router.replace('/dashboard')
+  }, [state.status, sessionId, completed, consumeDiscardNavigation, isFocused, launch, router])
   // Only a server-confirmed absence with no closure result goes Home; a workout, a closure under recovery or a later visit stays here.
   useEffect(() => {
     if (enteringTrain && isFocused) router.replace('/dashboard')
@@ -1442,7 +1438,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </Pressable>
         </>}
       </BottomSheet>}
-      {finishPrompt && <BottomSheet title="Finish workout?" onClose={() => setFinishPrompt(null)}>
+      {finishPrompt && finishPrompt.sessionId === sessionId && <BottomSheet title="Finish workout?" onClose={() => setFinishPrompt(null)}>
         {(close) => <>
           <Text style={styles.sheetCopy}>{loggedSets
             ? `${loggedSets} ${pluralize(loggedSets, 'set', 'sets')} logged, ${finishSets.length - loggedSets} not logged. Only logged sets are saved.`
