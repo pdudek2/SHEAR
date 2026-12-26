@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDashboardStore, type HistoryFilters } from '../store/dashboardStore'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronRight, Search, X } from 'lucide-react'
-import { toast } from 'sonner'
 import { AnimatePresence } from 'framer-motion'
 import { Bone, PageSkeleton } from '../components/ui'
 import HistoryCalendarSheet from '../components/HistoryCalendarSheet'
@@ -31,6 +30,11 @@ function HistoryLoadingSkeleton() {
 }
 
 export default function HistoryPage() {
+  const { user } = useAuthStore()
+  return <AccountHistory key={user?.uid} />
+}
+
+function AccountHistory() {
   const { user } = useAuthStore()
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const navigate = useNavigate()
@@ -92,8 +96,6 @@ export default function HistoryPage() {
       if (!historyMountedRef.current || requestId !== historyRequestRef.current) return
       console.error('[HistoryPage] load failed', err)
       setLoadError(true)
-      setHistoryTruncated(false)
-      toast.error('Could not load workout history.')
     } finally {
       if (historyMountedRef.current && requestId === historyRequestRef.current) {
         setLoading(false)
@@ -186,6 +188,14 @@ export default function HistoryPage() {
           </div>
         )}
 
+        {loadError && workouts.length > 0 && (
+          <ActionFeedback
+            status="error"
+            message="Could not load workout history."
+            onRetry={() => void loadHistory()}
+          />
+        )}
+
         {userExercisesState.status === 'error' && (
           <ActionFeedback
             status="error"
@@ -206,7 +216,7 @@ export default function HistoryPage() {
       <div className="history-results">
         {/* Workout list */}
         {loadError && workouts.length === 0 ? (
-          <div className="history-empty-state">
+          <div className="history-empty-state" role="alert">
             <p className="text-lg font-semibold text-white">Could not load history</p>
             <p className="mt-2 text-sm leading-6" style={{ color: 'var(--muted)' }}>
               Could not load data. Try again.

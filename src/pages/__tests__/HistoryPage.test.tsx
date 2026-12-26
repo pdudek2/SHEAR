@@ -50,6 +50,17 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+function historyOf(label: string, truncated = false) {
+  const startedAt = Date.now() - 86_400_000
+  return {
+    workouts: [{
+      id: label, startedAt, finishedAt: startedAt + 3_600_000, materialized: true, label,
+      exercises: [{ name: 'Przysiad', sets: [{ weight: 80, reps: 5 }] }],
+    }],
+    truncated,
+  }
+}
+
 describe('HistoryPage range state', () => {
   beforeEach(() => {
     mocks.visit = crypto.randomUUID()
@@ -156,8 +167,10 @@ describe('HistoryPage range state', () => {
     expect(within(categories).getByRole('button', { name: 'Back' })).toBeInTheDocument()
   })
 
-  it('renders a failed history load as a flat retryable result state', async () => {
-    mocks.getWorkoutHistory.mockRejectedValueOnce(new Error('offline'))
+  it('renders a failed history load as a single flat retryable result state', async () => {
+    mocks.getWorkoutHistory
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(historyOf('Recovered session'))
 
     const { container } = render(<HistoryPage />)
 
@@ -166,6 +179,58 @@ describe('HistoryPage range state', () => {
 
     expect(results).toContainElement(retry)
     expect(results?.querySelector('.surface-panel')).toBeNull()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toContainElement(retry)
+    expect(screen.queryByText('Your history is empty')).not.toBeInTheDocument()
+
+    fireEvent.click(retry)
+
+    expect(await screen.findByText('Recovered session')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps loaded history and its limit notice when a later read fails, with one retry', async () => {
+    mocks.getWorkoutHistory
+      .mockResolvedValueOnce(historyOf('Loaded session', true))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(historyOf('Refreshed session'))
+    const { rerender } = render(<HistoryPage />)
+    await screen.findByText('Loaded session')
+
+    mocks.user = { uid: 'user-1' }
+    rerender(<HistoryPage />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Could not load workout history.')
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(screen.getByText('Loaded session')).toBeInTheDocument()
+    expect(screen.getByText(/History is limited to/)).toBeInTheDocument()
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('Refreshed session')).toBeInTheDocument()
+    expect(screen.queryByText('Loaded session')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('never shows one account the history or search of another', async () => {
+    const nextAccount = deferred<never>()
+    mocks.getWorkoutHistory
+      .mockResolvedValueOnce(historyOf('First account session'))
+      .mockReturnValueOnce(nextAccount.promise)
+    const { rerender } = render(<HistoryPage />)
+    await screen.findByText('First account session')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'First' } })
+
+    mocks.user = { uid: 'user-2' }
+    rerender(<HistoryPage />)
+    expect(screen.queryByText('First account session')).not.toBeInTheDocument()
+
+    await act(async () => nextAccount.reject(new Error('offline')))
+
+    expect(screen.getByText('Could not load history')).toBeInTheDocument()
+    expect(screen.queryByText('First account session')).not.toBeInTheDocument()
+    expect(screen.getByRole('searchbox')).toHaveValue('')
   })
 
   it('ignores a history failure that arrives after unmount', async () => {
@@ -176,37 +241,27 @@ describe('HistoryPage range state', () => {
     unmount()
     await act(async () => request.reject(new Error('late history failure')))
 
-    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(console.error).not.toHaveBeenCalled()
   })
 
   it('keeps newer history visible when an older request rejects later', async () => {
     const olderRequest = deferred<never>()
-    const newerHistory = {
-      workouts: [{
-        id: 'newer-workout',
-        startedAt: Date.now() - 86_400_000,
-        finishedAt: Date.now() - 86_400_000 + 3_600_000,
-        materialized: true,
-        label: 'Nowsza session',
-        exercises: [{ name: 'Przysiad', sets: [{ weight: 80, reps: 5 }] }],
-      }],
-      truncated: false,
-    }
     mocks.getWorkoutHistory
       .mockReturnValueOnce(olderRequest.promise)
-      .mockResolvedValueOnce(newerHistory)
+      .mockResolvedValueOnce(historyOf('Nowsza session'))
 
     const { rerender } = render(<HistoryPage />)
     await waitFor(() => expect(mocks.getWorkoutHistory).toHaveBeenCalledTimes(1))
 
-    mocks.user = { uid: 'user-2' }
+    mocks.user = { uid: 'user-1' }
     rerender(<HistoryPage />)
 
     expect(await screen.findByText('Nowsza session')).toBeInTheDocument()
     await act(async () => olderRequest.reject(new Error('obsolete history failure')))
 
     expect(screen.getByText('Nowsza session')).toBeInTheDocument()
-    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(console.error).not.toHaveBeenCalled()
   })
 
   it('groups filtered workouts by month without changing their order', async () => {
