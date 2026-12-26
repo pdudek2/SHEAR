@@ -1,6 +1,9 @@
 import { exercises, type Category } from '../../data/exercises'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { addLocalDays, startOfWeek } from './week'
+import { isAssistedExercise, leastAssistedSet } from './assistance'
+
+export { isAssistedExercise }
 
 export interface ProgressSessionLite {
   id: string
@@ -20,7 +23,6 @@ export interface ProgressSessionLite {
   // Older documents may lack these: unknown reps stay absent and the category of a global exercise comes from the catalogue.
   bestSetReps?: number
   category?: string | null
-  // Assisted exercises only: the set with the least assistance, since the stored best set has the most.
   leastAssisted?: { weight: number; reps: number }
 }
 
@@ -68,7 +70,6 @@ function calcDelta(current: number, previous: number): number {
 // ── All exercises ───────────────────────────────────────────────────────────
 
 const DAY_MS = 86_400_000
-const ASSISTED = new Set(['assisted-pull-up'])
 const catalogue = new Map(exercises.map((exercise) => [exercise.id, exercise]))
 
 export function progressView(input: {
@@ -98,10 +99,6 @@ export function progressView(input: {
   return { content: earlier ? 'earlier' : 'empty', retryableIssues }
 }
 
-export function isAssistedExercise(exerciseId: string | undefined, exerciseSource: 'global' | 'user' | undefined): boolean {
-  return exerciseSource === 'global' && !!exerciseId && ASSISTED.has(exerciseId)
-}
-
 // The weight of an assisted exercise is help, not load, so it never counts as volume.
 export function countsTowardVolume(exerciseId: string | undefined, exerciseSource: 'global' | 'user' | undefined): boolean {
   return !isAssistedExercise(exerciseId, exerciseSource)
@@ -116,16 +113,7 @@ export function workoutVolume(exercises: readonly { exerciseId?: string; exercis
 // Reads the optional fields of an `exerciseSessions` document; old or odd values fall back instead of failing the load.
 export function progressExtras(data: Record<string, unknown>, exerciseId: string, exerciseSource: 'global' | 'user'): Pick<ProgressSessionLite, 'bestSetReps' | 'category' | 'leastAssisted'> {
   const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-  let leastAssisted: { weight: number; reps: number } | undefined
-  if (isAssistedExercise(exerciseId, exerciseSource) && Array.isArray(data.sets)) {
-    for (const raw of data.sets as unknown[]) {
-      const set = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-      const weight = finite(set.weight)
-      const reps = finite(set.reps)
-      if (weight === null || reps === null || reps === 0) continue
-      if (!leastAssisted || better({ weight, reps }, leastAssisted, true)) leastAssisted = { weight, reps }
-    }
-  }
+  const leastAssisted = isAssistedExercise(exerciseId, exerciseSource) ? leastAssistedSet(data.sets) : undefined
   // Documents written before `bestSetReps` existed: take the reps of the heaviest stored set, or leave them unknown.
   let bestSetReps = finite(data.bestSetReps)
   if (bestSetReps === null && Array.isArray(data.sets)) {

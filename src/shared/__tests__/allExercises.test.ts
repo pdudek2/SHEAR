@@ -222,6 +222,11 @@ describe('weeks in a time zone that skips midnight', () => {
 })
 
 describe('workoutVolume', () => {
+  it('handles saved global assistance from before exercise sources were recorded', () => {
+    const sets = [{ weight: 30, reps: 8 }]
+    expect(workoutVolume([{ exerciseId: 'assisted-pull-up', sets }, { sets }])).toBe(240)
+  })
+
   it.each([
     ['global', 'bench-press', 720],
     ['global', 'assisted-pull-up', 0],
@@ -240,6 +245,9 @@ describe('progressExtras', () => {
     expect(progressExtras({ bestSetReps: 6, category: 'legs', sets: [{ weight: 10, reps: 5 }] }, 'squat', 'global')).toEqual({ bestSetReps: 6, category: 'legs' })
     const sets = [{ weight: 40, reps: 8 }, { weight: 25, reps: 6 }, { weight: 25, reps: 7 }, { weight: 20, reps: 0 }, { weight: 'x', reps: 9 }]
     expect(progressExtras({ sets }, 'assisted-pull-up', 'global').leastAssisted).toEqual({ weight: 25, reps: 7 })
+    const unassisted = [...sets, { weight: 0, reps: 2 }, { weight: 0, reps: 1 }]
+    expect(progressExtras({ sets: unassisted }, 'assisted-pull-up', 'global').leastAssisted).toEqual({ weight: 0, reps: 2 })
+    expect(progressExtras({ sets: unassisted }, 'assisted-pull-up', 'user').leastAssisted).toBeUndefined()
   })
 })
 
