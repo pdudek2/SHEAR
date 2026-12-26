@@ -149,7 +149,10 @@ vi.mock('../../hooks/useMediaQuery', () => ({ useMediaQuery: () => mocks.desktop
 vi.mock('../../components/MobileInteractionProvider', () => ({
   useMobileInteraction: () => ({ compactFixedUi: false, visualViewportHeight: null }),
 }))
-vi.mock('../../router/pageLoaders', () => ({ preloadRouteByPath: vi.fn() }))
+vi.mock('../../router/pageLoaders', () => ({
+  preloadRouteByPath: vi.fn(),
+  loadWorkoutDetailPage: vi.fn().mockRejectedValue(new Error('Summary unavailable offline')),
+}))
 vi.mock('../../components/ExercisePicker', () => ({ default: () => null }))
 vi.mock('../../components/workout/WorkoutExerciseLedgerItem', () => ({
   default: ({ exerciseIndex, fallbackExercise, onRemoveExercise }: { exerciseIndex: number; fallbackExercise: { name: string } | null; onRemoveExercise(index: number): void }) => (
