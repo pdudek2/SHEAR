@@ -3,6 +3,8 @@ import type { PlanDraftSlots } from './planEditorJournal'
 type Entry = { owner: string; draft: WorkoutDraft | null }
 type RecordData = { version: 1; uid: string; generation: number; entries: Record<string, Entry> }
 const MAX_DRAFTS = 20
+// A pending update can hold the original, editable and outgoing versions of all 400 sets.
+const MAX_JOURNAL_LENGTH = 4_000_000
 const validWorkoutId = (id: string) => !!id && !id.includes('/')
 // A bounded account journal keeps recovery discoverable after the server deletes a workout.
 export class WorkoutEditorJournal {
@@ -18,7 +20,7 @@ export class WorkoutEditorJournal {
     for (const raw of slots) {
       if (raw === null) continue
       try {
-        if (raw.length > 2_000_000) throw new Error()
+        if (raw.length > MAX_JOURNAL_LENGTH) throw new Error()
         const data = JSON.parse(raw) as RecordData
         if (data.version !== 1 || data.uid !== uid || !Number.isSafeInteger(data.generation) || data.generation < 1
           || !data.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) throw new Error()
@@ -40,7 +42,9 @@ export class WorkoutEditorJournal {
   }
   private async write(data: RecordData): Promise<void> {
     data.generation += 1
-    await this.storage.write(data.uid, data.generation % 2 as 0 | 1, JSON.stringify(data))
+    const raw = JSON.stringify(data)
+    if (raw.length > MAX_JOURNAL_LENGTH) throw new Error('Finish or discard another saved workout draft first.')
+    await this.storage.write(data.uid, data.generation % 2 as 0 | 1, raw)
   }
   list(uid: string): Promise<WorkoutDraft[]> { return this.exclusive(uid, async () => Object.values((await this.read(uid)).entries).flatMap(e => e.draft ? [e.draft] : [])) }
   open(uid: string, id: string, owner: string): Promise<WorkoutDraft | null> {
