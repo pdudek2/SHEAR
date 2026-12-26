@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import BrandMark from '../components/BrandMark'
+import ResultBrandMark from '../components/ResultBrandMark'
 import SetProgress from '../components/workout/SetProgress'
 import BottomSheet from '../components/BottomSheet'
 import {
@@ -683,7 +683,7 @@ export default function WorkoutDetailPage() {
             aria-label={workoutResult ? 'Back to Train' : undefined}
             whileTap={{ scale: 0.97 }}
           >
-            {workoutResult ? <BrandMark slip /> : <><ChevronLeft size={17} aria-hidden="true" />{backLabel}</>}
+            {workoutResult ? <ResultBrandMark /> : <><ChevronLeft size={17} aria-hidden="true" />{backLabel}</>}
           </motion.button>
           {workoutResult ? <time>{date}</time> : !isEditing && actions}
         </div>
