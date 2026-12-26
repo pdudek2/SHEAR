@@ -4,8 +4,6 @@ import {
   type DocumentData,
   type QuerySnapshot,
   collection,
-  doc,
-  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -18,6 +16,7 @@ import { auth, db } from './firebase'
 import { ApiRejectedError, callAuthedApi } from './authedApi'
 import { clearWorkoutDeleteRecovery, readWorkoutDeleteRecovery, writeWorkoutDeleteRecovery } from './workoutDeleteRecovery'
 import { confirmedQuery } from './confirmedQuery'
+import { readOwnedDocument } from './ownedDocument'
 import { parseCompressionRecord, parseGroup, type CompressionRecord } from '../shared/compressionRecord'
 import { workoutVolume } from '../shared/progress'
 
@@ -134,8 +133,8 @@ export async function getWorkoutHistory(
 }
 
 export async function getWorkout(id: string): Promise<WorkoutSummary | null> {
-  const snap = await getDoc(doc(db, 'workouts', id))
-  return snap.exists() ? normalizeWorkoutSummary(snap.id, snap.data()) : null
+  const stored = await readOwnedDocument('workouts', id)
+  return stored ? normalizeWorkoutSummary(stored.id, stored.data) : null
 }
 
 export async function updateWorkout(

@@ -8,11 +8,12 @@ const { auth } = vi.hoisted(() => ({
 
 // Mock Firebase before any service imports — prevents initializeApp() from running
 vi.mock('../firebase', () => ({ db: {}, auth }))
-vi.mock('firebase/firestore', () => ({}))
+vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDoc: vi.fn() }))
 
 import {
   calcStreak,
   deleteWorkout,
+  getWorkout,
   retryPendingMaterializations,
   retryWorkoutMaterialization,
   updateWorkout,
@@ -27,6 +28,31 @@ function workoutDaysAgo(daysAgo: number): WorkoutSummary {
   d.setHours(12, 0, 0, 0) // noon, deterministic
   return { id: `w-${daysAgo}`, startedAt: d.getTime() } as WorkoutSummary
 }
+
+describe('workout reads', () => {
+  afterEach(() => { auth.currentUser = null })
+
+  it('only shows an offline workout to its owner, even after an account switch', async () => {
+    const { getDoc } = await import('firebase/firestore')
+    const data = { userId: 'owner', label: 'Upper', exercises: [] }
+    vi.mocked(getDoc).mockResolvedValue({
+      exists: () => true, id: 'w', data: () => data, metadata: { fromCache: true },
+    } as never)
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    expect((await getWorkout('w'))?.label).toBe('Upper')
+    auth.currentUser = { uid: 'other', getIdToken: async () => 'other' }
+    await expect(getWorkout('w')).rejects.toThrow()
+  })
+
+  it('only reports an absent workout after confirmation from the server', async () => {
+    const { getDoc } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    vi.mocked(getDoc).mockResolvedValueOnce({ exists: () => false, metadata: { fromCache: true } } as never)
+      .mockResolvedValueOnce({ exists: () => false, metadata: { fromCache: false } } as never)
+    await expect(getWorkout('w')).rejects.toThrow()
+    await expect(getWorkout('w')).resolves.toBeNull()
+  })
+})
 
 describe('calcStreak', () => {
   it('returns 0 for empty workout list', () => {

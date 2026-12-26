@@ -117,6 +117,11 @@ describe('buildActiveWorkoutFromTemplate', () => {
 })
 
 describe('template reads', () => {
+  beforeEach(() => {
+    auth.currentUser = { uid: 'user-1', getIdToken: async () => 'token' }
+  })
+  afterEach(() => { auth.currentUser = null })
+
   it('reads a lbs target stored in kg back without rounding it to 0.1 kg, with the raw edit baseline', async () => {
     const stored = { userId: 'user-1', name: 'Plan', createdAt: 1, updatedAt: 2, days: [{ name: 'Day 1', exercises: [
       { exerciseId: 'deadlift', exerciseSource: 'global', name: 'Deadlift', sets: 3, targetReps: 5, targetWeight: 61.2349 },
@@ -128,6 +133,19 @@ describe('template reads', () => {
 
     expect(template?.days[0].exercises[0].targetWeight).toBe(61.2349)
     expect(template?.editBaseline).toBe(templateFingerprint(stored as EditableTemplate))
+
+    auth.currentUser = { uid: 'user-2', getIdToken: async () => 'other' }
+    await expect(getTemplate('plan-1')).rejects.toThrow()
+  })
+
+  it('does not deliver an earlier read after signing out or switching accounts', async () => {
+    const firestore = await import('firebase/firestore')
+    const data = template()
+    vi.mocked(firestore.getDoc).mockResolvedValue({ exists: () => true, id: data.id, data: () => data } as never)
+    const pending = getTemplate(data.id)
+    auth.currentUser = null
+    await expect(pending).rejects.toThrow()
+    await expect(getTemplate(data.id)).rejects.toThrow()
   })
 })
 
