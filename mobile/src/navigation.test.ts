@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addToPlanSteps, exerciseBack, headerNavigation, navigationSection, planEditorOnStack, savedWorkoutTabNavigation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
+import { CommonActions, StackActions, StackRouter, type StackNavigationState, type ParamListBase } from 'expo-router/build/react-navigation/routers'
+import { addToPlanSteps, exerciseBack, headerNavigation, navigationSection, planEditorExit, planEditorOnStack, savedWorkoutTabNavigation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
 
 test('child routes retain their navigation section and unknown routes do not invent one', () => {
   for (const path of ['/dashboard', '/templates', '/templates/new', '/templates/abc/edit', '/exercises', '/exercises/global/squat', '/exercises/user/squat']) assert.equal(navigationSection(path), 'Train')
@@ -58,4 +59,30 @@ test('Add to plan sees an editor left under a linked exercise page', () => {
   assert.deepEqual(addToPlanSteps(['dashboard', 'templates', 'templates/[id]/edit', 'exercises/[source]/[id]'], '/exercises/global/squat'),
     [{ kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/exercises/global/squat' }])
   assert.deepEqual(addToPlanSteps(['dashboard', 'exercises', 'exercises/[source]/[id]'], '/exercises/global/squat'), [])
+})
+
+test('leaving a plan editor keeps one Plans on the stack, so Back from Plans goes on to where it was opened', () => {
+  type State = StackNavigationState<ParamListBase>
+  const router = StackRouter({})
+  const options = { routeNames: ['dashboard', 'templates', 'templates/new', 'templates/[id]/edit', 'exercises/[source]/[id]'], routeParamList: {}, routeGetIdList: {} }
+  const routes = (state: State) => state.routes.map(({ name, params }) => (params as { saved?: string } | undefined)?.saved ? `${name} saved` : name)
+  const leave = (names: string[], saved: boolean, returnTo?: 'dashboard') => {
+    const open = router.getRehydratedState({ routes: names.map((name) => ({ name })) }, options)
+    const step = planEditorExit(saved, returnTo, names.length > 1)
+    const [name, query] = step.kind === 'back' ? [] : step.href.slice(1).split('?')
+    const params = query ? Object.fromEntries(new URLSearchParams(query)) : undefined
+    const action = step.kind === 'back' ? CommonActions.goBack() : step.kind === 'dismissTo' ? StackActions.popTo(name!, params) : StackActions.replace(name!, params)
+    const left = router.getStateForAction(open, action, options) as State
+    const back = router.getStateForAction(left, CommonActions.goBack(), options) as State | null
+    return [routes(left), back && routes(back)]
+  }
+  for (const editor of ['templates/[id]/edit', 'templates/new']) {
+    assert.deepEqual(leave(['dashboard', 'templates', editor], true), [['dashboard', 'templates saved'], ['dashboard']])
+    assert.deepEqual(leave(['dashboard', 'templates', editor], false), [['dashboard', 'templates'], ['dashboard']])
+  }
+  const exercise = 'exercises/[source]/[id]'
+  assert.deepEqual(leave(['dashboard', exercise, 'templates/[id]/edit'], true), [['dashboard', exercise, 'templates saved'], ['dashboard', exercise]])
+  assert.deepEqual(leave(['templates/[id]/edit'], false), [['templates'], null])
+  assert.deepEqual(leave(['dashboard', 'templates/new'], true, 'dashboard'), [['dashboard'], null])
+  assert.deepEqual(leave(['templates/new'], true, 'dashboard'), [['dashboard'], null])
 })

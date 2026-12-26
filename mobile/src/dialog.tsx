@@ -1,25 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { connectDialogHost, type Dialog, type DialogButton } from './dialogState'
 import { colors, primaryGradient } from './theme'
+
+export { showDialog, type DialogButton } from './dialogState'
 
 // Puls replacement for Alert.alert, with the web ConfirmDialog look: cancel first and quiet,
 // the confirming or destructive action in bone; a destructive dialog gets the seam on top.
-export type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void }
-type Dialog = { title: string; message?: string; buttons: DialogButton[]; onDismiss?: () => void }
-
-let present: ((dialog: Dialog | null) => void) | null = null
-
-export function showDialog(title: string, message?: string, buttons: DialogButton[] = [{ text: 'OK' }], options?: { onDismiss?: () => void }) {
-  present?.({ title, message, buttons, onDismiss: options?.onDismiss })
-}
-
 export function DialogHost() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  useEffect(() => {
-    present = setDialog
-    return () => { if (present === setDialog) present = null }
-  }, [])
+  useEffect(() => connectDialogHost(setDialog), [])
   if (!dialog) return null
   const cancel = dialog.buttons.find((button) => button.style === 'cancel')
   const dismiss = () => { setDialog(null); cancel?.onPress?.(); dialog.onDismiss?.() }

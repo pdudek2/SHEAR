@@ -413,3 +413,14 @@ test('replacement clears previous load and check while an import keeps its own d
   assert.equal(resolveExercise(guessed, 'overhead-press', 'Overhead Press', 'global', true).weight, '40')
   assert.equal(resolveExercise({ ...row, originalWeightDisplay: undefined }, 'raise','Raise','global',true).weight,'')
 })
+
+test('a Leave prompt answered after the editor was left does not navigate again', async () => {
+  const draft = { ...newPlanDraft('draft-stale', 'kg', null, () => 'row-stale'), dirty: true }
+  let current = true
+  let exits = 0
+  let leave!: () => void
+  await requestPlanEditorExit({ flush: async () => undefined, draft: () => draft, storageFailed: () => false,
+    isCurrent: () => current, confirm: (_title, _message, proceed) => { leave = proceed }, proceed: () => { exits++; current = false } })
+  leave(); leave()
+  assert.equal(exits, 1)
+})

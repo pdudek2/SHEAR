@@ -1,7 +1,7 @@
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Image, useWindowDimensions, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -43,13 +43,15 @@ export default function TemplatesScreen() {
 function Plans({ uid }: { uid: string }) {
   const router = useRouter()
   const { width, height } = useWindowDimensions()
+  const navigation = useNavigation<{ setParams: (params: { saved?: string }) => void }>()
   // Web confirms a saved plan with a toast; here the list shows it for a few seconds.
   const { saved } = useLocalSearchParams<{ saved?: string }>()
   useEffect(() => {
     if (saved !== '1') return
-    const timer = setTimeout(() => router.setParams({ saved: undefined }), 4000)
+    // router.setParams would write to whichever screen is on top by then.
+    const timer = setTimeout(() => navigation.setParams({ saved: undefined }), 4000)
     return () => clearTimeout(timer)
-  }, [router, saved])
+  }, [navigation, saved])
   const active = useActiveRuntime()
   const closure = useClosureRuntime()
   const launch = useLaunchRuntime()

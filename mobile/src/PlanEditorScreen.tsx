@@ -13,7 +13,7 @@ import { shouldSaveImportedDraft } from './coachPlan'
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, ScrollView, useWindowDimensions, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from './HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
@@ -28,6 +28,7 @@ import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanS
 import { planEditorJournal } from './filePlanEditorJournal'
 import { colors, fieldColors } from './theme'
 import { showDialog } from './dialog'
+import { planEditorExit } from './navigation'
 import { Icon } from './icons'
 import { pluralize } from '../../src/lib/pluralize'
 import { newPlanDayId } from '../../src/shared/planDay'
@@ -120,18 +121,23 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   function changeDay(edit: (day: EditorDay) => EditorDay) {
     change((current) => ({ ...current, days: current.days.map((day) => day.rowId === current.selectedDayId ? edit(day) : day) }))
   }
+  // The dialog host is global, so a dialog of this editor is closed when the editor is left with it still open.
+  const closeDialog = useRef<(() => void) | null>(null)
+  const ask = (...dialog: Parameters<typeof showDialog>) => { closeDialog.current = showDialog(...dialog) }
+  useFocusEffect(useCallback(() => () => closeDialog.current?.(), []))
   function leave(proceed: () => void | Promise<boolean>) {
     void requestPlanEditorExit({ flush: () => writeRef.current, draft: () => draftRef.current,
       storageFailed: () => !!storageError, isCurrent: () => alive.current && focused.current && !exiting.current,
-      confirm: (title, copy, go) => showDialog(title, copy, [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', onPress: go }]),
+      confirm: (title, copy, go) => ask(title, copy, [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', onPress: go }]),
       proceed: () => { exiting.current = true; void Promise.resolve(proceed()).then((navigated) => { if (navigated === false) exiting.current = false }) },
     })
   }
   // The Back handler outlives renders; it calls the latest leave so a storage error raised since focus is seen.
-  // A plan started from Train goes back to Train (one stack entry, not a second Train); otherwise to the plan list.
   function exit(saved: boolean) {
-    if (returnTo === 'dashboard') { if (router.canGoBack()) router.back(); else router.replace('/dashboard'); return }
-    router.replace(saved ? { pathname: '/templates', params: { saved: '1' } } : '/templates')
+    exiting.current = true
+    const step = planEditorExit(saved, returnTo, router.canGoBack())
+    if (step.kind === 'back') router.back()
+    else router[step.kind](step.href as Href)
   }
   const latestLeave = useRef(leave)
   latestLeave.current = leave
@@ -251,7 +257,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   async function discard() {
     const current = draftRef.current
     if (!current || current.pending || busy) return
-    showDialog('Discard draft?', 'Your local changes will be removed.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: () => {
+    ask('Discard draft?', 'Your local changes will be removed.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: () => {
       void planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, current.draftId, current.revision).then((cleared) => {
         if (alive.current && cleared) exit(false)
         else if (alive.current) setMessage('Could not discard this draft. Retry.')
@@ -259,7 +265,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
     } }])
   }
   function reload() {
-    showDialog('Reload plan?', 'This discards local changes and loads the latest server version.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Reload', style: 'destructive', onPress: () => {
+    ask('Reload plan?', 'This discards local changes and loads the latest server version.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Reload', style: 'destructive', onPress: () => {
       const current = draftRef.current
       if (!current || current.pending) return
       void (async () => {
@@ -268,13 +274,14 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
           const cleared = await planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, current.draftId, current.revision)
           if (!alive.current) return
           if (!cleared) { setStorageError('Could not discard the local draft.'); return }
-          if (current.resolvedId) router.replace(latest ? `/templates/${current.resolvedId}/edit` : '/templates')
+          if (current.resolvedId && latest) router.replace(`/templates/${current.resolvedId}/edit`)
+          else if (current.resolvedId) router.dismissTo('/templates')
           else setAttempt((value) => value + 1)
         } catch { if (alive.current) setMessage('Could not load the latest plan. Retry Reload.') }
       })()
     } }])
   }
-  if (!draft) return <SafeAreaView edges={['top']} style={styles.screen}><StatusBar style="light" /><View style={styles.loading}>{loadingError ? <><Text style={styles.error}>{loadingError}</Text><Pressable onPress={() => setAttempt((value) => value + 1)} style={styles.button}><Text style={styles.actionText}>Retry</Text></Pressable><Pressable onPress={() => router.replace('/templates')} style={styles.button}><Text style={styles.muted}>Plans</Text></Pressable></> : <ActivityIndicator color={colors.accent} />}</View></SafeAreaView>
+  if (!draft) return <SafeAreaView edges={['top']} style={styles.screen}><StatusBar style="light" /><View style={styles.loading}>{loadingError ? <><Text style={styles.error}>{loadingError}</Text><Pressable onPress={() => setAttempt((value) => value + 1)} style={styles.button}><Text style={styles.actionText}>Retry</Text></Pressable><Pressable onPress={() => router.dismissTo('/templates')} style={styles.button}><Text style={styles.muted}>Plans</Text></Pressable></> : <ActivityIndicator color={colors.accent} />}</View></SafeAreaView>
   const day = draft.days.find((item) => item.rowId === draft.selectedDayId) ?? draft.days[0]!
   const locked = busy || !!draft.pending
   const canAddDay = draft.days.length < 14
@@ -405,7 +412,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         onPress={() => dismiss(() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') })}>
         <Icon name="copy"/><Text style={[styles.dayAction,c.grow]}>Duplicate</Text><Icon name="chevron-right" size={16}/>
       </Pressable>
-      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => showDialog('Remove day?', title, [
+      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => ask('Remove day?', title, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Remove', style: 'destructive', onPress: () => change(current => {
           const days = current.days.filter(d => d.rowId !== day.rowId)

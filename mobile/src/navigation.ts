@@ -55,3 +55,10 @@ export const planEditorOnStack = (routeNames: string[]) => routeNames.some((name
 export function addToPlanSteps(routeNames: string[], exerciseHref: string): NavigationStep[] {
   return planEditorOnStack(routeNames) ? [{ kind: 'dismissTo', href: TAB_ROUTES.Train }, { kind: 'navigate', href: exerciseHref }] : []
 }
+
+// Leaving the plan editor. Plans usually waits under it, so the exit goes back to that one instead of opening another;
+// with no Plans on the stack it takes the editor's place. A plan started from Train returns to Train.
+export function planEditorExit(saved: boolean, returnTo: 'dashboard' | undefined, canGoBack: boolean): { kind: 'back' } | NavigationStep {
+  if (returnTo === 'dashboard') return canGoBack ? { kind: 'back' } : { kind: 'replace', href: TAB_ROUTES.Train }
+  return { kind: 'dismissTo', href: saved ? '/templates?saved=1' : '/templates' }
+}
