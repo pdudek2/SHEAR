@@ -12,6 +12,8 @@ type ExerciseRef = Pick<WorkoutExercise, 'exerciseId' | 'exerciseSource'>
 let retapped: EventTarget | null = null
 export const selectOnRetap = {
   onPointerDown: (event: PointerEvent<HTMLInputElement>) => { retapped = document.activeElement === event.currentTarget ? event.currentTarget : null },
+  // Releasing the mouse on selected text puts the caret there (WebKit already on the first tap) unless prevented.
+  onMouseUp: (event: MouseEvent<HTMLInputElement>) => { event.preventDefault() },
   onClick: (event: MouseEvent<HTMLInputElement>) => { if (retapped === event.currentTarget) event.currentTarget.select(); retapped = null },
 }
 
