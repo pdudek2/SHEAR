@@ -151,10 +151,9 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   return (
     <motion.div
       className="workout-exercise-card"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={false}
+      animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: 0.1 } }}
-      transition={{ duration: 0.18, ease: 'easeOut' }}
     >
       <div className="workout-exercise-head">
         <div className="min-w-0">

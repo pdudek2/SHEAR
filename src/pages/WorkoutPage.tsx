@@ -32,6 +32,7 @@ import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
 import RollingNumber from '../components/RollingNumber'
 import SetProgress from '../components/workout/SetProgress'
+import { workoutScrollTarget } from '../shared/workoutViewport'
 import OverloadHint from '../components/OverloadHint'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
@@ -95,10 +96,9 @@ function RestTimerBar({ rest, onAddTime, onSkip, variant = 'full', label }: Rest
   return (
     <motion.div
       key="rest-timer-bar"
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: 'auto' }}
-      exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.14, ease: 'easeOut' }}
       className="rest-timer-bar"
       data-finished={restRemainingMs === 0}
       data-variant={variant}
@@ -308,43 +308,64 @@ function scrollWorkoutBlock(block: Element, animate: boolean) {
 
 function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | null; blockKey: string; onHidden: (rowKey: string | null) => void }) {
   const { viewportBottomInset } = useMobileInteraction()
-  const previous = useRef<{ key: string; offset: number } | null>(null)
-  useEffect(() => {
+  const previous = useRef<{
+    blockKey: string
+    top: number
+    offset: number
+    rowKey: string | null
+    rowY: number
+    rowHeight: number
+    viewport: number
+  } | null>(null)
+  useLayoutEffect(() => {
     const header = document.querySelector('.workout-session-top')
     const panel = document.querySelector('.workout-set-panel')
     const block = document.querySelector('.workout-block')
     const stack = block?.parentElement
     const shell = header?.closest<HTMLElement>('.workout-focus-shell')
     if (!header || !shell || !block || !stack) return
+    const row = block.querySelector('.workout-set-row[data-current]')
+    const labels = block.querySelector('.workout-set-header')
     let observer: IntersectionObserver | null = null
     const watch = () => {
       observer?.disconnect()
       const top = header.getBoundingClientRect().height
+      const rowTop = top + (labels && getComputedStyle(labels).position === 'sticky' ? labels.getBoundingClientRect().height : 0)
       const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
-      const offset = block.getBoundingClientRect().top - stack.getBoundingClientRect().top
+      const blockTop = block.getBoundingClientRect().top
+      const offset = blockTop - stack.getBoundingClientRect().top
+      const bounds = row?.getBoundingClientRect()
+      const scroll = window.scrollY
+      const viewport = window.innerHeight - rowTop - bottom
+      const blockY = Math.max(0, scroll + blockTop - top)
+      const rowY = bounds ? scroll + bounds.top - rowTop : 0
+      const rowHeight = bounds?.height ?? 0
       shell.style.setProperty('--session-top', `${top}px`)
       shell.style.setProperty('--session-bottom', `${bottom}px`)
       stack.style.setProperty('--block-offset', `${offset}px`)
 
       const last = previous.current
-      previous.current = { key: blockKey, offset }
-      if (last?.key !== blockKey) {
-        if (last || offset > 0) scrollWorkoutBlock(block, !!last)
-      } else if (last.offset !== offset && Math.abs(window.scrollY - last.offset) <= 1) {
-        // History can resize preceding rows. Only follow the block if the user hasn't scrolled away.
-        scrollWorkoutBlock(block, false)
-      }
+      previous.current = { blockKey, top, offset, rowKey, rowY, rowHeight, viewport }
+      // Scroll anchoring can leave the block at the old header edge while the keyboard closes.
+      const alignBlock = last?.blockKey !== blockKey
+        ? last !== null || offset > 0
+        : Math.abs(blockTop - last.top) <= 1 || (last.offset !== offset && Math.abs(scroll - last.offset) <= 1)
+      // When the keyboard or timer resizes the viewport, respect a deliberate scroll away from this set.
+      const follow = last?.rowKey !== rowKey || (last.rowY + last.rowHeight > scroll && last.rowY < scroll + last.viewport)
+      const target = rowHeight && (alignBlock || follow)
+        ? workoutScrollTarget(scroll, viewport, rowY, rowHeight, alignBlock ? blockY : undefined)
+        : alignBlock ? blockY : null
+      if (target !== null && Math.abs(scroll - target) > 0.5) window.scrollTo({ top: target, behavior: 'instant' })
 
-      const row = block.querySelector('.workout-set-row[data-current]')
       if (!row || !rowKey || typeof IntersectionObserver === 'undefined') return
-      observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px` })
+      observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(rowTop)}px 0px -${Math.round(bottom)}px 0px` })
       observer.observe(row)
     }
     watch()
     // The provider moves the panel by a CSS variable it sets after this effect runs.
     const frame = requestAnimationFrame(watch)
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
-    for (const node of [header, panel, stack.firstElementChild]) if (node) resized?.observe(node)
+    for (const node of [header, panel, labels, row, stack.firstElementChild]) if (node) resized?.observe(node)
     window.addEventListener('resize', watch)
     window.visualViewport?.addEventListener('resize', watch)
     return () => {
@@ -378,7 +399,7 @@ export default function WorkoutPage() {
   // A plan just started on Train is already in the store, so it shows (locked) while the session is confirmed.
   const justLaunched = routeState?.launched === true
   const isDesktop = useMediaQuery('(min-width: 1024px)')
-  const { compactFixedUi } = useMobileInteraction()
+  const { compactFixedUi, visualViewportHeight } = useMobileInteraction()
   const mobileRestVariant = compactFixedUi ? 'compact' : 'full'
 
   const {
@@ -1263,7 +1284,7 @@ export default function WorkoutPage() {
   const currentRowKey = panelSet ? `${currentExerciseClientId}:${panelSet.clientId ?? currentSetIndex}` : null
   const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
     currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
-    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey)
+    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey, nextExerciseIndex >= 0)
   const back = panelExercise ? backTarget(active.exercises, panelIndex) : null
   const sessionPlan = sessionTemplate?.key === progressionKey ? sessionTemplate.template : undefined
   const lowReadiness = readiness?.key === progressionKey ? readiness.low : null
@@ -1371,6 +1392,12 @@ export default function WorkoutPage() {
   const position = currentBlock?.kind === 'group'
     ? `${currentBlock.indices.length === 2 ? 'Superset' : 'Circuit'} · Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
     : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
+  const compactExercise = !isDesktop && compactFixedUi && visualViewportHeight < 420 ? panelExercise : null
+  const exerciseOptions = panelExercise && (
+    <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
+      <Ellipsis size={21} aria-hidden="true" />
+    </button>
+  )
   const sessionHeader = (
     <div className="workout-session-header">
       <button
@@ -1384,13 +1411,14 @@ export default function WorkoutPage() {
         <ChevronLeft size={20} aria-hidden="true" />
       </button>
       <span id="workout-back-help" className="sr-only">Your workout keeps running</span>
-      <span className="workout-session-title">
-        <strong>{activeLabel}</strong>
+      <div className="workout-session-title">
+        {compactExercise ? <h1>{compactExercise.name}</h1> : <strong>{activeLabel}</strong>}
         <small className="tabular-nums">
           <ElapsedSessionTimer startedAt={active.startedAt} minutes />
-          {panelExercise && <> <span className="session-slash">/</span> {panelSet ? position : 'All sets done'}</>}
+          {panelExercise && (panelSet || rest) && <> <span className="session-slash">/</span> {panelSet ? position : panelTitle}</>}
         </small>
-      </span>
+      </div>
+      {compactExercise && exerciseOptions}
       <motion.button
         type="button"
         className="workout-desktop-finish"
@@ -1427,12 +1455,10 @@ export default function WorkoutPage() {
 
       <div className="workout-session-top">
         {sessionHeader}
-        {!isDesktop && panelExercise && (
+        {!isDesktop && panelExercise && !compactExercise && (
           <div className="session-focus">
-            <h1>{panelExercise.name}</h1>
-            <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
-              <Ellipsis size={21} aria-hidden="true" />
-            </button>
+            <h1 data-long={panelExercise.name.length > 30 || undefined}>{panelExercise.name}</h1>
+            {exerciseOptions}
           </div>
         )}
         <div className="session-info">

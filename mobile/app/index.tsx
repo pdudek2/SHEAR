@@ -47,7 +47,7 @@ import {
   type Units,
   type WorkoutExercise,
 } from '../src/session'
-import { workoutScrollTarget } from '../src/workoutViewport'
+import { workoutScrollTarget } from '../../src/shared/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
 import { entryDestination } from '../src/trainFit'
 import type { EditTarget } from '../src/activeSessionController'
@@ -772,7 +772,7 @@ function SetPanel({ exercise, setIndex, letter, backTo, rowHidden, units, reject
   const number = setIndex + 1
   const adjust = (field: 'weight' | 'reps', delta: number) => set && editing.adjustSet(exercise.clientId, set.clientId, field, delta)
   const action = set?.done ? backTo ?? 'Done' : set ? 'Log set' : nextName ? `Go to ${nextName}` : finishing ? 'Finishing…' : 'Finish workout'
-  const line = setPanelLine(set, setIndex, exercise.name, rowHidden ? letter : null, rowHidden)
+  const line = setPanelLine(set, setIndex, exercise.name, rowHidden ? letter : null, rowHidden, nextName !== null)
   return <KeyboardLift accessibilityLabel="Current set" rest={inset + panelBottom} gap={8} style={styles.panel}>
     {rest ?? (line && <View style={styles.panelStatus}><Text numberOfLines={1} style={styles.panelStatusText}>{line}</Text></View>)}
     {hint}
