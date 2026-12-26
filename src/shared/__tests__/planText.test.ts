@@ -50,6 +50,14 @@ describe('parsePlanText: set notation', () => {
     ['Deadlift 3x5 @ RPE 8', 3, 5, 0],
     ['Barbell row 3x10, 90s rest', 3, 10, 0],
     ['Overhead press 3x8 rest 2 min', 3, 8, 0],
+    ['Squat 3x5 rest 2min30', 3, 5, 0],
+    ['Przysiad 3x5 przerwa 2min30', 3, 5, 0],
+    ['Squat 3x5 2min30', 3, 5, 0],
+    ['Squat 3x5 2 min 80kg', 3, 5, 80],
+    ['Bench press 3x8 (min. 60 kg)', 3, 8, 60],
+    ['Bench press 3x8 min 60 kg', 3, 8, 60],
+    ['Bench press 3 sets, 90s rest, 8 reps', 3, 8, 0],
+    ['Bench press 4 serie, 90 s przerwy, 8-12 powtórzeń', 4, 12, 0],
     ['Squat 3x5 100kg RPE 8', 3, 5, 100],
     ['Squat 5x5 @ 75% 1RM', 5, 5, 0],
     ['Squat 3x5 5RM', 3, 5, 0],
@@ -308,7 +316,7 @@ describe('parsePlanText: time and distance are never reps or weight', () => {
     'Plank 3x45s', 'Plank 3 x 45 sec', 'Plank 3x45sek', 'Deska 3x45 sekund', 'Plank 3x45"', "Plank 3x45''", 'Plank 3x45”', "Plank 3x1'",
     'Plank 3x30-45s', 'Plank 3x30s-45s', 'Plank 3 x 30 - 45 sek', 'Plank 3x1 min', 'Plank 3x1,5 min', 'Plank 3x1:30', 'Plank 3x0:45', 'Plank 3x1m30s',
     'Plank 45s x 3', 'Plank 1 min x 3', 'Plank 45s, 3 sets', 'Plank 3 sets of 45 seconds', 'Plank 3 sets: 45, 45, 30 s', 'Deska 3 serie po 45 s', 'Deska - 3 serie po 1 minucie', 'Plank 20/20/20s',
-    'Plank 3x45 (sekund)', 'Plank (sek) 3x45', 'Plank 3x45s 10kg', 'Plank 10kg 3x45s', 'Plank 3x45s, 60s przerwy', 'Plank 1x60s, 2x45s', '3x45s Plank', 'Side plank 3x30s/side',
+    'Plank 3x1 min 5kg', "Farmer's walk 3x1 min 24kg", 'Plank 3x45 (sekund)', 'Plank (sek) 3x45', 'Plank 3x45s 10kg', 'Plank 10kg 3x45s', 'Plank 3x45s, 60s przerwy', 'Plank 1x60s, 2x45s', '3x45s Plank', 'Side plank 3x30s/side',
     "Farmer's walk 3x40m", 'Spacer farmera 3x40 metrów 24kg', "Farmer's walk 24kg 3x40 m", "Farmer's walk 3 sets of 40 yards", "Farmer's walk 3x50ft", 'Rowing 500m x 4', 'Bieżnia 1x5km', 'Rower 8x20s/10s',
     'Treadmill 20 min', 'Bieżnia 20 minut', '10 min bike', 'Side plank 45s', 'Deska boczna 45 s', 'Bieg 5 km', 'Run 5 km',
     'Deska na czas 3x45', 'Plank (for time) 3x45',
@@ -342,11 +350,14 @@ describe('parsePlanText: time and distance are never reps or weight', () => {
   it('keeps a day title with a length, and the exercises after a cardio line in their day', () => {
     expect(names('Push 60 min\nBench press 3x8\nLegs - 45 min\nSquat 3x5\nSquat day 60 min\nLeg press 3x10').map(([day]) => day)).toEqual(['Push 60 min', 'Legs - 45 min', 'Squat day 60 min'])
     expect(names('Push\nBieżnia 10 min\nBench press 3x8')).toEqual([['Push', 'Bench press 3x8']])
+    const namesWithRest = parsePlanText('Push\nBench press 90s rest\nOverhead press rest 2 min')
+    expect(namesWithRest.days[0]?.exercises.map(e => [e.sets, e.targetReps, e.match.status])).toEqual([[4, 8, 'matched'], [4, 8, 'matched']])
     // A list of names is still read as one when a cardio line in it has a time.
     expect(names('Day 1\nSquat\nTreadmill 20 min\nBench press')).toEqual([['Day 1', 'Squat 4x8', 'Bench press 4x8']])
   })
 
   it('leaves timed sets out of share text without moving the next exercise', () => {
+    expect(one('Bench press (rest 2 min)\nSet 1: 80 kg x 8\nSet 2: 80 kg x 8')).toMatchObject({ sets: 2, targetReps: 8, targetWeight: 80, match: { status: 'matched' } })
     const text = 'Squat\nSet 1: 100 kg x 5\n\nPlank\nSet 1: 45s\nSet 2: 1:00\n\nBench press\nSet 1: 80 kg x 8'
     expect(names(text)).toEqual([['Day 1', 'Squat 1x5', 'Bench press 1x8']])
     expect(measured(text)).toEqual([4, 5, 6])

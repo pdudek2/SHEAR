@@ -47,7 +47,7 @@ interface SetGroup { sets: number; reps: number; weight: number | null; written:
 
 const NUM = '\\d+(?:[.,]\\d+)?'
 const LETTER = 'a-z\\u00c0-\\u024f'
-const TIME = `(?:s|secs?|seconds?|sek|sekund[aęy]?|mins?|minut[aęy]?|minutes?|minucie|hours?|godz(?:in[aęy]?)?)(?![${LETTER}])`
+const TIME = `(?:s|secs?|seconds?|sek|sekund[aęy]?|min[0-5]\\d(?:s|sek)?|mins?|minut[aęy]?|minutes?|minucie|hours?|godz(?:in[aęy]?)?)(?![${LETTER}])`
 // ″ and ′ are written by unitMarks, so a closing quote is not read as a unit.
 const LENGTH = `(?:m(?!\\.\\s*[${LETTER}])|metr(?:y|[óo]w)?|met(?:er|re)s?|km|cm|miles?|ft|feet|yds?|yards?|inch(?:es)?|[″′])(?![${LETTER}])`
 const UNIT = `(?:${TIME}|${LENGTH})`
@@ -125,7 +125,17 @@ function headerName(text: string): string {
 // Reps before sets do not swap when that "sets" starts its own group: "2 sets of 12 reps, 1 set of 8 reps".
 function plainSets(text: string): { text: string; guessed: boolean; measured: boolean } {
   let guessed = false
-  const out = text
+  const annotated = text
+    .replace(/(\d{1,3}\s*[x×*]\s*\d{1,4})\s+(\(?min\.?)\s+(\d+(?:[.,]\d+)?\s*(?:kg|lbs?)\b)\)?/gi,
+      (all, scheme: string, marker: string, weight: string) => {
+        if (marker.toLowerCase() === 'min') {
+          if (/\b(?:plank|deska|walk|carry|spacer|hold)\b/i.test(text)) return all
+          guessed = true
+        }
+        return scheme + ' ' + weight + ' minimum'
+      })
+    .replace(/(\d+\s*(?:sets?|seri[ie]|serii)),\s*([^,]*(?:rest|przerw[aęy])[^,]*),\s*(\d+(?:\s*[-–]\s*\d+)?\s*(?:reps?|powt[a-zÀ-ɏ]*))/gi, '$1 $3, $2')
+  const out = annotated
     .replace(/(\d{1,3})\s*(?:sets?|seri[ei]|serii|series)\s*(?:to|do)\s*(?:failure|upadku)/gi, '$1xfailure')
     // "225x5x3" is weight × reps × sets when the first number is too big for sets; "3x5x140" stays sets × reps × weight.
     .replace(/(\d{2,4}(?:[.,]\d+)?)\s*[x×*]\s*(\d{1,2})\s*[x×*]\s*(\d{1,2})(?![\d.,x×*])/gi,
@@ -143,7 +153,7 @@ function plainSets(text: string): { text: string; guessed: boolean; measured: bo
     .replace(/(\d{1,4})\s*reps?\s*[x×*,]?\s*(\d{1,3})\s*sets?(?![a-z\u00c0-\u024f])(?!\s*(?:of|po|[x×*:])\s*\d)/gi, '$2x$1')
     .replace(/(\d{1,3})\s*(?:sets?|seri[ei]|serii|series)(?![a-z\u00c0-\u024f])\s*(?:of|po|[x×*,:–-])?\s*(?!1x)(?=\d|amrap|maks|max|failure)/gi, '$1x')
   // Before the word "reps" goes: "3x8 reps min" is a minimum, not minutes.
-  const measured = measuredSets(text) || measuredSets(out)
+  const measured = measuredSets(annotated) || (annotated !== out && measuredSets(out))
   const plain = out.replace(/(\d)\s*(?:reps?|powt(?:[óo]rze(?:[nń]|nia)|\.)?)(?![a-z\u00c0-\u024f])/gi, '$1')
   return { text: plain, guessed, measured }
 }
@@ -416,7 +426,7 @@ const isOwnName = (text: string, userExercises: MatchCandidate[]) => {
 // "Treadmill 20 min", "Plank 45s, 3 sets": an exercise done for a time, not the title of a day ("Squat day 60 min").
 function measuredExercise(text: string, userExercises: MatchCandidate[]): boolean {
   const bare = text.replace(LINE_MEASURE, ' ')
-  if (bare === text || /^#|:\s*$/.test(text) || isOwnName(text, userExercises)) return false
+  if (bare === text || /\b(?:rest|przerw[aęy]|odpoczynek)\b/i.test(text) || /^#|:\s*$/.test(text) || isOwnName(text, userExercises)) return false
   const name = bare.replace(/\b\d{1,2}\s*(?:sets?|seri[aei]|serii)(?![a-z\u00c0-\u024f])/i, ' ').replace(/[\s:–—,-]+$/, '').trim()
   if (/\d/.test(name) || name.split(/\s+/).some((word) => CALENDAR.test(word))) return false
   return /^(?:bieg|run|side plank)$/.test(normalizeExerciseName(name)) || isExercise(matchExerciseName(name, userExercises))
