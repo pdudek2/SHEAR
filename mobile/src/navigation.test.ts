@@ -66,23 +66,26 @@ test('leaving a plan editor keeps one Plans on the stack, so Back from Plans goe
   const router = StackRouter({})
   const options = { routeNames: ['dashboard', 'templates', 'templates/new', 'templates/[id]/edit', 'exercises/[source]/[id]'], routeParamList: {}, routeGetIdList: {} }
   const routes = (state: State) => state.routes.map(({ name, params }) => (params as { saved?: string } | undefined)?.saved ? `${name} saved` : name)
-  const leave = (names: string[], saved: boolean, returnTo?: 'dashboard') => {
+  const leave = (names: string[], action: 'saved' | 'leave' | 'back', returnTo?: 'dashboard') => {
     const open = router.getRehydratedState({ routes: names.map((name) => ({ name })) }, options)
-    const step = planEditorExit(saved, returnTo, names.length > 1)
+    const step = planEditorExit(action, returnTo, names.length > 1)
     const [name, query] = step.kind === 'back' ? [] : step.href.slice(1).split('?')
     const params = query ? Object.fromEntries(new URLSearchParams(query)) : undefined
-    const action = step.kind === 'back' ? CommonActions.goBack() : step.kind === 'dismissTo' ? StackActions.popTo(name!, params) : StackActions.replace(name!, params)
-    const left = router.getStateForAction(open, action, options) as State
+    const dispatch = step.kind === 'back' ? CommonActions.goBack() : step.kind === 'dismissTo' ? StackActions.popTo(name!, params) : StackActions.replace(name!, params)
+    const left = router.getStateForAction(open, dispatch, options) as State
     const back = router.getStateForAction(left, CommonActions.goBack(), options) as State | null
     return [routes(left), back && routes(back)]
   }
   for (const editor of ['templates/[id]/edit', 'templates/new']) {
-    assert.deepEqual(leave(['dashboard', 'templates', editor], true), [['dashboard', 'templates saved'], ['dashboard']])
-    assert.deepEqual(leave(['dashboard', 'templates', editor], false), [['dashboard', 'templates'], ['dashboard']])
+    assert.deepEqual(leave(['dashboard', 'templates', editor], 'saved'), [['dashboard', 'templates saved'], ['dashboard']])
+    assert.deepEqual(leave(['dashboard', 'templates', editor], 'leave'), [['dashboard', 'templates'], ['dashboard']])
   }
+  assert.deepEqual(leave(['templates/new'], 'back', 'dashboard'), [['dashboard'], null])
+  assert.deepEqual(leave(['templates/[id]/edit'], 'back'), [['templates'], null])
   const exercise = 'exercises/[source]/[id]'
-  assert.deepEqual(leave(['dashboard', exercise, 'templates/[id]/edit'], true), [['dashboard', exercise, 'templates saved'], ['dashboard', exercise]])
-  assert.deepEqual(leave(['templates/[id]/edit'], false), [['templates'], null])
-  assert.deepEqual(leave(['dashboard', 'templates/new'], true, 'dashboard'), [['dashboard'], null])
-  assert.deepEqual(leave(['templates/new'], true, 'dashboard'), [['dashboard'], null])
+  assert.deepEqual(leave(['dashboard', exercise, 'templates/[id]/edit'], 'back'), [['dashboard', exercise], ['dashboard']])
+  assert.deepEqual(leave(['dashboard', exercise, 'templates/[id]/edit'], 'saved'), [['dashboard', exercise, 'templates saved'], ['dashboard', exercise]])
+  assert.deepEqual(leave(['templates/[id]/edit'], 'leave'), [['templates'], null])
+  assert.deepEqual(leave(['dashboard', 'templates/new'], 'saved', 'dashboard'), [['dashboard'], null])
+  assert.deepEqual(leave(['templates/new'], 'saved', 'dashboard'), [['dashboard'], null])
 })

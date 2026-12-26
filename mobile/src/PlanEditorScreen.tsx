@@ -133,27 +133,27 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
     })
   }
   // The Back handler outlives renders; it calls the latest leave so a storage error raised since focus is seen.
-  function exit(saved: boolean) {
+  const exit = useCallback((action: 'saved' | 'leave' | 'back') => {
     exiting.current = true
-    const step = planEditorExit(saved, returnTo, router.canGoBack())
+    const step = planEditorExit(action, returnTo, router.canGoBack())
     if (step.kind === 'back') router.back()
     else router[step.kind](step.href as Href)
-  }
+  }, [returnTo, router])
   const latestLeave = useRef(leave)
   latestLeave.current = leave
   useFocusEffect(useCallback(() => {
     focused.current = true
     exiting.current = false
-    if (completed.current) { exit(true); return () => { focused.current = false } }
+    if (completed.current) { exit('saved'); return () => { focused.current = false } }
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (picking) { setPicking(false); return true }
       if (resolving) { setResolving(null); return true }
       if (inputFocused.current) { Keyboard.dismiss(); inputFocused.current = false; return true }
       if (editingImport && draftRef.current?.pastedText) { setEditingImport(false); return true }
-      latestLeave.current(() => router.back()); return true
+      latestLeave.current(() => exit('back')); return true
     })
     return () => { focused.current = false; subscription.remove() }
-  }, [picking, resolving, editingImport]))
+  }, [picking, resolving, editingImport, exit]))
 
   useFocusEffect(useCallback(() => {
     let cancelled = false
@@ -232,7 +232,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         read: (id) => readTemplateFromServer(uid, id), persist,
         clear: (latest) => planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, latest.draftId, latest.revision),
         shouldNavigate: () => alive.current && focused.current && !exiting.current,
-        navigate: () => exit(true),
+        navigate: () => exit('saved'),
       })
       if (!alive.current) return
       if (outcome === 'saved') {
@@ -259,7 +259,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
     if (!current || current.pending || busy) return
     ask('Discard draft?', 'Your local changes will be removed.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: () => {
       void planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, current.draftId, current.revision).then((cleared) => {
-        if (alive.current && cleared) exit(false)
+        if (alive.current && cleared) exit('leave')
         else if (alive.current) setMessage('Could not discard this draft. Retry.')
       }, () => { if (alive.current) setStorageError('Could not remove local draft. Retry.') })
     } }])
@@ -330,7 +330,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       disabled={!canSubmit} busy={busy} error={error} onSave={() => void save()} /> : <>
     <View style={styles.screen}>
       <View style={[c.row,styles.header]}>
-        <Action onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit(false))}>
+        <Action onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit('leave'))}>
           <Icon name="chevron-left"/><Text style={c.body}>{draft.pastedText ? 'Review' : returnTo ? 'Train' : 'Plans'}</Text>
         </Action>
         <Pressable accessibilityRole="button" disabled={saveDisabled} onPress={() => void save()} style={[styles.save,saveDisabled && styles.quiet]}>

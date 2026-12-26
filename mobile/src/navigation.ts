@@ -56,9 +56,9 @@ export function addToPlanSteps(routeNames: string[], exerciseHref: string): Navi
   return planEditorOnStack(routeNames) ? [{ kind: 'dismissTo', href: TAB_ROUTES.Train }, { kind: 'navigate', href: exerciseHref }] : []
 }
 
-// Leaving the plan editor. Plans usually waits under it, so the exit goes back to that one instead of opening another;
-// with no Plans on the stack it takes the editor's place. A plan started from Train returns to Train.
-export function planEditorExit(saved: boolean, returnTo: 'dashboard' | undefined, canGoBack: boolean): { kind: 'back' } | NavigationStep {
-  if (returnTo === 'dashboard') return canGoBack ? { kind: 'back' } : { kind: 'replace', href: TAB_ROUTES.Train }
-  return { kind: 'dismissTo', href: saved ? '/templates?saved=1' : '/templates' }
+// Hardware Back returns to the opener. A cold link has no opener, so use the same destination as the header.
+export function planEditorExit(action: 'saved' | 'leave' | 'back', returnTo: 'dashboard' | undefined, canGoBack: boolean): { kind: 'back' } | NavigationStep {
+  if (canGoBack && (action === 'back' || returnTo === 'dashboard')) return { kind: 'back' }
+  if (returnTo === 'dashboard') return { kind: 'replace', href: TAB_ROUTES.Train }
+  return { kind: 'dismissTo', href: action === 'saved' ? '/templates?saved=1' : '/templates' }
 }
