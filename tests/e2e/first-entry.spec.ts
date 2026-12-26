@@ -11,7 +11,10 @@ test('resume registration and return to the saved starter workout without an emp
     await page.getByLabel('Password', { exact: true }).fill(password)
   }
 
-  await page.goto('/register')
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL('/login')
+  await page.getByRole('link', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Create account' })).toBeVisible()
   await credentials()
   const databases = await page.evaluate(async () => (await indexedDB.databases()).map((entry) => entry.name))
   expect(databases).not.toContain('shear-tabs')

@@ -26,6 +26,15 @@ export function logoutUser() {
   return signOut(auth)
 }
 
+// The SDK's local key is only a preload hint. Access still waits for onAuthStateChanged.
+export function mayHaveSavedSession() {
+  try {
+    return `firebase:authUser:${auth.app.options.apiKey}:${auth.app.name}` in localStorage
+  } catch {
+    return false
+  }
+}
+
 let clearUserState: (() => void) | undefined
 
 export async function prepareUserSession() {

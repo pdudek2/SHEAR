@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'rea
 import {
   createBrowserRouter,
   createRoutesFromElements,
+  matchRoutes,
   Navigate,
   Outlet,
   Route,
@@ -11,7 +12,7 @@ import {
   useNavigation,
 } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
-import { prepareUserSession } from '../lib/auth'
+import { mayHaveSavedSession, prepareUserSession } from '../lib/auth'
 import { LoadingState } from '../components/ui'
 import { routeTitle } from '../lib/routeTitle'
 import { RouteError } from './RouteError'
@@ -163,7 +164,7 @@ function RootRoute() {
   )
 }
 
-const router = createBrowserRouter(createRoutesFromElements(
+const routes = createRoutesFromElements(
   <Route element={<RootRoute />} errorElement={<RouteError framed />}>
     <Route element={<PublicRouteOutlet />}>
       <Route path="/" element={<LandingPage />} />
@@ -173,7 +174,7 @@ const router = createBrowserRouter(createRoutesFromElements(
         <Route path="/privacy" element={<PrivacyPage />} />
       </Route>
     </Route>
-    <Route element={<PrivateRouteOutlet />}>
+    <Route id="private" element={<PrivateRouteOutlet />}>
       <Route
         path="/logout"
         loader={logoutInitiator}
@@ -208,8 +209,33 @@ const router = createBrowserRouter(createRoutesFromElements(
       </Route>
     </Route>
   </Route>,
-))
+)
+
+function startRouter() {
+  const { user, loading } = useAuthStore.getState()
+  // React Router starts lazy imports before the first guard renders, including on the installed app's /dashboard.
+  if (!user && matchRoutes(routes, window.location)?.some(match => match.route.id === 'private')) {
+    if (loading && !mayHaveSavedSession()) return null
+    if (!loading) window.history.replaceState(null, '', '/login')
+  }
+  return createBrowserRouter(routes)
+}
+
+let router = startRouter()
 
 export default function AppRouter() {
-  return <RouterProvider router={router} />
+  const [active, setActive] = useState(router)
+  useEffect(() => {
+    if (active) return
+    function initialize() {
+      router ??= startRouter()
+      if (!router) return
+      unsubscribe()
+      setActive(router)
+    }
+    const unsubscribe = useAuthStore.subscribe(initialize)
+    initialize()
+    return unsubscribe
+  }, [active])
+  return active ? <RouterProvider router={active} /> : <LoadingState message="Checking session..." />
 }

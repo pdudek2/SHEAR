@@ -16,13 +16,14 @@ vi.mock('react-router-dom', async (importOriginal) => {
 })
 
 const chunks = vi.hoisted(() => ({
+  hint: vi.fn(() => false),
   session: vi.fn(),
   dashboard: vi.fn(),
   logout: vi.fn(),
   signOut: vi.fn(async () => {}),
 }))
 
-vi.mock('../../lib/auth', () => ({ prepareUserSession: chunks.session, logoutUser: chunks.signOut }))
+vi.mock('../../lib/auth', () => ({ mayHaveSavedSession: chunks.hint, prepareUserSession: chunks.session, logoutUser: chunks.signOut }))
 vi.mock('../../lib/userProfile', () => ({ getProfile: async () => ({ units: 'kg' }) }))
 vi.mock('../../components/AppLayout', async () => ({ default: (await import('react-router-dom')).Outlet }))
 vi.mock('../pageLoaders', async (importOriginal) => ({
@@ -101,7 +102,39 @@ it.each(['loaded', 'failed'])('keeps new login input after sign-out when the pre
   expect(screen.getByRole('textbox')).toHaveValue('b@example.com')
 })
 
+it('opens login on a private link even when the dashboard cannot load, then resumes after sign-in', async () => {
+  const dashboard = hold(chunks.dashboard)
+  const identify = await open('/dashboard')
+  await identify(null)
+  expect.soft(window.location.pathname).toBe('/login')
+  expect.soft(screen.queryByRole('textbox')).toBeInTheDocument()
+  expect(chunks.session).not.toHaveBeenCalled()
+  expect(chunks.dashboard).not.toHaveBeenCalled()
+  await identify('A')
+  await act(async () => dashboard.release())
+  await act(() => vi.dynamicImportSettled())
+  expect(screen.getByText('Dashboard')).toBeInTheDocument()
+})
+
+it('can start loading the dashboard for a returning user without granting access on a stale hint', async () => {
+  chunks.hint.mockReturnValue(true)
+  const identify = await open('/dashboard')
+  expect(chunks.dashboard).toHaveBeenCalled()
+  expect(screen.queryByText('Dashboard')).not.toBeInTheDocument()
+  await identify(null)
+  expect(window.location.pathname).toBe('/login')
+  expect(screen.getByRole('textbox')).toBeEnabled()
+})
+
+it('preserves a private deep link when the saved login is detected late', async () => {
+  const identify = await open('/dashboard?source=pwa#today')
+  await identify('A')
+  expect(screen.getByText('Dashboard')).toBeInTheDocument()
+  expect(window.location.href).toMatch(/\/dashboard\?source=pwa#today$/)
+})
+
 it('keeps the auth guard above failed private imports even when auth resolves later', async () => {
+  chunks.hint.mockReturnValue(true)
   vi.spyOn(console, 'error').mockImplementation(() => {})
   chunks.session.mockRejectedValue(missingCode)
   const identify = await open('/dashboard')
