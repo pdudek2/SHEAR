@@ -284,8 +284,8 @@ function toFiniteNumber(value: unknown): number {
   return Number.isFinite(numeric) ? numeric : 0
 }
 
-export async function materializeWorkout(workoutId: string): Promise<void> {
-  await callAuthedApi<{ ok: true }>('/api/materialize-workout', { workoutId })
+export async function materializeWorkout(workoutId: string, uid?: string): Promise<void> {
+  await callAuthedApi<{ ok: true }>('/api/materialize-workout', { workoutId }, uid)
 }
 
 export async function retryWorkoutMaterialization(workoutId: string): Promise<void> {
