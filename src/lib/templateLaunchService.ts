@@ -1,5 +1,6 @@
 import type { ActiveWorkout } from '../store/workoutStore'
-import { readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
+import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
+import { sameBackup } from './activeSessionSaveQueue'
 import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer, type ClaimedActiveSession } from './activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from './workoutClosureService'
 import { clearWorkoutClosureIntent, readWorkoutClosureIntent, writeWorkoutClosureIntent } from './workoutClosureIntent'
@@ -114,7 +115,9 @@ async function discardForReplacement(uid: string, replaces: ClaimedActiveSession
   if (auth.currentUser?.uid !== uid) throw new TemplateRecoveryError('Your account changed. Reload before starting the plan.')
   const backup = readActiveSessionBackupRecord(uid)
   // Another tab can log a set during the dialog before the server revision changes.
-  if (backup?.unsynced && JSON.stringify(backup.session) !== JSON.stringify(session)) throw new ActiveSessionConflictError()
+  if (backup?.displaced || (backup?.unsynced && JSON.stringify(backup.session) !== JSON.stringify(session))) {
+    throw new ActiveSessionConflictError()
+  }
   const previous = pendingClosure(uid)
   const intent = previous ?? { action: 'discard' as const, session, discardRevision: sessionRevision, createdAt: Date.now() }
   if (intent.action !== 'discard' || intent.session.sessionId !== session.sessionId
@@ -136,7 +139,15 @@ async function discardForReplacement(uid: string, replaces: ClaimedActiveSession
     }
     throw error
   }
+  const latest = readActiveSessionBackupRecord(uid)
+  if (latest?.session.sessionId === session.sessionId && sameBackup(backup, latest)) clearActiveSessionBackup(uid, session.sessionId)
   clearWorkoutClosureIntent(uid, intent)
+}
+
+function launchBackup(uid: string, sessionId: string) {
+  const backup = readActiveSessionBackupRecord(uid)
+  if (backup?.displaced || (backup?.unsynced && backup.session.sessionId !== sessionId)) throw new ActiveSessionConflictError()
+  return backup
 }
 
 export async function createPersistedTemplateWorkout(
@@ -146,14 +157,15 @@ export async function createPersistedTemplateWorkout(
 ): Promise<ActiveWorkout> {
   if (replaces) await discardForReplacement(uid, replaces)
   if (pendingClosure(uid)) throw new TemplateRecoveryError()
+  launchBackup(uid, candidate.sessionId)
 
   const { session, sessionRevision } = await claimActiveSession(uid, candidate)
   if (session.sessionId !== candidate.sessionId) {
     throw new TemplateLaunchConflictError({ session, sessionRevision })
   }
   // A retry can find the original launch with later edits from another tab or device.
-  const backup = readActiveSessionBackupRecord(uid)
-  if (backup?.unsynced && backup.session.sessionId === session.sessionId) return backup.session
+  const backup = launchBackup(uid, session.sessionId)
+  if (backup?.unsynced) return backup.session
   writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
   return session
 }

@@ -2,7 +2,9 @@ import { useEffect } from 'react'
 
 import { subscribeToActiveSession } from '../lib/activeSessionService'
 import {
+  backupMatchesSession,
   confirmVolatileSessionEdit,
+  keepDisplacedWorkout,
   pendingSessionSave,
   serializeActiveWorkout,
   volatileSessionEdit,
@@ -16,6 +18,7 @@ import {
   decideRemoteSessionSync,
   isAuthoritativeActiveSessionSnapshot,
 } from '../lib/activeSessionSyncPolicy'
+import { hasStoredClosure } from '../lib/workoutClosureIntent'
 import { useWorkoutStore } from '../store/workoutStore'
 
 export function usePassiveActiveSessionSync(uid: string | undefined, enabled = true): void {
@@ -24,14 +27,19 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
 
   useEffect(() => {
     if (!uid || !enabled) return
-    const held = volatileSessionEdit(useWorkoutStore.getState().active)
-    if (held && held.uid !== uid) clearWorkout()
+    const { active, displaced } = useWorkoutStore.getState()
+    const owner = displaced?.uid ?? volatileSessionEdit(active)?.uid
+    if (owner && owner !== uid) clearWorkout()
 
     // After a restart the server copy lacks what this device logged offline, and offline there is no server copy.
     const kept = readActiveSessionBackupRecord(uid)
-    if (kept?.unsynced && !useWorkoutStore.getState().active) hydrateFromDoc(kept.session)
+    if (kept?.unsynced && !useWorkoutStore.getState().active && !useWorkoutStore.getState().displaced) {
+      if (kept.displaced) keepDisplacedWorkout(uid, kept.session, kept.displaced)
+      else hydrateFromDoc(kept.session)
+    }
 
     return subscribeToActiveSession(uid, ({ session, sessionRevision, fromCache, hasPendingWrites }) => {
+      if (useWorkoutStore.getState().displaced) return
       const authoritative = isAuthoritativeActiveSessionSnapshot({ fromCache, hasPendingWrites })
       const current = useWorkoutStore.getState().active
       const decision = decideRemoteSessionSync({
@@ -47,6 +55,12 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
         confirmVolatileSessionEdit(uid, current)
       }
       const backup = readActiveSessionBackupRecord(uid)
+      if (authoritative && current && current.sessionId !== session?.sessionId
+        && (volatileSessionEdit(current)?.uid === uid || (backup?.unsynced && backupMatchesSession(backup, current)))
+        && !hasStoredClosure(uid)) {
+        keepDisplacedWorkout(uid, current, session ? 'replaced' : 'closed')
+        return
+      }
       const localEdits = (backup?.unsynced === true && backup.session.sessionId === session?.sessionId)
         || (current !== null && pending?.edit === current)
       // The workout screen resumes from this copy, so a newer server version of the same session replaces it

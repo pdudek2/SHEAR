@@ -18,6 +18,7 @@ import { getExerciseSessions } from '../lib/exerciseDetailService'
 import { useActiveSession, type ClosureUiState } from '../hooks/useActiveSession'
 import { useSessionProgression } from '../hooks/useSessionProgression'
 import { useUserExercises } from '../hooks/useUserExercises'
+import DisplacedWorkoutReview from '../components/workout/DisplacedWorkoutReview'
 import { ActiveSessionSyncStatus } from '../components/workout/ActiveSessionSyncStatus'
 import { ActionFeedback } from '../components/ActionFeedback'
 import { useMediaQuery } from '../hooks/useMediaQuery'
@@ -365,6 +366,7 @@ export default function WorkoutPage() {
   const units = profile?.units ?? 'kg'
   const {
     active,
+    displaced,
     restTimer: rest,
     setLabel,
     addExercise,
@@ -1006,6 +1008,10 @@ export default function WorkoutPage() {
         />
       </div>
     )
+  }
+
+  if (displaced && displaced.uid === uid && !closureIntent) {
+    return <DisplacedWorkoutReview draft={displaced} units={units} onReload={reloadCurrentSession} />
   }
 
   const confirming = !ready && justLaunched && active !== null

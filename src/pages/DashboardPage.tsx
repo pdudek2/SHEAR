@@ -128,6 +128,7 @@ export default function DashboardPage() {
   const { profile, setActivePlan, refreshActivePlan, activePlanEpoch } = useProfileStore()
   const units = profile?.units ?? 'kg'
   const storeActive = useWorkoutStore((state) => state.active)
+  const displaced = useWorkoutStore((state) => state.displaced)
   const navigate = useNavigate()
   const {
     workouts: snapshotWorkouts,
@@ -403,6 +404,16 @@ export default function DashboardPage() {
       }
       setOpeningWorkout(false)
     }
+  }
+
+  if (displaced && displaced.uid === user?.uid) {
+    return (
+      <section className="mx-auto max-w-lg py-8">
+        <h1 className="text-2xl font-semibold">Unsynced workout</h1>
+        <p className="my-4" role="alert">This workout is no longer active. Review your local changes before starting or resuming a workout.</p>
+        <Button type="button" onClick={() => navigate('/workout/new')}>Review local changes</Button>
+      </section>
+    )
   }
 
   if (!hasActiveSession && dashboardError && !dashboardReady) {

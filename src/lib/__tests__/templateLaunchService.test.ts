@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const auth = vi.hoisted(() => ({ currentUser: { uid: 'user-1' } }))
 vi.mock('../exerciseDetailService', () => ({ getExerciseSessions: vi.fn() }))
 vi.mock('../firebase', () => ({ db: {}, auth }))
-vi.mock('../activeSessionBackup', () => ({ readActiveSessionBackupRecord: vi.fn(), writeActiveSessionBackup: vi.fn() }))
+vi.mock('../activeSessionBackup', () => ({ readActiveSessionBackupRecord: vi.fn(), writeActiveSessionBackup: vi.fn(), clearActiveSessionBackup: vi.fn() }))
 vi.mock('firebase/firestore', () => ({ doc: () => ({}), getDocFromServer: vi.fn(), runTransaction: vi.fn() }))
 vi.mock('../workoutClosureService', async importOriginal => ({
   ...await importOriginal<typeof import('../workoutClosureService')>(),
@@ -11,7 +11,7 @@ vi.mock('../workoutClosureService', async importOriginal => ({
 }))
 
 import { getDocFromServer, runTransaction } from 'firebase/firestore'
-import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
+import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
 import { ActiveSessionConflictError } from '../activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from '../workoutClosureService'
 import { readWorkoutClosureIntent } from '../workoutClosureIntent'
@@ -90,6 +90,7 @@ describe('template workout launch', () => {
     vi.mocked(getDocFromServer).mockImplementation(get as never)
     vi.mocked(runTransaction).mockImplementation(async (_db, update) => update({ get, set } as never))
     vi.mocked(readActiveSessionBackupRecord).mockReturnValue(null)
+    vi.mocked(clearActiveSessionBackup).mockImplementation(() => { vi.mocked(readActiveSessionBackupRecord).mockReturnValue(null) })
     vi.mocked(getExerciseSessions).mockResolvedValue([])
   })
 
@@ -144,6 +145,7 @@ describe('template workout launch', () => {
     expect(workout.exercises[0].sets[0]).toEqual({ weight: '100', reps: '5', done: false })
     expect(discardWorkoutSession).toHaveBeenCalledWith('replaced-session', sessionRevision)
     expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    if (backup) expect(readActiveSessionBackupRecord('user-1')).toBeNull()
     expect(set).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ sessionId: candidate.sessionId }))
   })
 
@@ -269,6 +271,33 @@ describe('template workout launch', () => {
     expect(discardWorkoutSession).toHaveBeenCalledExactlyOnceWith('replaced-session', 'revision-1')
     expect(set).not.toHaveBeenCalled()
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()
+  })
+
+  it.each(['before a claim', 'during a claim', 'during discard'])('keeps unsynced work from another tab %s', async timing => {
+    const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    const draft = { ...unanswered, displaced: 'closed' as const }
+    const change = () => vi.mocked(readActiveSessionBackupRecord).mockReturnValue(draft)
+    const prior = timing === 'during discard' ? { session: unanswered.session, sessionRevision: 'landed' } : null
+    if (timing === 'before a claim') change()
+    if (timing === 'during a claim') {
+      vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+        const result = await update({ get, set } as never)
+        change()
+        return result
+      })
+    }
+    if (prior) {
+      vi.mocked(readActiveSessionBackupRecord).mockReturnValue(unanswered)
+      vi.mocked(discardWorkoutSession).mockImplementationOnce(async () => {
+        change()
+        return { status: 'discarded' }
+      })
+    }
+
+    await expect(createPersistedTemplateWorkout('user-1', workout, prior)).rejects.toThrow()
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(draft)
+    expect(writeActiveSessionBackup).not.toHaveBeenCalled()
+    if (timing !== 'during a claim') expect(set).not.toHaveBeenCalled()
   })
 
   it('resumes later edits to its own launch after a lost response', async () => {

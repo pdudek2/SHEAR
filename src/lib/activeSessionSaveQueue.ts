@@ -1,5 +1,5 @@
-import { stripWorkoutClientIds, type ActiveWorkout } from '../store/workoutStore'
-import { clearActiveSessionBackup, readActiveSessionBackupRecord, type ActiveSessionBackupRecord } from './activeSessionBackup'
+import { stripWorkoutClientIds, useWorkoutStore, type ActiveWorkout, type DisplacedWorkout } from '../store/workoutStore'
+import { clearActiveSessionBackup, markDisplacedBackup, readActiveSessionBackupRecord, type ActiveSessionBackupRecord } from './activeSessionBackup'
 import type { SavedActiveSession } from './activeSessionService'
 
 export function serializeActiveWorkout(value: ActiveWorkout | null): string {
@@ -15,9 +15,19 @@ export function serializeActiveWorkout(value: ActiveWorkout | null): string {
   } : null)
 }
 
+export function backupMatchesSession(backup: ActiveSessionBackupRecord | null, session: ActiveWorkout) {
+  return backup?.session.sessionId === session.sessionId && serializeActiveWorkout(backup.session) === serializeActiveWorkout(session)
+}
+
+export function keepDisplacedWorkout(uid: string, session: ActiveWorkout, reason: DisplacedWorkout['reason']) {
+  const backup = readActiveSessionBackupRecord(uid)
+  if (backup?.unsynced && !backup.displaced && backupMatchesSession(backup, session)) markDisplacedBackup(backup, reason)
+  useWorkoutStore.getState().keepForReview({ uid, session, reason })
+}
+
 export function sameBackup(previous: ActiveSessionBackupRecord | null | undefined, backup: ActiveSessionBackupRecord) {
   return previous?.uid === backup.uid && previous.savedAt === backup.savedAt
-    && previous.baseRevision === backup.baseRevision && previous.unsynced === backup.unsynced
+    && previous.baseRevision === backup.baseRevision && previous.unsynced === backup.unsynced && previous.displaced === backup.displaced
     && JSON.stringify(previous.unanswered) === JSON.stringify(backup.unanswered)
     && JSON.stringify(previous.session) === JSON.stringify(backup.session)
 }

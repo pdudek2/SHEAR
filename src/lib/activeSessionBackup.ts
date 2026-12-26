@@ -1,4 +1,4 @@
-import type { ActiveWorkout } from '../store/workoutStore'
+import type { ActiveWorkout, DisplacedWorkout } from '../store/workoutStore'
 import { normalizeSessionId } from './sessionIdentity'
 
 const BACKUP_PREFIX = 'ironlog-active-session-backup:'
@@ -10,6 +10,7 @@ export interface ActiveSessionBackupRecord {
   session: ActiveWorkout
   baseRevision: string | null
   unsynced: boolean
+  displaced?: DisplacedWorkout['reason']
   // Revisions of saves whose answer was lost: the server may hold one of them, so a later save may overwrite it
   unanswered?: string[]
 }
@@ -41,6 +42,7 @@ export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupR
       savedAt: parsed.savedAt,
       baseRevision: typeof parsed.baseRevision === 'string' ? parsed.baseRevision : null,
       unsynced: parsed.unsynced === true,
+      ...(parsed.unsynced && (parsed.displaced === 'closed' || parsed.displaced === 'replaced') ? { displaced: parsed.displaced } : {}),
       ...(Array.isArray(parsed.unanswered) && parsed.unanswered.every((item) => typeof item === 'string') && parsed.unanswered.length
         ? { unanswered: parsed.unanswered }
         : {}),
@@ -79,6 +81,14 @@ export function writeActiveSessionBackup(
     return payload
   } catch {
     return null
+  }
+}
+
+export function markDisplacedBackup(backup: ActiveSessionBackupRecord, reason: DisplacedWorkout['reason']) {
+  try {
+    window.localStorage.setItem(storageKey(backup.uid), JSON.stringify({ ...backup, displaced: reason }))
+  } catch {
+    // The original draft remains on disk even if the status no longer fits.
   }
 }
 

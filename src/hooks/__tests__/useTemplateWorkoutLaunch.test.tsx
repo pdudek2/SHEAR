@@ -11,6 +11,7 @@ import { useTemplateWorkoutLaunch } from '../useTemplateWorkoutLaunch'
 
 const mocks = vi.hoisted(() => ({
   active: null as ActiveWorkout | null,
+  displaced: null as { uid: string } | null,
   getDocFromServer: vi.fn(),
   getTemplates: vi.fn(),
   getTemplate: vi.fn(),
@@ -23,13 +24,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../store/workoutStore', async importOriginal => ({
   ...await importOriginal<typeof import('../../store/workoutStore')>(),
-  useWorkoutStore: (selector: (state: {
+  useWorkoutStore: Object.assign((selector: (state: {
     active: ActiveWorkout | null
     hydrateFromDoc: typeof mocks.hydrateFromDoc
   }) => unknown) => selector({
     active: mocks.active,
     hydrateFromDoc: mocks.hydrateFromDoc,
-  }),
+  }), { getState: () => mocks }),
 }))
 
 vi.mock('../../lib/firebase', () => ({ db: {} }))
@@ -106,6 +107,7 @@ function wrapper({ children }: { children: ReactNode }) {
 describe('useTemplateWorkoutLaunch', () => {
   beforeEach(() => {
     mocks.active = null
+    mocks.displaced = null
     writeActiveSessionBackup('user-1', workout, { baseRevision: 'revision-1', unsynced: false })
     mocks.getDocFromServer.mockReset()
     mocks.getTemplate.mockReset().mockResolvedValue(template)
@@ -115,6 +117,22 @@ describe('useTemplateWorkoutLaunch', () => {
     mocks.navigate.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.toastError.mockReset()
+  })
+
+  it.each(['before', 'during'])('holds the plan when an unsent workout needs review %s launch', async when => {
+    const plan = deferred<WorkoutTemplate>()
+    mocks.getTemplate.mockReturnValueOnce(plan.promise)
+    const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+    if (when === 'before') mocks.displaced = { uid: 'user-1' }
+    await act(async () => {
+      const start = result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
+      mocks.displaced = { uid: 'user-1' }
+      plan.resolve(template)
+      await start
+    })
+    expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
+    expect(mocks.hydrateFromDoc).not.toHaveBeenCalled()
+    expect(result.current.launchOperation).toBeNull()
   })
 
   it('moves from idle through pending to one hydration and navigation', async () => {

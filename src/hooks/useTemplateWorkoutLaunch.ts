@@ -105,7 +105,12 @@ export function useTemplateWorkoutLaunch(
       errorMessage: null,
     })
 
+    function checkForLocalDraft() {
+      if (useWorkoutStore.getState().displaced?.uid === uid) throw new ActiveSessionConflictError()
+    }
+
     try {
+      checkForLocalDraft()
       if (active && !replaces && !candidate) {
         const current = await templateReplacementTarget(uid, active.sessionId)
         if (!isCurrentLaunch(generation)) return
@@ -142,9 +147,11 @@ export function useTemplateWorkoutLaunch(
       }
       candidate = await prepareTemplateWorkout(uid, currentTemplate, target.dayIndex, target.launch, candidate)
       if (!isCurrentLaunch(generation)) return
+      checkForLocalDraft()
       const workout = await createPersistedTemplateWorkout(uid, candidate.workout, replaces)
       await pageReady
       if (!isCurrentLaunch(generation)) return
+      checkForLocalDraft()
       // The operation stays pending until this screen goes, so it keeps showing Starting… instead of the running workout.
       hydrateFromDoc(workout)
       navigate('/workout/new', { state: { launched: true } })

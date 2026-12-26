@@ -167,14 +167,31 @@ describe('useActiveSession snapshot authority', () => {
   })
 
   it.each([null, { ...editableRemoteSession, sessionId: 'replacement-session' }])(
-    'never resurrects an unsaved backup when authority closed or replaced it: %j', async (authoritative) => {
-      writeActiveSessionBackup('user-1', editableRemoteSession, { baseRevision: 'revision-initial', unsynced: true })
-      renderHook(() => useActiveSession('user-1'))
-      await act(async () => listener.current?.({
-        session: authoritative, sessionRevision: authoritative ? 'replacement-revision' : null,
-        fromCache: false, hasPendingWrites: false,
-      }))
+    'keeps a closed or replaced draft for review without reopening it: %j', async (authoritative) => {
+      const current = { session: authoritative, sessionRevision: authoritative ? 'replacement-revision' : null }
+      const { result, unmount } = openEditableSession()
+      const logged = logSet()
+      act(() => listener.current?.({ ...current, fromCache: true, hasPendingWrites: false }))
+      expect(useWorkoutStore.getState().active).toBe(logged)
+      act(() => listener.current?.({ ...current, fromCache: false, hasPendingWrites: false }))
+      expect(useWorkoutStore.getState().active).toBeNull()
+      expect(useWorkoutStore.getState().displaced?.session).toEqual(logged)
+      expect(result.current.beginClosure('discard', logged)).toBeNull()
+      await act(async () => result.current.retryActiveSessionSync())
+      await act(async () => unmount())
+      expect(saveActiveSession).not.toHaveBeenCalled()
+
+      useWorkoutStore.getState().clearWorkout()
+      const restored = renderHook(() => useActiveSession('user-1'))
+      expect(useWorkoutStore.getState().displaced?.session).toEqual(logged)
+      expect(useWorkoutStore.getState().active).toBeNull()
+      await act(async () => restored.result.current.startNewSession())
+      expect(claimActiveSession).not.toHaveBeenCalled()
+      loadActiveSessionFromServer.mockResolvedValueOnce(current)
+      await act(async () => { await restored.result.current.reloadCurrentSession() })
+      expect(useWorkoutStore.getState().displaced).toBeNull()
       expect(useWorkoutStore.getState().active?.sessionId ?? null).toBe(authoritative?.sessionId ?? null)
+      expect(readActiveSessionBackupRecord('user-1')?.session.sessionId ?? null).toBe(authoritative?.sessionId ?? null)
       expect(saveActiveSession).not.toHaveBeenCalled()
     },
   )
@@ -207,7 +224,12 @@ describe('useActiveSession snapshot authority', () => {
       })
     }
     refuseBackupWrites()
-    const { unmount } = openEditableSession()
+    const { result, unmount } = openEditableSession()
+    if (stale && stale.sessionId !== editableRemoteSession.sessionId) {
+      expect(useWorkoutStore.getState().displaced?.session.sessionId).toBe(stale.sessionId)
+      loadActiveSessionFromServer.mockResolvedValueOnce(initialSnapshot)
+      await act(async () => { await result.current.reloadCurrentSession() })
+    }
     logSet()
     await act(async () => unmount())
 
@@ -364,17 +386,25 @@ describe('useActiveSession snapshot authority', () => {
   })
 
   it.each([null, { ...editableRemoteSession, sessionId: 'replacement' }])(
-    'lets confirmed deletion or replacement retire a memory-only edit on Today: %j', async (session) => {
+    'keeps a memory-only edit for review on Today after confirmed removal: %j', async (session) => {
       const { logged } = await leaveWithUnsavedSet()
       const today = renderHook(() => usePassiveActiveSessionSync('user-1'))
       const snapshot = { session, sessionRevision: session && 'replacement-revision', fromCache: false, hasPendingWrites: false }
       act(() => listener.current?.({ ...snapshot, fromCache: true }))
       expect(useWorkoutStore.getState().active).toEqual(logged)
       act(() => listener.current?.(snapshot))
-      expect(useWorkoutStore.getState().active?.sessionId ?? null).toBe(session?.sessionId ?? null)
+      expect(useWorkoutStore.getState().active).toBeNull()
+      expect(useWorkoutStore.getState().displaced?.session).toBe(logged)
       today.unmount()
-      renderHook(() => useActiveSession('user-1'))
+      const { result } = renderHook(() => useActiveSession('user-1'))
       await act(async () => listener.current?.(snapshot))
+      expect(useWorkoutStore.getState().displaced?.session).toBe(logged)
+      loadActiveSessionFromServer.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(snapshot)
+      await act(async () => { expect(await result.current.reloadCurrentSession()).toBe(false) })
+      expect(useWorkoutStore.getState().displaced?.session).toBe(logged)
+      await act(async () => { expect(await result.current.reloadCurrentSession()).toBe(true) })
+      expect(useWorkoutStore.getState().active?.sessionId ?? null).toBe(session?.sessionId ?? null)
+      expect(useWorkoutStore.getState().displaced).toBeNull()
       expect(saveActiveSession).toHaveBeenCalledTimes(1)
     },
   )

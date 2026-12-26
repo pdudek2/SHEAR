@@ -34,9 +34,9 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
   const path = location.pathname
   const { user } = useAuthStore()
   const storeStreak = useDashboardStore((s) => s.uid === user?.uid ? s.streak : 0)
-  const active = useWorkoutStore((state) => state.active)
+  const hasActiveSession = useWorkoutStore((state) => state.active !== null)
+  const review = useWorkoutStore((state) => !!state.displaced && state.displaced.uid === user?.uid)
   const streak = typeof streakProp === 'number' ? streakProp : storeStreak
-  const hasActiveSession = active !== null
 
   const fromProgress = path.startsWith('/exercises/') && (location.state as { from?: unknown } | null)?.from === 'progress'
   const isActive = (item: (typeof NAV_ITEMS)[number]) =>
@@ -102,7 +102,7 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
             </motion.button>
           )}
 
-          {hasActiveSession && path !== '/workout/new' && path !== '/dashboard' && <motion.button
+          {(hasActiveSession || review) && path !== '/workout/new' && path !== '/dashboard' && <motion.button
             type="button"
             className="top-nav-cta"
             onClick={() => go('/workout/new')}
@@ -110,7 +110,7 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
             onFocus={() => { void preloadRouteByPath('/workout/new') }}
             whileTap={{ scale: 0.97 }}
           >
-            <span>Resume workout</span>
+            <span>{review ? 'Review local changes' : 'Resume workout'}</span>
           </motion.button>}
 
           <button
