@@ -13,6 +13,9 @@ test('resume registration and return to the saved starter workout without an emp
 
   await page.goto('/register')
   await credentials()
+  const databases = await page.evaluate(async () => (await indexedDB.databases()).map((entry) => entry.name))
+  expect(databases).not.toContain('shear-tabs')
+  expect(databases.some((name) => name?.startsWith('firestore/'))).toBe(false)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByLabel('Your name')).toBeVisible()
   await page.reload()

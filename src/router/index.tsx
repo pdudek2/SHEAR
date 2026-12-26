@@ -9,10 +9,8 @@ import {
   useLocation,
 } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
-import { useProfileStore } from '../store/profileStore'
-import { ActionFeedback } from '../components/ActionFeedback'
+import { prepareUserSession } from '../lib/auth'
 import { LoadingState } from '../components/ui'
-import AppLayout from '../components/AppLayout'
 import { routeTitle } from '../lib/routeTitle'
 import { RouteError } from './RouteError'
 import {
@@ -37,14 +35,22 @@ import {
   loadWorkoutPage,
 } from './pageLoaders'
 
+async function loadProfileRoute() {
+  const [route] = await Promise.all([import('./ProfileRouteOutlet'), prepareUserSession()])
+  return { Component: route.default }
+}
+
+async function loadAppLayout() {
+  const { default: Component } = await import('../components/AppLayout')
+  return { Component }
+}
+
 const LandingPage = lazy(loadLandingPage)
 const PrivacyPage = lazy(loadPrivacyPage)
 const LoginPage = lazy(loadLoginPage)
 const LogoutPage = lazy(loadLogoutPage)
 const RegisterPage = lazy(loadRegisterPage)
-const DashboardPage = lazy(loadDashboardPage)
 const OnboardingPage = lazy(loadOnboardingPage)
-const WorkoutPage = lazy(loadWorkoutPage)
 const WorkoutDetailPage = lazy(loadWorkoutDetailPage)
 const HistoryPage = lazy(loadHistoryPage)
 const HistoryImportPage = lazy(loadHistoryImportPage)
@@ -70,44 +76,6 @@ function PrivateRouteOutlet() {
   if (loading) return <LoadingState message="Checking session..." />
   if (!user) return <Navigate to="/login" replace />
   return <Outlet />
-}
-
-export function ProfileRouteOutlet() {
-  const { user } = useAuthStore()
-  const location = useLocation()
-  const { profileUid, status, loadProfile } = useProfileStore()
-
-  useEffect(() => {
-    if (user && profileUid !== user.uid) void loadProfile(user.uid)
-  }, [loadProfile, profileUid, user])
-
-  if (!user || profileUid !== user.uid || status === 'loading') {
-    return <LoadingState message="Loading profile..." />
-  }
-
-  if (status === 'error') {
-    return (
-      <div className="page-shell flex items-center justify-center">
-        <div className="page-container max-w-lg">
-          <ActionFeedback
-            status="error"
-            message="Could not load your profile. Check your connection and try again."
-            onRetry={() => { void loadProfile(user.uid) }}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  if (status === 'missing') {
-    return location.pathname === '/onboarding'
-      ? <Outlet />
-      : <Navigate to="/onboarding" replace />
-  }
-
-  return location.pathname === '/onboarding'
-    ? <Navigate to="/dashboard" replace />
-    : <Outlet />
 }
 
 function PublicRouteOutlet() {
@@ -179,17 +147,17 @@ const router = createBrowserRouter(createRoutesFromElements(
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RegisterPage />}>
-        <Route path="/register" />
+        <Route path="/register" element={null} />
         <Route path="/privacy" element={<PrivacyPage />} />
       </Route>
     </Route>
     <Route element={<PrivateRouteOutlet />}>
       <Route path="/logout" element={<LogoutRoute />} />
-      <Route element={<ProfileRouteOutlet />}>
+      <Route lazy={loadProfileRoute} hydrateFallbackElement={<LoadingState message="Loading profile..." />}>
         <Route path="/onboarding" element={<OnboardingPage />} />
-        <Route element={<AppLayout />}>
+        <Route lazy={loadAppLayout}>
           <Route errorElement={<RouteError />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/dashboard" lazy={async () => ({ Component: (await loadDashboardPage()).default })} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/history/import" element={<HistoryImportPage />} />
             <Route path="/progress" element={<ProgressPage />} />
@@ -200,7 +168,7 @@ const router = createBrowserRouter(createRoutesFromElements(
             <Route path="/exercises/:source/:id" element={<ExerciseDetailPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/workout/new" element={<WorkoutPage />} />
+            <Route path="/workout/new" lazy={async () => ({ Component: (await loadWorkoutPage()).default })} />
             <Route path="/workout/:id" element={<WorkoutDetailPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>

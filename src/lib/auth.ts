@@ -5,13 +5,10 @@ import {
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth'
-import { auth } from './firebase'
+import { auth } from './firebaseAuth'
 
 export { getAuthErrorMessage } from '../shared/authErrors'
 import { useAuthStore } from '../store/authStore'
-import { useDashboardStore } from '../store/dashboardStore'
-import { useProfileStore } from '../store/profileStore'
-import { useWorkoutStore } from '../store/workoutStore'
 
 export function registerUser(email: string, password: string) {
   return createUserWithEmailAndPassword(auth, email, password)
@@ -29,6 +26,14 @@ export function logoutUser() {
   return signOut(auth)
 }
 
+let clearUserState: (() => void) | undefined
+
+export async function prepareUserSession() {
+  const session = await import('./userSession')
+  clearUserState = session.clearUserState
+  await session.ready
+}
+
 let unsubscribe: (() => void) | null = null
 
 export function initAuthListener() {
@@ -38,12 +43,7 @@ export function initAuthListener() {
   unsubscribe = onAuthStateChanged(auth, (user) => {
     const nextUid = user?.uid ?? null
 
-    if (previousUid !== nextUid) {
-      useWorkoutStore.getState().clearWorkout()
-      useDashboardStore.getState().clearSnapshot()
-      useProfileStore.getState().resetProfile()
-    }
-
+    if (previousUid !== nextUid) clearUserState?.()
     previousUid = nextUid
     setUser(user)
     setLoading(false)

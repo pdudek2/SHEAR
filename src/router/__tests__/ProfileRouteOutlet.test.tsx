@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { useProfileStore } from '../../store/profileStore'
-import { ProfileRouteOutlet } from '../index'
+import ProfileRouteOutlet from '../ProfileRouteOutlet'
 
 const mocks = vi.hoisted(() => ({ getProfile: vi.fn() }))
 

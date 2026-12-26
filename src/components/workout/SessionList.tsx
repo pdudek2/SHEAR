@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { MEMBER_LETTERS, setReference, usePreviousSessions } from './sessionHelpers'
+import { MEMBER_LETTERS, setReference } from './sessionHelpers'
+import { usePreviousSessions } from '../../hooks/usePreviousSessions'
 import OverloadHint from '../OverloadHint'
 import type { TemplateExercise } from '../../lib/templateService'
 import { TimeChip } from '../TimeControl'
