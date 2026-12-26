@@ -6,7 +6,14 @@ import { expectAppReady } from './support/appReady'
 import { openExercisePicker } from './support/workoutActions'
 import type { BrowserDiagnostic } from './support/browserDiagnostics'
 import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
-import { waitForActiveSessionWrite } from './support/firestoreBrowserBridge'
+import { setFirestoreNetworkEnabled, waitForActiveSessionWrite } from './support/firestoreBrowserBridge'
+import {
+  cleanupWorkoutLifecycleState,
+  closeWorkoutLifecycleEmulator,
+  readLifecycleActiveSession,
+  readLifecycleClosedSession,
+  seedLifecycleActiveSession,
+} from './support/workoutLifecycleEmulator'
 
 const REPLACE_TEMPLATE_NAME = '_E2E Launch Replace_'
 const OFFLINE_TEMPLATE_NAME = '_E2E Launch Offline_'
@@ -130,14 +137,60 @@ test.describe('Template launch contract', () => {
     await expect(page.getByText('Bench Press', { exact: true })).toHaveCount(0)
   })
 
+  for (const change of ['during confirmation', 'after discard'] as const) {
+    test(`plan start protects a concurrent edit ${change}`, async ({ page, cleanup, expectedBrowserDiagnostics }) => {
+      test.skip(process.env.E2E_BACKEND !== 'emulator', 'Simulates a second device on the local Firestore emulator')
+      const sessionId = 'phase-1-plan-active'
+      const competingId = change === 'after discard' ? 'phase-1-plan-new' : sessionId
+      cleanup.add('close the local workout fixture', closeWorkoutLifecycleEmulator)
+      cleanup.add('remove the simulated sessions', cleanupWorkoutLifecycleState)
+      cleanup.add('delete replace template', () => deleteTemplateByName(page, REPLACE_TEMPLATE_NAME))
+      await cleanupWorkoutLifecycleState()
+      await createLaunchTemplate(page, REPLACE_TEMPLATE_NAME)
+      await seedLifecycleActiveSession({ sessionId })
+      await page.goto('/templates')
+      await page.getByRole('button', { name: `Open ${REPLACE_TEMPLATE_NAME}`, exact: true }).click()
+      await page.getByRole('button', { name: 'Start workout', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Replace active session?' })
+      await expect(dialog).toBeVisible()
+
+      const edit = () => seedLifecycleActiveSession({ sessionId: competingId, reps: '9' })
+      if (change === 'during confirmation') {
+        await edit()
+      } else {
+        await page.route('**/api/discard-session', async route => {
+          const response = await route.fetch()
+          await edit()
+          await route.fulfill({ response })
+        }, { times: 1 })
+      }
+
+      await expectedBrowserDiagnostics.allowing(
+        'the version confirmed for replacement has changed',
+        entry => change === 'during confirmation' && entry.kind === 'console'
+          && entry.message.includes('409 (Conflict)') && entry.url?.includes('/api/discard-session') === true,
+        async () => {
+          await dialog.getByRole('button', { name: 'Start plan' }).click()
+          await page.getByText('The session changed on another device.').or(
+            page.getByRole('button', { name: 'Finish', exact: true }),
+          ).first().waitFor()
+        },
+      )
+      const current = await readLifecycleActiveSession()
+      expect(current?.sessionId).toBe(competingId)
+      expect(current?.exercises[0].sets[0].reps).toBe('9')
+      await expect(page).toHaveURL('/templates')
+      expect(await readLifecycleClosedSession(competingId)).toBeNull()
+      if (change === 'after discard') expect(await readLifecycleClosedSession(sessionId)).toMatchObject({ outcome: 'discarded' })
+    })
+  }
+
   test('offline launch stays retryable on the source page and preserves its target', async ({
     context,
     page,
     cleanup,
     expectedBrowserDiagnostics,
   }) => {
-    test.setTimeout(60_000)
-
     cleanup.add('delete offline template', () => deleteTemplateByName(page, OFFLINE_TEMPLATE_NAME))
     cleanup.add('discard active session', () => discardActiveSession(page))
     await createLaunchTemplate(page, OFFLINE_TEMPLATE_NAME)
@@ -169,6 +222,7 @@ test.describe('Template launch contract', () => {
           await page.getByRole('button', { name: 'Start workout', exact: true }).click()
           await expect(dialog).toBeVisible({ timeout: 5_000 })
 
+          if (process.env.E2E_BACKEND === 'emulator') await setFirestoreNetworkEnabled(page, false)
           await context.setOffline(true)
           await dialog.getByRole('button', { name: 'Start plan' }).click()
 
@@ -182,7 +236,7 @@ test.describe('Template launch contract', () => {
           await expect(page).toHaveURL('/templates')
         } finally {
           await context.setOffline(false)
-          await page.waitForTimeout(6_000)
+          if (process.env.E2E_BACKEND === 'emulator') await setFirestoreNetworkEnabled(page, true)
         }
       },
     )

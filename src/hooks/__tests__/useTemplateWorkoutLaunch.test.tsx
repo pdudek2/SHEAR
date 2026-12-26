@@ -12,6 +12,7 @@ import { useTemplateWorkoutLaunch } from '../useTemplateWorkoutLaunch'
 const mocks = vi.hoisted(() => ({
   active: null as ActiveWorkout | null,
   getTemplates: vi.fn(),
+  getTemplate: vi.fn(),
   createPersistedTemplateWorkout: vi.fn(),
   hydrateFromDoc: vi.fn(),
   navigate: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock('../../lib/templateLaunchService', async importOriginal => ({
 vi.mock('../../lib/templateService', async () => ({
   ...await vi.importActual<typeof import('../../lib/templateService')>('../../lib/templateService'),
   getTemplates: mocks.getTemplates,
+  getTemplate: mocks.getTemplate,
 }))
 
 vi.mock('react-router-dom', async () => {
@@ -97,8 +99,8 @@ describe('useTemplateWorkoutLaunch', () => {
   beforeEach(() => {
     mocks.active = null
     writeActiveSessionBackup('user-1', workout, { baseRevision: 'revision-1', unsynced: false })
-    mocks.getTemplates.mockReset()
-    mocks.getTemplates.mockResolvedValue([template])
+    mocks.getTemplate.mockReset().mockResolvedValue(template)
+    mocks.getTemplates.mockReset().mockResolvedValue([template])
     mocks.createPersistedTemplateWorkout.mockReset()
     mocks.hydrateFromDoc.mockReset()
     mocks.navigate.mockReset()
@@ -141,6 +143,7 @@ describe('useTemplateWorkoutLaunch', () => {
     ['changed', { ...template, days: [{ ...template.days[0], name: 'Renamed day' }] }],
   ])('invalidates a %s template target before starting a workout', async (_state, freshTemplate) => {
     const onTargetUnavailable = vi.fn()
+    mocks.getTemplate.mockResolvedValueOnce(freshTemplate)
     mocks.getTemplates.mockResolvedValueOnce(freshTemplate ? [freshTemplate] : [])
     const { result } = renderHook(
       () => useTemplateWorkoutLaunch('user-1', onTargetUnavailable),
@@ -176,6 +179,7 @@ describe('useTemplateWorkoutLaunch', () => {
     await act(async () => {
       await result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
     })
+    mocks.getTemplate.mockResolvedValueOnce(null)
     mocks.getTemplates.mockResolvedValueOnce([])
     await act(async () => {
       await result.current.confirmTemplateLaunch()
@@ -186,11 +190,24 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(result.current.pendingLaunch).toBeNull()
   })
 
+  it('never sends discard based on the cached list when the selected plan cannot be confirmed', async () => {
+    mocks.active = workout
+    mocks.getTemplate.mockRejectedValueOnce(new Error('offline'))
+    const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+    await act(() => result.current.requestTemplateLaunch(template, 0, 'plan'))
+    await act(() => result.current.confirmTemplateLaunch())
+
+    expect(result.current.launchOperation?.status).toBe('error')
+    expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
   it('keeps read failures retryable and revalidates the target on retry', async () => {
     const onTargetUnavailable = vi.fn()
-    mocks.getTemplates
+    mocks.getTemplate
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(null)
+    mocks.getTemplates.mockResolvedValueOnce([])
     const { result } = renderHook(
       () => useTemplateWorkoutLaunch('user-1', onTargetUnavailable),
       { wrapper },
@@ -206,7 +223,6 @@ describe('useTemplateWorkoutLaunch', () => {
       await result.current.retryTemplateLaunch()
     })
 
-    expect(mocks.getTemplates).toHaveBeenCalledTimes(2)
     expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
     expect(onTargetUnavailable).toHaveBeenCalledTimes(1)
     expect(result.current.launchOperation).toBeNull()

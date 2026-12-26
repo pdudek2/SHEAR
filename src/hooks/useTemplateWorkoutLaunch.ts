@@ -12,6 +12,7 @@ import {
 } from '../lib/templateLaunchService'
 import { WorkoutClosureError } from '../lib/workoutClosureService'
 import {
+  getTemplate,
   getTemplates,
   type TemplateLaunch,
   type WorkoutTemplate,
@@ -115,9 +116,8 @@ export function useTemplateWorkoutLaunch(
 
       // The session page loads with the request, so Train goes straight to it with no step between.
       const pageReady = preloadRouteByPath('/workout/new').catch(() => undefined)
-      const currentTemplates = await getTemplates(uid)
+      const currentTemplate = await getTemplate(target.template.id, true)
       if (!isCurrentLaunch(generation)) return
-      const currentTemplate = currentTemplates.find((template) => template.id === target.template.id)
       const selectedDay = target.template.days[target.dayIndex]
       const currentDay = currentTemplate?.days[target.dayIndex]
       if (
@@ -128,8 +128,12 @@ export function useTemplateWorkoutLaunch(
         || !currentDay?.exercises.length
         || JSON.stringify(currentDay) !== JSON.stringify(selectedDay)
       ) {
+        if (onTargetUnavailable) {
+          const currentTemplates = await getTemplates(uid)
+          if (!isCurrentLaunch(generation)) return
+          onTargetUnavailable(target, currentTemplates)
+        }
         setLaunchOperation(null)
-        onTargetUnavailable?.(target, currentTemplates)
         toast.error('Workout no longer available.')
         return
       }
