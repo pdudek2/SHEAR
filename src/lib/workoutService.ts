@@ -49,6 +49,7 @@ export interface WorkoutSummary {
 export interface WorkoutHistoryResult {
   workouts: WorkoutSummary[]
   truncated: boolean
+  fromCache: boolean
 }
 
 export interface MaterializationRetryResult {
@@ -89,47 +90,37 @@ export async function getWorkoutHistory(
 ): Promise<WorkoutHistoryResult> {
   const workouts: WorkoutSummary[] = []
   let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null
-  let truncated = false
+  let fromCache = false
+  if (auth.currentUser?.uid !== uid) throw new Error('No active user session.')
 
   while (workouts.length < maxDocs) {
     const remaining = maxDocs - workouts.length
-    const currentLimit = Math.min(batchSize, remaining)
-    let snap: QuerySnapshot<DocumentData>
-    if (lastDoc) {
-      snap = await getDocs(
-        query(
-          collection(db, 'workouts'),
-          where('userId', '==', uid),
-          orderBy('startedAt', 'desc'),
-          startAfter(lastDoc),
-          limit(currentLimit),
-        ),
-      )
-    } else {
-      snap = confirmedQuery(await getDocs(
-        query(
-          collection(db, 'workouts'),
-          where('userId', '==', uid),
-          orderBy('startedAt', 'desc'),
-          limit(currentLimit),
-        ),
-      ))
-    }
+    // Only the last page needs one more item to distinguish the exact limit from truncation.
+    const currentLimit = remaining <= batchSize ? remaining + 1 : batchSize
+    const snap: QuerySnapshot<DocumentData> = await getDocs(query(
+      collection(db, 'workouts'),
+      where('userId', '==', uid),
+      orderBy('startedAt', 'desc'),
+      ...(lastDoc ? [startAfter(lastDoc)] : []),
+      limit(currentLimit),
+    ))
+    if (auth.currentUser?.uid !== uid) throw new Error('The user account has changed.')
+    if (!lastDoc) confirmedQuery(snap)
+    fromCache ||= snap.metadata.fromCache
+    workouts.push(...snap.docs.slice(0, remaining).map(row => normalizeWorkoutSummary(row.id, row.data())))
 
-    workouts.push(...snap.docs.map((docSnap) => normalizeWorkoutSummary(docSnap.id, docSnap.data())))
-
-    if (snap.docs.length < currentLimit) {
-      return { workouts, truncated: false }
-    }
-
-    lastDoc = snap.docs[snap.docs.length - 1] ?? null
-    if (!lastDoc) {
-      return { workouts, truncated: false }
-    }
+    if (snap.docs.length > remaining) return { workouts, truncated: true, fromCache }
+    if (snap.docs.length < currentLimit) break
+    lastDoc = snap.docs.at(-1) ?? null
+    if (!lastDoc) break
   }
+  return { workouts, truncated: false, fromCache }
+}
 
-  truncated = true
-  return { workouts, truncated }
+export async function getHistoryForCsv(uid: string) {
+  const history = await getWorkoutHistory(uid, 250, 20_000)
+  if (history.fromCache) throw new Error('Connect to confirm your workout history.')
+  return history
 }
 
 export async function getWorkout(id: string): Promise<WorkoutSummary | null> {

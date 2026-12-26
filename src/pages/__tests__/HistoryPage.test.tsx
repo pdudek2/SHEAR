@@ -171,6 +171,7 @@ describe('HistoryPage range state', () => {
     mocks.getWorkoutHistory
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(historyOf('Recovered session'))
+    mocks.getUserExercises.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([])
 
     const { container } = render(<HistoryPage />)
 
@@ -211,6 +212,20 @@ describe('HistoryPage range state', () => {
     expect(await screen.findByText('Refreshed session')).toBeInTheDocument()
     expect(screen.queryByText('Loaded session')).not.toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps cached workouts visible and refreshes the incomplete history and category list together', async () => {
+    mocks.getWorkoutHistory.mockResolvedValueOnce({ ...historyOf('Cached session'), fromCache: true })
+      .mockResolvedValueOnce(historyOf('Server session'))
+    mocks.getUserExercises.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([])
+    render(<HistoryPage />)
+    await screen.findByText('Cached session')
+    const issue = screen.getByRole('alert')
+    expect(issue).toHaveTextContent(/device|cached/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText('Server session')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cached session')).not.toBeInTheDocument()
   })
 
   it('never shows one account the history or search of another', async () => {

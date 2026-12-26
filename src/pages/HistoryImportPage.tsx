@@ -8,7 +8,7 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import { callAuthedApi } from '../lib/authedApi'
 import { pluralize } from '../lib/pluralize'
 import { createUserExercise } from '../lib/userExercisesService'
-import { getWorkoutHistory, materializeWorkout } from '../lib/workoutService'
+import { getHistoryForCsv, materializeWorkout } from '../lib/workoutService'
 import type { ExerciseRef } from '../shared/exerciseMatch'
 import { historyNames, importRequestWorkouts, localDay, readHistoryCsv, startedAtOf, type ImportWorkout, type ParsedHistory } from '../shared/historyCsv'
 import { useAuthStore } from '../store/authStore'
@@ -75,7 +75,7 @@ export default function HistoryImportPage() {
       const result = readHistoryCsv(await fileText(picked), units)
       if (!result.ok) { setFile(null); setFileError(result.error); setPhase({ kind: 'review' }); return }
       // Read now, not on page load, so workouts imported a moment ago count as already in SHEAR.
-      const { workouts } = await getWorkoutHistory(user.uid, 250, 20_000)
+      const { workouts } = await getHistoryForCsv(user.uid)
       const existingDays = new Set(workouts.map((workout) => localDay(workout.startedAt)))
       const names = historyNames(result.history, ownExercises)
       setFileError(null)

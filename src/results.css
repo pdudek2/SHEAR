@@ -27,6 +27,7 @@
   justify-content: space-between;
   gap: 8px;
 }
+.archive .action-feedback { padding-inline: var(--edge); }
 .archive-filters { padding-inline: var(--edge); min-height: 50px; border-bottom: 1px solid var(--border-strong); }
 .result-picker, .result-option { display: flex; align-items: center; gap: 7px; min-height: 44px; font-weight: 500; font-size: 16px; letter-spacing: -.02em; }
 .result-picker svg { color: var(--muted); }

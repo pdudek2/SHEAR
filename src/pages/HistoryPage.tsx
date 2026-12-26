@@ -58,7 +58,7 @@ function AccountHistory() {
     input.current?.blur()
   }
   const [calendarOpen, setCalendarOpen] = useState(false)
-  const [loadError, setLoadError] = useState(false)
+  const [historyIssue, setHistoryIssue] = useState<'cached' | 'failed' | null>(null)
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
   const {
     state: userExercisesState,
@@ -83,19 +83,20 @@ function AccountHistory() {
     if (!user) return
 
     setLoading(true)
-    setLoadError(false)
+    setHistoryIssue(null)
 
     try {
       const history = await getWorkoutHistory(user.uid)
       if (!historyMountedRef.current || requestId !== historyRequestRef.current) return
 
+      setHistoryIssue(history.fromCache ? 'cached' : null)
       setWorkouts(history.workouts)
       setHistoryTruncated(history.truncated)
       setRangeAnchorMs(Date.now())
     } catch (err) {
       if (!historyMountedRef.current || requestId !== historyRequestRef.current) return
       console.error('[HistoryPage] load failed', err)
-      setLoadError(true)
+      setHistoryIssue('failed')
     } finally {
       if (historyMountedRef.current && requestId === historyRequestRef.current) {
         setLoading(false)
@@ -148,6 +149,11 @@ function AccountHistory() {
   const showRangeEmpty = workouts.length > 0 && filtered.length === 0 && !hasActiveFilters
   const showFilterEmpty = filtered.length === 0 && hasActiveFilters
 
+  function retryHistory() {
+    if (userExercisesState.status === 'error') retryUserExercises()
+    void loadHistory()
+  }
+
   if (loading && workouts.length === 0) return <HistoryLoadingSkeleton />
 
   return (
@@ -188,15 +194,15 @@ function AccountHistory() {
           </div>
         )}
 
-        {loadError && workouts.length > 0 && (
+        {historyIssue && workouts.length > 0 && (
           <ActionFeedback
             status="error"
-            message="Could not load workout history."
-            onRetry={() => void loadHistory()}
+            message={historyIssue === 'cached' ? 'Showing history saved on this device. Some workouts may be missing.' : 'Could not load workout history.'}
+            onRetry={retryHistory}
           />
         )}
 
-        {userExercisesState.status === 'error' && (
+        {!historyIssue && userExercisesState.status === 'error' && (
           <ActionFeedback
             status="error"
             message="Could not load your exercises. History is still available, but some categories may be incomplete."
@@ -215,7 +221,7 @@ function AccountHistory() {
 
       <div className="history-results">
         {/* Workout list */}
-        {loadError && workouts.length === 0 ? (
+        {historyIssue && workouts.length === 0 ? (
           <div className="history-empty-state" role="alert">
             <p className="text-lg font-semibold text-white">Could not load history</p>
             <p className="mt-2 text-sm leading-6" style={{ color: 'var(--muted)' }}>
@@ -223,7 +229,7 @@ function AccountHistory() {
             </p>
             <button
               type="button"
-              onClick={() => void loadHistory()}
+              onClick={retryHistory}
               className="history-state-action mobile-touch-target mt-4"
             >
               Try again

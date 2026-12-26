@@ -8,12 +8,17 @@ const { auth } = vi.hoisted(() => ({
 
 // Mock Firebase before any service imports — prevents initializeApp() from running
 vi.mock('../firebase', () => ({ db: {}, auth }))
-vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDoc: vi.fn() }))
+vi.mock('firebase/firestore', () => ({
+  doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), collection: vi.fn(), query: vi.fn(),
+  where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), startAfter: vi.fn(),
+}))
 
 import {
   calcStreak,
   deleteWorkout,
   getWorkout,
+  getWorkoutHistory,
+  getHistoryForCsv,
   retryPendingMaterializations,
   retryWorkoutMaterialization,
   updateWorkout,
@@ -42,6 +47,41 @@ describe('workout reads', () => {
     expect((await getWorkout('w'))?.label).toBe('Upper')
     auth.currentUser = { uid: 'other', getIdToken: async () => 'other' }
     await expect(getWorkout('w')).rejects.toThrow()
+  })
+
+  it('distinguishes partial history from a confirmed end, even when only a later page is cached', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    const page = (ids: string[], fromCache: boolean) => ({
+      docs: ids.map(id => ({ id, data: () => ({ userId: 'owner', exercises: [] }) })),
+      empty: !ids.length, metadata: { fromCache },
+    }) as never
+    const read = vi.mocked(getDocs)
+    read.mockResolvedValueOnce(page([], true))
+    await expect(getWorkoutHistory('owner')).rejects.toThrow()
+    read.mockResolvedValueOnce(page(['one'], true))
+    expect(await getWorkoutHistory('owner')).toMatchObject({ workouts: [{ id: 'one' }], fromCache: true })
+    read.mockResolvedValueOnce(page(['one', 'two'], false)).mockResolvedValueOnce(page([], true))
+    expect(await getWorkoutHistory('owner', 2, 4)).toMatchObject({ workouts: [{ id: 'one' }, { id: 'two' }], fromCache: true })
+    read.mockResolvedValueOnce(page(['one', 'two'], false)).mockResolvedValueOnce(page(['three', 'four'], false))
+    expect(await getWorkoutHistory('owner', 2, 4)).toMatchObject({ fromCache: false, truncated: false })
+    read.mockResolvedValueOnce(page(['one', 'two'], false)).mockResolvedValueOnce(page(['three', 'four', 'five'], false))
+    const result = await getWorkoutHistory('owner', 2, 4)
+    expect(result.truncated).toBe(true)
+    expect(result.workouts.map(row => row.id)).toEqual(['one', 'two', 'three', 'four'])
+  })
+
+  it('does not prepare a CSV from a partial cache or a read completed after changing account', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    const row = { id: 'one', data: () => ({ userId: 'owner', exercises: [] }) }
+    vi.mocked(getDocs).mockResolvedValueOnce({ docs: [row], metadata: { fromCache: true } } as never)
+    await expect(getHistoryForCsv('owner')).rejects.toThrow()
+    vi.mocked(getDocs).mockImplementationOnce(async () => {
+      auth.currentUser = { uid: 'other', getIdToken: async () => 'token' }
+      return { docs: [row], metadata: { fromCache: false } } as never
+    })
+    await expect(getHistoryForCsv('owner')).rejects.toThrow()
   })
 
   it('only reports an absent workout after confirmation from the server', async () => {

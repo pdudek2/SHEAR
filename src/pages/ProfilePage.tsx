@@ -15,7 +15,7 @@ import { useProfileStore } from '../store/profileStore'
 import { useAuthStore } from '../store/authStore'
 import { Button, Input } from '../components/ui'
 import { pluralize } from '../lib/pluralize'
-import { getFirstWorkoutAt, getRecentWorkouts, getWorkoutHistory } from '../lib/workoutService'
+import { getFirstWorkoutAt, getRecentWorkouts, getHistoryForCsv } from '../lib/workoutService'
 import { historyCsv } from '../shared/historyCsv'
 import { getRecords } from '../lib/progressService'
 import { trainingSinceLabel } from '../shared/workoutDisplay'
@@ -56,7 +56,7 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
   async function exportHistory() {
     setExporting(true)
     try {
-      const { workouts, truncated } = await getWorkoutHistory(uid, 250, 20_000)
+      const { workouts, truncated } = await getHistoryForCsv(uid)
       const url = URL.createObjectURL(new Blob([historyCsv(workouts)], { type: 'text/csv;charset=utf-8' }))
       const link = document.createElement('a')
       link.href = url
@@ -66,7 +66,7 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
       if (truncated) toast.message('The file holds your latest 20,000 workouts.')
     } catch {
-      toast.error('Could not read your workouts. Try again.')
+      toast.error('Could not read your workouts. Check your connection and try again.')
     } finally {
       setExporting(false)
     }
