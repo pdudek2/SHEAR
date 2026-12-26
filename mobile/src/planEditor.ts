@@ -67,11 +67,15 @@ export function renamePlanDay(draft: PlanDraft, name: string): PlanDraft {
   return { ...draft, days }
 }
 
-function numeric(text: string, maximum: number, whole: boolean, label: string): number {
+export class PlanFieldError extends Error {
+  constructor(readonly dayRowId: string, readonly rowId: string, message: string) { super(message) }
+}
+
+function numeric(text: string, maximum: number, whole: boolean, invalid: () => Error): number {
   const clean = whole ? text.trim() : text.trim().replace(',', '.')
-  if (!clean || !(whole ? /^\d+$/.test(clean) : /^(?:\d+\.?\d*|\.\d+)$/.test(clean))) throw new Error(`Enter a valid ${label}.`)
+  if (!clean || !(whole ? /^\d+$/.test(clean) : /^(?:\d+\.?\d*|\.\d+)$/.test(clean))) throw invalid()
   const value = Number(clean)
-  if (!Number.isFinite(value) || value < 0 || value > maximum || (whole && !Number.isInteger(value))) throw new Error(`Enter a valid ${label}.`)
+  if (!Number.isFinite(value) || value < 0 || value > maximum || (whole && !Number.isInteger(value))) throw invalid()
   return value
 }
 
@@ -102,19 +106,22 @@ export function normalizePlanDraft(draft: PlanDraft, operationId: string): PlanS
     const seen = new Set<string>()
     return { ...(day.dayId ? { id: day.dayId } : {}), name: dayName, exercises: day.exercises.map((exercise) => {
       const key = `${exercise.exerciseSource}:${exercise.exerciseId}`
-      if (seen.has(key)) throw new Error('An exercise is already in this day.')
+      const invalid = (message: string) => new PlanFieldError(day.rowId, exercise.rowId, `${dayName} · ${exercise.name}\n${message}`)
+      if (seen.has(key)) throw invalid('This exercise is already in this day.')
       seen.add(key)
       // An empty weight field means no starting weight, saved as 0.
-      const displayWeight = exercise.weight.trim() ? numeric(exercise.weight, draft.units === 'lbs' ? 4_409.25 : 2_000, false, 'weight') : 0
+      const invalidWeight = () => invalid(`Enter a valid weight in ${draft.units}.`)
+      const displayWeight = exercise.weight.trim() ? numeric(exercise.weight, draft.units === 'lbs' ? 4_409.25 : 2_000, false, invalidWeight) : 0
       const converted = exercise.originalWeightDisplay === exercise.weight && exercise.originalWeightKg !== undefined
         ? String(exercise.originalWeightKg) : displayWeightStringToKg(String(displayWeight), draft.units)
-      const sets = numeric(exercise.sets, 20, true, 'sets')
-      if (sets === 0) throw new Error('Sets must be 1–20.')
+      const invalidSets = () => invalid('Enter sets as a whole number from 1 to 20.')
+      const sets = numeric(exercise.sets, 20, true, invalidSets)
+      if (sets === 0) throw invalidSets()
       return {
         exerciseId: exercise.exerciseId, exerciseSource: exercise.exerciseSource, name: exercise.name,
         sets,
-        targetReps: numeric(exercise.targetReps, 1000, true, 'reps'),
-        targetWeight: numeric(converted, 2000, false, 'weight'),
+        targetReps: numeric(exercise.targetReps, 1000, true, () => invalid('Enter reps as a whole number from 0 to 1,000.')),
+        targetWeight: numeric(converted, 2000, false, invalidWeight),
       }
     }) }
   })
@@ -129,7 +136,7 @@ export function refreshPlanDraftUnits(draft: PlanDraft, units: WeightUnits): Pla
   if (draft.units === units) return draft
   return { ...draft, units, days: draft.days.map(day => ({ ...day, exercises: day.exercises.map(exercise => {
     if (!exercise.weight.trim()) return { ...exercise, originalWeightKg: undefined, originalWeightDisplay: undefined }
-    const display = numeric(exercise.weight, draft.units === 'lbs' ? 4_409.25 : 2_000, false, 'weight in the previous units')
+    const display = numeric(exercise.weight, draft.units === 'lbs' ? 4_409.25 : 2_000, false, () => new Error('Enter a valid weight in the previous units.'))
     const kg = exercise.originalWeightDisplay === exercise.weight && exercise.originalWeightKg !== undefined
       ? exercise.originalWeightKg : Number(displayWeightStringToKg(String(display), draft.units))
     const weight = String(kgToDisplayWeight(kg, units))

@@ -23,6 +23,12 @@ test('normalizes source identity and refuses malformed numeric input', () => {
   assert.equal(request.name, 'Day split')
   assert.equal(draft.days[0]!.name, '', 'a new day starts unnamed, with "Day 1" only as a placeholder')
   assert.equal(request.days[0]!.name, 'Day 1', 'an unnamed day saves as Day N')
+  const second = { ...draft.days[0]!.exercises[0]!, rowId: 'squat', name: 'Squat', targetReps: '' }
+  draft.days.push({ rowId: 'legs', name: 'Legs', exercises: [second] })
+  assert.throws(() => normalizePlanDraft(draft, 'operation-1'), {
+    dayRowId: 'legs', rowId: 'squat', message: /Legs.*Squat[\s\S]*reps/i,
+  })
+  second.targetReps = '8'
   draft.days[0]!.exercises[0]!.weight = '220lbs'
   assert.throws(() => normalizePlanDraft(draft, 'operation-1'), /weight/)
   draft.days[0]!.exercises[0]!.weight = '0'

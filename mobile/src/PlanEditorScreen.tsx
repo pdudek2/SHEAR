@@ -23,7 +23,7 @@ import ExerciseForm from './ExerciseForm'
 import { createSessionRevision, PlanRequestError, readExerciseMetadata, readTemplateFromServer, readUnits, savePlan } from './firebase'
 import { useActiveRuntime, useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
-import { renamePlanDay, resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
+import { renamePlanDay, resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, PlanFieldError, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import { planEditorJournal } from './filePlanEditorJournal'
 import { colors, fieldColors } from './theme'
@@ -203,7 +203,19 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       if (!alive.current) return
       current = draftRef.current!
       if (!current.pending) {
-        const request = normalizePlanDraft(current, newId())
+        let request
+        try {
+          request = normalizePlanDraft(current, newId())
+        } catch (error) {
+          if (error instanceof PlanFieldError) {
+            if (current.selectedDayId !== error.dayRowId) change(d => ({ ...d, selectedDayId: error.dayRowId }), false)
+            if (current.pastedText) setEditingImport(true)
+            expand(error.rowId)
+            setAddedRowId(error.rowId)
+          }
+          setMessage(error instanceof Error ? error.message : 'Check the plan before saving.')
+          return
+        }
         await persist({ ...current, pending: request })
         current = draftRef.current!
       }
