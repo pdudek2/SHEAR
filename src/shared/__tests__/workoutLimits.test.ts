@@ -18,7 +18,9 @@ describe('needsWeightConfirm', () => {
     expect(needsWeightConfirm({ weight: '0' }, { exerciseId: 'pull-up', equipment: 'bodyweight', category: 'back' })).toBe(false)
     expect(needsWeightConfirm({ weight: '0' }, { exerciseId: 'mine' })).toBe(false)
     expect(needsWeightConfirm({ weight: '' }, { exerciseId: 'treadmill', equipment: 'machine', category: 'cardio' })).toBe(false)
-    expect(needsWeightConfirm({ weight: '0' }, { exerciseId: 'assisted-pull-up', equipment: 'machine', category: 'back' })).toBe(false)
+    const machine = { exerciseId: 'assisted-pull-up', equipment: 'machine', category: 'back' }
+    expect(needsWeightConfirm({ weight: '0' }, machine)).toBe(false)
+    expect(needsWeightConfirm({ weight: '0' }, { ...machine, exerciseSource: 'user' })).toBe(true)
   })
 })
 
@@ -105,6 +107,9 @@ describe('logOpenSets', () => {
     const meta = (exercise: { exerciseId: string }) => (exercise.exerciseId === 'bench-press' ? { equipment: 'barbell' } : { equipment: 'bodyweight' })
     const pullUp = { exerciseId: 'pull-up', sets: [open('', '8')] }
     const bench = { exerciseId: 'bench-press', sets: [{ weight: '', reps: '8', done: true }, open('60', '8'), open('', '8'), open('', '')] }
+    const assisted = { exerciseId: 'assisted-pull-up', sets: [open('0', '8')] }
+    const machines = [{ ...assisted, exerciseSource: 'global' as const }, { ...assisted, exerciseSource: 'user' as const }]
+    expect(firstUnweightedOpenSet(machines, () => ({ equipment: 'machine' }))).toEqual({ exerciseIndex: 1, setIndex: 0 })
     expect(firstUnweightedOpenSet([pullUp, bench], meta)).toEqual({ exerciseIndex: 1, setIndex: 2 })
     expect(firstUnweightedOpenSet([pullUp, { ...bench, sets: bench.sets.slice(0, 2) }], meta)).toBeNull()
   })

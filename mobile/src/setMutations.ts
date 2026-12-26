@@ -128,7 +128,7 @@ export function setSetDone(
     ...next,
     exercises: next.exercises.map((candidate) => {
       const logged = candidate.clientId === exerciseId ? candidate.sets.find((set) => set.clientId === setId) : undefined
-      return logged ? { ...candidate, sets: carryLoggedWeight(candidate.sets, logged) } : candidate
+      return logged ? { ...candidate, sets: carryLoggedWeight(candidate.sets, logged, candidate) } : candidate
     }),
   }
 }

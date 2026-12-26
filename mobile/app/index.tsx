@@ -419,7 +419,7 @@ function ProgressionHint({ history, exercise, metadata, target, lowReadiness, un
   // The hint can change after the first set; closing one must not hide the next.
   const [closedHint, setClosedHint] = useState<string | null>(null)
   const progression = history.state.status === 'ready' && (!history.state.fromCache || history.state.data.sessions.length > 0) && target !== undefined ? buildProgression({
-    sessions: history.state.data.sessions, target, equipment: metadata?.equipment, category: metadata?.category, units, lowReadiness, now: Date.now(),
+    exercise, sessions: history.state.data.sessions, target, equipment: metadata?.equipment, category: metadata?.category, units, lowReadiness, now: Date.now(),
   }) : null
   const hint = sessionHint(progression, exercise.sets, units, metadata?.equipment)
   const suggestion = hint && hint.label !== closedHint ? hint : null
@@ -1153,7 +1153,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
     const loggedSet = logged?.sets.find(({ clientId }) => clientId === setId)
     const asking = done && !confirmed && logged && loggedSet && !loggedSet.done
     // shortcut: user exercises have no metadata here, so they are not asked about 0; load it with the session if testers hit it.
-    const unweighted = asking && needsWeightConfirm(loggedSet, { exerciseId: logged.exerciseId, ...catalogueMeta(logged.exerciseId, logged.exerciseSource) })
+    const unweighted = asking && needsWeightConfirm(loggedSet, { exerciseId: logged.exerciseId, exerciseSource: logged.exerciseSource, ...catalogueMeta(logged.exerciseId, logged.exerciseSource) })
     const reference = logged?.clientId === panelExercise?.clientId && history.state.status === 'ready' ? lastSessionBest(history.state.data.sessions) : undefined
     const slip = asking ? weightSlip(loggedSet.weight, reference, state.status === 'ready' ? state.units : 'kg') : null
     const ask = unweighted ? { title: 'No weight entered', message: 'Log this set without weight?', fix: 'Enter weight', log: 'Log without weight' }

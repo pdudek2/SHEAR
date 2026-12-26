@@ -40,7 +40,7 @@ import { getTemplate, templateExerciseKey, type WorkoutTemplate } from '../lib/t
 import { getReadiness } from '../lib/readinessService'
 import { computeReadinessScore, todayKey } from '../shared/readiness'
 import { buildProgression, planTarget, sessionHint } from '../shared/progression'
-import { workoutVolume } from '../shared/progress'
+import { countsTowardVolume, workoutVolume } from '../shared/progress'
 import { exercises as exerciseDb } from '../data/exercises'
 import { isActiveSessionStale } from '../lib/sessionDuration'
 import WorkoutSetPanel from '../components/workout/WorkoutSetPanel'
@@ -537,7 +537,7 @@ export default function WorkoutPage() {
     const history = loggedExercise && historyFor(loggedExercise)
     const slip = wasNotDone && !confirmed && loggedExercise ? weightSlip(currentSet.weight, history && lastSessionBest(history), units) : null
     const unweighted = wasNotDone && !confirmed && loggedExercise
-      && needsWeightConfirm(currentSet, { exerciseId: loggedExercise.exerciseId, ...catalogueMeta(loggedExercise.exerciseId, loggedExercise.exerciseSource, userMeta) })
+      && needsWeightConfirm(currentSet, { exerciseId: loggedExercise.exerciseId, exerciseSource: loggedExercise.exerciseSource, ...catalogueMeta(loggedExercise.exerciseId, loggedExercise.exerciseSource, userMeta) })
     if (currentActive && loggedExercise && currentSet && (unweighted || slip)) {
       // Indexes can shift before the tap (a removed set, a cut, a sync), so the action finds the same set again.
       const exerciseKey = getExerciseClientId(loggedExercise, exerciseIndex)
@@ -1232,6 +1232,7 @@ export default function WorkoutPage() {
     sets: exercise.sets.filter((set) => set.done).map((set) => ({ weight: parseWeight(set.weight), reps: parseReps(set.reps) })),
   })))
   const strongestSet = active.exercises.reduce((top, exercise) => {
+    if (!countsTowardVolume(exercise.exerciseId, exercise.exerciseSource)) return top
     const next = exercise.sets.reduce((currentTop, set) => (
       set.done ? Math.max(currentTop, parseWeight(set.weight)) : currentTop
     ), 0)
@@ -1282,7 +1283,7 @@ export default function WorkoutPage() {
     const exerciseMeta = exerciseCatalog.get(exercise.exerciseId)
     const hint = sessionHint(
       panelHistory && lowReadiness !== null && (!templateId || sessionPlan !== undefined) ? buildProgression({
-        sessions: panelHistory,
+        exercise, sessions: panelHistory,
         target: planTarget(sessionPlan, exercise.exerciseId, exercise.exerciseSource, active?.planDayId),
         equipment: exerciseMeta?.equipment,
         category: exerciseMeta?.category,

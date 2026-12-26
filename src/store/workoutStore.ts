@@ -351,7 +351,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
           const completed = ex.sets.filter((other) => other.done).length
           return completed < MAX_DONE_SETS_PER_EXERCISE && isValidCompletedSet(st) ? { ...st, done: true, completedAt: Date.now() } : st
         })
-        return { ...ex, sets: wasDone || !sets[setIndex] ? sets : carryLoggedWeight(sets, sets[setIndex]) }
+        return { ...ex, sets: wasDone || !sets[setIndex] ? sets : carryLoggedWeight(sets, sets[setIndex], ex) }
       })
       // The check follows the sets logged here as reconcileRest would, so the next snapshot does not restore their rest.
       const toggled = exercises[exerciseIndex]?.sets[setIndex]

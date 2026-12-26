@@ -472,6 +472,18 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible()
   })
 
+  it('never applies an external load increase to a machine that supplies assistance', async () => {
+    const machine = { exerciseId: 'assisted-pull-up', name: 'Assisted Pull-up', sets: [{ weight: '30', reps: '8', done: false }] }
+    mocks.active = { sessionId: 'help', startedAt: Date.now(), exercises: [{ ...machine, exerciseSource: 'global' }] }
+    mocks.staleSession = null
+    vi.mocked(readProgressionSessions).mockResolvedValue([{ finishedAt: Date.now(), sets: [{ weight: 30, reps: 8 }] }])
+    const page = await act(async () => renderStaleSessionPage())
+    expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
+    mocks.active = { ...mocks.active, exercises: [{ ...machine, exerciseSource: 'user' }] }
+    await act(async () => page.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>))
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible()
+  })
+
   it('uses the new source’s progression after another device replaces a movement in place', async () => {
     const bench = { exerciseId: 'bench-press', name: 'Bench Press', sets: [{ weight: '60', reps: '8', done: false }] }
     mocks.active = {
@@ -539,14 +551,14 @@ describe('WorkoutPage stale-session feedback', () => {
         exerciseId: 'assisted-pull-up',
         exerciseSource: 'global',
         name: 'Assisted Pull-up',
-        sets: [{ weight: '30', reps: '8', done: true }],
+        sets: [{ weight: '80', reps: '8', done: true }],
       }],
     }
 
     renderStaleSessionPage()
     fireEvent.click(screen.getAllByRole('button', { name: 'More workout options' })[0])
 
-    expect(document.querySelector('.workout-options-summary')).toHaveTextContent('520 kg')
+    expect(document.querySelector('.workout-options-summary')).toHaveTextContent('520 kg · heaviest 65 kg')
   })
 
   it('clamps the elapsed timer when the active session starts in the future', () => {
