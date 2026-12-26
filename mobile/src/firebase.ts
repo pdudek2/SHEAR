@@ -41,6 +41,7 @@ import type { SubscribeToSession } from './activeSessionController'
 import { parseSessionDocument, type ActiveWorkout, type Units, type ExerciseSource } from './session'
 import { forgetReads, parseExerciseHistory, type ExerciseMetadata, type ReadResult } from './scopedRead'
 import { parseSavedWorkout, type SavedWorkout } from './history'
+import { workoutReader } from './workoutRead'
 import { parseHomeProfile, type HomeProfile } from './home'
 import { parseCatalogueExercise } from './exerciseCatalogue'
 import { NativeActiveSessionConflictError, updateExistingActiveSession } from './activeSessionTransaction'
@@ -320,9 +321,12 @@ export async function readHome(uid: string): Promise<ReadResult<{ profile: HomeP
 }
 
 export async function readRecentWorkouts(uid: string, count: number): Promise<ReadResult<SavedWorkout[]>> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(count)))
-  return { data: snapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())), fromCache: snapshot.metadata.fromCache }
+  const fromCache = snapshot.metadata.fromCache
+  const data = snapshot.docs.map(document => read(document.id, document.data(), fromCache)).filter(workout => workout !== null)
+  return { data, fromCache }
 }
 
 export async function readFirstWorkoutAt(uid: string, field: 'startedAt' | 'finishedAt' = 'startedAt'): Promise<number | null> {
@@ -527,6 +531,7 @@ export interface WorkoutHistoryData {
 }
 
 export async function readWorkoutHistory(uid: string): Promise<ReadResult<WorkoutHistoryData>> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(
     collection(firestore, 'workouts'),
@@ -536,7 +541,9 @@ export async function readWorkoutHistory(uid: string): Promise<ReadResult<Workou
   ))
   return {
     data: {
-      workouts: snapshot.docs.slice(0, HISTORY_LIMIT).map((document) => parseSavedWorkout(document.id, uid, document.data())),
+      workouts: snapshot.docs.slice(0, HISTORY_LIMIT)
+        .map(document => read(document.id, document.data(), snapshot.metadata.fromCache))
+        .filter(workout => workout !== null),
       truncated: snapshot.docs.length > HISTORY_LIMIT,
     },
     fromCache: snapshot.metadata.fromCache,
@@ -545,12 +552,7 @@ export async function readWorkoutHistory(uid: string): Promise<ReadResult<Workou
 
 export async function readRecentProgressWorkouts(uid: string): Promise<ReadResult<SavedWorkout[]>> {
   await currentIdToken(uid)
-  const { firestore } = await getServices()
-  const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(50)))
-  return {
-    data: snapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())),
-    fromCache: snapshot.metadata.fromCache,
-  }
+  return readRecentWorkouts(uid, 50)
 }
 
 export async function readWeeklyGoal(uid: string): Promise<number> {
@@ -627,10 +629,11 @@ export async function readProgressRecords(uid: string): Promise<ReadResult<Progr
 }
 
 export async function readSavedWorkout(uid: string, workoutId: string): Promise<ReadResult<SavedWorkout | null>> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDoc(doc(firestore, 'workouts', workoutId))
   return {
-    data: snapshot.exists() ? parseSavedWorkout(snapshot.id, uid, snapshot.data()) : null,
+    data: read(workoutId, snapshot.data(), snapshot.metadata.fromCache),
     fromCache: snapshot.metadata.fromCache,
   }
 }
