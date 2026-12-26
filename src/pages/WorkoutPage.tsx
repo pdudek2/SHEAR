@@ -45,8 +45,8 @@ import { exercises as exerciseDb } from '../data/exercises'
 import { isActiveSessionStale } from '../lib/sessionDuration'
 import WorkoutSetPanel from '../components/workout/WorkoutSetPanel'
 import { formatCompactVolume, kgToDisplayWeight } from '../lib/weightUnits'
-import { completedSetError, firstUnweightedOpenSet, loggableSetCount, MAX_SESSION_EXERCISES, needsWeightConfirm } from '../shared/workoutLimits'
-import { lastSessionBest, weightSlip } from '../shared/setInput'
+import { completedSetError, loggableSetCount, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
+import { firstUnweightedOpenSet, lastSessionBest, needsWeightConfirm, weightSlip } from '../shared/setInput'
 import {
   EXERCISE_CATEGORY_LABELS,
 } from '../lib/exerciseLabels'

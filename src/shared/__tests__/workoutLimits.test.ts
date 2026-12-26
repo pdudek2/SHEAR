@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clampSetValue, firstUnweightedOpenSet, loggableSetCount, logOpenSets, MAX_DONE_SETS_PER_EXERCISE, needsWeightConfirm } from '../workoutLimits'
-import { acceptSetInput, lastSessionBest, prefillSets, prefillWeights, weightSlip } from '../setInput'
+import { clampSetValue, loggableSetCount, logOpenSets, MAX_DONE_SETS_PER_EXERCISE } from '../workoutLimits'
+import { acceptSetInput, firstUnweightedOpenSet, lastSessionBest, needsWeightConfirm, prefillSets, prefillWeights, weightSlip } from '../setInput'
 import { weightStep } from '../weightUnits'
 
 describe('needsWeightConfirm', () => {

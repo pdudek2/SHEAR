@@ -1,5 +1,3 @@
-import { isAssistedExercise } from './assistance'
-
 // The finish endpoint rejects a workout outside these limits and Firestore rules cap the active session at
 // MAX_SESSION_EXERCISES, so both clients check them before a set counts as done.
 export const MAX_SESSION_EXERCISES = 20
@@ -23,19 +21,6 @@ export function completedSetError(set: { weight: string; reps: string }, otherDo
   return otherDoneSets >= MAX_DONE_SETS_PER_EXERCISE ? `An exercise can hold up to ${MAX_DONE_SETS_PER_EXERCISE} completed sets.` : null
 }
 
-const LOADED = new Set(['barbell', 'dumbbell', 'machine', 'cable', 'kettlebell'])
-
-// A loaded exercise logged without weight is asked about, not refused: lunges, step-ups and calf raises are often
-// done unloaded, and a custom exercise defaults to barbell. Cardio machines log time, not weight.
-export function needsWeightConfirm(
-  set: { weight: string },
-  exercise: { exerciseId: string; exerciseSource?: 'global' | 'user'; equipment?: string; category?: string },
-): boolean {
-  if (!exercise.equipment || !LOADED.has(exercise.equipment) || exercise.category === 'cardio' || isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)) return false
-  const weight = Number.parseFloat(set.weight)
-  return !(weight > 0)
-}
-
 // Steppers stop at the limits a set can be logged with.
 export const clampSetValue = (value: number, field: 'weight' | 'reps'): number => Math.min(field === 'weight' ? MAX_SET_WEIGHT_KG : MAX_SET_REPS, Math.max(0, value))
 
@@ -54,16 +39,3 @@ export function logOpenSets<T extends OpenSet>(sets: T[], now: number): T[] {
 export const loggableSetCount = (exercises: readonly { sets: OpenSet[] }[]): number => exercises.reduce((sum, { sets }) => (
   sum + logOpenSets(sets, 0).filter((set) => set.done).length - sets.filter((set) => set.done).length
 ), 0)
-
-// Log all asks the single set's weight question once: the first set it would log with no weight on a loaded exercise.
-export function firstUnweightedOpenSet<E extends { exerciseId: string; exerciseSource?: 'global' | 'user'; sets: OpenSet[] }>(
-  exercises: readonly E[],
-  metaOf: (exercise: E) => { equipment?: string; category?: string },
-): { exerciseIndex: number; setIndex: number } | null {
-  for (const [exerciseIndex, exercise] of exercises.entries()) {
-    const logged = logOpenSets(exercise.sets, 0)
-    const setIndex = logged.findIndex((set, index) => set.done && !exercise.sets[index]!.done && needsWeightConfirm(set, { exerciseId: exercise.exerciseId, exerciseSource: exercise.exerciseSource, ...metaOf(exercise) }))
-    if (setIndex >= 0) return { exerciseIndex, setIndex }
-  }
-  return null
-}
