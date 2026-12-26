@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
-import { CHECK_HINT, importPlanText, type ImportedPlan, type ImportedRow } from '../shared/planImport'
+import { CHECK_HINT, previewPlanText, type ImportedPlan, type ImportedRow } from '../shared/planImport'
 import { displayWeightStringToKg, kgToDisplayWeight, type WeightUnits } from '../shared/weightUnits'
 import { MAX_DONE_SETS_PER_EXERCISE, MAX_SET_REPS, MAX_SET_WEIGHT_KG } from '../shared/workoutLimits'
 import type { TemplateDay, TemplateExercise } from '../lib/templateService'
@@ -28,7 +28,7 @@ export function PlanText({ backLabel, text, setText, units, exercises, loading, 
   backLabel: string
   onBack: () => void
 }) {
-  const plan = useMemo(() => importPlanText(text, exercises.map(ex => ({
+  const { plan, hint } = useMemo(() => previewPlanText(text, exercises.map(ex => ({
     exerciseId: ex.id, exerciseSource: 'user', name: ex.name, muscles: ex.muscles,
   })), units), [text, exercises, units])
   return (
@@ -44,7 +44,7 @@ export function PlanText({ backLabel, text, setText, units, exercises, loading, 
       <textarea id="plan-text" value={text} onChange={event => setText(event.target.value)} maxLength={20000}
         spellCheck={false} placeholder={'Push\nBench Press 4 × 6\nOverhead Press 3 × 8'} />
       <p role="status">{plan ? summary(plan.days.length, plan.days.reduce((n, d) => n + d.rows.length, 0))
-        + (plan.skipped.length ? ` · ${plan.skipped.length} skipped` : '') : text.trim() && 'Add an exercise on a separate line.'}</p>
+        + (plan.skipped.length ? ` · ${plan.skipped.length} skipped` : '') : text.trim() && (hint ?? 'Add an exercise on a separate line.')}</p>
       <footer><button className="today-primary" disabled={loading || !plan} onClick={() => plan && onReview(text, plan)}>Review plan</button></footer>
     </div>
   )

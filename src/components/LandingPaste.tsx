@@ -7,10 +7,10 @@ import { landingDays, type LandingDay } from '../shared/landingDay'
 import { readLandingPlan, saveLandingPlan } from '../lib/landingPlanStorage'
 
 // The parser is its own chunk, loaded after the page has rendered.
-async function readPlan(text: string): Promise<{ text: string; days: LandingDay[]; unread: number }> {
-  const { parsePlanText } = await import('../shared/planText')
+async function readPlan(text: string) {
+  const { parsePlanText, measuredPlanHint } = await import('../shared/planText')
   const parsed = parsePlanText(text)
-  return { text, days: landingDays(parsed), unread: parsed.skipped.filter((line) => line.reason !== 'comment' && line.reason !== 'warmUp' && line.reason !== 'emptyDay').length }
+  return { text, hint: measuredPlanHint(parsed), days: landingDays(parsed), unread: parsed.skipped.filter((line) => line.reason !== 'comment' && line.reason !== 'warmUp' && line.reason !== 'emptyDay').length }
 }
 
 const NOTE = 'push\nbench 4x6 80\nincline db 3x10 26\nohp 3x8 40\nwznosy bokiem 3x15 10\nfrench press 3x12 30\ndipy 3x8'
@@ -49,7 +49,7 @@ export default function LandingPaste({ seen, onMinutes, onShow, onPlan }: Props)
     const read = await readPlan(text)
     if (!read.days.length) {
       setResult(null)
-      setError('No exercises found. Put one exercise per line, like “Squat 3x5 100”.')
+      setError(read.hint ?? 'No exercises found. Put one exercise per line, like “Squat 3x5 100”.')
       return
     }
     setError('')

@@ -86,6 +86,13 @@ describe('TemplateEditorPage with a pasted plan', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Plan text' }))
     expect(screen.getByRole('textbox')).toHaveValue(PASTED)
     expect(screen.getByRole('button', { name: 'Plans' })).toBeInTheDocument()
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: 'Plank 3x45s' } })
+    expect(screen.getByRole('status')).toHaveTextContent(/time and distance/i)
+    expect(screen.getByRole('button', { name: 'Review plan' })).toBeDisabled()
+    fireEvent.change(input, { target: { value: 'Plank 3x45s\nSquat 4x5' } })
+    expect(screen.getByRole('status')).toHaveTextContent('1 skipped')
+    expect(screen.getByRole('button', { name: 'Review plan' })).toBeEnabled()
   })
 
   beforeEach(() => {

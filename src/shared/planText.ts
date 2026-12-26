@@ -37,6 +37,12 @@ export interface ParsedPlan {
   skipped: { line: number; source: string; reason: SkipReason }[]
 }
 
+export function measuredPlanHint(parsed: ParsedPlan) {
+  return parsed.skipped.some(line => line.reason === 'measured')
+    ? 'Time and distance sets are not supported. Add an exercise with reps, like “Squat 3×8”.'
+    : null
+}
+
 interface SetGroup { sets: number; reps: number; weight: number | null; written: boolean }
 
 const NUM = '\\d+(?:[.,]\\d+)?'
