@@ -243,6 +243,7 @@ describe('WorkoutPage stale-session feedback', () => {
     mocks.toastError.mockReset()
     mocks.toastSuccess.mockReset()
     mocks.toastDismiss.mockReset()
+    mocks.toast.mockReset().mockImplementation((_message, options) => options.id ?? 1)
     mocks.user = { uid: 'user-1' }
   })
 
@@ -412,8 +413,10 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(commits).toBe(before)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mark set 1B for Custom Press' }))
-    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('40 kg'), expect.objectContaining({ id: 'log-weight-slip' }))
-    fireEvent.click(screen.getByRole('button', { name: /^1B, Custom Press/ }))
+    const [message, question] = mocks.toast.mock.lastCall!
+    expect(message).toContain('40 kg')
+    act(() => question.cancel.onClick())
+    expect(screen.getByRole('spinbutton', { name: /Weight, Custom Press/ })).toHaveFocus()
     expect(screen.getByRole('button', { name: 'Apply' })).toBeVisible()
   })
 
@@ -670,16 +673,23 @@ describe('WorkoutPage stale-session feedback', () => {
     }
   })
 
-  it('closes an open log question when a finish starts and when the workout page goes away', () => {
+  it.each(['finish', 'unmount'])('closes an open weight question on %s', async (action) => {
+    mocks.staleSession = null
+    mocks.active = {
+      sessionId: 'with-question', startedAt: Date.now(),
+      exercises: [{
+        exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press',
+        sets: [{ weight: '', reps: '8', done: false }],
+      }],
+    }
     const { rerender, unmount } = renderStaleSessionPage()
-    mocks.toastDismiss.mockClear()
-    mocks.closureState = 'submitting'
-    rerender(createElement(MemoryRouter, null, createElement(WorkoutPage)))
-    expect(mocks.toastDismiss).toHaveBeenCalledWith('log-without-weight')
-    mocks.toastDismiss.mockClear()
-    unmount()
-    expect(mocks.toastDismiss).toHaveBeenCalledWith('log-without-weight')
-    expect(mocks.toastDismiss).toHaveBeenCalledWith('log-weight-slip')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log set 1 for Bench Press' })) })
+    const id = mocks.toast.mock.results[0]!.value
+    if (action === 'finish') {
+      mocks.closureState = 'submitting'
+      rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
+    } else unmount()
+    expect(mocks.toastDismiss).toHaveBeenCalledWith(id)
   })
 
   it('sends a finish left pending by a reload once on its own', async () => {
@@ -943,7 +953,6 @@ describe('WorkoutPage stale-session feedback', () => {
 
   it('takes the log-all weight question back once a set changes before it is answered', async () => {
     mocks.staleSession = null
-    mocks.toast.mockReset()
     const sets = (weight: string) => [{ clientId: 's1', weight, reps: '8', done: false }]
     const workout = (weight: string): ActiveWorkout => ({
       sessionId: 'log-all-question', startedAt: Date.now(), templateId: null,
@@ -954,7 +963,7 @@ describe('WorkoutPage stale-session feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Log 1 set and finish' }))
     expect(mocks.beginClosure).not.toHaveBeenCalled()
-    const id = (mocks.toast.mock.calls[0]?.[1] as { id: string }).id
+    const id = mocks.toast.mock.results[0]!.value
     mocks.toastDismiss.mockReset()
 
     view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
