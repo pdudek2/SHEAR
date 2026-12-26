@@ -222,6 +222,36 @@ describe('workout projection retry review', () => {
       .toMatchObject({ totalSessions: 1, bestVolume: 400, maxWeight: 40 })
   })
 
+  it('uses the least help for assistance, including old sets, and keeps custom loads separate', async () => {
+    const exerciseId = 'assisted-pull-up'
+    const workoutId = 'assisted-new'
+    const assisted = { exerciseId, exerciseSource: 'global', name: 'Assisted Pull-up', sets: [{ weight: 30, reps: 8 }, { weight: 15, reps: 6 }] }
+    const custom = { ...assisted, exerciseSource: 'user', name: 'Custom load' }
+    const exercises = [assisted, custom, { ...assisted, sets: [{ weight: 15, reps: 7 }] }]
+    const previous = {
+      ...assisted, userId: USER_ID, workoutId: 'earlier', exerciseName: assisted.name, finishedAt: STARTED_AT - 1,
+      sets: [{ weight: 60, reps: 5 }, { weight: 0, reps: 2 }],
+      bestSetWeight: 60, bestSetReps: 5, totalVolume: 300,
+    }
+    const legacy = db.collection('exerciseSessions').doc('assisted-legacy')
+    await legacy.set(previous)
+    await db.collection('workouts').doc(workoutId).set({
+      userId: USER_ID, startedAt: STARTED_AT, finishedAt: FINISHED_AT, label: null, materialized: false, exercises,
+    })
+
+    await materializeWorkoutForUser(USER_ID, workoutId, { db })
+    const state = await readProjectionState(workoutId)
+    expect(state.workout?.exercises).toEqual(exercises)
+    expect(state.exerciseSessions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ exerciseSource: 'global', totalVolume: 0, totalReps: 21, bestSetWeight: 15, bestSetReps: 7 }),
+      expect.objectContaining({ exerciseSource: 'user', totalVolume: 330, totalReps: 14, bestSetWeight: 30, bestSetReps: 8 }),
+    ]))
+    const record = async (source: string) => (await db.collection('records').doc(`${USER_ID}_${source}_${exerciseId}`).get()).data()
+    expect(await record('global')).toMatchObject({ totalSessions: 2, bestVolume: 0, maxWeight: 0, maxReps: 2, lastPerformedAt: FINISHED_AT })
+    expect(await record('user')).toMatchObject({ totalSessions: 1, bestVolume: 330, maxWeight: 30, maxReps: 8 })
+    expect((await legacy.get()).data()).toEqual(previous)
+  })
+
   for (const checkpointCase of checkpointCases) {
     it(`retries consistently after ${checkpointCase.checkpoint}`, async () => {
       const workoutId = `phase-r-${checkpointCase.checkpoint}`

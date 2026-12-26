@@ -1,3 +1,4 @@
+import { isAssistedExercise, leastAssistedSet } from '../../src/shared/assistance.js'
 import type { WorkoutMutationGuard, WorkoutMutationState } from '../../src/shared/workoutMutation.js'
 import { parseWorkoutMutationGuard, validateMutationOperationId, workoutContentBaseline, mutationRequestHash, requireMatchingReceipt, workoutConflict, operationSuperseded } from './workoutMutationGuard.js'
 import { adminDb } from './firebaseAdmin.js'
@@ -874,14 +875,15 @@ function buildExerciseSessions(
       muscleGroups = metadata?.muscleGroups ?? []
     }
 
+    const assisted = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)
     const totals = exercise.sets.reduce((acc, set) => ({
       totalReps: acc.totalReps + set.reps,
-      totalVolume: acc.totalVolume + set.weight * set.reps,
-      bestSet: comparePerformance(acc.bestSet, set) >= 0 ? acc.bestSet : set,
+      totalVolume: assisted ? 0 : acc.totalVolume + set.weight * set.reps,
+      bestSet: comparePerformance(acc.bestSet, set, assisted) >= 0 ? acc.bestSet : set,
     }), {
       totalReps: 0,
       totalVolume: 0,
-      bestSet: { weight: 0, reps: 0 },
+      bestSet: exercise.sets[0] ?? { weight: 0, reps: 0 },
     })
 
     return {
@@ -1063,17 +1065,21 @@ async function recomputeRecordForExercise(
         return
       }
 
-      const sessions = sessionsSnap.docs.map((doc) => doc.data() as ExerciseSessionDoc)
-      let best = sessions[0]
-      let bestVolume = sessions[0].totalVolume
-      let lastPerformedAt = sessions[0].finishedAt
+      const assisted = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)
+      const bestSetOf = (session: ExerciseSessionDoc) =>
+        (assisted && leastAssistedSet(session.sets)) || { weight: session.bestSetWeight, reps: session.bestSetReps }
+      const sessions = sessionsSnap.docs
+      let best = sessions[0].data() as ExerciseSessionDoc
+      let bestSet = bestSetOf(best)
+      let bestVolume = best.totalVolume
+      let lastPerformedAt = best.finishedAt
 
-      for (const session of sessions.slice(1)) {
-        if (comparePerformance(
-          { weight: session.bestSetWeight, reps: session.bestSetReps },
-          { weight: best.bestSetWeight, reps: best.bestSetReps }
-        ) > 0) {
+      for (let i = 1; i < sessions.length; i++) {
+        const session = sessions[i].data() as ExerciseSessionDoc
+        const candidate = bestSetOf(session)
+        if (comparePerformance(candidate, bestSet, assisted) > 0) {
           best = session
+          bestSet = candidate
         }
         if (session.totalVolume > bestVolume) bestVolume = session.totalVolume
         if (session.finishedAt > lastPerformedAt) lastPerformedAt = session.finishedAt
@@ -1084,10 +1090,10 @@ async function recomputeRecordForExercise(
         exerciseId: exercise.exerciseId,
         exerciseSource: exercise.exerciseSource,
         exerciseName: best.exerciseName,
-        maxWeight: best.bestSetWeight,
-        maxReps: best.bestSetReps,
+        maxWeight: bestSet.weight,
+        maxReps: bestSet.reps,
         totalSessions: sessions.length,
-        bestVolume,
+        bestVolume: assisted ? 0 : bestVolume,
         lastPerformedAt,
         updatedAt: Date.now(),
       } satisfies RecordDoc)
@@ -1099,7 +1105,7 @@ function buildRecordId(userId: string, exercise: ExerciseKey): string {
   return `${userId}_${exercise.exerciseSource}_${exercise.exerciseId}`
 }
 
-function comparePerformance(a: WorkoutSet, b: WorkoutSet): number {
-  if (a.weight !== b.weight) return a.weight - b.weight
+function comparePerformance(a: WorkoutSet, b: WorkoutSet, assisted: boolean): number {
+  if (a.weight !== b.weight) return assisted ? b.weight - a.weight : a.weight - b.weight
   return a.reps - b.reps
 }
