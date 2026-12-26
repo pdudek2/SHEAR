@@ -51,6 +51,17 @@ export type PreviousSet = { weight: number; reps: number }
 // startedAt names the day in Last, as History and web do; finishedAt orders progression.
 export type ExerciseHistory = { sets: PreviousSet[]; sessions: (ProgressionSession & { startedAt: number })[] }
 
+export function historyAction(reads: ReadState<ExerciseHistory>[]) {
+  let cached = false
+  for (const read of reads) {
+    if (read.status === 'error') return 'retry'
+    if (read.status !== 'ready' || !read.fromCache) continue
+    if (!read.data.sessions.length) return 'retry'
+    cached = true
+  }
+  return cached ? 'refresh' : null
+}
+
 export async function groupHistory(reads: Promise<ReadResult<ExerciseHistory>>[]) {
   const data: ReadState<ExerciseHistory>[] = (await Promise.allSettled(reads)).map(result =>
     result.status === 'fulfilled' ? { status: 'ready', ...result.value } : { status: 'error' })

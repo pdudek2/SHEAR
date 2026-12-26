@@ -6,7 +6,7 @@ import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { buildProgression, progressionHintLabel } from '../../src/shared/progression'
 import { shouldDismissSheet } from '../../src/shared/sheetMotion'
-import { groupHistory, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
+import { groupHistory, historyAction, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 test('shared rules keep Max, focus and history faithful beyond the screenshot fixture', () => {
@@ -121,7 +121,13 @@ test('a failed or cache-only empty history leaves the plan target readable', asy
   ])
   assert.equal(historyReference(data[0]!, undefined, 'kg').value(0), '65 × 6')
   assert.equal(historyReference(data[0]!, undefined, 'kg').value(1), '—')
+  assert.equal(historyAction([data[0]!, { status: 'ready', data: empty, fromCache: false }]), null)
+  assert.equal(historyAction([{ status: 'loading' }]), null)
+  const cached = { status: 'ready' as const, data: known, fromCache: true }
+  assert.equal(historyAction([cached]), 'refresh')
   for (const state of data.slice(1)) {
+    assert.equal(historyAction([state]), 'retry')
+    assert.equal(historyAction([cached, state]), 'retry')
     const reference = historyReference(state, target, 'kg')
     assert.equal(reference.label, 'Target')
     assert.equal(reference.value(1), '80 × 8')

@@ -51,7 +51,7 @@ import { workoutScrollTarget } from '../src/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
 import { entryDestination } from '../src/trainFit'
 import { emptySessionView, type ClosureState } from '../src/workoutClosure'
-import { groupHistory, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
+import { groupHistory, historyAction, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
 import {
   reconcileSetInputSubmissions,
@@ -438,12 +438,11 @@ function ProgressionHint({ history, exercise, metadata, target, lowReadiness, un
 }
 
 function HistoryStatus({ reads, retry }: { reads: ReadState<ExerciseHistory>[]; retry: () => void }) {
-  if (reads.some(read => read.status === 'error')) {
-    return <Pressable accessibilityRole="button" onPress={retry} style={styles.lookupAction}><Text style={styles.lookupText}>History unavailable · Retry</Text></Pressable>
-  }
-  const cached = reads.flatMap(read => read.status === 'ready' && read.fromCache ? [read.data] : [])
-  if (!cached.length) return null
-  return <Text style={styles.lookupText}>{cached.some(history => !history.sessions.length) ? 'History unavailable' : 'History saved on this device'} · reconnect to refresh</Text>
+  const action = historyAction(reads)
+  if (!action) return null
+  return <Pressable accessibilityRole="button" onPress={retry} style={styles.lookupAction}>
+    <Text style={styles.lookupText}>{action === 'retry' ? 'History unavailable · Retry' : 'History saved on this device · Refresh'}</Text>
+  </Pressable>
 }
 
 function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSet, drawnSetId, editing, rowRef, onRowLayout }: {
