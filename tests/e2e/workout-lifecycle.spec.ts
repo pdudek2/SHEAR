@@ -748,24 +748,28 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
         })
         expect(await readLifecycleActiveSession()).toBeNull()
         await setFirestoreNetworkEnabled(clientB.page, true)
-        await expect(clientB.page.getByRole('heading', { name: 'New workout' })).toBeVisible()
-        await expect(clientB.page.getByText('Could not sync the active session.', { exact: true })).not.toBeVisible()
-        await expect.poll(() => readCachedActiveSessionWrite(clientB.page)).toEqual({
+        const localSet = clientB.page.getByText('1. 80 kg × 6', { exact: true })
+        await expect(localSet).toBeVisible()
+        await expect(clientB.page.getByRole('heading', { name: 'Workout closed elsewhere' })).toBeVisible()
+        expect(await readCachedActiveSessionWrite(clientB.page)).toEqual({
           exists: false,
           hasPendingWrites: false,
           sessionId: null,
           exerciseNames: [],
           reps: null,
         })
+        await clientB.page.reload()
+        await expect(localSet).toBeVisible()
+        expect(await readLocalActiveSessionRecovery(clientB.page)).toMatchObject({ sessionId, reps: '6' })
+        await clientB.page.getByRole('button', { name: 'Use latest' }).click()
+        await clientB.page.getByRole('button', { name: 'Discard local edits' }).click()
+        await expect(clientB.page.getByRole('heading', { name: 'New workout' })).toBeVisible()
         expect(await readLocalActiveSessionRecovery(clientB.page)).toEqual({
           sessionId: null,
           exerciseNames: [],
           reps: null,
         })
-        await clientB.page.reload()
-        await expectAppReady(clientB.page, '/workout/new', 25_000)
-        await expect(clientB.page.getByRole('heading', { name: 'New workout' })).toBeVisible()
-        await expect.poll(() => readLifecycleActiveSession()).toBeNull()
+        expect(await readLifecycleActiveSession()).toBeNull()
         await clientB.context.close()
         await clientA.context.close()
       },
@@ -816,23 +820,24 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
           timeout: RESPONSE_TIMEOUT_MS,
         })
         await setFirestoreNetworkEnabled(clientB.page, true)
-        await expect.poll(() => readCachedActiveSessionWrite(clientB.page)).toMatchObject({
+        await expect(clientB.page.getByRole('heading', { name: 'A different workout is active' })).toBeVisible()
+        expect(await readLocalActiveSessionRecovery(clientB.page)).toMatchObject({ sessionId: oldSessionId, reps: '6' })
+        expect(await readCachedActiveSessionWrite(clientB.page)).toMatchObject({
           exists: true,
           hasPendingWrites: false,
           sessionId: newSessionId,
           exerciseNames: ['Phase 1 Bench Press'],
           reps: '5',
         })
+        await clientB.page.getByRole('button', { name: 'Use latest' }).click()
+        await clientB.page.getByRole('button', { name: 'Discard local edits' }).click()
+        await selectSet(clientB.page, 1)
+        await expect(clientB.page.getByLabel('Reps, Phase 1 Bench Press, set 1').first()).toHaveValue('5')
         expect(await readLocalActiveSessionRecovery(clientB.page)).toEqual({
           sessionId: newSessionId,
           exerciseNames: ['Phase 1 Bench Press'],
           reps: '5',
         })
-        // The replaced session arrives with new set identities, so select once it has settled.
-        await expect(async () => {
-          await selectSet(clientB.page, 1)
-          await expect(clientB.page.getByLabel('Reps, Phase 1 Bench Press, set 1').first()).toHaveValue('5', { timeout: 500 })
-        }).toPass()
         await clientC.context.close()
         await clientB.context.close()
         await clientA.context.close()

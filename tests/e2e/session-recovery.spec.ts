@@ -1,4 +1,4 @@
-import { test, expect, type Page } from './fixtures'
+import { test, expect, type ExpectedBrowserDiagnostics, type Page } from './fixtures'
 import { openWorkoutDiscardDialog } from './support/accountCleanup'
 import { selectSet } from './support/workoutActions'
 import { expectAppReady } from './support/appReady'
@@ -6,7 +6,7 @@ import { readLocalActiveSessionRecovery, setFirestoreNetworkEnabled } from './su
 import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
 import {
   cleanupWorkoutLifecycleState, closeWorkoutLifecycleEmulator,
-  readLifecycleActiveSession, readLifecycleClosedSession, seedLifecycleActiveSession,
+  readLifecycleActiveSession, readLifecycleClosedSession, readLifecycleWorkout, seedLifecycleActiveSession,
 } from './support/workoutLifecycleEmulator'
 
 const repsLabel = 'Reps, Phase 1 Bench Press, set 1'
@@ -104,7 +104,7 @@ for (const storage of ['writable', 'full']) {
     await expect(page.getByLabel(repsLabel)).toHaveValue('5')
     const saved = lastEditSaved(page)
     await editAndLeave(page)
-    await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
+    await expectAppReady(page, testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
     await saved
     expect(await serverReps()).toBe('9')
     await page.goto('/workout/new')
@@ -177,13 +177,11 @@ test('discard uses the revision saved by this tab while the confirmation was ope
   expect(await readLifecycleClosedSession('phase-1-recovery')).toMatchObject({ outcome: 'discarded' })
 })
 
-test('the tab keeps the last set through a failed write with full storage', async ({ page, expectedBrowserDiagnostics }, testInfo) => {
-  await refuseSessionBackup(page)
-  await page.goto('/workout/new')
-  await expectAppReady(page, '/workout/new')
-  await selectSet(page, 1)
-  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
-
+async function withRejectedSave(
+  page: Page,
+  expectedBrowserDiagnostics: ExpectedBrowserDiagnostics,
+  action: (rejected: () => Promise<unknown>) => Promise<void>,
+) {
   await page.route('**/documents:commit*', async route => {
     if (!route.request().postData()?.includes('phase-1-recovery')) return route.continue()
     await route.fulfill({
@@ -192,28 +190,90 @@ test('the tab keeps the last set through a failed write with full storage', asyn
       body: JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'Test session write refused' } }),
     })
   })
-  const retry = page.getByRole('button', { name: 'Retry sync' })
   await expectedBrowserDiagnostics.allowing('workout write rejected by the fixture',
     entry => entry.kind === 'console' && (
       (entry.url?.includes('/documents:commit') === true && entry.message.includes('403'))
       || entry.message.includes('Test session write refused')
     ), async () => {
       const rejected = () => page.waitForResponse(response => response.url().includes('/documents:commit') && response.status() === 403)
-      await Promise.all([rejected(), editAndLeave(page)])
-      await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
-      await expect(page.getByText(/Keep this tab open and return/)).toBeVisible()
-      expect(await serverReps()).toBe('5')
-      await Promise.all([
-        rejected(),
-        page.getByRole('button', { name: /^(?:Resume workout|Return to workout)$/ }).first().click(),
-      ])
-      await expect(retry).toBeInViewport()
-      await selectSet(page, 1)
-      await expect(page.getByLabel(repsLabel)).toHaveValue('9')
-      await page.screenshot({ path: testInfo.outputPath('unsaved-warning.png') })
+      await action(rejected)
     })
   await page.unroute('**/documents:commit*')
+}
+
+test('the tab keeps the last set through a failed write with full storage', async ({ page, expectedBrowserDiagnostics }, testInfo) => {
+  await refuseSessionBackup(page)
+  await page.goto('/workout/new')
+  await expectAppReady(page, '/workout/new')
+  await selectSet(page, 1)
+  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+
+  const retry = page.getByRole('button', { name: 'Retry sync' })
+  await withRejectedSave(page, expectedBrowserDiagnostics, async rejected => {
+    await Promise.all([rejected(), editAndLeave(page)])
+    await expect(page).toHaveURL(testInfo.project.name === 'mobile' ? '/dashboard' : '/progress')
+    await expect(page.getByText(/Keep this tab open and return/)).toBeVisible()
+    expect(await serverReps()).toBe('5')
+    await Promise.all([
+      rejected(),
+      page.getByRole('button', { name: /^(?:Resume workout|Return to workout)$/ }).first().click(),
+    ])
+    await expect(retry).toBeInViewport()
+    await selectSet(page, 1)
+    await expect(page.getByLabel(repsLabel)).toHaveValue('9')
+    await page.screenshot({ path: testInfo.outputPath('unsaved-warning.png') })
+  })
   await Promise.all([lastEditSaved(page), retry.click()])
   await expect(retry).toHaveCount(0)
   expect(await serverReps()).toBe('9')
+})
+
+test('a set left on this device can be reviewed after another device finishes the workout', async ({
+  page, context, observedContextFactory, expectedBrowserDiagnostics,
+}, testInfo) => {
+  const otherContext = await observedContextFactory.newContext({ storageState: await context.storageState() })
+  const other = await otherContext.newPage()
+  for (const tab of [other, page]) {
+    await tab.goto('/workout/new')
+    await expectAppReady(tab, '/workout/new')
+  }
+  await selectSet(page, 1)
+  await expect(page.getByLabel(repsLabel)).toHaveValue('5')
+  await withRejectedSave(page, expectedBrowserDiagnostics, async rejected => {
+    await Promise.all([rejected(), editAndLeave(page)])
+    const path = testInfo.project.name === 'mobile' ? '/dashboard' : '/progress'
+    await expectAppReady(page, path)
+    expect(await serverReps()).toBe('5')
+  })
+
+  await other.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(other).toHaveURL('/workout/phase-1-recovery')
+  const review = page.getByRole('button', { name: 'Review local changes' }).first()
+  await expect(review).toBeVisible()
+  await page.reload()
+  await review.click()
+  const localSet = page.getByText('1. 80 kg × 9', { exact: true })
+  await expect(localSet).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Finish', exact: true })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('local-workout.png'), scale: 'css' })
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { document.body.dataset.copied = text } },
+    })
+  })
+  await page.getByRole('button', { name: 'Copy workout' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', /Phase 1 Bench Press\n1\. 80 kg × 9 · Logged/)
+
+  const latest = page.getByRole('button', { name: 'Use latest' })
+  await latest.click()
+  await page.getByRole('button', { name: 'Keep local edits' }).click()
+  await expect(localSet).toBeVisible()
+  await seedLifecycleActiveSession({ sessionId: 'phase-1-next', label: 'Phase 1 next', reps: '12' })
+  await latest.click()
+  await page.getByRole('button', { name: 'Discard local edits' }).click()
+  await selectSet(page, 1)
+  await expect(page.getByLabel(repsLabel)).toHaveValue('12')
+  expect(await serverReps()).toBe('12')
+  expect((await readLifecycleWorkout('phase-1-recovery'))?.exercises[0].sets[0].reps).toBe(5)
 })
