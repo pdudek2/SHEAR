@@ -5,6 +5,7 @@ const { auth, firestore, snapshots } = vi.hoisted(() => {
   const firestore = {
     collection: vi.fn((_: unknown, name: string) => ({ type: 'collection', name })),
     getDocs: vi.fn(),
+    documentId: () => '__name__',
     limit: vi.fn((count: number) => ({ type: 'limit', count })),
     orderBy: vi.fn((field: string, direction: string) => ({ type: 'orderBy', field, direction })),
     query: vi.fn((...tokens: unknown[]) => ({ type: 'query', tokens })),
@@ -20,7 +21,6 @@ vi.mock('firebase/firestore/lite', () => ({
   ...firestore,
   getFirestore: () => ({}),
   connectFirestoreEmulator: vi.fn(),
-  documentId: () => '__name__',
   startAfter: (finishedAt: number, id: string) => ({ type: 'startAfter', finishedAt, id }),
 }))
 vi.mock('firebase/firestore', () => firestore)
@@ -115,6 +115,52 @@ describe('progress queries', () => {
           { type: 'limit', count: Math.min(1_000, 5_001 - page * 1_000) },
         ],
       })
+    }
+  })
+
+  it('can finish with the regular client if an open tab loses the older reader chunk', async () => {
+    vi.resetModules()
+    vi.doMock('../olderProgressSessions', () => { throw new TypeError('Module unavailable') })
+    try {
+      const service = await import('../progressService')
+      const docs = Array.from({ length: 1_001 }, (_, i) => progressSessionDocument(1_001 - i))
+      queuePages(docs)
+      const result = await service.getProgressSessions('user-1', 0)
+      expect(result.sessions.map(s => s.id)).toEqual(docs.map(doc => doc.id))
+      expect(result.omittedAt).toBeNull()
+    } finally {
+      vi.doUnmock('../olderProgressSessions')
+      vi.resetModules()
+    }
+  })
+
+  it('releases a stalled page and never paginates its late answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const page = snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(2_001 - i)))
+      let notify!: () => void
+      const started = new Promise<void>(resolve => { notify = resolve })
+      let finish!: (value: typeof page) => void
+      const late = new Promise<typeof page>(resolve => { finish = resolve })
+      firestore.getDocs.mockResolvedValueOnce(page).mockImplementationOnce(() => {
+        notify()
+        return late
+      }).mockResolvedValueOnce(snapshot([]))
+
+      let status = 'pending'
+      const result = getProgressSessions('user-1', 0).then(
+        () => { status = 'ready' },
+        () => { status = 'error' },
+      )
+      await started
+      await vi.advanceTimersByTimeAsync(15_000)
+      const afterDeadline = status
+      finish(page)
+      await result
+      expect(afterDeadline).toBe('error')
+      expect(firestore.getDocs).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
     }
   })
 

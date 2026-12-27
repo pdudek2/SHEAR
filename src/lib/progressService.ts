@@ -1,4 +1,4 @@
-import { type DocumentData, type QueryDocumentSnapshot, type QuerySnapshot, collection, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore'
+import { type DocumentData, type QueryDocumentSnapshot, type QuerySnapshot, collection, documentId, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore'
 import { auth, db } from './firebase'
 
 import { PROGRESS_SESSION_LIMIT, progressSessionWindow, sessionDetails, progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../shared/progress'
@@ -59,6 +59,30 @@ function compareRecords(a: RecordSummary, b: RecordSummary): number {
 
 // ── Queries ──────────────────────────────────────────────────────────────────
 
+async function readSessionPage(uid: string, fromMs: number, after: ProgressSessionLite | null, count: number) {
+  const snapshot = confirmedQuery(await getDocs(query(
+    collection(db, 'exerciseSessions'),
+    where('userId', '==', uid),
+    where('finishedAt', '>=', fromMs),
+    orderBy('finishedAt', 'desc'),
+    ...(after ? [orderBy(documentId(), 'desc'), startAfter(after.finishedAt, after.id)] : []),
+    limit(count),
+  )))
+  if (snapshot.metadata.fromCache) throw new Error('Only cached sessions were available.')
+  return snapshot.docs
+}
+
+async function withPageDeadline<T>(request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([request, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Progress read timed out.')), 15_000)
+    })])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function getProgressSessions(
   uid: string,
   fromMs: number,
@@ -71,23 +95,20 @@ export async function getProgressSessions(
 
   checkCurrent()
   // Keep the latest sets available offline to Train and the exercise library.
-  const first = confirmedQuery(await getDocs(query(
-    collection(db, 'exerciseSessions'),
-    where('userId', '==', uid),
-    where('finishedAt', '>=', fromMs),
-    orderBy('finishedAt', 'desc'),
-    limit(PAGE_SIZE),
-  )))
+  const first = await readSessionPage(uid, fromMs, null, PAGE_SIZE)
   checkCurrent()
-  if (first.metadata.fromCache) throw new Error('Only cached sessions were available.')
-  const sessions = first.docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data()))
+  const sessions = first.map(doc => normalizeProgressSession(uid, doc.id, doc.data()))
 
   if (sessions.length === PAGE_SIZE) {
-    const { readOlderProgressSessions } = await import('./olderProgressSessions')
+    // An open tab may outlive the deployed chunk. Only a failed import uses the original SDK.
+    const readOlder = await withPageDeadline(import('./olderProgressSessions')).then(
+      module => module.readOlderProgressSessions,
+      () => readSessionPage,
+    )
     checkCurrent()
     while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
       const count = Math.min(PAGE_SIZE, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
-      const docs = await readOlderProgressSessions(uid, fromMs, sessions[sessions.length - 1], count)
+      const docs = await withPageDeadline(readOlder(uid, fromMs, sessions[sessions.length - 1], count))
       checkCurrent()
       sessions.push(...docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data())))
       if (docs.length < count) break
