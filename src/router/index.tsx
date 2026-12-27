@@ -13,6 +13,7 @@ import {
 import { useAuthStore } from '../store/authStore'
 import { mayHaveSavedSession, prepareUserSession } from '../lib/auth'
 import { LoadingState } from '../components/ui'
+import WorkoutDetailSkeleton from '../components/workout/WorkoutDetailSkeleton'
 import { routeTitle } from '../lib/routeTitle'
 import { RouteError } from './RouteError'
 import {
@@ -194,7 +195,11 @@ const routes = createRoutesFromElements(
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/workout/new" lazy={async () => ({ Component: (await loadWorkoutPage()).default })} />
-            <Route path="/workout/:id" element={<WorkoutDetailPage />} />
+            <Route path="/workout/:id" element={
+              <Suspense fallback={<WorkoutDetailSkeleton />}>
+                <WorkoutDetailPage />
+              </Suspense>
+            } />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

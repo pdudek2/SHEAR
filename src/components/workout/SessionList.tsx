@@ -116,7 +116,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
   const shownSet = useRef<string | null>(null)
   const currentAt = rows.findIndex(({ member, setIndex }) => member === currentIndex && setIndex === panelSet)
   const hinted = session.exercises[currentIndex]
-  // The group scrolls in by itself when it opens; after that the current set is kept between the header and the panel.
+  // Only the desktop panel scrolls with the list. MobileSessionLayout measures the fixed panel.
   const followCurrent = (id: string) => (node: HTMLDivElement | null) => {
     if (!node || shownSet.current === id) return
     const opened = shownSet.current === null
@@ -141,7 +141,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
     const roundEnd = rows[position + 1] !== undefined && rows[position + 1]!.round !== round
     const id = set.clientId ?? label
     items.push(
-      <div key={`${id}${side(position)}`} ref={current ? followCurrent(id) : undefined} className="workout-set-row" data-done={set.done || undefined} data-current={current || undefined}>
+      <div key={`${id}${side(position)}`} ref={current && inlinePanel ? followCurrent(id) : undefined} className="workout-set-row" data-done={set.done || undefined} data-current={current || undefined}>
         <button type="button" className="workout-set-toggle" onClick={() => onToggle(member, setIndex)}
           aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${label} for ${exercise.name}`}>
           {label}

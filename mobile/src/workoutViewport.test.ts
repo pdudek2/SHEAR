@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { workoutScrollTarget } from './workoutViewport'
+import { workoutScrollTarget } from '../../src/shared/workoutViewport'
 
 test('aligns a newly opened block even when the set was already visible', () => {
   assert.equal(workoutScrollTarget(250, 520, 660, 48, 620), 620)

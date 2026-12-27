@@ -76,6 +76,7 @@ describe('WorkoutSetPanel', () => {
     expect([false, true].map((done) => setPanelLine({ done }, 1, 'Leg Curl', 'B', false))).toEqual(['B · Leg Curl', 'B · Leg Curl · editing'])
     expect(setPanelLine({ done: false }, 1, 'Leg Curl', 'B', true)).toBe('B · Leg Curl · round 2')
     expect(setPanelLine(null, -1, 'Leg Curl', 'B', true)).toBe('All sets done')
+    expect(setPanelLine(null, -1, 'Leg Curl', 'B', true, true)).toBe('Exercise complete')
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Weight, Bench Press, set 1, kg' }), { target: { value: '82.5' } })
     expect(on.onUpdateSet).toHaveBeenCalledWith(1, 0, 'weight', '82.5')
     expect(screen.queryByRole('button', { name: /Log set/ })).not.toBeInTheDocument()

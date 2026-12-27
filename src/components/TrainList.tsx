@@ -1,8 +1,8 @@
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Check, ChevronRight } from 'lucide-react'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
-import { BEAT, EASE, FADE, SPRING } from '../shared/motion'
+import { EASE, FADE, SPRING } from '../shared/motion'
 import type { CutPlan } from '../shared/sessionCut'
 import type { weekMeasure } from '../shared/week'
 import { focusExerciseIndex, focusSetIndex, sessionBlocks, templateStartWeight } from '../shared/workoutDisplay'
@@ -27,13 +27,10 @@ interface Row {
 }
 interface Group { key: string; members: Row[] }
 
-const reflow = { layout: { type: 'spring', ...SPRING.layout, delay: BEAT.reflow } } as const
 const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${kgStringToDisplayWeight(String(kg), units)} ${units}` : null)
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean }) {
-  // A row that becomes a link or stops being one is a new element; the layout id lets it still slide from where it was.
-  const list = useId()
   const row = (item: Row, letter?: string) => {
     const cells = (
       <>
@@ -46,13 +43,13 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
       </>
     )
     return item.onOpen ? (
-      <motion.button layout="position" layoutId={list + item.key} transition={reflow} key={item.key} type="button" aria-label={item.countLabel ? [letter, item.name, item.countLabel, item.kg].filter(Boolean).join(' ') : undefined} className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
+      <button key={item.key} type="button" aria-label={item.countLabel ? [letter, item.name, item.countLabel, item.kg].filter(Boolean).join(' ') : undefined} className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
         {cells}
-      </motion.button>
+      </button>
     ) : (
-      <motion.div layout="position" layoutId={list + item.key} transition={reflow} key={item.key} className="train-fill-row" data-state={item.state}>
+      <div key={item.key} className="train-fill-row" data-state={item.state}>
         {cells}
-      </motion.div>
+      </div>
     )
   }
   const rows = kept.reduce((sum, item) => sum + ('members' in item ? item.members.length : 1), cut.length)
@@ -61,7 +58,6 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
   return (
     <MotionConfig reducedMotion="user">
       <div className="train-fill" data-quiet={quiet || undefined} data-preview={preview || undefined} style={counts}>
-        {/* One keyed list, so a row crossing the red line is the same element and slides instead of remounting. */}
         {[...kept.map((item) => {
           if (!('members' in item)) return row(item)
           // The session's marking of a pair or circuit: its kind and a letter per member.
@@ -75,17 +71,14 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
         }),
         <AnimatePresence key="seam" initial={!!preview} mode="popLayout">
           {cut.length > 0 && (
-            // A different cut is a new line, drawn once the rows have moved.
             <motion.i
-              layout="position"
               key={cut.map((item) => item.key).join('|')}
               className="train-fill-seam"
               aria-hidden="true"
               style={{ originX: 0 }}
               initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1, transition: { type: 'spring', ...SPRING.layout, delay: BEAT.line } }}
+              animate={{ scaleX: 1, transition: { type: 'spring', ...SPRING.layout, delay: FADE.out } }}
               exit={{ opacity: 0, transition: { duration: FADE.out, ease: EASE.out } }}
-              transition={reflow}
             />
           )}
         </AnimatePresence>,

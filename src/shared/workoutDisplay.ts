@@ -253,8 +253,8 @@ export function setPanelStatus(set: { done: boolean } | null | undefined, setInd
 }
 
 // Above the set panel: the member in a pair or circuit, which set only while its row is scrolled away, and a logged set being edited.
-export function setPanelLine(set: { done: boolean } | null | undefined, setIndex: number, name: string, letter: string | null, rowHidden: boolean): string | null {
-  if (!set) return 'All sets done'
+export function setPanelLine(set: { done: boolean } | null | undefined, setIndex: number, name: string, letter: string | null, rowHidden: boolean, hasNextExercise = false): string | null {
+  if (!set) return hasNextExercise ? 'Exercise complete' : 'All sets done'
   const who = letter ? `${letter} · ${name}` : name
   if (rowHidden) return `${who} · ${set.done ? 'editing ' : ''}${letter ? 'round' : 'set'} ${setIndex + 1}`
   if (letter) return set.done ? `${who} · editing` : who

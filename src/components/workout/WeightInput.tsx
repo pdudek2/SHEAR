@@ -29,6 +29,7 @@ export default function WeightInput({ value, units, onValueChange, onBlur, ...pr
       role="spinbutton"
       inputMode="decimal"
       value={shown}
+      data-long-value={shown.length > 5 || undefined}
       onChange={(event) => {
         const next = sanitizeDecimal(event.target.value)
         if (!acceptSetInput(next, shown, 'weight', units)) return
