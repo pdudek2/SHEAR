@@ -122,6 +122,11 @@ export function mergeProgressSnapshot(previous: ProgressSnapshot | null, result:
 export const recallProgress = (uid: string) => recallRead<ProgressSnapshot>(`progress:${uid}`)?.data ?? null
 export const rememberProgress = (uid: string, snapshot: ProgressSnapshot, since: number) => rememberRead(`progress:${uid}`, { data: snapshot, fromCache: false }, since)
 
+export function canReuseProgress(uid: string, snapshot: ProgressSnapshot | null, days: number, now = Date.now()) {
+  if (!snapshot?.sessions || snapshot.sessions.rangeDays < days || snapshot.sessionsError || snapshot.recordsError || snapshot.freshnessUncertain) return false
+  return recallProgress(uid) === snapshot && new Date(snapshot.sessions.fetchedAt).toDateString() === new Date(now).toDateString()
+}
+
 export function startProgressRead<R extends ProgressLoadResult>(load: () => Promise<R>, publish: (result: R) => void,
   fail: () => void, finish: () => void): () => void {
   let current = true

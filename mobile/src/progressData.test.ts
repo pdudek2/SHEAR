@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { aggregateStrengthProgression, progressView, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../src/shared/progress'
-import { loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, startProgressRead, type ProgressLoadResult } from './progressData'
+import { forgetReads, readGeneration } from './scopedRead'
+import { canReuseProgress, rememberProgress, loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, startProgressRead, type ProgressLoadResult } from './progressData'
 
 const now = new Date('2026-09-28T12:00:00Z').getTime()
 const session = (overrides: Partial<ProgressSessionLite> = {}): ProgressSessionLite => ({
@@ -77,6 +78,13 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal(result.freshness, 'uncertain')
   assert.equal(result.sessions.status, 'error')
   const previous = mergeProgressSnapshot(null, successful(), 90)
+  rememberProgress('alice', previous, readGeneration())
+  assert.equal(canReuseProgress('alice', previous, 30, now), true)
+  assert.equal(canReuseProgress('alice', previous, 365, now), false)
+  assert.equal(canReuseProgress('bob', previous, 30, now), false)
+  assert.equal(canReuseProgress('alice', previous, 30, now + 86_400_000), false)
+  forgetReads()
+  assert.equal(canReuseProgress('alice', previous, 30, now), false)
   const unconfirmed = mergeProgressSnapshot(previous, cached, 30)
   assert.equal(unconfirmed.recordsError, true)
   assert.deepEqual(unconfirmed.records, previous.records)
@@ -86,6 +94,11 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal(merged.sessions?.firstWorkoutAt, now - 400 * 86_400_000)
   // A later load that could not read the first workout keeps the one already known.
   assert.equal(mergeProgressSnapshot(previous, { ...successful(), firstWorkoutAt: null }, 90).sessions?.firstWorkoutAt, now - 400 * 86_400_000)
+  for (const snapshot of [unconfirmed, merged, { ...previous, freshnessUncertain: true }, { ...previous, recordsError: true }]) {
+    rememberProgress('alice', snapshot, readGeneration())
+    assert.equal(canReuseProgress('alice', snapshot, 30, now), false)
+  }
+  forgetReads()
   assert.equal(merged.records?.records.length, 0)
   assert.equal(merged.sessionsError, true)
   assert.equal(merged.recordsError, false)
