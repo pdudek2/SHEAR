@@ -15,6 +15,7 @@ import { getDocFromServer, runTransaction } from 'firebase/firestore'
 import { useWorkoutStore, type ActiveWorkout } from '../../store/workoutStore'
 import { useAuthStore } from '../../store/authStore'
 import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
+import { rememberSessionConfirmation } from '../activeSessionSaveQueue'
 import { ActiveSessionConflictError, type ClaimedActiveSession } from '../activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from '../workoutClosureService'
 import { readWorkoutClosureIntent } from '../workoutClosureIntent'
@@ -411,7 +412,10 @@ describe('template workout launch', () => {
     active = { ...edited, sessionRevision: 'new-revision' }
 
     const replaces = mode === 'replacement' ? { session: unanswered.session, sessionRevision: 'discarded' } : null
-    if (replaces) useWorkoutStore.getState().hydrateFromDoc(candidate)
+    if (replaces) {
+      useWorkoutStore.getState().hydrateFromDoc(candidate)
+      rememberSessionConfirmation('user-1', candidate, 'older-revision', null)
+    }
     await expect(createPersistedTemplateWorkout('user-1', candidate, replaces)).resolves.toEqual(edited)
     expect(discardWorkoutSession).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
@@ -449,19 +453,31 @@ describe('template workout launch', () => {
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()
   })
 
-  it.each(['the same plan', 'another workout'])('leaves a newer confirmation of %s intact when the start responds last', async (source) => {
+  it.each(['the same plan', 'the same plan with full storage', 'another workout'])('leaves a newer confirmation of %s intact when the start responds last', async (source) => {
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     const edited = { ...candidate, label: 'Edited remotely' }
     if (source === 'another workout') edited.sessionId = 'new-workout'
     vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
       const confirmed = await update({ get, set } as never)
-      vi.mocked(readActiveSessionBackupRecord).mockReturnValue({
-        uid: 'user-1', savedAt: 1, unsynced: false, baseRevision: 'confirmed-edit', session: edited,
-      })
+      if (source === 'the same plan with full storage') {
+        useWorkoutStore.getState().hydrateFromDoc(edited)
+        rememberSessionConfirmation('user-1', edited, 'confirmed-edit', null)
+      } else {
+        vi.mocked(readActiveSessionBackupRecord).mockReturnValue({
+          uid: 'user-1', savedAt: 1, unsynced: false, baseRevision: 'confirmed-edit', session: edited,
+        })
+      }
       return confirmed
     })
 
     const start = createPersistedTemplateWorkout('user-1', candidate, null)
+    if (source === 'the same plan with full storage') {
+      await expect(start).resolves.toMatchObject(edited)
+      expect(writeActiveSessionBackup).toHaveBeenCalledWith('user-1', expect.objectContaining({ label: edited.label }), {
+        baseRevision: 'confirmed-edit', unsynced: false,
+      })
+      return
+    }
     if (source === 'the same plan') await expect(start).resolves.toEqual(edited)
     else await expect(start).rejects.toBeInstanceOf(ActiveSessionConflictError)
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()

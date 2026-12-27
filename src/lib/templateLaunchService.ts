@@ -1,7 +1,7 @@
 import { useAuthStore } from '../store/authStore'
 import { useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
 import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
-import { sameBackup } from './activeSessionSaveQueue'
+import { confirmedSessionRevision, sameBackup } from './activeSessionSaveQueue'
 import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer, type ClaimedActiveSession } from './activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from './workoutClosureService'
 import { clearWorkoutClosureIntent, readWorkoutClosureIntent, writeWorkoutClosureIntent } from './workoutClosureIntent'
@@ -188,6 +188,7 @@ export function beginTemplateLaunch(uid: string, replaces: ClaimedActiveSession 
     }
     if (pendingClosure(uid)) throw new TemplateRecoveryError()
     const before = launchBackup(uid, candidate.sessionId)
+    const activeBefore = useWorkoutStore.getState().active
 
     const { session, sessionRevision } = await claimActiveSession(uid, candidate, isCurrent)
     assertCurrent(session.sessionId)
@@ -199,6 +200,13 @@ export function beginTemplateLaunch(uid: string, replaces: ClaimedActiveSession 
     if (backup && (backup.unsynced || !sameBackup(before, backup))) {
       if (backup.session.sessionId !== session.sessionId) throw new ActiveSessionConflictError()
       return backup.session
+    }
+    const active = useWorkoutStore.getState().active
+    const newer = active && active !== activeBefore && active.sessionId === session.sessionId
+      && confirmedSessionRevision(uid, active, backup)
+    if (newer) {
+      writeActiveSessionBackup(uid, active, { baseRevision: newer, unsynced: false })
+      return active
     }
     writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
     return session
