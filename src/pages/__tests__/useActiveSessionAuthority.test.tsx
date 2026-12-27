@@ -17,10 +17,7 @@ const ActiveSessionConflictError = vi.hoisted(() => class ActiveSessionConflictE
     this.name = 'ActiveSessionConflictError'
   }
 })
-const claimActiveSession = vi.hoisted(() => vi.fn(async (_uid: string, candidate: ActiveWorkout) => ({
-  session: candidate,
-  sessionRevision: 'revision-claimed',
-})))
+const claimActiveSession = vi.hoisted(() => vi.fn<typeof import('../../lib/activeSessionService').claimActiveSession>())
 const loadActiveSessionFromServer = vi.hoisted(() => vi.fn<() => Promise<{
   session: ActiveWorkout | null
   sessionRevision: string | null
@@ -1534,6 +1531,41 @@ describe('useActiveSession snapshot authority', () => {
     expect(result.current.ready).toBe(true)
     expect(useWorkoutStore.getState().active?.sessionId).toBe('server-session')
   })
+
+  it.each(['still empty', 'confirmed then closed', 'account changed'])(
+    'continues a pending start after leaving for Today only while still applicable (%s)', async scenario => {
+      const read = createDeferred<void>()
+      let created: ActiveWorkout | null = null
+      claimActiveSession.mockImplementationOnce(async (_uid, candidate, isCurrent) => {
+        await read.promise
+        if (isCurrent && !isCurrent()) throw new Error('Superseded')
+        created = candidate
+        return { session: candidate, sessionRevision: 'from-start' }
+      })
+      const { result, unmount } = renderHook(() => useActiveSession('user-1'))
+      const empty = { session: null, fromCache: false, hasPendingWrites: false }
+      act(() => listener.current?.(empty))
+      let started!: Promise<void>
+      act(() => { started = result.current.startNewSession() })
+      const candidate = useWorkoutStore.getState().active!
+      unmount()
+      renderHook(() => usePassiveActiveSessionSync('user-1'))
+      act(() => listener.current?.(empty))
+      if (scenario === 'confirmed then closed') {
+        act(() => listener.current?.({ ...empty, session: candidate, sessionRevision: 'confirmed' }))
+        act(() => listener.current?.(empty))
+      }
+      if (scenario === 'account changed') act(() => useAuthStore.getState().setUser({ uid: 'user-2' } as User))
+      await act(async () => { read.resolve(); await started })
+
+      expect(created).toBe(scenario === 'still empty' ? candidate : null)
+      expect(useWorkoutStore.getState().active).toBeNull()
+      if (created) {
+        act(() => listener.current?.({ ...empty, session: created, sessionRevision: 'from-start' }))
+        expect(useWorkoutStore.getState().active?.sessionId).toBe(candidate.sessionId)
+      }
+    },
+  )
 
   it.each(['before save', 'after save', 'failed claim', 'other device closed', 'other session won'] as const)(
     'keeps the session observed before a delayed claim response (%s)', async scenario => {

@@ -586,13 +586,23 @@ export function useActiveSession(uid: string | null) {
     activeRef.current = candidate
     if (!candidate) return
     startingSessionRef.current = candidate
-    const ownsClaim = () => startingSessionRef.current === candidate
-      && isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
+    const isPending = () => startingSessionRef.current === candidate
+    const ownsClaim = () => isPending() && isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
+    const releaseClaim = () => {
+      if (isPending()) startingSessionRef.current = null
+    }
+    // Navigation leaves the start pending. Another screen can confirm and close it before the transaction resumes.
+    const stopWatchingSession = useWorkoutStore.subscribe(({ active }) => {
+      if (active && active !== candidate) releaseClaim()
+    })
+    const stopWatchingAccount = useAuthStore.subscribe(({ user }) => {
+      if (user?.uid !== uid) releaseClaim()
+    })
 
     setReady(false)
     setActiveSessionSyncStatus('retrying')
     try {
-      const claimed = await claimActiveSession(uid, candidate, ownsClaim)
+      const claimed = await claimActiveSession(uid, candidate, isPending)
       if (!ownsClaim()) return
       activeSessionRevisionRef.current.value = claimed.sessionRevision
       remoteSessionRef.current = claimed.session
@@ -613,7 +623,9 @@ export function useActiveSession(uid: string | null) {
       setReady(true)
       console.error('[active session claim error]', error)
     } finally {
-      if (ownsClaim()) startingSessionRef.current = null
+      stopWatchingSession()
+      stopWatchingAccount()
+      releaseClaim()
     }
   }, [uid])
 
