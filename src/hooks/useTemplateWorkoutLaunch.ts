@@ -109,6 +109,8 @@ export function useTemplateWorkoutLaunch(
       if (useWorkoutStore.getState().displaced?.uid === uid) throw new ActiveSessionConflictError()
     }
 
+    // A selected plan can finish loading off-screen, but must not initiate a discard there.
+    const canStart = () => isCurrentLaunch(generation) || (!mountedRef.current && !replaces)
     let attempt: ReturnType<typeof beginTemplateLaunch> | undefined
     try {
       checkForLocalDraft()
@@ -127,7 +129,7 @@ export function useTemplateWorkoutLaunch(
       // The session page loads with the request, so Train goes straight to it with no step between.
       const pageReady = preloadRouteByPath('/workout/new').catch(() => undefined)
       const currentTemplate = await getTemplate(target.template.id, true)
-      if (!isCurrentLaunch(generation)) return
+      if (!canStart()) return
       attempt.assertCurrent()
       const selectedDay = target.template.days[target.dayIndex]
       const currentDay = currentTemplate?.days[target.dayIndex]
@@ -139,6 +141,7 @@ export function useTemplateWorkoutLaunch(
         || !currentDay?.exercises.length
         || JSON.stringify(currentDay) !== JSON.stringify(selectedDay)
       ) {
+        if (!isCurrentLaunch(generation)) return
         if (onTargetUnavailable) {
           const currentTemplates = await getTemplates(uid)
           if (!isCurrentLaunch(generation)) return
@@ -149,7 +152,7 @@ export function useTemplateWorkoutLaunch(
         return
       }
       candidate = await prepareTemplateWorkout(uid, currentTemplate, target.dayIndex, target.launch, candidate)
-      if (!isCurrentLaunch(generation)) return
+      if (!canStart()) return
       checkForLocalDraft()
       const workout = await attempt.persist(candidate.workout)
       await pageReady

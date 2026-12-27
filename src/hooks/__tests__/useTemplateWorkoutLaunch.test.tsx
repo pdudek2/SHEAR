@@ -466,19 +466,37 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(mocks.createPersistedTemplateWorkout).not.toHaveBeenCalled()
   })
 
-  it('does not hydrate or navigate after unmount', async () => {
-    const launch = deferred<ActiveWorkout>()
-    mocks.createPersistedTemplateWorkout.mockReturnValue(launch.promise)
-    const { result, unmount } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
-
-    act(() => {
-      void result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
+  it.each(['navigation', 'account switch', 'plan change', 'leaving before discard'])('settles a delayed plan read after %s', async reason => {
+    if (reason === 'leaving before discard') mocks.active = workout
+    const plan = deferred<WorkoutTemplate>()
+    mocks.getTemplate.mockReturnValueOnce(plan.promise)
+    const saved: ActiveWorkout[] = []
+    mocks.createPersistedTemplateWorkout.mockImplementationOnce(async (_uid, candidate) => {
+      saved.push(candidate)
+      return candidate
     })
-    unmount()
-    await act(async () => launch.resolve(workout))
+    const { result, unmount, rerender } = renderHook(
+      ({ uid }: { uid: string }) => useTemplateWorkoutLaunch(uid),
+      { initialProps: { uid: 'user-1' }, wrapper },
+    )
+    if (mocks.active) await act(() => result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary'))
+    let requested: Promise<void>
+    act(() => {
+      requested = mocks.active
+        ? result.current.confirmTemplateLaunch()
+        : result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
+    })
+    if (reason === 'account switch') rerender({ uid: 'user-2' })
+    else unmount()
+    await act(async () => {
+      plan.resolve(reason === 'plan change' ? { ...template, days: [] } : template)
+      await requested
+    })
 
+    expect(saved.map(item => item.templateId)).toEqual(reason === 'navigation' ? [template.id] : [])
     expect(mocks.hydrateFromDoc).not.toHaveBeenCalled()
     expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 
   it('dismisses the stored error without changing the conflict target', async () => {
