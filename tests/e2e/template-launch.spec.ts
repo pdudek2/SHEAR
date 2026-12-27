@@ -131,7 +131,7 @@ test.describe('Template launch contract', () => {
     cleanup.add('discard active session', () => discardActiveSession(page))
     await createLaunchTemplate(page, REPLACE_TEMPLATE_NAME)
 
-    cleanup.add('close the local workout fixture', closeWorkoutLifecycleEmulator)
+    if (process.env.E2E_BACKEND === 'emulator') cleanup.add('close the local workout fixture', closeWorkoutLifecycleEmulator)
     await startFreshSessionWithExercise(page, 'Bench Press', expectedBrowserDiagnostics)
     await page.goto('/templates')
 

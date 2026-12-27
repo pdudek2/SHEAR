@@ -45,11 +45,15 @@ test('a start after a killed browser does not wait for the dead tab\'s lease', a
       if (key.includes(prefix)) localStorage.removeItem(key)
     }
   }, FIRESTORE)
+  // Keep the abandoned lease valid until the replacement takes over.
+  const takeover = new Date()
+  await page.clock.setFixedTime(takeover)
   expect(await leaseOwner(page, previous!)).toBe(previous)
   const marker = await watchRetirement(page, previous!)
   const reopened = await context.newPage()
   await reopened.goto('/profile')
   await expectAppReady(reopened, '/profile')
+  expect(await reopened.evaluate(() => Date.now())).toBe(takeover.getTime())
   expect(await marker.evaluate(state => state.seen)).toBe(true)
   const current = await leaseOwner(reopened)
   expect(current).not.toBeNull()

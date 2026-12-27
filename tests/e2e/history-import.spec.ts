@@ -146,7 +146,10 @@ test.describe('History import', () => {
       'the second batch lost its successful response',
       (entry) => entry.kind === 'console' && entry.message.includes('500 (Internal Server Error)'),
       async () => {
-        await page.getByRole('button', { name: 'Import 11 workouts' }).click()
+        await Promise.all([
+          page.waitForResponse(response => response.url().endsWith('/api/import-workouts') && response.status() === 500),
+          page.getByRole('button', { name: 'Import 11 workouts' }).click(),
+        ])
         await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
       },
     )
