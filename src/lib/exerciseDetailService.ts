@@ -6,6 +6,7 @@ import { countsTowardVolume, sessionBestSet } from '../shared/progress'
 export interface ExerciseSession {
   id: string
   workoutId: string
+  exerciseName?: string
   startedAt: number
   finishedAt?: number
   label: string | null
@@ -66,6 +67,7 @@ export async function readExerciseSessions(
     return {
       id: docSnap.id,
       workoutId: typeof d.workoutId === 'string' ? d.workoutId : '',
+      exerciseName: typeof d.exerciseName === 'string' ? d.exerciseName.trim() : undefined,
       startedAt: toNum(d.startedAt),
       finishedAt: toNum(d.finishedAt) || toNum(d.startedAt),
       label: typeof d.label === 'string' && d.label.trim() ? d.label : null,

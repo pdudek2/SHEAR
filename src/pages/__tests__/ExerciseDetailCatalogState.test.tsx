@@ -342,16 +342,21 @@ it.each([false, true])('keeps the record when sessions fail (cached record: %s)'
   }
 })
 
-it('keeps confirmed sessions without inventing a total when the record fails', async () => {
-  mocks.params.source = 'global'
-  mocks.params.id = 'bench-press'
-  mocks.getExerciseSessions.mockResolvedValue([session('latest', 2, 75, 4)])
+it.each(['global', 'user'])('keeps the %s session name without inventing a total when the record fails', async source => {
+  mocks.params.source = source
+  mocks.params.id = source === 'global' ? 'bench-press' : 'custom-row'
+  mocks.getUserExercises.mockResolvedValue([])
+  mocks.getExerciseSessions.mockResolvedValue([
+    { ...session('latest', 2, 75, 4), exerciseName: '  ' },
+    { ...session('older', 7, 70, 5), exerciseName: 'Wiosłowanie z hantlami' },
+  ])
   mocks.getExerciseRecord.mockRejectedValue(new Error('offline'))
 
   render(<ExerciseDetailPage />)
 
   await screen.findByRole('button', { name: 'Try again' })
   expect(screen.getByRole('alert')).toHaveTextContent(/record/i)
+  expect(screen.getByRole('heading', { name: source === 'global' ? 'Bench Press' : 'Wiosłowanie z hantlami' })).toBeInTheDocument()
   expect(screen.getByRole('heading', { name: '75 kg × 4' })).toBeInTheDocument()
   expect(screen.queryByText(/sessions? total/)).not.toBeInTheDocument()
 })

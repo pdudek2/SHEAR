@@ -231,7 +231,7 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
   } else if (record || (!historyIssue && sessions.length > 0)) {
     historyLine = catalogueHistory(id!, exerciseSource!, sessionsIssue ? [] : sessions, record, units)
   }
-  const name = exercise?.name ?? record?.exerciseName ?? id!
+  const name = exercise?.name || record?.exerciseName.trim() || sessions.find(s => s.exerciseName)?.exerciseName || id!
   const row = catalogueLift(id!, exerciseSource!, name, exercise, sessions, rangeDays, historyIssue ? null : record)
   const related = !embedded && !hasHistory && exercise ? similarExercises(exercise, exerciseSource!) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
