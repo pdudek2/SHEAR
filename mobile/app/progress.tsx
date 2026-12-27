@@ -75,8 +75,8 @@ function ProgressContent({ uid }: { uid: string }) {
     const days = selectedDays.current
     setLoading(true)
     const since = readGeneration()
-    const cancel = startProgressRead(() => loadProgressData(uid, days, {
-      recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
+    const cancel = startProgressRead(signal => loadProgressData(uid, days, {
+      signal, recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
       sessions: readProgressSessions, records: readLatestProgressRecord, firstWorkout: id => readFirstWorkoutAt(id, 'finishedAt'), weeklyGoal: readWeeklyGoal,
     }), (result) => {
       setRecent(result.recentWorkouts && result.weeklyGoal !== null ? {

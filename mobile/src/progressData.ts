@@ -81,14 +81,21 @@ export interface ProgressLoadResult<W extends RecentWorkout = RecentWorkout> {
   fetchedAt: number
 }
 
+export function checkProgressRead(signal?: AbortSignal) {
+  if (signal?.aborted) throw new Error('Progress read cancelled.')
+}
+
 export async function loadProgressData<W extends RecentWorkout>(uid: string, rangeDays: number, dependencies: {
+  signal?: AbortSignal
   recent: (uid: string) => Promise<ProgressRead<W[]> & { firstWorkoutAt?: number | null }>
   retryMaterialization: (uid: string, workoutId: string) => Promise<void>
-  sessions: (uid: string, fromMs: number) => Promise<ProgressRead<ProgressSessionsResult>>
+  sessions: (uid: string, fromMs: number, signal?: AbortSignal) => Promise<ProgressRead<ProgressSessionsResult>>
   records: (uid: string) => Promise<ProgressRead<ProgressRecordsResult>>
   firstWorkout: (uid: string) => Promise<number | null>
   weeklyGoal: (uid: string) => Promise<number>
 }, now = Date.now()): Promise<ProgressLoadResult<W>> {
+  const { signal } = dependencies
+  checkProgressRead(signal)
   let freshness: ProgressFreshness = 'fresh'
   let recentWorkouts: W[] | null = null
   let firstWorkoutAt: number | null | undefined
@@ -96,15 +103,16 @@ export async function loadProgressData<W extends RecentWorkout>(uid: string, ran
     const recent = await dependencies.recent(uid)
     if (!recent.fromCache || recent.data.length > 0) recentWorkouts = recent.data
     if (recent.fromCache) freshness = 'uncertain'
-    else {
+    else if (!signal?.aborted) {
       firstWorkoutAt = recent.firstWorkoutAt
       const attempts = await Promise.allSettled(recent.data.filter((workout) => !workout.materialized)
         .map((workout) => dependencies.retryMaterialization(uid, workout.id)))
       if (attempts.some((attempt) => attempt.status === 'rejected')) freshness = 'uncertain'
     }
   } catch { freshness = 'uncertain' }
+  checkProgressRead(signal)
   const [sessionResult, recordResult, firstResult, goalResult] = await Promise.allSettled([
-    dependencies.sessions(uid, now - 2 * rangeDays * 86_400_000), dependencies.records(uid),
+    dependencies.sessions(uid, now - 2 * rangeDays * 86_400_000, signal), dependencies.records(uid),
     firstWorkoutAt === undefined ? dependencies.firstWorkout(uid) : firstWorkoutAt, dependencies.weeklyGoal(uid),
   ])
   if (goalResult.status === 'rejected') freshness = 'uncertain'
@@ -146,10 +154,12 @@ export function canReuseProgress(uid: string, snapshot: ProgressSnapshot | null,
   return recallProgress(uid) === snapshot && progressDay(snapshot.sessions.fetchedAt) === progressDay(now)
 }
 
-export function startProgressRead<R extends ProgressLoadResult>(load: () => Promise<R>, publish: (result: R) => void,
+export function startProgressRead<R extends ProgressLoadResult>(load: (signal: AbortSignal) => Promise<R>, publish: (result: R) => void,
   fail: () => void, finish: () => void): () => void {
-  let current = true
-  void Promise.resolve().then(load).then((result) => { if (current) publish(result) }, () => { if (current) fail() })
-    .finally(() => { if (current) finish() })
-  return () => { current = false }
+  const controller = new AbortController()
+  const { signal } = controller
+  void Promise.resolve().then(() => load(signal))
+    .then((result) => { if (!signal.aborted) publish(result) }, () => { if (!signal.aborted) fail() })
+    .finally(() => { if (!signal.aborted) finish() })
+  return () => controller.abort()
 }

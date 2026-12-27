@@ -49,7 +49,7 @@ import { NativeActiveSessionConflictError, updateExistingActiveSession } from '.
 import { claimAbsentSession, parseTemplate, type BestSet, type LaunchResult, type WorkoutTemplate } from './workoutLaunch'
 import { templateFingerprint } from '../../src/shared/templateFingerprint'
 import type { PlanSaveRequest } from './planEditor'
-import { compareProgressRecords, parseProgressRecord, parseProgressSession, RECENT_PROGRESS_LIMIT, recentProgressRead } from './progressData'
+import { checkProgressRead, compareProgressRecords, parseProgressRecord, parseProgressSession, RECENT_PROGRESS_LIMIT, recentProgressRead } from './progressData'
 
 const backend = Constants.expoConfig?.extra?.firebaseBackend
 const emulatorHost = Constants.expoConfig?.extra?.firebaseEmulatorHost
@@ -581,17 +581,19 @@ export async function retryProgressMaterialization(uid: string, workoutId: strin
   } finally { clearTimeout(timeout) }
 }
 
-export async function readProgressSessions(uid: string, fromMs: number): Promise<ReadResult<ProgressSessionsResult>> {
+export async function readProgressSessions(uid: string, fromMs: number, signal?: AbortSignal): Promise<ReadResult<ProgressSessionsResult>> {
   await currentIdToken(uid)
   const { firestore } = await getServices()
   const sessions: ProgressSessionsResult['sessions'] = []
   let cursor: QuerySnapshot['docs'][number] | null = null
   let fromCache = false
   while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
+    checkProgressRead(signal)
     const currentLimit = Math.min(1_000, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
     const base = [where('userId', '==', uid), where('finishedAt', '>=', fromMs), orderBy('finishedAt', 'desc')]
     const snapshot: QuerySnapshot = await getDocs(query(collection(firestore, 'exerciseSessions'), ...base,
       ...(cursor ? [startAfter(cursor)] : []), limit(currentLimit)))
+    checkProgressRead(signal)
     fromCache ||= snapshot.metadata.fromCache
     sessions.push(...snapshot.docs.map((document) => parseProgressSession(document.id, uid, document.data())))
     if (snapshot.docs.length < currentLimit) break

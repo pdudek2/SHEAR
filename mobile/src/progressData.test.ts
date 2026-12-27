@@ -209,6 +209,25 @@ test('empty projections need verified history and cannot hide a saved workout aw
   }
 })
 
+test('leaving Progress while recent workouts load skips pending repairs and the period reads', async () => {
+  const request = new AbortController()
+  const started: string[] = []
+  const stale = loadProgressData('alice', 365, {
+    signal: request.signal,
+    recent: async () => {
+      request.abort()
+      return { data: [{ id: 'later', materialized: false }], fromCache: false }
+    },
+    retryMaterialization: async (_uid, id) => { started.push(id) },
+    sessions: async () => { started.push('sessions'); return { data: { sessions: [], omittedAt: null }, fromCache: false } },
+    records: async () => { started.push('records'); return { data: { records: [], truncated: false }, fromCache: false } },
+    firstWorkout: async () => { started.push('first'); return now },
+    weeklyGoal: async () => { started.push('goal'); return 3 },
+  }, now)
+  await assert.rejects(stale)
+  assert.deepEqual(started, [])
+})
+
 test('disposed range/account request cannot publish after a newer request', async () => {
   let finishOld!: (value: ProgressLoadResult) => void
   const pending = new Promise<ProgressLoadResult>((resolve) => { finishOld = resolve })
