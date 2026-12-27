@@ -49,10 +49,12 @@ import { MAX_ACTIVE_SESSION_AGE_MS } from '../../lib/sessionDuration'
 import { useActiveSession } from '../../hooks/useActiveSession'
 import { usePassiveActiveSessionSync } from '../../hooks/usePassiveActiveSessionSync'
 import {
+  clearWorkoutClosureIntent,
   readWorkoutClosureIntent,
   writeWorkoutClosureIntent,
   type WorkoutClosureIntent,
 } from '../../lib/workoutClosureIntent'
+import { WorkoutClosureError } from '../../lib/workoutClosureService'
 import { useWorkoutStore } from '../../store/workoutStore'
 import { useAuthStore } from '../../store/authStore'
 import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../../lib/activeSessionBackup'
@@ -943,6 +945,47 @@ describe('useActiveSession snapshot authority', () => {
     expect(result.current.staleSession).toBeNull()
     expect(readWorkoutClosureIntent('user-1')).toEqual(intent)
     expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it.each(['closure removed', 'next snapshot', 'another start'] as const)('remembers a return while another tab is closing the workout (%s)', async event => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    const other = { action: 'finish' as const, session: editableRemoteSession, createdAt: Date.now(), sessionRevision: 'revision-initial' }
+    await changeVisibility('hidden')
+    writeWorkoutClosureIntent('user-1', other)
+    vi.setSystemTime(editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    await changeVisibility('visible')
+    act(() => listener.current?.(initialSnapshot))
+    expect(result.current.staleSession).toBeNull()
+    expect(readWorkoutClosureIntent('user-1')).toEqual(other)
+    if (event === 'another start') {
+      act(() => listener.current?.({ ...initialSnapshot, session: { ...editableRemoteSession, startedAt: Date.now() }, sessionRevision: 'newer' }))
+    }
+    clearWorkoutClosureIntent('user-1', other)
+    if (event === 'next snapshot') act(() => listener.current?.(initialSnapshot))
+    else act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'ironlog:workout-closure:user-1', newValue: null })))
+    expect(!!result.current.staleSession).toBe(event !== 'another start')
+    expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps the reviewed revision and the matching sets if discarding an old session is refused', async () => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    await changeVisibility('hidden')
+    vi.setSystemTime(editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    await changeVisibility('visible')
+    const revised = structuredClone(editableRemoteSession)
+    revised.exercises[0].sets[0].reps = '9'
+    act(() => listener.current?.({ ...initialSnapshot, session: revised, sessionRevision: 'revision-revised' }))
+    expect(result.current.staleSession).not.toBeNull()
+    const refusal = Object.assign(new WorkoutClosureError('definitive', 'rejected'), { kind: 'definitive', status: 400 })
+    discardStaleSessionLifecycle.mockRejectedValueOnce(refusal)
+    await act(async () => { await expect(result.current.discardStaleSession()).rejects.toBe(refusal) })
+    expect(result.current.staleSession).not.toBeNull()
+    expect(useWorkoutStore.getState().active).toMatchObject(revised)
+    await act(async () => { await result.current.continueStaleSession() })
+    expect(saveActiveSession.mock.lastCall?.[2]).toBe('revision-revised')
+    expect(saveActiveSession.mock.lastCall?.[1].exercises[0].sets[0].reps).toBe('9')
   })
 
   it('keeps unsent entries for review if the workout closes while the return question is open', async () => {

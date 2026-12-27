@@ -407,8 +407,10 @@ export function useActiveSession(uid: string | null) {
     cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
+    const wasReviewing = !!staleSessionRef.current
     reviewSession(intent.session)
-    if (activeRef.current?.sessionId !== intent.session.sessionId) {
+    if (activeRef.current?.sessionId !== intent.session.sessionId
+      || (wasReviewing && serializeActiveWorkout(activeRef.current) !== serializeActiveWorkout(intent.session))) {
       applyingRemoteRef.current = true
       activeRef.current = intent.session
       useWorkoutStore.getState().hydrateFromDoc(intent.session)
@@ -780,11 +782,25 @@ export function useActiveSession(uid: string | null) {
         })
     }
 
+    let deferredReturn: SessionVisit | null = null
+    function reviewAfterOtherTab() {
+      if (!deferredReturn || hasStoredClosure(currentUid)) return
+      const visit = deferredReturn
+      deferredReturn = null
+      const { active, displaced } = useWorkoutStore.getState()
+      if (displaced || closureIntentRef.current || staleSessionRef.current
+        || startingSessionRef.current || useAuthStore.getState().user?.uid !== currentUid
+        || sessionVisit(visit, active) !== visit) return
+      visitRef.current = visit
+      reviewSession(active)
+    }
+
     let retriedEdit: ActiveWorkout | undefined
     const unsubscribeRemote = subscribeToActiveSession(
       currentUid,
       ({ session, sessionRevision, fromCache, hasPendingWrites }) => {
         if (useWorkoutStore.getState().displaced) return
+        reviewAfterOtherTab()
         const authoritative = isAuthoritativeActiveSessionSnapshot({ fromCache, hasPendingWrites })
         const confirmedRemoteSessionId = authoritative && !session
           ? remoteSessionRef.current?.sessionId
@@ -1023,6 +1039,7 @@ export function useActiveSession(uid: string | null) {
 
     function handleVisibilityChange() {
       if (document.visibilityState === 'hidden') return flushPendingSession()
+      deferredReturn = null
       const { active, displaced } = useWorkoutStore.getState()
       if (displaced || startingSessionRef.current || useAuthStore.getState().user?.uid !== currentUid) return
       if (closureIntentRef.current) {
@@ -1030,8 +1047,9 @@ export function useActiveSession(uid: string | null) {
         return
       }
       if (!active || !isActiveSessionStale(active) || staleSessionRef.current
-        || isConfirmedClosedSessionId(active.sessionId, confirmedClosedSessionIdsRef.current) || hasStoredClosure(currentUid)) return
-      reviewSession(active, true)
+        || isConfirmedClosedSessionId(active.sessionId, confirmedClosedSessionIdsRef.current)) return
+      if (hasStoredClosure(currentUid)) deferredReturn = sessionVisit(null, active)
+      else reviewSession(active, true)
     }
 
     const handlePageHide = () => flushPendingSession()
@@ -1041,6 +1059,7 @@ export function useActiveSession(uid: string | null) {
       if (hasUnsyncedLocalChangesRef.current && (volatileSessionEdit(activeRef.current)?.uid === currentUid
         || readActiveSessionBackupRecord(currentUid)?.unsynced !== false)) flushPendingSession()
     }
+    window.addEventListener('storage', reviewAfterOtherTab)
     window.addEventListener('pagehide', handlePageHide)
     window.addEventListener('online', handleOnline)
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -1048,6 +1067,7 @@ export function useActiveSession(uid: string | null) {
       if (hasUnsyncedLocalChangesRef.current) flushPendingSession(true)
       unsubscribeRemote()
       unsubscribe()
+      window.removeEventListener('storage', reviewAfterOtherTab)
       window.removeEventListener('pagehide', handlePageHide)
       window.removeEventListener('online', handleOnline)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
