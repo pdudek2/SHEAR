@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { defineConfig } from 'vite'
+import { defineConfig, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
@@ -37,7 +37,7 @@ function localCspHeader(): string {
   return localPolicy
 }
 
-export default defineConfig(() => {
+export default defineConfig((): UserConfig => {
   const emulatorMode = process.env.E2E_BACKEND === 'emulator'
   const cspMode = process.env.E2E_CSP === 'true'
 
@@ -48,6 +48,26 @@ export default defineConfig(() => {
     define: { __APP_BUILD__: JSON.stringify(build) },
     envDir: emulatorMode ? 'tests/e2e/env' : undefined,
     plugins: [react(), tailwindcss()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'initial', tags: ['$initial'] },
+              { name: 'transport', test: /[\\/]@firebase[\\/]webchannel-wrapper[\\/]/ },
+              { name: 'db', test: /[\\/]src[\\/]lib[\\/]firebase\.ts$/ },
+              // The public demo needs these dependencies without loading the signed-in app.
+              {
+                name: 'shared',
+                test: /[\\/]framer-motion[\\/]|[\\/]shared[\\/](sessionCut|setInput|workoutDisplay)\.ts$/,
+                minShareCount: 2,
+              },
+              { name: 'account', test: /[\\/](AppLayout|ProfileRouteOutlet|userSession)\.tsx?$/ },
+            ],
+          },
+        },
+      },
+    },
     preview: cspMode
       ? {
           headers: {
