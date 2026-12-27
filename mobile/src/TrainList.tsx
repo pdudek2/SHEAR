@@ -14,6 +14,7 @@ import type { TemplateExercise } from './workoutLaunch'
 import { trainCutRowHeight, trainNameSize, trainRowHeight } from './trainFit'
 import { Icon } from './icons'
 import { colors } from './theme'
+import { useReduceMotion } from './useReduceMotion'
 
 type Units = 'kg' | 'lbs'
 interface Row {
@@ -33,16 +34,17 @@ interface Row {
 }
 interface Group { key: string; members: Row[] }
 
+// Only mount transitions when the live accessibility setting permits them. Reanimated caches the startup value.
 const ease = Easing.bezier(...TODAY_MOTION.ease)
-const strike = StretchInX.delay(20).duration(160).easing(ease).reduceMotion(ReduceMotion.System)
-const previous = FadeInRight.withInitialValues({ opacity: 1, transform: [{ translateX: 18 }] }).duration(150).reduceMotion(ReduceMotion.System)
-const count = FadeInDown.withInitialValues({ transform: [{ translateY: 6 }] }).delay(80).duration(120).reduceMotion(ReduceMotion.System)
-const move = LinearTransition.delay(TODAY_MOTION.shift).duration(TODAY_MOTION.travel).easing(ease).reduceMotion(ReduceMotion.System)
-const leave = FadeOut.duration(TODAY_MOTION.leave).reduceMotion(ReduceMotion.System)
-const restore = FadeInUp.withInitialValues({ transform: [{ translateY: -4 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.System)
-const below = FadeInDown.withInitialValues({ transform: [{ translateY: 5 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.System)
-const draw = StretchInX.delay(TODAY_MOTION.enter).duration(TODAY_MOTION.line).easing(ease).reduceMotion(ReduceMotion.System)
-const retract = StretchOutX.duration(TODAY_MOTION.shift).reduceMotion(ReduceMotion.System)
+const strike = StretchInX.delay(20).duration(160).easing(ease).reduceMotion(ReduceMotion.Never)
+const previous = FadeInRight.withInitialValues({ opacity: 1, transform: [{ translateX: 18 }] }).duration(150).reduceMotion(ReduceMotion.Never)
+const count = FadeInDown.withInitialValues({ transform: [{ translateY: 6 }] }).delay(80).duration(120).reduceMotion(ReduceMotion.Never)
+const move = LinearTransition.delay(TODAY_MOTION.shift).duration(TODAY_MOTION.travel).easing(ease).reduceMotion(ReduceMotion.Never)
+const leave = FadeOut.duration(TODAY_MOTION.leave).reduceMotion(ReduceMotion.Never)
+const restore = FadeInUp.withInitialValues({ transform: [{ translateY: -4 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.Never)
+const below = FadeInDown.withInitialValues({ transform: [{ translateY: 5 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.Never)
+const draw = StretchInX.delay(TODAY_MOTION.enter).duration(TODAY_MOTION.line).easing(ease).reduceMotion(ReduceMotion.Never)
+const retract = StretchOutX.duration(TODAY_MOTION.shift).reduceMotion(ReduceMotion.Never)
 const CUT_ROW = 44
 const GROUP_TITLE = 36
 const SEAM = 10
@@ -78,7 +80,7 @@ function Rows({ kept, cut, quiet, preview, animate, compact = false, space = nul
       <View onLayout={grow('sets')} accessible={!!countLabel && !item.onOpen} accessibilityLabel={countLabel} style={[styles.setColumn, { minWidth: widths.sets }]}>
         {item.previousSets !== undefined && <Animated.View entering={animate ? previous : undefined} style={styles.previous}>
           <Text style={[styles.sets, styles.previousCount]}>{item.previousSets}</Text>
-          <View style={styles.diagonal}><Animated.View entering={strike} style={styles.strike} /></View>
+          <View style={styles.diagonal}><Animated.View entering={animate ? strike : undefined} style={styles.strike} /></View>
         </Animated.View>}
         {animate && item.strong && <Animated.Text key={item.strong} entering={count} style={[styles.sets, styles.strong]}>{item.strong}</Animated.Text>}
         <Text style={[styles.sets, quiet && styles.quiet, tone]}>{!animate && item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
@@ -128,6 +130,7 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   onOpen?: (exercise: TemplateExercise) => void
 }) {
   const { width } = useWindowDimensions()
+  const reduced = useReduceMotion()
   const blocks = saved ?? today?.compression.blocks ?? exercises.map((exercise, index) => ({ items: [{ index, sets: exercise.sets }] }))
   const toRow = (index: number, sets: number): Row | null => {
     const exercise = exercises[index]
@@ -153,7 +156,7 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
-  return <Rows animate={!!onOpen && !!today && !saved} kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
+  return <Rows animate={!!onOpen && !!today && !saved && reduced === false} kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
 }
 
 // The running workout: a thin bar of logged sets, then its exercises in session order with the current one on its next set.
