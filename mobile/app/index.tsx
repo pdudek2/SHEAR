@@ -9,7 +9,7 @@ import { EntryScreen, EntryButton, entry } from '../src/EntryScreen'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Linking,
   Image,
   AccessibilityInfo,
@@ -39,7 +39,7 @@ import {
 } from '../../src/shared/weightUnits'
 import { login, logout, readExerciseHistory, register, sendPasswordReset, readExerciseMetadata, readReadiness, readRecentWorkouts, readTemplateBestSet, readTemplates, type AuthUser } from '../src/firebase'
 import { recentExercisePicks } from '../../src/shared/recentExercises'
-import { getStaleSessionAgeLabel, isActiveSessionStale } from '../../src/shared/sessionDuration'
+import { getStaleSessionAgeLabel, sessionVisit, type SessionVisit } from '../../src/shared/sessionDuration'
 import {
   formatSessionLength,
   type ActiveWorkout,
@@ -344,7 +344,7 @@ interface EditingActions {
   prefillWeights(exerciseId: string, weightKg: number): void
   setDone(exerciseId: string, setId: string, done: boolean): void
   addSet(exerciseId: string): void
-  removeSet(exerciseId: string, setId: string): void
+  removeSet(exerciseId: string, set: WorkoutExercise['sets'][number]): void
   addExercise(exerciseId: string, name: string, source: ExerciseSource): string
   removeExercise(exerciseId: string): void
   replaceExercise(exerciseId: string, replacementId: string, name: string, source: ExerciseSource): string
@@ -473,7 +473,7 @@ function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSe
             <Text numberOfLines={1} style={[styles.setCellMuted, styles.setValue]}>{previousText}</Text>
             <Text numberOfLines={1} style={[styles.setToday, styles.setValue, set.done && styles.setTodayDone, current && styles.setTodayCurrent]}>{today}</Text>
           </Pressable>
-          {current ? <RemoveSetButton label={`Remove set ${index + 1}`} set={set} onRemove={() => editing.removeSet(exercise.clientId, set.clientId)} />
+          {current ? <RemoveSetButton label={`Remove set ${index + 1}`} onRemove={() => editing.removeSet(exercise.clientId, set)} />
             : <View style={styles.setTrailingColumn} />}
           {current && <View ref={rowRef} collapsable={false} onLayout={onRowLayout} style={styles.rowMarker} />}
         </View>
@@ -488,11 +488,8 @@ function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSe
   </View>
 }
 
-function RemoveSetButton({ label, set, onRemove }: { label: string; set: WorkoutExercise['sets'][number]; onRemove: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => {
-    if (!set.done && !set.weight.trim() && !set.reps.trim()) { onRemove(); return }
-    showDialog('Remove set?', removeSetMessage(set.done), [{ text: 'Keep', style: 'cancel' }, { text: 'Remove set', style: 'destructive', onPress: onRemove }])
-  }} style={[styles.setTrailingColumn, styles.setTouchTarget]}>
+function RemoveSetButton({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onRemove} style={[styles.setTrailingColumn, styles.setTouchTarget]}>
     <Svg width={15} height={15} viewBox="0 0 24 24" style={{ alignSelf: 'center' }}><Path d="m18 6-12 12M6 6l12 12" fill="none" stroke={colors.mutedSoft} strokeWidth={2} strokeLinecap="round" /></Svg>
   </Pressable>
 }
@@ -568,7 +565,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
             <Text numberOfLines={1} style={[styles.setCellMuted, styles.setValue]}>{previous}</Text>
             <Text numberOfLines={1} style={[styles.setToday, styles.setValue, set.done && styles.setTodayDone, current && styles.setTodayCurrent]}>{setPairLabel(set, units)}</Text>
           </Pressable>
-          {current ? <RemoveSetButton label={`Remove set ${label} for ${exercise.name}`} set={set} onRemove={() => editing.removeSet(exercise.clientId, set.clientId)} />
+          {current ? <RemoveSetButton label={`Remove set ${label} for ${exercise.name}`} onRemove={() => editing.removeSet(exercise.clientId, set)} />
             : <View style={styles.setTrailingColumn} />}
           {/* Mounts again whenever another row becomes current, so the list can bring it into view. */}
           {current && <View key={set.clientId} ref={rowRef} collapsable={false} onLayout={onCurrentRow} style={styles.rowMarker} />}
@@ -952,9 +949,17 @@ function SessionScreen({ user }: { user: AuthUser }) {
     if (next.rest !== getRest()) changeRest(next.rest)
   }
   // Decided when the session or the screen comes into view, so a long workout is not interrupted mid-set.
-  const sessionId = session?.sessionId, startedAt = session?.startedAt
-  const oldSession = useMemo(() => startedAt !== undefined && isActiveSessionStale({ startedAt }), [sessionId, startedAt, isFocused])
-  const resumePrompt = oldSession && !sessionClosed
+  const sessionId = session?.sessionId
+  const [visit, setVisit] = useState<SessionVisit | null>(null)
+  const currentVisit = sessionVisit(visit, session)
+  const focusedVisit = isFocused ? currentVisit : null
+  if (visit !== focusedVisit) setVisit(focusedVisit)
+  useFocusEffect(useCallback(() => {
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') setVisit(null) })
+    return () => subscription.remove()
+  }, []))
+  const resumePrompt = !!currentVisit?.stale && !sessionClosed
+  if (finishPrompt && (resumePrompt || finishPrompt.sessionId !== sessionId)) setFinishPrompt(null)
   // App start (cold, or after Android Back destroyed the activity) opens a fresh `/`; web sends `/` to `/dashboard`.
   // Every later entry to `/` arrives with a session or an unfinished closure, so only this instance's first settled state decides.
   const [landing, setLanding] = useState(true)
@@ -993,19 +998,25 @@ function SessionScreen({ user }: { user: AuthUser }) {
     }
     action()
   }
+  const closeQuestion = useRef<(() => void) | null>(null)
+  const askWorkout = (...args: Parameters<typeof showDialog>) => { closeQuestion.current = showDialog(...args) }
+  useLayoutEffect(() => () => {
+    closeQuestion.current?.()
+    closeQuestion.current = null
+  }, [sessionId, isFocused, resumePrompt])
   // The exercise's ⋯ offers Replace while nothing is logged; removing always asks.
   const exerciseMore = (exercise: WorkoutExercise) => exercise.sets.some((set) => set.done) ? removePanelExercise(exercise) : setExerciseMenu(exercise.clientId)
-  const removePanelExercise = (exercise: WorkoutExercise) => showDialog(exercise.name, exerciseHasEnteredSets(exercise)
+  const removePanelExercise = (exercise: WorkoutExercise) => askWorkout(exercise.name, exerciseHasEnteredSets(exercise)
     ? 'Remove this exercise and its sets from the active session?' : 'Remove this exercise from the active session?', [
     { text: 'Keep', style: 'cancel' },
     { text: 'Remove exercise', style: 'destructive', onPress: () => panelEditing.removeExercise(exercise.clientId) },
   ])
-  const discard = closable(() => showDialog('Discard workout?', 'All data from this session will be lost.', [
+  const discard = closable(() => askWorkout('Discard workout?', 'All data from this session will be lost.', [
     { text: 'Back', style: 'cancel' },
     { text: 'Discard workout', style: 'destructive', onPress: () => session && startClosure('discard', session) },
   ]))
   const discardOld = closable(() => { if (session) startClosure('discard-and-restart', session) })
-  const discardEmpty = () => showDialog('Finish without saving?', 'No sets are marked complete. The session will be discarded without saving a workout.', [
+  const discardEmpty = () => askWorkout('Finish without saving?', 'No sets are marked complete. The session will be discarded without saving a workout.', [
     { text: 'Back', style: 'cancel' },
     { text: 'Discard session', style: 'destructive', onPress: () => session && startClosure('discard', session) },
   ])
@@ -1028,7 +1039,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
       const exercise = expected.exercises[unweighted.exerciseIndex]!
       const setId = exercise.sets[unweighted.setIndex]!.clientId
       // As for one set: Back and the backdrop run the cancel button, and onDismiss undoes it.
-      showDialog('No weight entered', 'Log this set without weight?', [
+      askWorkout('No weight entered', 'Log this set without weight?', [
         { text: 'Enter weight', style: 'cancel', onPress: () => { selectMemberSet(exercise.clientId, setId); setWeightFocus(Date.now()) } },
         { text: 'Log without weight', onPress: () => latestLogAll.current(expected, true) },
       ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
@@ -1048,7 +1059,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const loggedSets = finishSets.filter((set) => set.done).length
   const finishCount = loggedSets || (finishPrompt ? loggableSetCount(finishPrompt.exercises) : 0)
 
-  const confirmDiscardLocal = () => showDialog(
+  const confirmDiscardLocal = () => askWorkout(
     'Use latest workout?',
     'Your edits saved on this device will be discarded.',
     [
@@ -1161,7 +1172,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
       : slip && { ...slip, fix: 'Fix', log: 'Log anyway' }
     if (ask) {
       // Back and the backdrop also run the cancel button; onDismiss follows it in the same tick and undoes both effects.
-      showDialog(ask.title, ask.message, [
+      askWorkout(ask.title, ask.message, [
         { text: ask.fix, style: 'cancel', onPress: () => { selectMemberSet(exerciseId, setId); setWeightFocus(Date.now()) } },
         { text: ask.log, onPress: () => latestToggle.current(exerciseId, setId, true, true) },
       ], { onDismiss: () => { setManualExercise(manualExercise); setSelectedSet(selectedSet); setWeightFocus(0) } })
@@ -1220,7 +1231,14 @@ function SessionScreen({ user }: { user: AuthUser }) {
     prefillWeights: guardClosureInteraction(canEditCurrentSession, prefillWeights),
     setDone: toggleSet,
     addSet: guardClosureInteraction(canEditCurrentSession, (exerciseId: string) => { resumeRest(); addSet(exerciseId) }),
-    removeSet: guardClosureInteraction(canEditCurrentSession, removeSet),
+    removeSet: (exerciseId, set) => {
+      const remove = guardClosureInteraction(canEditCurrentSession, () => removeSet(exerciseId, set.clientId))
+      if (!set.done && !set.weight.trim() && !set.reps.trim()) return remove()
+      askWorkout('Remove set?', removeSetMessage(set.done), [
+        { text: 'Keep', style: 'cancel' },
+        { text: 'Remove set', style: 'destructive', onPress: remove },
+      ])
+    },
     addExercise: guardClosureInteraction(canEditCurrentSession, (exerciseId: string, name: string, source: ExerciseSource) => { resumeRest(); return addExercise(exerciseId, name, source) }, ''),
     removeExercise: guardClosureInteraction(canEditCurrentSession, removeExercise),
     replaceExercise: guardClosureInteraction(canEditCurrentSession, replaceExercise, ''),
