@@ -72,11 +72,11 @@ async function readSessionPage(uid: string, fromMs: number, after: ProgressSessi
   return snapshot.docs
 }
 
-async function withPageDeadline<T>(request: Promise<T>): Promise<T> {
+async function withPageDeadline<T>(request: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([request, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Progress read timed out.')), 15_000)
+      timer = setTimeout(() => reject(new Error('Progress read timed out.')), timeoutMs)
     })])
   } finally {
     clearTimeout(timer)
@@ -101,14 +101,15 @@ export async function getProgressSessions(
 
   if (sessions.length === PAGE_SIZE) {
     // An open tab may outlive the deployed chunk. Only a failed import uses the original SDK.
-    const readOlder = await withPageDeadline(import('./olderProgressSessions')).then(
+    const readOlder = await withPageDeadline(import('./olderProgressSessions'), 15_000).then(
       module => module.readOlderProgressSessions,
       () => readSessionPage,
     )
     checkCurrent()
     while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
       const count = Math.min(PAGE_SIZE, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
-      const docs = await withPageDeadline(readOlder(uid, fromMs, sessions[sessions.length - 1], count))
+      // A page with 1,000 four-set entries can take over 20 seconds at 1 Mbit/s.
+      const docs = await withPageDeadline(readOlder(uid, fromMs, sessions[sessions.length - 1], count), 30_000)
       checkCurrent()
       sessions.push(...docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data())))
       if (docs.length < count) break

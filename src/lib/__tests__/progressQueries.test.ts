@@ -134,7 +134,7 @@ describe('progress queries', () => {
     }
   })
 
-  it('releases a stalled page and never paginates its late answer', async () => {
+  it('allows a slow transfer but releases a stalled page and never paginates its late answer', async () => {
     vi.useFakeTimers()
     try {
       const page = snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(2_001 - i)))
@@ -153,7 +153,9 @@ describe('progress queries', () => {
         () => { status = 'error' },
       )
       await started
-      await vi.advanceTimersByTimeAsync(15_000)
+      await vi.advanceTimersByTimeAsync(22_000)
+      expect(status).toBe('pending')
+      await vi.advanceTimersByTimeAsync(8_000)
       const afterDeadline = status
       finish(page)
       await result
