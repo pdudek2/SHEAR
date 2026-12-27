@@ -133,7 +133,7 @@ export interface DeleteWorkoutReviewOptions {
 }
 
 export type UpdateWorkoutStatus = 'materialized' | 'projection_pending'
-export type DeleteWorkoutStatus = 'deleted' | 'cleanup_pending'
+export type DeleteWorkoutStatus = 'deleted' | 'cleanup_pending' | 'kept_edited'
 
 export interface UpdateWorkoutResult {
   status: UpdateWorkoutStatus
@@ -535,11 +535,14 @@ export async function deleteFinishedWorkoutForUser(
       const raw = workoutSnap.data()!
       workout = parseStoredWorkout(raw)
       assertOwnership(userId, workout.userId)
-      if (undoImportId && (
-        raw.sessionId !== workoutDocumentId || raw.imported?.source !== 'csv'
-        || raw.imported.importId !== undoImportId || storedFence?.projectionState === 'deleted'
-      )) throw closureConflict()
       assertFinishedWorkout(workout)
+      if (undoImportId) {
+        if (raw.sessionId !== workoutDocumentId || raw.imported?.source !== 'csv'
+          || raw.imported.importId !== undoImportId || !storedFence || storedFence.projectionState === 'deleted') {
+          throw closureConflict()
+        }
+        if (storedFence.projectionRevision !== INITIAL_PROJECTION_REVISION) return 'kept_edited'
+      }
     }
 
     if (operationSnap?.exists) {
@@ -595,6 +598,7 @@ export async function deleteFinishedWorkoutForUser(
   })
 
   if (claim === null) return { status: 'deleted' }
+  if (claim === 'kept_edited') return { status: claim }
 
   try {
     await options.checkpoints?.afterDeleteClaim?.()

@@ -66,12 +66,14 @@ export async function importHistory(uid: string, importId: string, workouts: Imp
 
 export async function undoHistoryImport(uid: string, importId: string, run: ImportRun, progress: Progress) {
   const left = new Map(run)
+  let keptEdited = 0
   let done = 0
   await processPending(run.keys(), async key => {
     progress(done++, run.size)
     const body = { undoImport: { importId, key } }
     const result = await callAuthedApi<{ status: string }>('/api/delete-workout', body, uid)
-    if (result.status === 'deleted') left.delete(key)
+    if (result.status === 'kept_edited') keptEdited++
+    if (result.status === 'deleted' || result.status === 'kept_edited') left.delete(key)
   })
-  return left
+  return { left, keptEdited }
 }

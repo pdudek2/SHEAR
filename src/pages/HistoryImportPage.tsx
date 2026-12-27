@@ -27,8 +27,8 @@ type Phase =
   | { kind: 'failed'; message: string }
   | { kind: 'done'; pending: number }
   | { kind: 'undoing'; done: number; total: number }
-  | { kind: 'undoFailed'; left: number }
-  | { kind: 'undone' }
+  | { kind: 'undoFailed'; left: number; keptEdited: number }
+  | { kind: 'undone'; keptEdited: number }
 
 const dateLabel = (workout: ImportWorkout) => new Date(startedAtOf(workout)).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -109,9 +109,10 @@ function ImportReview({ uid }: { uid: string }) {
 
   async function undo() {
     if (!file || busy || !run.size) return
-    const left = await undoHistoryImport(uid, file.importId, run, (done, total) => setPhase({ kind: 'undoing', done, total }))
+    const { left, keptEdited } = await undoHistoryImport(uid, file.importId, run, (done, total) => setPhase({ kind: 'undoing', done, total }))
+    const totalKept = keptEdited + (phase.kind === 'undoFailed' ? phase.keptEdited : 0)
     setRun(left)
-    setPhase(left.size ? { kind: 'undoFailed', left: left.size } : { kind: 'undone' })
+    setPhase(left.size ? { kind: 'undoFailed', left: left.size, keptEdited: totalKept } : { kind: 'undone', keptEdited: totalKept })
     window.scrollTo({ top: 0 })
   }
 
@@ -125,6 +126,8 @@ function ImportReview({ uid }: { uid: string }) {
     setResolving(null)
   }
 
+  const kept = phase.kind === 'undoFailed' || phase.kind === 'undone' ? phase.keptEdited : 0
+  const keptNotice = kept > 0 && <p>We kept {kept} {pluralize(kept, 'workout', 'workouts')} you edited after import.</p>
   const resolvingName = names.find((entry) => entry.name === resolving?.name)
 
   return (
@@ -147,6 +150,7 @@ function ImportReview({ uid }: { uid: string }) {
           </>}
           {phase.kind === 'undoFailed' && <>
             <h2>Undo stopped</h2>
+            {keptNotice}
             <p>Could not confirm removal of {phase.left} {pluralize(phase.left, 'workout', 'workouts')}.</p>
             <div className="history-import-actions">
               <button type="button" className="planner-primary-action" onClick={() => { void undo() }}>Try undo again</button>
@@ -155,8 +159,8 @@ function ImportReview({ uid }: { uid: string }) {
           </>}
           {phase.kind === 'undoing' && <p>Removing imported workouts… {phase.done} of {phase.total}</p>}
           {phase.kind === 'undone' && <>
-            <h2>Import undone</h2>
-            <p>The imported workouts were removed.</p>
+            <h2>{kept ? 'Undo complete' : 'Import undone'}</h2>
+            {keptNotice || <p>The imported workouts were removed.</p>}
             <div className="history-import-actions"><Link to="/history" className="planner-primary-action">View history</Link></div>
           </>}
         </section>

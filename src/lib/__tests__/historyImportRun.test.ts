@@ -27,10 +27,12 @@ it('keeps an uncertain first batch available for Undo even if the next attempt i
   expect(retry.run).toEqual(first.run)
   request.mockResolvedValueOnce(Response.json({ status: 'cleanup_pending' }))
     .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(Response.json({ status: 'kept_edited' }))
     .mockImplementation(async () => Response.json({ status: 'deleted' }))
-  const left = await undoHistoryImport('owner', 'run', retry.run, progress)
+  const { left, keptEdited } = await undoHistoryImport('owner', 'run', retry.run, progress)
+  expect(keptEdited).toBe(1)
   expect([...left.keys()]).toEqual(['set-0', 'set-1'])
-  expect((await undoHistoryImport('owner', 'run', left, progress)).size).toBe(0)
+  expect(await undoHistoryImport('owner', 'run', left, progress)).toEqual({ left: new Map(), keptEdited: 0 })
 })
 
 it('resumes at the first unconfirmed workout and preserves earlier pending stats', async () => {
@@ -68,9 +70,9 @@ it('stops waiting for an offline server without losing the outstanding deletes o
   vi.stubGlobal('fetch', request)
   const undo = undoHistoryImport('owner', 'run', pending, progress)
   await vi.runAllTimersAsync()
-  const left = await undo
+  const { left } = await undo
   expect([...left.keys()]).toEqual(workouts.slice(1).map(w => w.key))
-  expect((await undoHistoryImport('owner', 'run', left, progress)).size).toBe(0)
+  expect(await undoHistoryImport('owner', 'run', left, progress)).toEqual({ left: new Map(), keptEdited: 0 })
 
   request.mockImplementation(async () => Response.json({ ok: true }))
     .mockResolvedValueOnce(Response.json({ ok: true }))
@@ -90,7 +92,7 @@ it('continues past per-workout refusals and isolated failures but stops when the
     .mockImplementation(async () => Response.json({ status: 'deleted' }))
   vi.stubGlobal('fetch', request)
   const pending = new Map(workouts.map(({ key }) => [key, null]))
-  const left = await undoHistoryImport('owner', 'run', pending, progress)
+  const { left } = await undoHistoryImport('owner', 'run', pending, progress)
   pending.delete('set-3')
   expect(left).toEqual(pending)
 })

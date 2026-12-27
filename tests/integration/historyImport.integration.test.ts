@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { importedWorkoutId, importWorkoutsForUser, parseImportWorkoutsRequest, undoImportedWorkoutForUser } from '../../api/_lib/historyImport'
 import { finalizeWorkoutForUser } from '../../api/_lib/workoutClosure'
-import { deleteFinishedWorkoutForUser } from '../../api/_lib/workoutProjection'
+import { deleteFinishedWorkoutForUser, readWorkoutMutationState, updateFinishedWorkoutForUser } from '../../api/_lib/workoutProjection'
 import { clearReviewAdminDatabase, closeReviewAdminDatabase, getReviewAdminDatabase } from '../review/support/adminReviewDatabase'
 
 const db = getReviewAdminDatabase()
@@ -95,6 +95,26 @@ describe('importWorkoutsForUser', () => {
     expect(await undo(saved.key)).toEqual({ status: 'deleted' })
     expect(await count('records')).toBe(0)
     expect(await undo(saved.key)).toEqual({ status: 'deleted' })
+  })
+
+  it('keeps edits made after import, even when Undo is repeated after losing its reply', async () => {
+    const { importId, workouts: [changed, untouched] } = parseImportWorkoutsRequest(body('run-1'), NOW)
+    const { results: [{ workoutId }] } = await run(importId)
+    const undo = (key: string) => undoImportedWorkoutForUser(USER, { undoImport: { importId, key } }, { db })
+    const { baseline } = await readWorkoutMutationState(USER, workoutId, undefined, { db })
+    const operationId = 'later-edit'
+    const edit = { baseline, operationId, label: 'Updated', exercises: [bench([[80, 5]])] }
+    await updateFinishedWorkoutForUser(USER, workoutId, edit, { db })
+
+    const first = await undo(changed.key)
+    expect(await undo(untouched.key)).toEqual({ status: 'deleted' })
+    expect(await readWorkoutMutationState(USER, workoutId, operationId, { db })).toMatchObject({
+      status: 'available', operation: { status: 'complete' }, workout: { label: 'Updated', exercises: edit.exercises },
+    })
+    expect(first).toEqual({ status: 'kept_edited' })
+    expect(await undo(changed.key)).toEqual(first)
+    expect([await count('workouts'), await count('exerciseSessions'), await count('records')]).toEqual([1, 1, 1])
+    expect((await db.collection('records').doc(`${USER}_global_bench-press`).get()).data()).toMatchObject({ maxWeight: 80, maxReps: 5 })
   })
 
   it('never undoes an ordinary workout, a different import or another owner at the derived id', async () => {
