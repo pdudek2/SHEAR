@@ -127,7 +127,7 @@ describe('template reads', () => {
       { exerciseId: 'deadlift', exerciseSource: 'global', name: 'Deadlift', sets: 3, targetReps: 5, targetWeight: 61.2349 },
     ] }] }
     const firestore = await import('firebase/firestore')
-    vi.mocked(firestore.getDoc).mockResolvedValue({ exists: () => true, id: 'plan-1', data: () => stored } as never)
+    vi.mocked(firestore.getDoc).mockResolvedValue({ exists: () => true, id: 'plan-1', data: () => stored, metadata: { fromCache: false } } as never)
 
     const template = await getTemplate('plan-1')
 

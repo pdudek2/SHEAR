@@ -285,6 +285,10 @@ export default function WorkoutDetailPage() {
     getWorkout(id)
       .then((nextWorkout) => {
         if (!isCurrent()) return
+        if (nextWorkout?.fromCache) {
+          setWorkoutResource(current => ({ ...current, status: 'error', workout: current.workout ?? nextWorkout }))
+          return
+        }
         setWorkoutResource({ uid, workoutId: id, status: 'ready', workout: nextWorkout })
         if (nextWorkout) useDashboardStore.getState().patchWorkout(uid, id, nextWorkout)
       })
@@ -306,7 +310,7 @@ export default function WorkoutDetailPage() {
 
   function applyConfirmedWorkout(saved: WorkoutSummary) {
     confirmedVersion.current += 1
-    setProjectionRetry('idle')
+    setProjectionRetry(status => status === 'retrying' && !saved.materialized ? status : 'idle')
     setWorkoutResource((current) => current.uid === user?.uid && current.workoutId === id
       ? { ...current, status: 'ready', workout: saved }
       : current)
@@ -521,21 +525,25 @@ export default function WorkoutDetailPage() {
   async function handleProjectionRetry() {
     if (!workout || projectionRetry === 'retrying') return
     const scope = deleteScopeRef.current
-    const version = confirmedVersion.current
-    const isCurrent = () => scope === deleteScopeRef.current && version === confirmedVersion.current
+    let version = confirmedVersion.current
     setProjectionRetry('retrying')
     try {
       await retryWorkoutMaterialization(workout.id)
-      if (!isCurrent()) return
+      if (scope !== deleteScopeRef.current) return
+      version = confirmedVersion.current
       const refreshed = await getWorkout(workout.id, true)
-      if (!isCurrent()) return
-      if (!refreshed?.materialized) {
+      if (scope !== deleteScopeRef.current) return
+      if (version !== confirmedVersion.current) {
+        setProjectionRetry('idle')
+        return
+      }
+      if (!refreshed?.materialized || refreshed.fromCache) {
         setProjectionRetry('failed')
         return
       }
       applyConfirmedWorkout(refreshed)
     } catch {
-      if (isCurrent()) setProjectionRetry('failed')
+      if (scope === deleteScopeRef.current) setProjectionRetry(version === confirmedVersion.current ? 'failed' : 'idle')
     }
   }
 

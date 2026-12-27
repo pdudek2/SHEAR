@@ -210,7 +210,23 @@ describe('WorkoutDetailPage delete action', () => {
     expect(screen.getByText('400 kg')).toBeInTheDocument()
   })
 
-  it('retries a pending projection and clears the status once stats are synced', async () => {
+  it.each(['direct', 'preview'])('labels a cached %s read and leaves the confirmed Train snapshot intact', async path => {
+    const confirmed = { ...workout, label: 'Newer name' }
+    useDashboardStore.getState().setSnapshot('user-1', { workouts: [confirmed], streak: 0 })
+    mocks.getWorkout.mockResolvedValueOnce({ ...workout, fromCache: true }).mockResolvedValueOnce(confirmed)
+    renderPage([path === 'direct' ? '/workout/workout-1'
+      : { pathname: '/workout/workout-1', state: { workoutPreview: confirmed, previewUid: 'user-1' } }])
+    await act(async () => { await mocks.getWorkout.mock.results[0].value })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Showing the last available data.')
+    expect(screen.getByRole('heading', { name: path === 'direct' ? workout.label! : confirmed.label })).toBeVisible()
+    expect(useDashboardStore.getState().workouts[0]?.label).toBe(confirmed.label)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(await screen.findByRole('heading', { name: confirmed.label })).toBeVisible()
+  })
+
+  it.each(['reading the preview', 'editing'])('finishes a projection retry while %s', async mode => {
     const retry = deferred<void>()
     const older = deferred<WorkoutSummary>()
     const pending = { ...workout, materialized: false }
@@ -220,6 +236,12 @@ describe('WorkoutDetailPage delete action', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Retry sync' }))
     expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled()
+    if (mode === 'editing') {
+      mocks.readWorkoutMutationState.mockResolvedValueOnce({ workout: pending, baseline: 'a'.repeat(64) })
+      fireEvent.click(screen.getByRole('button', { name: 'Edit workout' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }))
+      expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled()
+    }
     await act(async () => retry.resolve())
 
     await waitFor(() => expect(screen.queryByText('Stats are waiting to sync.')).not.toBeInTheDocument())

@@ -47,7 +47,7 @@ describe('workout reads', () => {
       exists: () => true, id: 'w', data: () => data, metadata: { fromCache: true },
     } as never)
     auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
-    expect((await getWorkout('w'))?.label).toBe('Upper')
+    await expect(getWorkout('w')).resolves.toMatchObject({ label: 'Upper', fromCache: true })
     const { getDocFromServer } = await import('firebase/firestore')
     vi.mocked(getDocFromServer).mockRejectedValueOnce(new Error('offline'))
     await expect(getWorkout('w', true)).rejects.toThrow('offline')

@@ -14,5 +14,5 @@ export async function readOwnedDocument(collection: 'templates' | 'workouts', id
   }
   const data = snapshot.data()
   if (data.userId !== uid) throw new Error('This item is not available for the current account.')
-  return { id: snapshot.id, data }
+  return { id: snapshot.id, data, fromCache: snapshot.metadata.fromCache }
 }
