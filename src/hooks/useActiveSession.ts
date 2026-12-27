@@ -19,11 +19,13 @@ import {
 import {
   backupMatchesSession,
   clearClosedSessionBackup,
+  confirmedSessionRevision,
   confirmVolatileSessionEdit,
   enqueueSessionSave,
   keepDisplacedWorkout,
   pendingSaveRevision,
   pendingSessionSave,
+  rememberSessionConfirmation,
   sameBackup,
   serializeActiveWorkout,
   setVolatileSessionRevision,
@@ -217,6 +219,7 @@ export function useActiveSession(uid: string | null) {
       baseRevision: value, unsynced, ...(unanswered?.length ? { unanswered } : {}),
     }, mode)
     if (stored) activeSessionRevisionRef.current.backup = stored
+    else if (!unsynced && !otherDraft && value) rememberSessionConfirmation(currentUid, snapshot, value, current)
     if (unsynced && !stored) setVolatileSessionRevision(currentUid, snapshot, activeSessionRevisionRef.current)
     else if (stored && value) setVolatileSessionRevision(currentUid, snapshot, null)
     setMemoryOnly(unsynced && !stored)
@@ -299,6 +302,10 @@ export function useActiveSession(uid: string | null) {
       // The listener may already have moved the base to our own landed write; that is not someone else's
       if (revision.value === expectedRevision || (revision.value !== null && own.includes(revision.value))) {
         revision.value = saved.sessionRevision
+      }
+      if (revision.value === saved.sessionRevision && revision.backup?.baseRevision !== saved.sessionRevision
+        && useWorkoutStore.getState().active === snapshot) {
+        rememberSessionConfirmation(currentUid, snapshot, saved.sessionRevision, revision.backup)
       }
       return saved
     })
@@ -685,9 +692,12 @@ export function useActiveSession(uid: string | null) {
     const matchingBackup = backupAtMount?.session.sessionId === mountedSessionId ? backupAtMount : null
     hasUnsyncedLocalChangesRef.current = pendingEdit || matchingBackup?.unsynced === true
     const queuedRevision = queue && (!queue.edit || pendingEdit) ? queue.revision : undefined
+    const confirmed = intentAtMount || matchingBackup?.unsynced
+      ? null
+      : confirmedSessionRevision(currentUid, currentAtMount, backupAtMount)
     activeSessionRevisionRef.current = heldRevision ?? queuedRevision ?? {
-      value: matchingBackup?.baseRevision ?? null,
-      unanswered: matchingBackup?.unanswered,
+      value: confirmed ?? matchingBackup?.baseRevision ?? null,
+      unanswered: confirmed ? undefined : matchingBackup?.unanswered,
       backup: backupAtMount,
     }
     setReady(false)
@@ -696,7 +706,7 @@ export function useActiveSession(uid: string | null) {
     remoteSessionRef.current = null
 
     // A launch retry or another tab can confirm a newer revision before this tab's listener.
-    const useBackupRevision = !queuedRevision && currentAtMount && matchingBackup?.baseRevision
+    const useBackupRevision = !confirmed && !queuedRevision && currentAtMount && matchingBackup?.baseRevision
       && !backupMatchesSession(matchingBackup, currentAtMount)
     if (!intentAtMount && !useWorkoutStore.getState().displaced && !pendingEdit && matchingBackup
       && (matchingBackup.unsynced || useBackupRevision)) {
@@ -869,11 +879,11 @@ export function useActiveSession(uid: string | null) {
         } else if (session && decision === 'accept_remote') {
           staleSessionRef.current = null
           setStaleSession(null)
-          writeSessionBackup(currentUid, session, false)
           applyingRemoteRef.current = true
           hasUnsyncedLocalChangesRef.current = false
           activeRef.current = session
           hydrateFromDoc(session)
+          writeSessionBackup(currentUid, session, false)
           if (closureIntentRef.current) {
             clearWorkoutClosureIntent(currentUid, closureIntentRef.current)
             setPendingIntent(null)
@@ -902,7 +912,6 @@ export function useActiveSession(uid: string | null) {
             setReady(true)
             return
           }
-          writeSessionBackup(currentUid, matchingIntent ? closureIntentRef.current!.session : session, false)
           if (!matchingIntent && currentSerialized !== nextSerialized) {
             applyingRemoteRef.current = true
             hasUnsyncedLocalChangesRef.current = false
@@ -911,6 +920,7 @@ export function useActiveSession(uid: string | null) {
           } else {
             hasUnsyncedLocalChangesRef.current = false
           }
+          writeSessionBackup(currentUid, matchingIntent ? closureIntentRef.current!.session : session, false)
         } else if (decision === 'retain_closure_snapshot') {
           hasUnsyncedLocalChangesRef.current = false
           const pendingSnapshot = closureIntentRef.current?.session

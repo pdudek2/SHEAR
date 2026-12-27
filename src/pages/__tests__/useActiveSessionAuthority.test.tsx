@@ -1007,11 +1007,50 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-server')
   })
 
-  it.each(['same', 'newer'])('edits exactly the cached contents paired with the %s backup revision', async version => {
+  it.each(['save', 'workout listener', 'Today listener'])('keeps the newer confirmed set after a %s cannot update the device copy', async source => {
+    vi.useFakeTimers()
+    const first = openEditableSession()
+    refuseBackupWrites()
+    let close = first.unmount
+    if (source === 'save') {
+      act(() => useWorkoutStore.getState().updateSet(0, 0, 'weight', '125'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    } else {
+      if (source === 'Today listener') {
+        first.unmount()
+        close = renderHook(() => usePassiveActiveSessionSync('user-1')).unmount
+      }
+      const edited = structuredClone(editableRemoteSession)
+      edited.exercises[0].sets[0].weight = '125'
+      act(() => listener.current?.({ ...initialSnapshot, session: edited, sessionRevision: 'revision-saved' }))
+    }
+
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].weight).toBe('125')
+    close()
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    act(() => listener.current?.({ ...initialSnapshot, fromCache: true }))
+    expect(result.current.ready).toBe(true)
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].weight).toBe('125')
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '7'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    const last = saveActiveSession.mock.calls.at(-1)!
+    expect(last[2]).toBe('revision-saved')
+    expect(last[1].exercises[0].sets[0]).toMatchObject({ weight: '125', reps: '7' })
+  })
+
+  it.each(['same', 'newer', 'newer after quota recovery'])('edits exactly the cached contents paired with the %s backup revision', async version => {
     vi.useFakeTimers()
     const confirmed = structuredClone(editableRemoteSession)
-    if (version === 'newer') confirmed.exercises[0].sets[0].weight = '125'
-    useWorkoutStore.getState().hydrateFromDoc(editableRemoteSession)
+    if (version !== 'same') confirmed.exercises[0].sets[0].weight = '125'
+    if (version === 'newer after quota recovery') {
+      const first = openEditableSession()
+      const full = refuseBackupWrites()
+      act(() => listener.current?.({ ...initialSnapshot, sessionRevision: 'intermediate' }))
+      first.unmount()
+      full.mockRestore()
+    } else {
+      useWorkoutStore.getState().hydrateFromDoc(editableRemoteSession)
+    }
     writeActiveSessionBackup('user-1', confirmed, { baseRevision: 'revision-launch', unsynced: false })
     const { result } = renderHook(() => useActiveSession('user-1'))
 
@@ -1203,9 +1242,20 @@ describe('useActiveSession snapshot authority', () => {
     if (mode === 'other draft') expect(readActiveSessionBackupRecord('user-1')).toEqual(before)
   })
 
-  it.each(['open', 'legacy reload'])('does not authorize an older Finish with a newer revision on %s', async mode => {
+  it.each(['open', 'legacy reload', 'return from Today with full storage'])('does not authorize an older Finish with a newer revision on %s', async mode => {
     const newer = structuredClone(editableRemoteSession)
     newer.exercises[0].sets[0].reps = '9'
+    if (mode === 'return from Today with full storage') {
+      const first = openEditableSession()
+      act(() => { first.result.current.beginClosure('finish') })
+      first.unmount()
+      const full = refuseBackupWrites()
+      const today = renderHook(() => usePassiveActiveSessionSync('user-1'))
+      act(() => listener.current?.({ ...initialSnapshot, session: newer, sessionRevision: 'revision-newer' }))
+      expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('9')
+      today.unmount()
+      full.mockRestore()
+    }
     if (mode === 'legacy reload') {
       vi.useFakeTimers()
       writeActiveSessionBackup('user-1', newer, { baseRevision: 'revision-newer', unsynced: false })
@@ -1226,6 +1276,10 @@ describe('useActiveSession snapshot authority', () => {
     await act(async () => {
       expect(await result.current.prepareFinishClosure(result.current.closureIntent!)).toEqual({ status: 'failed' })
     })
+    if (mode === 'return from Today with full storage') {
+      expect(saveActiveSession.mock.calls[0][2]).toBe('revision-initial')
+      expect(readActiveSessionBackupRecord('user-1')?.baseRevision).not.toBe('revision-newer')
+    }
     expect(result.current.activeSessionSyncStatus).toBe('conflict')
     expect(readWorkoutClosureIntent('user-1')).toBeNull()
   })

@@ -55,6 +55,22 @@ const saves = new Map<string, { entry: SessionSave; promise: Promise<string | nu
 // A failed backup belongs only to the exact edit still held by this tab's workout store.
 const volatileEdits = new WeakMap<ActiveWorkout, { uid: string; revision: RevisionLineage }>()
 
+// If storage was full, the acknowledged set is newer than the unchanged copy on disk.
+const confirmations = new WeakMap<ActiveWorkout, { uid: string; value: string; backup?: ActiveSessionBackupRecord | null }>()
+
+export function rememberSessionConfirmation(uid: string, session: ActiveWorkout, value: string, backup?: ActiveSessionBackupRecord | null) {
+  const active = useWorkoutStore.getState().active
+  if (active && (active === session || serializeActiveWorkout(active) === serializeActiveWorkout(session))) {
+    confirmations.set(active, { uid, value, backup })
+  }
+}
+
+export function confirmedSessionRevision(uid: string, session: ActiveWorkout | null, backup: ActiveSessionBackupRecord | null) {
+  const known = session && confirmations.get(session)
+  if (known?.uid !== uid || (backup && !sameBackup(known.backup, backup))) return null
+  return known.value
+}
+
 export function volatileSessionEdit(session: ActiveWorkout | null) {
   return session && volatileEdits.get(session)
 }

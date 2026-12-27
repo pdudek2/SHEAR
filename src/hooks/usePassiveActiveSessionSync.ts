@@ -7,6 +7,7 @@ import {
   confirmVolatileSessionEdit,
   keepDisplacedWorkout,
   pendingSessionSave,
+  rememberSessionConfirmation,
   serializeActiveWorkout,
   volatileSessionEdit,
 } from '../lib/activeSessionSaveQueue'
@@ -74,7 +75,8 @@ export function usePassiveActiveSessionSync(uid: string | undefined, enabled = t
       if (session && (decision === 'accept_remote' || (decision === 'keep_local' && authoritative && !localEdits))) {
         hydrateFromDoc(session)
         if (confirmed || (!localEdits && !backup?.unsynced)) {
-          writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision ?? null, unsynced: false })
+          const stored = writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision ?? null, unsynced: false })
+          if (!stored && sessionRevision) rememberSessionConfirmation(uid, session, sessionRevision, backup)
         }
       }
       if (decision === 'clear_local') {
