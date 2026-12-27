@@ -1434,6 +1434,17 @@ export default function WorkoutPage() {
       <Ellipsis size={21} aria-hidden="true" />
     </button>
   )
+  const syncInHeader = !isDesktop && !finishFailed && !confirming
+  const syncNotice = !closureLocked && (
+    <ActiveSessionSyncStatus
+      status={activeSessionSyncStatus}
+      finishFailed={finishFailed}
+      compact={syncInHeader && compactExercise !== null}
+      alertRef={finishFailed ? revealClosureAlert : undefined}
+      onRetry={() => { if (finishFailed) handleFinish(); else void retryActiveSessionSync() }}
+      onReload={() => { void reloadCurrentSession() }}
+    />
+  )
   const sessionHeader = (
     <div className="workout-session-header">
       <button
@@ -1477,20 +1488,13 @@ export default function WorkoutPage() {
       aria-label={`Active session: ${activeLabel}`}
       data-panel={setPanel && !isDesktop ? true : undefined}
     >
-      {!closureLocked && (
-        <ActiveSessionSyncStatus
-          status={activeSessionSyncStatus}
-          finishFailed={finishFailed}
-          alertRef={finishFailed ? revealClosureAlert : undefined}
-          onRetry={() => { if (finishFailed) handleFinish(); else void retryActiveSessionSync() }}
-          onReload={() => { void reloadCurrentSession() }}
-        />
-      )}
+      {!syncInHeader && syncNotice}
       {closureFeedback}
       <div className="contents" inert={closureLocked || confirming ? true : undefined}>
 
       <div className="workout-session-top">
         {sessionHeader}
+        {syncInHeader && syncNotice}
         {!isDesktop && panelExercise && !compactExercise && (
           <div className="session-focus">
             <h1 data-long={panelExercise.name.length > 30 || undefined}>{panelExercise.name}</h1>
@@ -1618,7 +1622,7 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
-      {!isDesktop && currentBlockKey && <MobileSessionLayout rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
+      {!isDesktop && setPanel && currentBlockKey && <MobileSessionLayout rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} />}
 
       <AnimatePresence>
         {sessionSheet === 'plan' && sessionPlan && planDayAt >= 0 && (

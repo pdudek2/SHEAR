@@ -1,5 +1,6 @@
 import { test, expect, type ExpectedBrowserDiagnostics, type Page } from './fixtures'
 import { openWorkoutDiscardDialog } from './support/accountCleanup'
+import { expectFullyInViewport, restoreVisualViewportHeight, setVisualViewportBottomInset } from './support/workoutViewport'
 import { selectSet } from './support/workoutActions'
 import { expectAppReady } from './support/appReady'
 import { readLocalActiveSessionRecovery, setFirestoreNetworkEnabled } from './support/firestoreBrowserBridge'
@@ -292,6 +293,14 @@ test('the tab keeps the last set through a failed write with full storage', asyn
     await expect(page.getByLabel(repsLabel)).toHaveValue('9')
     await expect(page.getByText(/Keep this tab open and return/)).toBeHidden()
     await page.screenshot({ path: testInfo.outputPath('unsaved-warning.png'), scale: 'css' })
+    if (testInfo.project.name === 'mobile') {
+      await page.setViewportSize({ width: 360, height: 640 })
+      await page.getByLabel(repsLabel).focus()
+      await setVisualViewportBottomInset(page, 340)
+      await expect(retry).toBeInViewport({ ratio: 1 })
+      await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Local edit during a failed write')
+      await restoreVisualViewportHeight(page)
+    }
   })
   await Promise.all([lastEditSaved(page), retry.click()])
   await expect(retry).toHaveCount(0)

@@ -6,32 +6,43 @@ interface ActiveSessionSyncStatusProps {
   status: ActiveSessionSyncStatusValue
   // The save that failed was the one Finish needs, so the retry finishes the workout.
   finishFailed?: boolean
+  compact?: boolean
   alertRef?: Ref<HTMLDivElement>
   onRetry: () => void
   onReload: () => void
 }
 
-export function ActiveSessionSyncStatus({ status, finishFailed = false, alertRef, onRetry, onReload }: ActiveSessionSyncStatusProps) {
+const compactMessage = {
+  conflict: 'Loading replaces unsaved changes.',
+  retrying: 'Keep this tab open.',
+  unsaved: 'Only in this tab. Keep it open.',
+  failed: 'Saved on this device only.',
+}
+
+export function ActiveSessionSyncStatus({
+  status, finishFailed = false, compact = false, alertRef, onRetry, onReload,
+}: ActiveSessionSyncStatusProps) {
   if (status === 'idle') return null
 
   const conflict = status === 'conflict'
   const retrying = status === 'retrying'
   return (
     <div
-      className="surface-panel mb-4 rounded-[var(--radius-xl)] border p-4"
+      className="workout-sync surface-panel mb-4 rounded-[var(--radius-xl)] border p-4"
       role="alert"
+      data-compact={compact || undefined}
       ref={alertRef}
       tabIndex={-1}
       style={{ borderColor: 'var(--danger)' }}
     >
       <p className="text-sm font-semibold text-white">
-        {conflict
-          ? 'The session changed on another device.'
+        {compact ? compactMessage[status]
+          : conflict ? 'The session changed on another device.'
           : finishFailed ? 'Could not finish the workout.'
           : status === 'unsaved' ? 'Your latest changes aren’t saved yet.'
           : 'Could not sync the active session.'}
       </p>
-      <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+      {!compact && <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
         {conflict
           ? 'A newer version is available on the server. Loading it will replace unsaved changes on this device.'
           : retrying ? 'Keep this tab open while your workout syncs.'
@@ -39,7 +50,7 @@ export function ActiveSessionSyncStatus({ status, finishFailed = false, alertRef
           : finishFailed
             ? 'Your sets are saved on this device. Check your connection and try again.'
             : 'Your data is saved on this device. Retry saving or wait for the server to sync.'}
-      </p>
+      </p>}
       <button
         type="button"
         onClick={conflict ? onReload : onRetry}

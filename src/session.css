@@ -61,6 +61,30 @@
     background: var(--bg);
     margin-bottom: 0;
   }
+  .workout-session-top > .workout-sync {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 10px;
+    margin: 4px 0;
+    padding: 8px 10px;
+  }
+  .workout-session-top > .workout-sync p { font-size: 13px; line-height: 1.25; }
+  .workout-session-top > .workout-sync button {
+    grid-area: 1 / 2 / span 2;
+    margin: 0;
+    padding-inline: 10px;
+    max-width: 7rem;
+    min-height: 44px;
+  }
+  .workout-session-top > .workout-sync[data-compact] {
+    padding: 0 0 0 8px;
+    margin: 0;
+    border-width: 0 0 0 2px;
+    border-radius: 0;
+  }
+  .workout-session-top > .workout-sync[data-compact] button { grid-row: 1; padding-block: 0; }
+  .session[data-compact="short"]:has(.workout-sync[data-compact]) .workout-set-panel .workout-set-panel-action { height: 44px; }
   .session .workout-session-top::before {
     content: '';
     position: absolute;
