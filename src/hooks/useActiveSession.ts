@@ -397,7 +397,10 @@ export function useActiveSession(uid: string | null) {
       && existing.session.sessionId === session.sessionId
       ? existing
       : action === 'discard'
-        ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value, afterDiscard }
+        ? {
+            action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value, afterDiscard,
+            unsynced: hasUnsyncedLocalChangesRef.current,
+          }
         : {
             action, session, createdAt: Date.now(),
             baseRevision: activeSessionRevisionRef.current.value,
@@ -443,7 +446,7 @@ export function useActiveSession(uid: string | null) {
     if (closureIntentRef.current !== intent || useAuthStore.getState().user?.uid !== uid
       || generation !== sessionWriteGenerationRef.current) return null
     if (!revision || revision === intent.discardRevision) return intent
-    const prepared = { ...intent, discardRevision: revision }
+    const prepared = { ...intent, discardRevision: revision, unsynced: hasUnsyncedLocalChangesRef.current }
     if (!storeClosureIntent(uid, prepared, intent)) {
       resumeEditing()
       return null
@@ -735,8 +738,11 @@ export function useActiveSession(uid: string | null) {
       else if (intentAtMount.action === 'finish' && !matches && !heldRevision) {
         activeSessionRevisionRef.current = { value: intentAtMount.baseRevision ?? null, backup: backupAtMount }
       }
-      hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish' && !intentAtMount.sessionRevision
-        && (backupAtMount?.unsynced || !matches)
+      // An undo can match an older, clean backup while the preceding save is still landing.
+      const pendingChanges = intentAtMount.unsynced === true || Boolean(heldRevision) || (matches && backupAtMount?.unsynced === true)
+      hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish'
+        ? !intentAtMount.sessionRevision && (pendingChanges || !matches)
+        : pendingChanges
       hydrateFromDoc(intentAtMount.session)
       // Hydration assigns client IDs. Keep any volatile edit on the object the next screen will read.
       activeRef.current = useWorkoutStore.getState().active!

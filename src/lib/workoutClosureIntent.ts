@@ -12,7 +12,14 @@ export type WorkoutClosureIntent =
       sessionRevision?: string
     }
   // Older readers reject a discard intent containing the finish-only sessionRevision field.
-  | { action: 'discard'; session: ActiveWorkout; createdAt: number; discardRevision?: string | null; afterDiscard?: DiscardDestination }
+  | {
+      action: 'discard'
+      session: ActiveWorkout
+      createdAt: number
+      unsynced?: boolean
+      discardRevision?: string | null
+      afterDiscard?: DiscardDestination
+    }
 
 interface StoredWorkoutClosureIntent {
   uid: string
@@ -113,9 +120,9 @@ function getLocalStorage(): Storage {
 function isWorkoutClosureIntent(value: unknown): value is WorkoutClosureIntent {
   if (!isRecord(value)) return false
   if (value.action !== 'finish' && value.action !== 'discard') return false
+  if (value.unsynced !== undefined && typeof value.unsynced !== 'boolean') return false
   if (value.action === 'finish') {
     if (value.baseRevision != null && (typeof value.baseRevision !== 'string' || !value.baseRevision.trim())) return false
-    if (value.unsynced !== undefined && typeof value.unsynced !== 'boolean') return false
     if (value.sessionRevision !== undefined
       && (typeof value.sessionRevision !== 'string' || !value.sessionRevision)) return false
   } else {

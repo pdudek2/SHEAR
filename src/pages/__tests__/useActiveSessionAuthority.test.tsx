@@ -86,6 +86,8 @@ const initialSnapshot = {
   session: editableRemoteSession, sessionRevision: 'revision-initial', fromCache: false, hasPendingWrites: false,
 }
 
+const rejectedClosure = Object.assign(new Error('Invalid request'), { kind: 'definitive' as const, status: 400 })
+
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   let reject!: (reason?: unknown) => void
@@ -1585,6 +1587,70 @@ describe('useActiveSession snapshot authority', () => {
     expect(result.current.closureState).toBe('submitting')
   })
 
+  it.each([
+    ['return', 'full'], ['restart', 'full'], ['restart', 'available'],
+  ])('keeps the last set after a rejected Discard on %s with %s backup storage', async (entry, storage) => {
+    const first = openEditableSession()
+    const full = storage === 'full'
+    if (full) refuseBackupWrites()
+    const logged = logSet()
+    await act(async () => {
+      await first.result.current.beginDiscardClosure(logged)
+      first.result.current.markClosureUnconfirmed()
+    })
+    first.unmount()
+    if (entry === 'restart') useWorkoutStore.getState().clearWorkout()
+    const { result } = openEditableSession()
+    expect(warnsBeforeUnload()).toBe(false)
+    expect(saveActiveSession).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await result.current.beginDiscardClosure(result.current.closureIntent!.session)
+      await result.current.markClosureError(rejectedClosure)
+    })
+
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect.soft(warnsBeforeUnload()).toBe(full)
+    if (full) expect.soft(result.current.activeSessionSyncStatus).toBe('unsaved')
+    else expect.soft(readActiveSessionBackupRecord('user-1')?.unsynced).toBe(true)
+    await act(async () => listener.current?.(initialSnapshot))
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].done).toBe(true)
+    expect(saveActiveSession).toHaveBeenCalledExactlyOnceWith('user-1', logged, 'revision-initial')
+    expect(warnsBeforeUnload()).toBe(false)
+  })
+
+  it.each(['finish', 'discard'] as const)('retains an undo when a save lands during %s and the disk holds the original set', async action => {
+    const first = openEditableSession()
+    refuseBackupWrites()
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '8'))
+    const saved = useWorkoutStore.getState().active!
+    act(() => { void first.result.current.retryActiveSessionSync() })
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '5'))
+    const undo = useWorkoutStore.getState().active!
+    await act(async () => {
+      if (action === 'discard') await first.result.current.beginDiscardClosure(undo)
+      else first.result.current.beginClosure('finish', undo)
+    })
+    first.unmount()
+    useWorkoutStore.getState().clearWorkout()
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    const latest = { ...initialSnapshot, session: saved, sessionRevision: 'revision-saved' }
+    act(() => listener.current?.(latest))
+    if (action === 'finish') {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      await act(async () => { await result.current.prepareFinishClosure(result.current.closureIntent!) })
+      saveActiveSession.mockRejectedValueOnce(new ActiveSessionConflictError())
+    } else {
+      await act(async () => { await result.current.markClosureError(rejectedClosure) })
+    }
+
+    expect.soft(warnsBeforeUnload()).toBe(true)
+    await act(async () => listener.current?.(latest))
+    expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('5')
+    expect(saveActiveSession).toHaveBeenNthCalledWith(2, 'user-1', undo, action === 'discard' ? 'revision-saved' : 'revision-initial')
+    expect(result.current.activeSessionSyncStatus).toBe(action === 'discard' ? 'idle' : 'conflict')
+  })
+
   it('drops a closure the server rejected so the stored request cannot lock the workout again', async () => {
     writeWorkoutClosureIntent('user-1', { action: 'finish', session: editableRemoteSession, createdAt: 1, sessionRevision: 'revision-initial' })
     const { result, unmount } = openEditableSession()
@@ -1949,20 +2015,38 @@ describe('useActiveSession snapshot authority', () => {
     expect(useWorkoutStore.getState().active?.sessionId).toBe('authoritative-session')
   })
 
-  it('retains the originally confirmed discard revision after an ambiguous response and a newer snapshot', async () => {
-    const { result } = renderHook(() => useActiveSession('user-1'))
-    await act(async () => listener.current?.({
-      session: editableRemoteSession, sessionRevision: 'revision-initial', fromCache: false, hasPendingWrites: false,
-    }))
-    act(() => {
-      result.current.beginClosure('discard', editableRemoteSession)
-      result.current.markClosureUnconfirmed()
+  it.each(['initial', 'in flight'])('retries Discard with the confirmed revision of a save (%s) and accepts subsequent edits after refusal', async phase => {
+    const first = openEditableSession()
+    refuseBackupWrites()
+    let current = useWorkoutStore.getState().active!
+    if (phase === 'in flight') {
+      current = logSet()
+      act(() => { void first.result.current.retryActiveSessionSync() })
+    }
+    await act(async () => {
+      await first.result.current.beginDiscardClosure(current)
+      first.result.current.markClosureUnconfirmed()
     })
-    await act(async () => listener.current?.({
-      session: { ...editableRemoteSession, label: 'New on Android' }, sessionRevision: 'newer', fromCache: false, hasPendingWrites: false,
-    }))
-    act(() => { result.current.beginClosure('discard', editableRemoteSession) })
-    expect(readWorkoutClosureIntent('user-1')).toMatchObject({ action: 'discard', discardRevision: 'revision-initial' })
+    let result = first.result
+    if (phase === 'in flight') {
+      first.unmount()
+      useWorkoutStore.getState().clearWorkout()
+      result = renderHook(() => useActiveSession('user-1')).result
+    }
+    const newer = { ...initialSnapshot, session: { ...current, label: 'New on Android' }, sessionRevision: 'newer' }
+    act(() => listener.current?.(newer))
+    await act(async () => {
+      await result.current.beginDiscardClosure(result.current.closureIntent!.session)
+      expect(readWorkoutClosureIntent('user-1')).toMatchObject({
+        action: 'discard', discardRevision: phase === 'initial' ? 'revision-initial' : 'revision-saved',
+      })
+      await result.current.markClosureError(rejectedClosure)
+    })
+
+    expect.soft(warnsBeforeUnload()).toBe(false)
+    await act(async () => listener.current?.(newer))
+    expect(useWorkoutStore.getState().active?.label).toBe('New on Android')
+    expect(saveActiveSession).toHaveBeenCalledTimes(phase === 'initial' ? 0 : 1)
   })
 
   it('reloads the authoritative session and clears a stale closure after a revision conflict', async () => {
@@ -2120,20 +2204,21 @@ describe('useActiveSession snapshot authority', () => {
     consoleError.mockRestore()
   })
 
-  it('refuses a finish without a network at once instead of waiting for the save to give up', async () => {
-    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    const { result } = renderHook(() => useActiveSession('user-1'))
-    act(() => useWorkoutStore.getState().hydrateFromDoc(remoteSession))
-    saveActiveSession.mockClear()
-    let intent: WorkoutClosureIntent | null = null
-    act(() => { intent = result.current.beginClosure('finish', remoteSession) })
-    await act(async () => { await result.current.prepareFinishClosure(intent!) })
+  it.each(['available', 'full'])('refuses an offline finish immediately with %s backup storage', async storage => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    const { result } = openEditableSession()
+    const full = storage === 'full'
+    if (full) refuseBackupWrites()
+    logSet()
+    act(() => { result.current.beginClosure('finish') })
+    expect(warnsBeforeUnload()).toBe(false)
+    await act(async () => { await result.current.prepareFinishClosure(result.current.closureIntent!) })
 
     expect(saveActiveSession).not.toHaveBeenCalled()
     expect(result.current.closureState).toBe('idle')
     expect(readWorkoutClosureIntent('user-1')).toBeNull()
-    expect(result.current.activeSessionSyncStatus).toBe('failed')
-    onLine.mockRestore()
+    expect(result.current.activeSessionSyncStatus).toBe(full ? 'unsaved' : 'failed')
+    expect(warnsBeforeUnload()).toBe(full)
   })
 
   it('ignores a finish preparation completed after a newer closure supersedes it', async () => {
