@@ -148,6 +148,16 @@ describe('summarizeAllExercises', () => {
     expect(row.best).toEqual({ weight: 85, reps: 6 })
     expect(formatSetChange(row.change, 'kg')).toBe('+5 kg · −2 reps')
     expect(summarizeAllExercises(log, 3, anchor).exercises[0]?.change).toBeNull()
+
+    const anniversary = summarizeAllExercises([
+      { ...lift('earlier', 365, 65, 6), finishedAt: at('2025-11-18') },
+      lift('latest', 0, 85, 6),
+    ], 365, anchor).exercises[0]!
+    const year = liftDetail(anniversary, 'load', 'kg')
+    expect(year.start).toContain('2025')
+    expect(year.end).toContain('2026')
+    expect(year.difference).toContain(year.start)
+    expect(year.sessions.map(item => item.date)).toEqual([year.end, year.start])
   })
 
   it('picks the nearest session inside a scaled chart, even when adjacent points share a touch target', () => {

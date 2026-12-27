@@ -99,13 +99,14 @@ export function liftDetail(row: ExerciseSummaryRow, metric: ResultsView['metric'
   const muscles = (meta?.muscles ?? last.muscleGroups).map((muscle, index) => index ? getMuscleLabel(muscle).toLowerCase() : getMuscleLabel(muscle))
   const subtitle = [getEquipmentLabel(meta?.equipment ?? last.equipment ?? ''), muscles.join(', ')].filter(Boolean).join(' · ')
   const chart = liftChart(row, metric, units)
-  const dates = new Intl.DateTimeFormat('en-US', monthDay)
+  const first = row.history[0]!
+  const spansYears = new Date(first.finishedAt).getFullYear() !== new Date(last.finishedAt).getFullYear()
+  const dates = new Intl.DateTimeFormat('en-US', spansYears ? { ...monthDay, year: 'numeric' } : monthDay)
   const date = (ms: number) => Number.isFinite(new Date(ms).getTime()) ? dates.format(ms) : '—'
   const value = (s: LiftSession) => chart.volume ? `${volumeNumber(s.totalVolume, units)} ${units}` : measureSet(s.best, units, row.assisted)
   const delta = (first: LiftSession, latest: LiftSession) => describeChange(chart.volume
     ? { unit: 'kg', value: Math.round((latest.totalVolume - first.totalVolume) * 10000) / 10000 }
     : setChange(first.best, latest.best), units)
-  const first = row.history[0]!
   const change = row.sessions > 1 && !row.historyLimited ? delta(first, last) : ''
   const difference = row.historyLimited
     ? `Latest ${row.sessions} ${pluralize(row.sessions, 'session', 'sessions')}`
