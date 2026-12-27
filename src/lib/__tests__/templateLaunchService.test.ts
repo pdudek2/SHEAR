@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { User } from 'firebase/auth'
 
 const auth = vi.hoisted(() => ({ currentUser: { uid: 'user-1' } }))
 vi.mock('../exerciseDetailService', () => ({ getExerciseSessions: vi.fn() }))
@@ -11,6 +12,8 @@ vi.mock('../workoutClosureService', async importOriginal => ({
 }))
 
 import { getDocFromServer, runTransaction } from 'firebase/firestore'
+import { useWorkoutStore, type ActiveWorkout } from '../../store/workoutStore'
+import { useAuthStore } from '../../store/authStore'
 import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
 import { ActiveSessionConflictError } from '../activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from '../workoutClosureService'
@@ -75,7 +78,10 @@ describe('template workout launch', () => {
   const set = vi.fn()
   const get = async () => ({ exists: () => active !== null, data: () => active })
 
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    useAuthStore.setState(useAuthStore.getInitialState())
+  })
 
   beforeEach(() => {
     const saved = new Map<string, string>()
@@ -86,6 +92,7 @@ describe('template workout launch', () => {
     })
     vi.clearAllMocks()
     auth.currentUser = { uid: 'user-1' }
+    useAuthStore.getState().setUser(auth.currentUser as User)
     active = null
     vi.mocked(getDocFromServer).mockImplementation(get as never)
     vi.mocked(runTransaction).mockImplementation(async (_db, update) => update({ get, set } as never))
@@ -310,6 +317,35 @@ describe('template workout launch', () => {
     expect(writeActiveSessionBackup).toHaveBeenCalledWith('user-1', edited, {
       baseRevision: 'new-revision', unsynced: false,
     })
+  })
+
+  it.each(['before a retry', 'during a read', 'after the commit', 'after signing back in', 'after closing this plan'])('does not resume a superseded plan %s', async timing => {
+    const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    const supersede = () => {
+      if (timing === 'after signing back in') {
+        useAuthStore.getState().setUser(null)
+        useAuthStore.getState().setUser(auth.currentUser as User)
+        return
+      }
+      if (timing === 'after closing this plan') useWorkoutStore.getState().hydrateFromDoc(candidate)
+      else useWorkoutStore.getState().startWorkout()
+      useWorkoutStore.getState().clearWorkout()
+    }
+    const writes: string[] = []
+    const attempt = { get: async () => {
+      if (timing === 'during a read') supersede()
+      return get()
+    }, set: (_ref: unknown, data: ActiveWorkout) => writes.push(data.sessionId) }
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      const first = await update(attempt as never)
+      if (timing !== 'during a read') supersede()
+      if (timing === 'before a retry') return update(attempt as never)
+      return first
+    })
+
+    await expect(createPersistedTemplateWorkout('user-1', candidate, null)).rejects.toBeInstanceOf(ActiveSessionConflictError)
+    expect(writes).toEqual(timing === 'during a read' ? [] : [candidate.sessionId])
+    expect(writeActiveSessionBackup).not.toHaveBeenCalled()
   })
 
   it('keeps unsynced edits to the launched session while recovering a lost response', async () => {

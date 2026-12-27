@@ -104,7 +104,7 @@ export async function claimActiveSession(
 ): Promise<ClaimedActiveSession> {
   const ref = activeSessionRef(uid)
   const checkClaim = () => {
-    if (isCurrent && !isCurrent()) throw new Error('Active session start superseded.')
+    if (isCurrent && !isCurrent()) throw new ActiveSessionConflictError()
   }
   return runTransaction(db, async (transaction) => {
     checkClaim()

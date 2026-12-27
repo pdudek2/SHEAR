@@ -1,4 +1,5 @@
-import type { ActiveWorkout } from '../store/workoutStore'
+import { useAuthStore } from '../store/authStore'
+import { useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
 import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
 import { sameBackup } from './activeSessionSaveQueue'
 import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer, type ClaimedActiveSession } from './activeSessionService'
@@ -155,17 +156,33 @@ export async function createPersistedTemplateWorkout(
   candidate: ActiveWorkout,
   replaces: ClaimedActiveSession | null,
 ): Promise<ActiveWorkout> {
-  if (replaces) await discardForReplacement(uid, replaces)
-  if (pendingClosure(uid)) throw new TemplateRecoveryError()
-  launchBackup(uid, candidate.sessionId)
+  let superseded = false
+  const isCurrent = () => !superseded && auth.currentUser?.uid === uid
+  const stopWatchingAccount = useAuthStore.subscribe(({ user }) => {
+    if (user?.uid !== uid) superseded = true
+  })
+  // Another workout can come and go between two attempts of the same transaction.
+  const stopWatchingSession = useWorkoutStore.subscribe(({ active, displaced }, previous) => {
+    const other = active && active.sessionId !== candidate.sessionId && active.sessionId !== replaces?.session.sessionId
+    if (other || displaced || (!active && previous.active?.sessionId === candidate.sessionId)) superseded = true
+  })
+  try {
+    if (replaces) await discardForReplacement(uid, replaces)
+    if (pendingClosure(uid)) throw new TemplateRecoveryError()
+    launchBackup(uid, candidate.sessionId)
 
-  const { session, sessionRevision } = await claimActiveSession(uid, candidate)
-  if (session.sessionId !== candidate.sessionId) {
-    throw new TemplateLaunchConflictError({ session, sessionRevision })
+    const { session, sessionRevision } = await claimActiveSession(uid, candidate, isCurrent)
+    if (!isCurrent()) throw new ActiveSessionConflictError()
+    if (session.sessionId !== candidate.sessionId) {
+      throw new TemplateLaunchConflictError({ session, sessionRevision })
+    }
+    // A retry can find the original launch with later edits from another tab or device.
+    const backup = launchBackup(uid, session.sessionId)
+    if (backup?.unsynced) return backup.session
+    writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
+    return session
+  } finally {
+    stopWatchingSession()
+    stopWatchingAccount()
   }
-  // A retry can find the original launch with later edits from another tab or device.
-  const backup = launchBackup(uid, session.sessionId)
-  if (backup?.unsynced) return backup.session
-  writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
-  return session
 }
