@@ -141,8 +141,8 @@ export async function getHistoryForCsv(uid: string) {
   return history
 }
 
-export async function getWorkout(id: string): Promise<WorkoutSummary | null> {
-  const stored = await readOwnedDocument('workouts', id)
+export async function getWorkout(id: string, serverOnly = false): Promise<WorkoutSummary | null> {
+  const stored = await readOwnedDocument('workouts', id, serverOnly)
   return stored ? normalizeWorkoutSummary(stored.id, stored.data) : null
 }
 

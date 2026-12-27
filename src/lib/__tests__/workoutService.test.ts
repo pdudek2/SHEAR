@@ -9,7 +9,7 @@ const { auth } = vi.hoisted(() => ({
 // Mock Firebase before any service imports — prevents initializeApp() from running
 vi.mock('../firebase', () => ({ db: {}, auth }))
 vi.mock('firebase/firestore', () => ({
-  doc: vi.fn(), getDoc: vi.fn(), getDocs: vi.fn(), getDocsFromServer: vi.fn(), collection: vi.fn(), query: vi.fn(),
+  doc: vi.fn(), getDoc: vi.fn(), getDocFromServer: vi.fn(), getDocs: vi.fn(), getDocsFromServer: vi.fn(), collection: vi.fn(), query: vi.fn(),
   where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), startAfter: vi.fn(),
 }))
 
@@ -48,6 +48,9 @@ describe('workout reads', () => {
     } as never)
     auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
     expect((await getWorkout('w'))?.label).toBe('Upper')
+    const { getDocFromServer } = await import('firebase/firestore')
+    vi.mocked(getDocFromServer).mockRejectedValueOnce(new Error('offline'))
+    await expect(getWorkout('w', true)).rejects.toThrow('offline')
     auth.currentUser = { uid: 'other', getIdToken: async () => 'other' }
     await expect(getWorkout('w')).rejects.toThrow()
   })

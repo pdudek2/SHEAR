@@ -212,17 +212,19 @@ describe('WorkoutDetailPage delete action', () => {
 
   it('retries a pending projection and clears the status once stats are synced', async () => {
     const retry = deferred<void>()
+    const older = deferred<WorkoutSummary>()
+    const pending = { ...workout, materialized: false }
     mocks.retryWorkoutMaterialization.mockReturnValueOnce(retry.promise)
-    mocks.getWorkout
-      .mockResolvedValueOnce({ ...workout, materialized: false })
-      .mockResolvedValueOnce(workout)
-    renderPage(['/workout/workout-1'])
+    mocks.getWorkout.mockReturnValueOnce(older.promise).mockResolvedValueOnce(workout)
+    renderPage([{ pathname: '/workout/workout-1', state: { workoutPreview: pending, previewUid: 'user-1' } }])
 
     fireEvent.click(await screen.findByRole('button', { name: 'Retry sync' }))
     expect(screen.getByRole('button', { name: 'Syncing…' })).toBeDisabled()
     await act(async () => retry.resolve())
 
     await waitFor(() => expect(screen.queryByText('Stats are waiting to sync.')).not.toBeInTheDocument())
+    await act(async () => older.resolve(pending))
+    expect(screen.queryByRole('button', { name: 'Retry sync' })).not.toBeInTheDocument()
     expect(mocks.retryWorkoutMaterialization).toHaveBeenCalledWith('workout-1')
   })
 
@@ -369,10 +371,14 @@ describe('WorkoutDetailPage delete action', () => {
   })
 
   it('deletes against the version seen when the dialog opened', async () => {
+    const older = deferred<WorkoutSummary>()
+    mocks.getWorkout.mockReturnValueOnce(older.promise)
     mocks.deleteWorkout.mockResolvedValueOnce({ status: 'deleted' })
     renderPage()
 
     await clickDeleteWorkout()
+    await act(async () => older.resolve({ ...workout, label: 'Older name' }))
+    expect(screen.getByRole('dialog', { name: 'Delete workout?' })).toHaveAccessibleDescription(/Push day/)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
     await screen.findByText('History workouts')
@@ -749,7 +755,10 @@ describe('WorkoutDetailPage delete action', () => {
     expect(screen.queryByText('240')).not.toBeInTheDocument()
   })
 
-  it('closes an unchanged edit without rewriting the workout or rounding kg to the displayed lbs', async () => {
+  it.each(['stale', 'missing', 'failed'])('keeps the editor confirmation over a %s preview read without rewriting displayed lbs', async (outcome) => {
+    const previewRead = deferred<WorkoutSummary | null>()
+    mocks.getWorkout.mockReturnValueOnce(previewRead.promise)
+    useDashboardStore.getState().setSnapshot('user-1', { workouts: [workout], streak: 0 })
     useProfileStore.getState().setProfile('user-1', {
       displayName: 'Tester', weeklyGoal: 3, primaryGoal: 'strength', units: 'lbs', createdAt: 1,
     })
@@ -768,6 +777,13 @@ describe('WorkoutDetailPage delete action', () => {
 
     await screen.findAllByRole('button', { name: 'Edit workout' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    await act(async () => {
+      if (outcome === 'failed') previewRead.reject(new Error('offline'))
+      else previewRead.resolve(outcome === 'stale' ? workout : null)
+    })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(useDashboardStore.getState().workouts[0]?.label).toBe('Renamed')
     expect(mocks.updateWorkout).not.toHaveBeenCalled()
     expect(screen.getByRole('heading', { name: 'Renamed' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: '176.4' })).toBeInTheDocument()

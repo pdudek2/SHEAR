@@ -200,6 +200,7 @@ export default function WorkoutDetailPage() {
     workout: previewWorkout,
   }))
   const [readAttempt, setReadAttempt] = useState(0)
+  const confirmedVersion = useRef(0)
   const ownsWorkoutResource = workoutResource.uid === (user?.uid ?? null) && workoutResource.workoutId === id
   const workout = ownsWorkoutResource ? workoutResource.workout : null
   const readStatus = ownsWorkoutResource ? workoutResource.status : 'loading'
@@ -278,7 +279,8 @@ export default function WorkoutDetailPage() {
     const uid = user?.uid
     if (!id || !uid) return
     let cancelled = false
-    const isCurrent = () => !cancelled && useAuthStore.getState().user?.uid === uid
+    const version = confirmedVersion.current
+    const isCurrent = () => !cancelled && version === confirmedVersion.current && useAuthStore.getState().user?.uid === uid
 
     getWorkout(id)
       .then((nextWorkout) => {
@@ -303,8 +305,10 @@ export default function WorkoutDetailPage() {
   }
 
   function applyConfirmedWorkout(saved: WorkoutSummary) {
+    confirmedVersion.current += 1
+    setProjectionRetry('idle')
     setWorkoutResource((current) => current.uid === user?.uid && current.workoutId === id
-      ? { ...current, workout: saved }
+      ? { ...current, status: 'ready', workout: saved }
       : current)
     if (user) useDashboardStore.getState().patchWorkout(user.uid, saved.id, saved)
   }
@@ -506,7 +510,7 @@ export default function WorkoutDetailPage() {
       if (scope !== deleteScopeRef.current) return
       if (!state.workout || !state.baseline) throw new Error('Workout is no longer available.')
       deleteGuard.current = { baseline: state.baseline, operationId: crypto.randomUUID() }
-      setWorkoutResource(current => ({ ...current, workout: state.workout }))
+      applyConfirmedWorkout({ ...workout, ...state.workout })
       setConfirmDeleteOpen(true)
     } catch (error) { if (scope === deleteScopeRef.current) toast.error(error instanceof Error ? error.message : 'Could not check workout.') }
     finally { if (scope === deleteScopeRef.current) setSaving(false) }
@@ -515,22 +519,21 @@ export default function WorkoutDetailPage() {
   async function handleProjectionRetry() {
     if (!workout || projectionRetry === 'retrying') return
     const scope = deleteScopeRef.current
+    const version = confirmedVersion.current
+    const isCurrent = () => scope === deleteScopeRef.current && version === confirmedVersion.current
     setProjectionRetry('retrying')
     try {
       await retryWorkoutMaterialization(workout.id)
-      if (scope !== deleteScopeRef.current) return
-      const refreshed = await getWorkout(workout.id)
-      if (scope !== deleteScopeRef.current) return
+      if (!isCurrent()) return
+      const refreshed = await getWorkout(workout.id, true)
+      if (!isCurrent()) return
       if (!refreshed?.materialized) {
         setProjectionRetry('failed')
         return
       }
-      setProjectionRetry('idle')
-      setWorkoutResource((current) => current.workout
-        ? { ...current, workout: { ...current.workout, materialized: true } }
-        : current)
+      applyConfirmedWorkout(refreshed)
     } catch {
-      if (scope === deleteScopeRef.current) setProjectionRetry('failed')
+      if (isCurrent()) setProjectionRetry('failed')
     }
   }
 
