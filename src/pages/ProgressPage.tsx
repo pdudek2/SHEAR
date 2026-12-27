@@ -9,7 +9,7 @@ import { LiftList, LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
 import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
-import { progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
+import { progressDay, progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
@@ -64,10 +64,12 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const returning = saved?.uid === userId ? saved : null
   const [rangeDays, setRangeDays] = useState<number>(returning?.rangeDays ?? 90)
   const [request, setRequest] = useState<{ days: number } | null>({ days: rangeDays })
+  const requestedDay = useRef('')
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
   const [loading, setLoading] = useState(true)
   const refreshing = request !== null
   const coveredDays = snapshot?.rangeDays ?? 0
+  const fetchedAt = snapshot?.fetchedAt ?? 0
   const [sessionsError, setSessionsError] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
   const [freshness, setFreshness] = useState<ProgressFreshness>('fresh')
@@ -99,8 +101,19 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const selectRange = useCallback((days: number) => {
     if (days === rangeDays) return
     setRangeDays(days)
-    setRequest(days > coveredDays || freshness !== 'fresh' ? { days } : null)
-  }, [rangeDays, coveredDays, freshness])
+    const sameDay = progressDay(fetchedAt) === progressDay()
+    setRequest(days > coveredDays || freshness !== 'fresh' || !sameDay ? { days } : null)
+  }, [rangeDays, coveredDays, freshness, fetchedAt])
+
+  useEffect(() => {
+    function refreshDay() {
+      if (document.visibilityState === 'visible' && requestedDay.current !== progressDay()) {
+        setRequest({ days: rangeDays })
+      }
+    }
+    document.addEventListener('visibilitychange', refreshDay)
+    return () => document.removeEventListener('visibilitychange', refreshDay)
+  }, [rangeDays])
 
   useEffect(() => {
     function restore(event: PopStateEvent) {
@@ -133,6 +146,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   useEffect(() => {
     if (!userId || !request) return
 
+    requestedDay.current = progressDay()
     const controller = new AbortController()
     const { signal } = controller
     loadProgressData(userId, request.days, signal)
@@ -196,7 +210,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
 
   const hasRangeCoverage = coveredDays >= rangeDays
   const sessions = hasRangeCoverage ? snapshot?.sessions ?? EMPTY_SESSIONS : EMPTY_SESSIONS
-  const fetchedAt = snapshot?.fetchedAt ?? 0
 
   const summary = useMemo(
     () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null, snapshot?.omittedAt),

@@ -149,7 +149,7 @@ describe('ProgressPage', () => {
     dateNow.mockRestore()
   })
 
-  it('keeps the board mounted when switching from 90 to 30 days and does not call the loader again', async () => {
+  it('reuses the mounted board for a covered period only on the same day', async () => {
     const pending = deferred<ProgressLoadResult>()
     mockLoadProgressData.mockReturnValue(pending.promise)
 
@@ -175,6 +175,56 @@ describe('ProgressPage', () => {
     expect(initialPage).toHaveAttribute('aria-busy', 'false')
     expect(workoutCount()).toBe('1')
     expect(mockLoadProgressData).toHaveBeenCalledTimes(1)
+
+    const nextDay = NOW + DAY_MS
+    dateNow.mockReturnValue(nextDay)
+    mockLoadProgressData.mockResolvedValueOnce(successfulLoad({
+      sessions: [session('recent', 10), session('older', 60), session('new', 0)], fetchedAt: nextDay,
+    }))
+    choosePeriod('90 days')
+    await waitFor(() => expect(workoutCount()).toBe('3'))
+    expect(screen.getByTestId('progress-page')).toBe(initialPage)
+    expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
+  })
+
+  it('updates the visible period once on return the next day and keeps confirmed results if offline', async () => {
+    const next = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockResolvedValueOnce(successfulLoad({ sessions: [session('recent', 10), session('boundary', 30)] }))
+      .mockReturnValueOnce(next.promise)
+    render(<ProgressPage />)
+    await screen.findByRole('region', { name: 'All exercises' })
+    choosePeriod('30 days')
+    const visible = () => fireEvent(document, new Event('visibilitychange'))
+    visible()
+    expect(workoutCount()).toBe('2')
+    expect(mockLoadProgressData).toHaveBeenCalledTimes(1)
+
+    dateNow.mockReturnValue(NOW + DAY_MS)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      visible()
+      expect(mockLoadProgressData).toHaveBeenCalledTimes(1)
+      visibility.mockReturnValue('visible')
+      visible()
+      visible()
+      expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
+      expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 30, expect.any(AbortSignal))
+      expect(workoutCount()).toBe('2')
+      await act(async () => next.resolve({
+        ...successfulLoad({ fetchedAt: NOW + DAY_MS }),
+        sessions: { status: 'error', error: new Error('offline') },
+      }))
+      expect(workoutCount()).toBe('2')
+      mockLoadProgressData.mockResolvedValueOnce(successfulLoad({
+        sessions: [session('recent', 10), session('boundary', 30)], fetchedAt: NOW + DAY_MS,
+      }))
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(workoutCount()).toBe('1'))
+      visible()
+      expect(mockLoadProgressData).toHaveBeenCalledTimes(3)
+    } finally {
+      visibility.mockRestore()
+    }
   })
 
   it.each([true, false])('shows the weekly average and workouts, with their change only after enough history: %s', async (hasPreviousPeriod) => {
