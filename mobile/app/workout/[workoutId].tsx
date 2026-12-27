@@ -152,13 +152,14 @@ export default function SavedWorkoutScreen() {
               const equipment = exerciseData?.equipment ? getEquipmentLabel(exerciseData.equipment) : null
               const open = openExercises.includes(index)
               const summary = savedBest(exercise, active.state.units, resultIsValid)
+              const setCount = `${exercise.sets.length} ${pluralize(exercise.sets.length, 'set', 'sets')}`
               const volumeCounts = countsTowardVolume(exercise.exerciseId, exercise.exerciseSource)
               return <View key={`${exercise.exerciseSource}:${exercise.exerciseId ?? exercise.name}:${index}`} style={[styles.exercisePanel, resultIsValid ? styles.resultExercise : styles.archiveExercise]}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${exercise.name}, ${exercise.sets.length} sets, ${summary}`}
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${exercise.name}, ${setCount}, ${summary}`}
                   onPress={() => setOpenExercises(open ? openExercises.filter((item) => item !== index) : [...openExercises, index])} style={styles.exerciseRow}>
                   <View style={styles.exerciseRowCopy}>
                     <Text style={[styles.exerciseName, resultIsValid ? styles.resultExerciseName : styles.archiveName]}>{exercise.name}</Text>
-                    <Text style={styles.taxonomy}>{exercise.sets.length} {pluralize(exercise.sets.length, 'set', 'sets')}{open ? [category, equipment].filter(Boolean).map(item => ' · ' + item).join('') : !resultIsValid && exercise.sets.length > 1 ? ' · Best set' : ''}</Text>
+                    <Text style={styles.taxonomy}>{setCount}{open ? [category, equipment].filter(Boolean).map(item => ' · ' + item).join('') : !resultIsValid && exercise.sets.length > 1 ? ' · Best set' : ''}</Text>
                   </View>
                   <Text style={resultIsValid ? styles.resultBest : styles.archiveBest}>{summary}</Text>
                   <View style={open ? styles.chevronOpen : undefined}><Icon name="chevron-down" size={16} /></View>

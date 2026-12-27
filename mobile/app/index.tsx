@@ -503,11 +503,12 @@ const exerciseIdentity = (exercise: WorkoutExercise, index: number) => exercise.
 function CollapsedExercise({ exercise, units, onPress }: { exercise: WorkoutExercise; units: Units; onPress: () => void }) {
   const done = exercise.sets.filter((set) => set.done).length
   const finished = done > 0 && done === exercise.sets.length
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${exercise.name}, ${done ? `${done} of ${exercise.sets.length} sets` : exerciseTargetLabel(exercise.sets, units)}. Open`} onPress={onPress}
+  const progress = done ? `${done} of ${exercise.sets.length} ${pluralize(exercise.sets.length, 'set', 'sets')}` : exerciseTargetLabel(exercise.sets, units)
+  return <Pressable accessibilityRole="button" accessibilityLabel={`${exercise.name}, ${progress}. Open`} onPress={onPress}
     style={({ pressed }) => [styles.listRow, pressed && styles.headingPressed]}>
     {finished && <Icon name="check" size={15} color={colors.muted} />}
     <Text numberOfLines={1} style={[styles.listName, finished && styles.listNameDone]}>{exercise.name}</Text>
-    <Text style={styles.listMeta}>{done ? `${done} of ${exercise.sets.length} ${pluralize(exercise.sets.length, 'set', 'sets')}` : exerciseTargetLabel(exercise.sets, units)}</Text>
+    <Text style={styles.listMeta}>{progress}</Text>
     <Icon name="chevron-right" size={16} />
   </Pressable>
 }

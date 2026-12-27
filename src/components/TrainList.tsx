@@ -165,7 +165,7 @@ export function TrainLive({ session, units, onOpen }: { session: ActiveWorkout; 
   return (
     <>
       {sets.length > 0 && (
-        <div className="train-sets-bar" role="progressbar" aria-label="Sets done" aria-valuemin={0} aria-valuemax={sets.length} aria-valuenow={done} aria-valuetext={`${done} of ${sets.length} sets`}>
+        <div className="train-sets-bar" role="progressbar" aria-label="Sets done" aria-valuemin={0} aria-valuemax={sets.length} aria-valuenow={done} aria-valuetext={`${done} of ${sets.length} ${pluralize(sets.length, 'set', 'sets')}`}>
           <i style={{ width: `${(done / sets.length) * 100}%` }} />
         </div>
       )}

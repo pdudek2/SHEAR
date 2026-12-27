@@ -167,7 +167,7 @@ export function TrainLive({ session, units, space, onOpen }: { session: ActiveWo
   }))
   return <>
     {sets.length > 0 && <View accessible accessibilityRole="progressbar" accessibilityLabel="Sets done"
-      accessibilityValue={{ min: 0, max: sets.length, now: done, text: `${done} of ${sets.length} sets` }} style={styles.bar}>
+      accessibilityValue={{ min: 0, max: sets.length, now: done, text: `${done} of ${sets.length} ${pluralize(sets.length, 'set', 'sets')}` }} style={styles.bar}>
       <View style={[styles.barFill, { width: `${(done / sets.length) * 100}%` }]} />
     </View>}
     <Rows kept={kept} cut={[]} space={space === null || !sets.length ? space : space - 6} />
