@@ -58,8 +58,8 @@ export function isBlockingRequestFailure(
     && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/node_modules\/\.vite\/deps\/[A-Za-z0-9_.-]+\.js(?:\?.*)?$/.test(url)
   const isLocalViteProductionChunk = resourceType === 'script'
     && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js(?:\?.*)?$/.test(url)
-  const isTrustedGoogleFont = resourceType === 'font'
-    && /^https:\/\/fonts\.gstatic\.com\//.test(url)
+  const isLocalFont = resourceType === 'font'
+    && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/(?:src\/assets\/fonts|assets)\/instrument-sans-latin(?:-ext)?(?:-[\w-]{8})?\.woff2(?:\?.*)?$/.test(url)
   const isLocalCover = (resourceType === 'image' || resourceType === 'media')
     && /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\/covers\//.test(url)
   // Coach reads its allowance on open; leaving the page drops that read, which changes nothing.
@@ -74,7 +74,7 @@ export function isBlockingRequestFailure(
       || isLocalViteSourceModule
       || isLocalViteDependency
       || isLocalViteProductionChunk
-      || isTrustedGoogleFont
+      || isLocalFont
       || isLocalCover
       || isLocalCoachAllowanceRead
     )

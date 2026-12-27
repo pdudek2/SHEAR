@@ -43,12 +43,14 @@ describe('QA capture safety', () => {
       'http://localhost:3000/api/finalize-workout',
       'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',
       'https://firestore.googleapis.com/google.firestore.v1.Firestore/Write/channel',
+      'https://fonts.googleapis.com/css2',
+      'https://fonts.gstatic.com/font.woff2',
     ]) expect(isAllowedQaCaptureRequest(url, base)).toBe(false)
     for (const url of [
       `${base}/login`, `${base}/src/main.tsx`,
       'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',
       'http://127.0.0.1:8080/google.firestore.v1.Firestore/Write/channel',
-      'https://fonts.gstatic.com/font.woff2',
+      `${base}/assets/instrument-sans-latin.woff2`,
     ]) expect(isAllowedQaCaptureRequest(url, base)).toBe(true)
   })
 

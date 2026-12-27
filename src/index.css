@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./palette.generated.css";
+@import "./assets/fonts/instrument-sans.css";
 
 :root {
   /* Colours come from src/shared/palette.ts. Red is the seam only: the mark, thin progress lines, the cut. */

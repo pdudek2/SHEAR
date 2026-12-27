@@ -44,8 +44,6 @@ const LOCAL_ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:8080',
   'http://127.0.0.1:9099',
   'https://www.google.com',
-  'https://fonts.googleapis.com',
-  'https://fonts.gstatic.com',
 ])
 
 async function installCspObservation(context: BrowserContext): Promise<void> {
@@ -119,12 +117,8 @@ test('production config enforces the minimal CSP contract', () => {
   expect(directives.get('style-src')).toEqual([
     "'self'",
     "'unsafe-inline'",
-    'https://fonts.googleapis.com',
   ])
-  expect(directives.get('font-src')).toEqual([
-    "'self'",
-    'https://fonts.gstatic.com',
-  ])
+  expect(directives.get('font-src')).toEqual(["'self'"])
   expect(directives.get('frame-src')).toEqual([
     "'self'",
     'https://*.firebaseapp.com',
@@ -148,7 +142,10 @@ test.describe('public route CSP', () => {
     const response = await page.goto('/login')
     expectEnforcedResponse(response)
     await expectAppReady(page, '/login')
-
+    const fonts = await page.evaluate(async () =>
+      (await document.fonts.load('600 16px "Instrument Sans"', 'Ćwiczenia')).length,
+    )
+    expect(fonts).toBeGreaterThan(0)
     await expectCleanCsp(page, origins)
   })
 })

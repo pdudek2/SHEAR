@@ -116,16 +116,17 @@ describe('browser diagnostics classification', () => {
     expect(isBlockingRequestFailure('fetch', 'net::ERR_ABORTED', 'http://localhost:3000/api/ai-chat', true)).toBe(true)
   })
 
-  it('ignores only aborted fonts.gstatic.com font requests during intentional navigation or teardown', () => {
-    const googleFontUrl = 'https://fonts.gstatic.com/s/urbanist/v17/L0x5DF02iFML4hGCyMqlbSnbfM3k.woff2'
-
-    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', googleFontUrl)).toBe(true)
-    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', googleFontUrl, false)).toBe(true)
-    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', googleFontUrl, true)).toBe(false)
-    expect(isBlockingRequestFailure('font', 'net::ERR_FAILED', googleFontUrl, true)).toBe(true)
-    expect(isBlockingRequestFailure('script', 'net::ERR_ABORTED', googleFontUrl, true)).toBe(true)
-    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', 'https://fonts.googleapis.com/css2?family=Urbanist', true)).toBe(true)
-    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', 'https://fonts.gstatic.com.evil.example/font.woff2', true)).toBe(true)
+  it('ignores only aborted local SHEAR font requests during intentional navigation or teardown', () => {
+    const source = 'http://localhost:5174/src/assets/fonts/instrument-sans-latin.woff2'
+    const built = 'http://127.0.0.1:5174/assets/instrument-sans-latin-ext-8se0v_35.woff2'
+    for (const url of [source, built]) {
+      expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', url)).toBe(true)
+      expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', url, true)).toBe(false)
+      expect(isBlockingRequestFailure('font', 'net::ERR_FAILED', url, true)).toBe(true)
+      expect(isBlockingRequestFailure('script', 'net::ERR_ABORTED', url, true)).toBe(true)
+    }
+    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', 'https://fonts.gstatic.com/font.woff2', true)).toBe(true)
+    expect(isBlockingRequestFailure('font', 'net::ERR_ABORTED', 'http://localhost:5174/assets/other.woff2', true)).toBe(true)
   })
 })
 
@@ -340,7 +341,7 @@ describe('browser diagnostics controller', () => {
       },
       {
         resourceType: () => 'font',
-        url: () => 'https://fonts.gstatic.com/s/urbanist/v17/urbanist.woff2',
+        url: () => 'http://localhost:5174/src/assets/fonts/instrument-sans-latin.woff2',
       },
     ].map(({ resourceType, url }) => ({
       failure: () => ({ errorText: 'net::ERR_ABORTED' }),
