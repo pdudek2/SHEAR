@@ -160,9 +160,17 @@ describe('summarizeAllExercises', () => {
       exerciseName: 'My press', sessions: 3, best: { weight: 85, reps: 6 },
     })
     expect(renamed.exercises.find(item => item.exerciseSource === 'global')?.exerciseName).toBe('Bench Press')
-    const unknown = summarizeAllExercises([
-      { ...lift('last', 0, 85, 6), exerciseSource: 'user', exerciseName: '' },
+    const blank = { ...lift('last', 0, 85, 6), exerciseSource: 'user' as const, exerciseName: '' }
+    const earlier = summarizeAllExercises([
+      blank,
+      { ...lift('old', 39, 125, 10), exerciseSource: 'user', exerciseName: 'Archive press' },
+      { ...lift('first', 48, 80, 8), exerciseSource: 'user', exerciseName: 'Early name' },
+      { ...lift('other', 32, 90, 8), exerciseName: 'Bench Press' },
     ], 30, anchor)
+    expect(earlier.exercises).toMatchObject([{
+      exerciseName: 'Archive press', sessions: 1, best: { weight: 85, reps: 6 }, change: null,
+    }])
+    const unknown = summarizeAllExercises([blank], 30, anchor)
     expect(unknown.exercises[0]?.exerciseName).toBeTruthy()
     expect(unknown.exercises[0]?.exerciseName).not.toBe('Bench Press')
 
