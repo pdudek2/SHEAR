@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { firestore, snapshots } = vi.hoisted(() => {
+const { auth, firestore, snapshots } = vi.hoisted(() => {
   const snapshots: Array<{ docs: Array<{ id: string; data: () => Record<string, unknown> }> }> = []
   const firestore = {
     collection: vi.fn((_: unknown, name: string) => ({ type: 'collection', name })),
@@ -12,22 +12,30 @@ const { firestore, snapshots } = vi.hoisted(() => {
     where: vi.fn((field: string, operator: string, value: unknown) => ({ type: 'where', field, operator, value })),
   }
 
-  return { firestore, snapshots }
+  return { auth: { currentUser: { uid: 'user-1' } }, firestore, snapshots }
 })
 
-vi.mock('../firebase', () => ({ db: {} }))
+vi.mock('../firebase', () => ({ auth, db: { app: {} } }))
+vi.mock('firebase/firestore/lite', () => ({
+  ...firestore,
+  getFirestore: () => ({}),
+  connectFirestoreEmulator: vi.fn(),
+  documentId: () => '__name__',
+  startAfter: (finishedAt: number, id: string) => ({ type: 'startAfter', finishedAt, id }),
+}))
 vi.mock('firebase/firestore', () => firestore)
 
 import { getLatestProgressRecord, getProgressSessions, getRecords } from '../progressService'
 
 function snapshot(docs: Array<{ id: string; data: () => Record<string, unknown> }>) {
-  return { docs }
+  return { docs, metadata: { fromCache: false } }
 }
 
 function progressSessionDocument(index: number) {
   return {
     id: `session-${String(index).padStart(4, '0')}`,
     data: () => ({
+      userId: 'user-1',
       workoutId: `workout-${index}`,
       exerciseId: `exercise-${index}`,
       exerciseSource: 'global',
@@ -62,6 +70,7 @@ function recordDocument(
 }
 
 beforeEach(() => {
+  auth.currentUser.uid = 'user-1'
   snapshots.length = 0
   firestore.getDocs.mockReset()
   firestore.getDocs.mockImplementation(async () => {
@@ -99,11 +108,50 @@ describe('progress queries', () => {
           { type: 'where', field: 'userId', operator: '==', value: 'user-1' },
           { type: 'where', field: 'finishedAt', operator: '>=', value: 123 },
           { type: 'orderBy', field: 'finishedAt', direction: 'desc' },
-          ...(page > 0 ? [{ type: 'startAfter', cursor: docs[page * 1_000 - 1] }] : []),
+          ...(page > 0 ? [
+            { type: 'orderBy', field: '__name__', direction: 'desc' },
+            { type: 'startAfter', finishedAt: docs[page * 1_000 - 1].data().finishedAt, id: docs[page * 1_000 - 1].id },
+          ] : []),
           { type: 'limit', count: Math.min(1_000, 5_001 - page * 1_000) },
         ],
       })
     }
+  })
+
+  it('discards the entire window when an older page fails', async () => {
+    firestore.getDocs
+      .mockResolvedValueOnce(snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(1_001 - i))))
+      .mockRejectedValueOnce(new Error('offline'))
+
+    await expect(getProgressSessions('user-1', 0)).rejects.toThrow('offline')
+  })
+
+  it('does not continue the window after a switch during an older read', async () => {
+    const page = snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(2_001 - i)))
+    firestore.getDocs.mockResolvedValueOnce(page).mockImplementationOnce(async () => {
+      auth.currentUser.uid = 'user-2'
+      return snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(1_001 - i)))
+    })
+
+    await expect(getProgressSessions('user-1', 0)).rejects.toThrow()
+    expect(firestore.getDocs).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([{ userId: 'user-2' }, { finishedAt: 'invalid' }])('rejects an invalid boundary document %o', async (invalid) => {
+    const page = Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(1_001 - i))
+    const last = page[999]
+    queuePages([...page.slice(0, -1), { id: last.id, data: () => ({ ...last.data(), ...invalid }) }])
+
+    await expect(getProgressSessions('user-1', 0)).rejects.toThrow()
+    expect(firestore.getDocs).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to complete a cached first page with newer data from the server', async () => {
+    const docs = Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(1_001 - i))
+    firestore.getDocs.mockResolvedValueOnce({ docs, metadata: { fromCache: true } })
+
+    await expect(getProgressSessions('user-1', 0)).rejects.toThrow()
+    expect(firestore.getDocs).toHaveBeenCalledTimes(1)
   })
 
   it.each([0, 999, 1_000, 1_001])('pages %i records and excludes the cap probe before sorting', async (count) => {

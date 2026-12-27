@@ -1,5 +1,5 @@
 import { type DocumentData, type QueryDocumentSnapshot, type QuerySnapshot, collection, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore'
-import { db } from './firebase'
+import { auth, db } from './firebase'
 
 import { PROGRESS_SESSION_LIMIT, progressSessionWindow, sessionDetails, progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../shared/progress'
 import { confirmedQuery } from './confirmedQuery'
@@ -13,7 +13,8 @@ function toNum(v: unknown): number {
 const RECORD_LIMIT = 1_000
 const PAGE_SIZE = 1_000
 
-function normalizeProgressSession(id: string, data: DocumentData): ProgressSessionLite {
+function normalizeProgressSession(uid: string, id: string, data: DocumentData): ProgressSessionLite {
+  if (data.userId !== uid || !Number.isFinite(data.finishedAt)) throw new Error('Invalid exercise session.')
   const exerciseId = typeof data.exerciseId === 'string' ? data.exerciseId : ''
   const exerciseSource = (data.exerciseSource === 'user' ? 'user' : 'global') as 'user' | 'global'
   return {
@@ -23,7 +24,7 @@ function normalizeProgressSession(id: string, data: DocumentData): ProgressSessi
     workoutId: typeof data.workoutId === 'string' ? data.workoutId : '',
     exerciseId,
     exerciseSource,
-    finishedAt: toNum(data.finishedAt),
+    finishedAt: data.finishedAt,
     totalVolume: toNum(data.totalVolume),
     totalSets: toNum(data.totalSets),
     bestSetWeight: toNum(data.bestSetWeight),
@@ -62,43 +63,33 @@ export async function getProgressSessions(
   uid: string,
   fromMs: number,
 ): Promise<ProgressSessionsResult> {
-  const sessions: ProgressSessionLite[] = []
-  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null
+  function checkAccount() {
+    if (auth.currentUser?.uid !== uid) throw new Error('The user account has changed.')
+  }
 
-  while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
-    const remaining = PROGRESS_SESSION_LIMIT + 1 - sessions.length
-    const currentLimit = Math.min(PAGE_SIZE, remaining)
-    let snap: QuerySnapshot<DocumentData>
-    if (lastDoc) {
-      snap = await getDocs(
-        query(
-          collection(db, 'exerciseSessions'),
-          where('userId', '==', uid),
-          where('finishedAt', '>=', fromMs),
-          orderBy('finishedAt', 'desc'),
-          startAfter(lastDoc),
-          limit(currentLimit),
-        ),
-      )
-    } else {
-      snap = confirmedQuery(await getDocs(
-        query(
-          collection(db, 'exerciseSessions'),
-          where('userId', '==', uid),
-          where('finishedAt', '>=', fromMs),
-          orderBy('finishedAt', 'desc'),
-          limit(currentLimit),
-        ),
-      ))
+  checkAccount()
+  // Keep the latest sets available offline to Train and the exercise library.
+  const first = confirmedQuery(await getDocs(query(
+    collection(db, 'exerciseSessions'),
+    where('userId', '==', uid),
+    where('finishedAt', '>=', fromMs),
+    orderBy('finishedAt', 'desc'),
+    limit(PAGE_SIZE),
+  )))
+  checkAccount()
+  if (first.metadata.fromCache) throw new Error('Only cached sessions were available.')
+  const sessions = first.docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data()))
+
+  if (sessions.length === PAGE_SIZE) {
+    const { readOlderProgressSessions } = await import('./olderProgressSessions')
+    checkAccount()
+    while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
+      const count = Math.min(PAGE_SIZE, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
+      const docs = await readOlderProgressSessions(uid, fromMs, sessions[sessions.length - 1], count)
+      checkAccount()
+      sessions.push(...docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data())))
+      if (docs.length < count) break
     }
-
-    if (snap.metadata?.fromCache) throw new Error('Only cached sessions were available.')
-    sessions.push(...snap.docs.map((document) => normalizeProgressSession(document.id, document.data())))
-
-    if (snap.docs.length < currentLimit) break
-
-    lastDoc = snap.docs[snap.docs.length - 1] ?? null
-    if (!lastDoc) break
   }
 
   return progressSessionWindow(sessions)
