@@ -9,6 +9,19 @@ async function waitForBridge(page: Page): Promise<void> {
   await page.waitForFunction(() => Boolean(window.__ironlogEmulatorTestBridge))
 }
 
+export async function readAuthenticatedUid(page: Page): Promise<string> {
+  const live = process.env.E2E_BACKEND === 'live'
+  if (!live) await waitForBridge(page)
+  const uid = await page.evaluate(async (live) => {
+    if (!live) return window.__ironlogEmulatorTestBridge?.readAuthenticatedUid()
+    const modulePath = '/src/lib/firebaseAuth.ts'
+    const { auth } = await import(/* @vite-ignore */ modulePath) as typeof import('../../../src/lib/firebaseAuth')
+    return auth.currentUser?.uid
+  }, live)
+  if (!uid) throw new Error('Missing authenticated user')
+  return uid
+}
+
 export async function readCachedActiveSessionWrite(
   page: Page,
 ): Promise<CachedActiveSessionWrite> {

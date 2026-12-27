@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import type { TemplateInput } from '../../../src/lib/templateService'
 import type { ImportedPlan } from '../../../src/shared/planImport'
 import { expectAppReady } from './appReady'
+import { readAuthenticatedUid } from './firestoreBrowserBridge'
 
 const exercises = [
   ['bench-press', 'Bench Press'],
@@ -30,10 +31,8 @@ export const LARGE_TEMPLATE_DRAFT = {
 export async function openTemplateDraft(page: Page, draft: TemplateInput): Promise<void> {
   await page.goto('/templates')
   await expectAppReady(page, '/templates')
-  await page.evaluate(async (templateDraft) => {
-    const modulePath = '/src/lib/firebaseAuth.ts'
-    const { auth } = await import(/* @vite-ignore */ modulePath) as typeof import('../../../src/lib/firebaseAuth')
-    if (!auth.currentUser) throw new Error('Missing authenticated user')
+  const ownerUid = await readAuthenticatedUid(page)
+  await page.evaluate(({ templateDraft, ownerUid }) => {
     const pasted: ImportedPlan = {
       name: templateDraft.name,
       days: templateDraft.days.map(day => ({
@@ -47,11 +46,11 @@ export async function openTemplateDraft(page: Page, draft: TemplateInput): Promi
     history.pushState({
       ...currentState,
       key: 'template-draft',
-      usr: { ownerUid: auth.currentUser.uid, pasted },
+      usr: { ownerUid, pasted },
       idx: (currentState?.idx ?? 0) + 1,
     }, '', '/templates/new')
     window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }))
-  }, draft)
+  }, { templateDraft: draft, ownerUid })
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(draft.name)
 }
 

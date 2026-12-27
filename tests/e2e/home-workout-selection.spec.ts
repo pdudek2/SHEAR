@@ -3,6 +3,7 @@ import { getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
 import { deleteTemplateByName, discardActiveSession } from './support/accountCleanup'
 import { expectAppReady } from './support/appReady'
+import { readAuthenticatedUid } from './support/firestoreBrowserBridge'
 
 const TEMPLATE_NAME = '_E2E Home Workout Choice_'
 
@@ -48,12 +49,7 @@ test('Home changes the selected day without launching and then starts that exact
 
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
-  const uid = await page.evaluate(async () => {
-    const firebaseModule = '/src/lib/firebase.ts'
-    const { auth } = await import(/* @vite-ignore */ firebaseModule) as typeof import('../../src/lib/firebase')
-    if (!auth.currentUser) throw new Error('Missing authenticated user')
-    return auth.currentUser.uid
-  })
+  const uid = await readAuthenticatedUid(page)
   const adminApp = getApps().find((app) => app.name === 'home-workout-selection')
     ?? initializeApp({ projectId: 'demo-ironlog' }, 'home-workout-selection')
   await clearReadiness(adminApp, uid)
@@ -102,12 +98,7 @@ test('Home rejects a plan deleted after its selection loaded', async ({ page, cl
 
   await page.goto('/dashboard')
   await expectAppReady(page, '/dashboard')
-  const uid = await page.evaluate(async () => {
-    const firebaseModule = '/src/lib/firebase.ts'
-    const { auth } = await import(/* @vite-ignore */ firebaseModule) as typeof import('../../src/lib/firebase')
-    if (!auth.currentUser) throw new Error('Missing authenticated user')
-    return auth.currentUser.uid
-  })
+  const uid = await readAuthenticatedUid(page)
   const adminApp = getApps().find((app) => app.name === 'home-workout-selection')
     ?? initializeApp({ projectId: 'demo-ironlog' }, 'home-workout-selection')
   await clearReadiness(adminApp, uid)
