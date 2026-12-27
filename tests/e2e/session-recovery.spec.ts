@@ -42,7 +42,10 @@ test('offline edit survives a full reload through Dashboard and can finish', asy
   await page.screenshot({ path: testInfo.outputPath('recovered-session.png'), fullPage: true })
   let releaseSummary!: () => void
   const summary = new Promise<void>(resolve => { releaseSummary = resolve })
-  await page.route('**/src/pages/WorkoutDetailPage.tsx*', async route => {
+  let confirmRequest!: () => void
+  const requested = new Promise<void>(resolve => { confirmRequest = resolve })
+  await page.route(/\/(?:src\/pages\/WorkoutDetailPage\.tsx|assets\/WorkoutDetailPage-[\w-]+\.js)(?:\?.*)?$/, async route => {
+    confirmRequest()
     await summary
     await route.continue()
   })
@@ -61,7 +64,8 @@ test('offline edit survives a full reload through Dashboard and can finish', asy
     ])
     expect(nextView).toBe('summary')
     await expect(page).toHaveURL(/\/workout\/phase-1-recovery$/)
-    await expect(page.getByRole('main').getByRole('status')).toBeVisible()
+    await requested
+    await expect(page.locator('[data-recap="loading"]').getByRole('status')).toBeVisible()
   } finally {
     releaseSummary()
   }
