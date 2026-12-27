@@ -259,6 +259,11 @@ test.describe('Train tasks on a phone', () => {
     await atTop(page)
     await expect(page.locator('.train-fill-row')).toHaveCount(8)
     await expect(page.locator('.train-fill-seam')).toHaveCount(0)
+    const clearance = () => page.locator('.train-fill-name').last().evaluate((label) => {
+      const dock = document.querySelector('.train-dock')!
+      return dock.getBoundingClientRect().top - parseFloat(getComputedStyle(dock, '::before').height) - label.getBoundingClientRect().bottom
+    })
+    expect(await clearance()).toBeGreaterThanOrEqual(0)
 
     await page.getByRole('button', { name: 'Select 30 minutes' }).click()
     await expect(page.locator('.today-count')).toContainText(/\d+ of 26 sets/)
@@ -268,7 +273,11 @@ test.describe('Train tasks on a phone', () => {
     expect(cut).toBeGreaterThan(0)
     await expect(page.locator('button.train-fill-row[data-state="cut"]')).toHaveCount(0)
     await expect(page.locator('button.train-fill-row')).toHaveCount(8 - cut)
+    await page.locator('.train-fill').evaluate(async (list) => {
+      await Promise.allSettled(list.getAnimations({ subtree: true }).map((animation) => animation.finished))
+    })
     await expect(page.locator('.train-fill-row').last()).toBeInViewport({ ratio: 1 })
+    expect(await clearance()).toBeGreaterThanOrEqual(0)
     await page.setViewportSize({ width: 393, height: 760 })
     const shortened = await page.evaluate(() => {
       const scroll = document.documentElement.scrollHeight - window.innerHeight

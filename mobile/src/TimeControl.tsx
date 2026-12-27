@@ -19,8 +19,8 @@ function TimeChip({ label, action, disabled, onOpen }: { label: string; action: 
   </Pressable>
 }
 
-export function TrainTimeControl({ today, minimum, usual, full, selected, pick, now, passed, disabled, onOpen, onPick }: {
-  today: NextSessionRecommendation; minimum: number; usual: number; full: number; selected: number; pick: CutPick; now: number
+export function TrainTimeControl({ compact, today, minimum, usual, full, selected, pick, now, passed, disabled, onOpen, onPick }: {
+  compact: boolean; today: NextSessionRecommendation; minimum: number; usual: number; full: number; selected: number; pick: CutPick; now: number
   passed: boolean; disabled: boolean; onOpen: () => void; onPick: (next: CutPick) => void
 }) {
   const values = todayScale(minimum, full, selected, usual)
@@ -35,14 +35,14 @@ export function TrainTimeControl({ today, minimum, usual, full, selected, pick, 
   const warning = passed || !today.compression.fits
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={clock ? 'Finish by, switch to duration' : 'Duration, switch to finish time'}
-      disabled={disabled || (!clock && selected > MAX_BUDGET)} onPress={() => select(selected, !clock)} style={styles.mode}>
+      disabled={disabled || (!clock && selected > MAX_BUDGET)} onPress={() => select(selected, !clock)} style={[styles.mode, compact && styles.compactMode]}>
       <Text style={styles.caption}>{clock ? 'Finish by' : 'Duration'}</Text>
       <Icon name="arrow-left-right" size={15} />
       <Text style={[styles.caption, { marginLeft: 'auto' }, warning && { color: colors.warning }]}>
         {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - selected) > 1 ? `~${estimate} min` : ''}
       </Text>
     </Pressable>
-    <View style={styles.scale} accessibilityRole="radiogroup" accessibilityLabel="Duration"
+    <View style={[styles.scale, compact && styles.compactScale]} accessibilityRole="radiogroup" accessibilityLabel="Duration"
       onLayout={e => { gesture.current.width = e.nativeEvent.layout.width }}
       onStartShouldSetResponderCapture={({ nativeEvent: e }) => {
         gesture.current.x = e.pageX
@@ -85,8 +85,10 @@ export function SessionTimeLine({ session, userExercises, chip, onOpen }: { sess
 
 const styles = StyleSheet.create({
   mode: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, marginTop: 24 },
+  compactMode: { marginTop: 0 },
   caption: { color: colors.secondary, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
   scale: { flexDirection: 'row', marginHorizontal: -5, minHeight: 62 },
+  compactScale: { minHeight: 48 },
   point: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   number: { fontFamily: 'InstrumentSans_400Regular', fontSize: 20, color: colors.secondary },
   selected: { fontFamily: 'InstrumentSans_700Bold', fontSize: 35, letterSpacing: -1, color: colors.accent },

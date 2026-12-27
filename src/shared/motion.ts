@@ -16,6 +16,12 @@ export const EASE = { out: [0.2, 0.8, 0.2, 1], in: [0.4, 0, 1, 1] } as const
 // Enter offset in px, from where the thing lives.
 export const RISE = 8
 
+// Today moves the remaining rows through the gap between fade-out and fade-in, in milliseconds.
+export const TODAY_MOTION = {
+  leave: 126, shift: 105, travel: 353, enter: 312, reveal: 145, line: 245,
+  ease: [0.22, 0.74, 0.18, 1],
+} as const
+
 export const SHEET_SPRING = SPRING.sheet
 export const SHEET_DRAG_ELASTIC = 0.6
 

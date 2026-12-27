@@ -366,6 +366,7 @@ export default function DashboardScreen() {
   const startLabel = starting ? 'Starting…' : tooShort ? minimum > MAX_BUDGET ? 'Use full time' : `Use ${minimum} min` : 'Start workout'
   const keptSets = (savedVersion?.blocks ?? today?.compression.blocks)?.reduce((sum, block) => sum + block.items.reduce((count, item) => count + item.sets, 0), 0) ?? plannedSets
   const showScale = today && cutShown && !plansPending
+  const compactDay = !!showScale && !savedVersion && !doneToday && (chosen?.day.exercises.length ?? 0) >= 8 && (fit.viewport ?? 0) < 680
   const openWorkout = () => router.dismissTo('/')
   const startEmpty = () => startWith({ kind: 'empty' })
   const openExercise = (exercise: TemplateExercise) => router.push({ pathname: '/exercises/[source]/[id]', params: { source: exercise.exerciseSource, id: exercise.exerciseId, from: 'train' } })
@@ -392,7 +393,7 @@ export default function DashboardScreen() {
       {data && <>
         {first ? <FirstPlan name={data.profile.displayName} onPaste={() => setPasting(true)} onStarter={() => setPreview(true)}
           onBuild={() => router.navigate({ pathname: '/templates/new', params: { returnTo: 'dashboard' } })} /> :
-        <View style={styles.head}>
+        <View style={[styles.head, compactDay && styles.compactHead]}>
           {showScale && <Image source={light} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: today?.breakDays != null ? 0.38 : (chosenName?.length ?? 0) > 16 ? 0.5 : 1 }]} />}
           <View style={styles.summary}>
           <Text accessibilityRole="header" style={[styles.title, (chosenName?.length ?? 0) > 16 && styles.longTitle]}>{plansPending ? ' ' : session ? session.label?.trim() || 'Workout' : doneToday ? workoutTitle(doneToday) : weekClosed ? 'Week done' : chosenName ?? `${getGreeting(now)}, ${data.profile.displayName}`}</Text>
@@ -413,7 +414,7 @@ export default function DashboardScreen() {
             {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => setPickerOpen(true)} style={({ pressed }) => [styles.change, (pressed || locked) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
           </View>)}
           {doneToday && <View accessible accessibilityRole="header" style={styles.nextHead}><Text style={styles.nextLabel}>Next</Text><Text numberOfLines={1} style={styles.nextName}>{chosenName}</Text></View>}
-          {today && showScale && <TrainTimeControl today={today} now={pickAt} minimum={minimum} usual={usual} full={full} selected={selectedMin} pick={choice.pick} passed={passed}
+          {today && showScale && <TrainTimeControl compact={compactDay} today={today} now={pickAt} minimum={minimum} usual={usual} full={full} selected={selectedMin} pick={choice.pick} passed={passed}
             disabled={locked || skipping} onOpen={() => setTimeOpen(true)} onPick={pick => chooseTime(pick, choice.straight)} />}
         </View>}
         {showScale && !locked && !choice.straight && <Pressable accessibilityRole="button" style={styles.retry} onPress={() => chooseTime(choice.pick, true)}><Text style={styles.changeText}>Undo supersets</Text></Pressable>}
@@ -421,7 +422,7 @@ export default function DashboardScreen() {
           <Text style={styles.muted}>{cacheEmpty ? 'Could not confirm your saved workouts. This device has no copy to check offline.' : 'Showing data saved on this device.'}</Text>
           <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>
         </View>}
-        <View onLayout={measure('plan')} style={styles.plan}>
+        <View onLayout={measure('plan')} style={[styles.plan, compactDay && styles.compactPlan]}>
 
           {record && !session && <Text style={styles.record}>{recordLine(record, now, (kg) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`)}</Text>}
           {plansPending ? <View style={styles.planPending} />
@@ -484,6 +485,7 @@ const styles = StyleSheet.create({
   retry: { minHeight: 44, justifyContent: 'center' }, actionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 },
   cacheRow: { alignItems: 'flex-start', gap: 4, paddingTop: 14 },
   head: { paddingTop: 44, paddingHorizontal: 20, marginHorizontal: -20, backgroundColor: colors.surface, borderBottomWidth: 1, borderColor: colors.line },
+  compactHead: { paddingTop: 10 },
   summary: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
   count: { color: colors.secondary, fontSize: 15, fontFamily: 'InstrumentSans_400Regular' },
   kept: { fontSize: 19, color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold' },
@@ -498,6 +500,7 @@ const styles = StyleSheet.create({
   // The text ends where the list's chevrons do, 6 px inside their 16 px box.
   change: { flexShrink: 0, minHeight: 44, justifyContent: 'center', paddingLeft: 12, paddingRight: 0 }, changeText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
   plan: { gap: 4, marginTop: 18 },
+  compactPlan: { marginTop: 4 },
   record: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 21, marginBottom: 8 },
   nextHead: { alignItems: 'baseline', flexDirection: 'row', gap: 10, marginTop: 12 }, nextLabel: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, lineHeight: 24 }, nextName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 24 },
   exercise: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 48 },
