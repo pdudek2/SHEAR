@@ -749,7 +749,7 @@ describe('WorkoutDetailPage delete action', () => {
     expect(screen.queryByText('240')).not.toBeInTheDocument()
   })
 
-  it('shows lbs while a no-op save preserves the original kg payload exactly', async () => {
+  it('closes an unchanged edit without rewriting the workout or rounding kg to the displayed lbs', async () => {
     useProfileStore.getState().setProfile('user-1', {
       displayName: 'Tester', weeklyGoal: 3, primaryGoal: 'strength', units: 'lbs', createdAt: 1,
     })
@@ -757,12 +757,20 @@ describe('WorkoutDetailPage delete action', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Wyciskanie/ }))
     expect(screen.getByRole('cell', { name: '176.4' })).toBeInTheDocument()
+    const { sets, ...details } = workout.exercises[0]!
+    mocks.readWorkoutMutationState.mockResolvedValueOnce({
+      status: 'available', baseline: 'b'.repeat(64), projection: 'ready', operation: null,
+      workout: { ...workout, label: 'Renamed', exercises: [{ sets, ...details }] },
+    })
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]) })
     expect(screen.getByRole('spinbutton', { name: 'Weight, Wyciskanie, set 1, lbs' })).toHaveValue('176.4')
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
-    await waitFor(() => expect(mocks.updateWorkout).toHaveBeenCalledOnce())
-    expect(mocks.updateWorkout.mock.calls[0]?.[1].exercises[0].sets[0].weight).toBe(80)
+    await screen.findAllByRole('button', { name: 'Edit workout' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(mocks.updateWorkout).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: 'Renamed' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '176.4' })).toBeInTheDocument()
   })
 
   it('converts only the changed lbs input and freezes an ambiguous save for retry', async () => {
@@ -790,6 +798,7 @@ describe('WorkoutDetailPage delete action', () => {
     mocks.updateWorkout.mockRejectedValueOnce(new Error('lost response'))
     renderPage()
     await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Edit workout' })[0]) })
+    fireEvent.change(screen.getByLabelText('Session type'), { target: { value: 'Pull' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Save error: lost response'))
     fireEvent.click(screen.getAllByRole('button', { name: 'Check and retry' })[0])

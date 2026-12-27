@@ -302,6 +302,13 @@ export default function WorkoutDetailPage() {
     setReadAttempt((attempt) => attempt + 1)
   }
 
+  function applyConfirmedWorkout(saved: WorkoutSummary) {
+    setWorkoutResource((current) => current.uid === user?.uid && current.workoutId === id
+      ? { ...current, workout: saved }
+      : current)
+    if (user) useDashboardStore.getState().patchWorkout(user.uid, saved.id, saved)
+  }
+
   async function handleStartEditing() {
     if (!workout || saving || pendingEdit.current) return
     const scope = deleteScopeRef.current
@@ -310,13 +317,14 @@ export default function WorkoutDetailPage() {
       const state = await readWorkoutMutationState(workout.id)
       if (scope !== deleteScopeRef.current) return
       if (!state.workout || !state.baseline) throw new Error('Workout is no longer available.')
+      applyConfirmedWorkout({ ...workout, ...state.workout })
       editBaseline.current = state.baseline
       const edited = cloneExercises(state.workout.exercises)
       originalWeights.current = new WeakMap(edited.flatMap((exercise) => exercise.sets.map((set) => [set, set.weight] as const)))
       confirmedSlip.current = null
       setEditedLabel(state.workout.label ?? '')
       setEditedExercises(edited)
-      setEditOpenedWith(JSON.stringify({ label: state.workout.label ?? '', exercises: state.workout.exercises }))
+      setEditOpenedWith(JSON.stringify({ label: state.workout.label ?? '', exercises: edited }))
       setShowEditErrors(false)
       setIsEditing(true)
     } catch (error) { if (scope === deleteScopeRef.current) toast.error(error instanceof Error ? error.message : 'Could not open editor.') }
@@ -393,6 +401,7 @@ export default function WorkoutDetailPage() {
 
   async function handleSave() {
     if (!workout || saving || !editBaseline.current) return
+    if (!editDirty && !pendingEdit.current) return handleCancelEditing()
     const scope = deleteScopeRef.current
     const validationError = getWorkoutEditError(editedExercises)
     if (validationError) {
@@ -426,11 +435,7 @@ export default function WorkoutDetailPage() {
       if (!state.workout || state.operation?.status === 'superseded') throw new ApiRejectedError('Workout changed after saving. Cancel and reopen the editor.')
       pendingEdit.current = null
       editBaseline.current = null
-      const saved = { ...workout, ...state.workout }
-      setWorkoutResource((current) => current.uid === user?.uid && current.workoutId === id
-        ? { ...current, workout: saved }
-        : current)
-      if (user) useDashboardStore.getState().patchWorkout(user.uid, workout.id, saved)
+      applyConfirmedWorkout({ ...workout, ...state.workout })
       setEditedLabel(nextLabel ?? '')
       setEditedExercises(cloneExercises(nextExercises))
       setShowPicker(false)
