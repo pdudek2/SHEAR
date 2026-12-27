@@ -8,6 +8,7 @@ export type WorkoutClosureIntent =
       session: ActiveWorkout
       createdAt: number
       baseRevision?: string | null
+      staleBackupRevision?: string | null
       unsynced?: boolean
       sessionRevision?: string
     }
@@ -122,7 +123,9 @@ function isWorkoutClosureIntent(value: unknown): value is WorkoutClosureIntent {
   if (value.action !== 'finish' && value.action !== 'discard') return false
   if (value.unsynced !== undefined && typeof value.unsynced !== 'boolean') return false
   if (value.action === 'finish') {
-    if (value.baseRevision != null && (typeof value.baseRevision !== 'string' || !value.baseRevision.trim())) return false
+    for (const revision of [value.baseRevision, value.staleBackupRevision]) {
+      if (revision != null && (typeof revision !== 'string' || !revision.trim())) return false
+    }
     if (value.sessionRevision !== undefined
       && (typeof value.sessionRevision !== 'string' || !value.sessionRevision)) return false
   } else {

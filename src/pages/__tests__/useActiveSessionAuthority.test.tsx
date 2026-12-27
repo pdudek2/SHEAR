@@ -1619,12 +1619,15 @@ describe('useActiveSession snapshot authority', () => {
     expect(warnsBeforeUnload()).toBe(false)
   })
 
-  it.each(['finish', 'discard'] as const)('retains an undo when a save lands during %s and the disk holds the original set', async action => {
+  it.each([
+    ['finish', 'during'], ['finish', 'before'], ['discard', 'during'],
+  ] as const)('retains an undo on %s when a save lands %s the undo and the disk holds the original set', async (action, timing) => {
     const first = openEditableSession()
     refuseBackupWrites()
     act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '8'))
     const saved = useWorkoutStore.getState().active!
-    act(() => { void first.result.current.retryActiveSessionSync() })
+    if (timing === 'before') await act(async () => { await first.result.current.retryActiveSessionSync() })
+    else act(() => { void first.result.current.retryActiveSessionSync() })
     act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '5'))
     const undo = useWorkoutStore.getState().active!
     await act(async () => {
@@ -1639,7 +1642,7 @@ describe('useActiveSession snapshot authority', () => {
     if (action === 'finish') {
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
       await act(async () => { await result.current.prepareFinishClosure(result.current.closureIntent!) })
-      saveActiveSession.mockRejectedValueOnce(new ActiveSessionConflictError())
+      if (timing === 'during') saveActiveSession.mockRejectedValueOnce(new ActiveSessionConflictError())
     } else {
       await act(async () => { await result.current.markClosureError(rejectedClosure) })
     }
@@ -1647,8 +1650,9 @@ describe('useActiveSession snapshot authority', () => {
     expect.soft(warnsBeforeUnload()).toBe(true)
     await act(async () => listener.current?.(latest))
     expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('5')
-    expect(saveActiveSession).toHaveBeenNthCalledWith(2, 'user-1', undo, action === 'discard' ? 'revision-saved' : 'revision-initial')
-    expect(result.current.activeSessionSyncStatus).toBe(action === 'discard' ? 'idle' : 'conflict')
+    const awaitingSave = action === 'finish' && timing === 'during'
+    expect(saveActiveSession).toHaveBeenNthCalledWith(2, 'user-1', undo, awaitingSave ? 'revision-initial' : 'revision-saved')
+    expect(result.current.activeSessionSyncStatus).toBe(awaitingSave ? 'conflict' : 'idle')
   })
 
   it('drops a closure the server rejected so the stored request cannot lock the workout again', async () => {
@@ -2289,6 +2293,34 @@ describe('useActiveSession snapshot authority', () => {
     expect(resumed.result.current.closureIntent?.action).toBe('discard')
     expect(readActiveSessionBackupRecord('user-1')).toEqual(backup)
     expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes a late confirmation from an unsaved Finish when the session was then closed elsewhere', async () => {
+    const first = openEditableSession()
+    const logged = logSet()
+    const saved = createDeferred<{ sessionRevision: string }>()
+    saveActiveSession.mockReturnValueOnce(saved.promise)
+    let submit!: ReturnType<typeof first.result.current.prepareFinishClosure>
+    await act(async () => {
+      const intent = first.result.current.beginClosure('finish', logged)!
+      submit = first.result.current.prepareFinishClosure(intent)
+    })
+    first.unmount()
+    await act(async () => {
+      saved.resolve({ sessionRevision: 'mine' })
+      expect(await submit).toEqual({ status: 'failed' })
+    })
+    expect(readActiveSessionBackupRecord('user-1')).toMatchObject({
+      baseRevision: 'mine', unsynced: false, session: logged,
+    })
+
+    useWorkoutStore.getState().clearWorkout()
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    act(() => listener.current?.({ ...initialSnapshot, session: null, sessionRevision: null }))
+    expect(useWorkoutStore.getState().displaced).toBeNull()
+    expect(result.current.closureState).toBe('closure_unconfirmed')
+    expect(result.current.closureIntent?.action).toBe('finish')
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
   })
 
   it('ignores a finish preparation completed after a newer closure supersedes it', async () => {

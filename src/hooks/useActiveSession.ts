@@ -394,19 +394,21 @@ export function useActiveSession(uid: string | null) {
   ): WorkoutClosureIntent | null {
     if (!uid || !session || useWorkoutStore.getState().displaced) return null
     const existing = closureIntentRef.current
+    const { value, backup } = activeSessionRevisionRef.current
+    const unsynced = hasUnsyncedLocalChangesRef.current
     const intent = existing
       && existing.action === action
       && existing.session.sessionId === session.sessionId
       ? existing
       : action === 'discard'
         ? {
-            action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value, afterDiscard,
-            unsynced: hasUnsyncedLocalChangesRef.current,
+            action, session, createdAt: Date.now(), discardRevision: value, afterDiscard, unsynced,
           }
         : {
-            action, session, createdAt: Date.now(),
-            baseRevision: activeSessionRevisionRef.current.value,
-            unsynced: hasUnsyncedLocalChangesRef.current,
+            action, session, createdAt: Date.now(), baseRevision: value, unsynced,
+            // An undo can match a clean backup that predates the save we are waiting for.
+            ...(unsynced && backup && !backup.unsynced && backupMatchesSession(backup, session)
+              ? { staleBackupRevision: backup.baseRevision } : {}),
           }
     // Another screen must never retry a Discard whose revision we are still waiting for.
     if (!waitingForSave && !storeClosureIntent(uid, intent, existing)) return null
@@ -746,17 +748,18 @@ export function useActiveSession(uid: string | null) {
       setReady(true)
     }
     if (intentAtMount) {
-      const matches = backupMatchesSession(backupAtMount, intentAtMount.session)
+      const stale = intentAtMount.action === 'finish' && intentAtMount.staleBackupRevision !== undefined
+        && intentAtMount.staleBackupRevision === backupAtMount?.baseRevision
+      const matches = !stale && backupMatchesSession(backupAtMount, intentAtMount.session)
       const revision = intentAtMount.action === 'finish' ? intentAtMount.sessionRevision : intentAtMount.discardRevision
       if (revision !== undefined) activeSessionRevisionRef.current.value = revision
       else if (intentAtMount.action === 'finish' && !matches && !heldRevision) {
         activeSessionRevisionRef.current = { value: intentAtMount.baseRevision ?? null, backup: backupAtMount }
       }
-      // An undo can match an older, clean backup while the preceding save is still landing.
-      const pendingChanges = intentAtMount.unsynced === true || Boolean(heldRevision) || (matches && backupAtMount?.unsynced === true)
+      const pendingChanges = Boolean(heldRevision) || (matches && backupAtMount?.unsynced === true)
       hasUnsyncedLocalChangesRef.current = intentAtMount.action === 'finish'
         ? !intentAtMount.sessionRevision && (pendingChanges || !matches)
-        : pendingChanges
+        : intentAtMount.unsynced === true || pendingChanges
       hydrateFromDoc(intentAtMount.session)
       // Hydration assigns client IDs. Keep any volatile edit on the object the next screen will read.
       activeRef.current = useWorkoutStore.getState().active!
