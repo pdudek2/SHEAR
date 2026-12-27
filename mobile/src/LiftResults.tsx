@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { Pressable, type ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg'
 import type { ExerciseSummaryRow } from '../../src/shared/progress'
-import { chartPoints, describeChange, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../../src/shared/results'
+import { chartPoints, describeChange, liftChart, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../../src/shared/results'
 import type { WeightUnits } from '../../src/shared/weightUnits'
 import { pluralize } from '../../src/lib/pluralize'
 import { ResultPicker } from './ResultPicker'
@@ -35,7 +35,7 @@ export function LiftRow({ row, units, onPress, simple }: {
 }) {
   const { width } = useWindowDimensions()
   const latest = row.history.at(-1)!
-  const chart = !simple && row.change && width >= 360 && liftDetail(row, 'load', units).trend
+  const chart = !simple && row.change && width >= 360 && liftChart(row, 'load', units).trend
   return <Pressable accessibilityRole="button" onPress={onPress} style={s.lift}>
     <View style={s.grow}>
       <Text style={s.name}>{row.exerciseName}</Text>

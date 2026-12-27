@@ -34,8 +34,10 @@ export const initialView: ResultsView = {
   muscle: null, week: null,
 }
 
-export const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-export const volumeNumber = (kg: number, units: WeightUnits) => kgToDisplayWeight(kg, units).toLocaleString('en-US', { maximumFractionDigits: 2 })
+const monthDay = { month: 'short', day: 'numeric' } as const
+export const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', monthDay)
+const volumeFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+export const volumeNumber = (kg: number, units: WeightUnits) => volumeFormat.format(kgToDisplayWeight(kg, units))
 
 export function measureSet(best: BestSet, units: WeightUnits, assisted: boolean) {
   if (!best.weight && !assisted) return best.reps === null ? '—' : `${best.reps} ${best.reps === 1 ? 'rep' : 'reps'}`
@@ -79,32 +81,40 @@ export function describeChange(change: ExerciseSummaryRow['change'], units: Weig
   return change?.value === 0 ? 'No change' : formatSetChange(change, units)
 }
 
+export function liftChart(row: ExerciseSummaryRow, metric: ResultsView['metric'], units: WeightUnits) {
+  const reps = !row.assisted && row.history.every(s => !s.best.weight)
+  const volume = metric === 'volume' && !row.assisted && !reps
+  const name = reps ? 'Reps' : row.assisted ? 'Assistance' : 'Weight'
+  const trend = row.history.map(s => volume ? kgToDisplayWeight(s.totalVolume, units) : reps ? s.best.reps : kgToDisplayWeight(s.best.weight, units))
+  return {
+    name, volume, hasVolume: !row.assisted && !reps,
+    trend: trend.length > 1 && trend.every(v => v !== null) ? trend as number[] : [],
+  }
+}
+
 const byId = new Map(exercises.map(exercise => [exercise.id, exercise]))
 export function liftDetail(row: ExerciseSummaryRow, metric: ResultsView['metric'], units: WeightUnits) {
   const last = row.history.at(-1)!
   const meta = row.exerciseSource === 'global' ? byId.get(row.exerciseId) : undefined
   const muscles = (meta?.muscles ?? last.muscleGroups).map((muscle, index) => index ? getMuscleLabel(muscle).toLowerCase() : getMuscleLabel(muscle))
   const subtitle = [getEquipmentLabel(meta?.equipment ?? last.equipment ?? ''), muscles.join(', ')].filter(Boolean).join(' · ')
-  const reps = !row.assisted && row.history.every(s => !s.best.weight)
-  const volume = metric === 'volume' && !row.assisted && !reps
-  const name = reps ? 'Reps' : row.assisted ? 'Assistance' : 'Weight'
-  const value = (s: LiftSession) => volume ? `${volumeNumber(s.totalVolume, units)} ${units}` : measureSet(s.best, units, row.assisted)
-  const delta = (first: LiftSession, latest: LiftSession) => describeChange(volume
+  const chart = liftChart(row, metric, units)
+  const dates = new Intl.DateTimeFormat('en-US', monthDay)
+  const date = (ms: number) => Number.isFinite(new Date(ms).getTime()) ? dates.format(ms) : '—'
+  const value = (s: LiftSession) => chart.volume ? `${volumeNumber(s.totalVolume, units)} ${units}` : measureSet(s.best, units, row.assisted)
+  const delta = (first: LiftSession, latest: LiftSession) => describeChange(chart.volume
     ? { unit: 'kg', value: Math.round((latest.totalVolume - first.totalVolume) * 10000) / 10000 }
     : setChange(first.best, latest.best), units)
-  const trend = row.history.map(s => volume ? kgToDisplayWeight(s.totalVolume, units) : reps ? s.best.reps : kgToDisplayWeight(s.best.weight, units))
   const first = row.history[0]!
   const change = row.sessions > 1 && !row.historyLimited ? delta(first, last) : ''
   const difference = row.historyLimited
     ? `Latest ${row.sessions} ${pluralize(row.sessions, 'session', 'sessions')}`
-    : change && `${change} since ${shortDate(first.finishedAt)}`
+    : change && `${change} since ${date(first.finishedAt)}`
   return {
-    subtitle, name, volume, hasVolume: !row.assisted && !reps, value: value(last),
-    difference,
-    trend: trend.length > 1 && trend.every(v => v !== null) ? trend as number[] : [],
-    start: shortDate(first.finishedAt), end: shortDate(last.finishedAt),
+    subtitle, ...chart, value: value(last), difference,
+    start: date(first.finishedAt), end: date(last.finishedAt),
     sessions: row.history.map((session, index) => ({
-      ...session, date: shortDate(session.finishedAt), value: value(session),
+      ...session, date: date(session.finishedAt), value: value(session),
       difference: index ? delta(row.history[index - 1]!, session) : '',
     })).reverse(),
   }

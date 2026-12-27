@@ -1,7 +1,7 @@
 import { counted, muscleReport } from '../muscles'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatAverageBasis, formatBestSet, formatCountChange, formatPercentChange, formatSetChange, progressExtras, summarizeAllExercises, workoutVolume, type ProgressSessionLite } from '../progress'
-import { catalogueHistory, catalogueLift, chartPoints, changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
+import { catalogueHistory, catalogueLift, chartPoints, changeCounts, classify, initialView, liftChart, liftDetail, visibleLifts } from '../results'
 import { getWeekDates } from '../week'
 
 const report = (summary: ReturnType<typeof summarizeAllExercises>) => muscleReport(summary, null, null)
@@ -108,6 +108,14 @@ describe('summarizeAllExercises', () => {
     expect(visibleLifts(mixed, { ...initialView, sort: 'Biggest gain' }).map(row => row.key))
       .toEqual([assisted.key, 'load', 'reps', mixed[3]!.key])
     expect(liftDetail(assisted, 'load', 'lbs').value).toBe('55.1 lbs assist × 8')
+    expect(liftChart(assisted, 'volume', 'lbs').trend).toEqual([66.1, 55.1])
+    const squat = summary.exercises.find(row => row.exerciseId === 'squat')!
+    expect(liftChart(squat, 'load', 'lbs').trend).toEqual([220.5, 220.5, 231.5])
+    const volume = liftDetail(squat, 'volume', 'lbs')
+    expect(volume.trend).toEqual([4409.2, 5291.1, 3306.9])
+    expect(volume.sessions.map(s => [s.date, s.value])).toEqual([
+      ['Nov 17', '3,306.9 lbs'], ['Nov 10', '5,291.1 lbs'], ['Nov 3', '4,409.2 lbs'],
+    ])
     for (const { label, count } of changeCounts(summary.exercises)) {
       expect(visibleLifts(summary.exercises, { ...initialView, filter: label })).toHaveLength(count)
     }

@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import type { ExerciseSummaryRow } from '../shared/progress'
-import { chartPoints, describeChange, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../shared/results'
+import { chartPoints, describeChange, liftChart, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../shared/results'
 import type { WeightUnits } from '../shared/weightUnits'
 import { pluralize } from '../lib/pluralize'
 import { ResultPicker } from './ResultPicker'
@@ -35,7 +35,7 @@ export function LiftRow({ row, units, onClick, simple }: {
   row: ExerciseSummaryRow; units: WeightUnits; onClick: () => void; simple?: boolean
 }) {
   const latest = row.history.at(-1)!
-  const chart = !simple && row.change && liftDetail(row, 'load', units).trend
+  const chart = !simple && row.change && liftChart(row, 'load', units).trend
   return <button className="progress-exercise-row lift-row" onClick={onClick}>
     <span>{row.exerciseName}{!simple && <small>{shortDate(latest.finishedAt)} · {row.sessions} {pluralize(row.sessions, 'session', 'sessions')}</small>}</span>
     {chart && chart.length > 1 && <Line values={chart} />}
