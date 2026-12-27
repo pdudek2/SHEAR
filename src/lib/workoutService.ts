@@ -172,35 +172,46 @@ export async function deleteWorkout(id: string, guard?: WorkoutMutationGuard): P
   const user = auth.currentUser
   if (!user) throw new Error('No active user session.')
   const previous = readWorkoutDeleteRecovery(user.uid)
+  if (!previous && !guard) throw new ApiRejectedError('Review the workout before deleting it.')
   const frozenGuard = previous?.workoutId === id ? previous.guard : guard
   writeWorkoutDeleteRecovery(user.uid, previous?.workoutId === id
     ? previous
-    : { workoutId: id, status: 'unknown', ...(frozenGuard ? { guard: frozenGuard } : {}) })
+    : { workoutId: id, status: 'unknown', guard: frozenGuard })
 
+  const stillPending = () => {
+    const current = readWorkoutDeleteRecovery(user.uid)
+    return current?.workoutId === id && current.guard?.operationId === frozenGuard?.operationId
+  }
   try {
-    if (previous?.guard) {
-      const state = await readWorkoutMutationState(id, previous.guard.operationId)
-      if (state.operation?.status === 'complete') {
+    if (previous) {
+      const state = await readWorkoutMutationState(id, previous.guard?.operationId)
+      if (!stillPending()) throw new ApiRejectedError('Deletion status changed. Review the workout again.')
+      if (state.status !== 'gone' && (state.status !== 'available' || !state.baseline)) throw new Error('Invalid server response.')
+      const receipt = state.operation?.action === 'delete' ? state.operation : null
+      if (state.status === 'gone' && receipt?.status === 'complete') {
         clearWorkoutDeleteRecovery(user.uid, id)
         return { status: 'deleted' }
       }
-      if (state.operation?.status === 'superseded' || (!state.operation && state.baseline !== previous.guard.baseline)) {
+      // A recovery from older clients can only finish cleanup of a confirmed deletion.
+      const cleanup = state.status === 'gone' && state.projection === 'deleted'
+        && (!previous.guard || receipt?.status === 'committed')
+      const unchanged = state.status === 'available' && !state.operation && previous.guard?.baseline === state.baseline
+      if (!cleanup && !unchanged) {
         clearWorkoutDeleteRecovery(user.uid, id)
         throw new ApiRejectedError('Workout changed. Review it before deleting.')
       }
     }
     const result = await callAuthedApi<unknown>('/api/delete-workout', { workoutId: id, ...frozenGuard }, user.uid)
     if (!isWorkoutDeleteResult(result)) throw new Error('Invalid server response.')
-    if (result.status === 'deleted') {
-      clearWorkoutDeleteRecovery(user.uid, id)
-    } else if (readWorkoutDeleteRecovery(user.uid)?.workoutId === id) {
-      writeWorkoutDeleteRecovery(user.uid, { workoutId: id, status: 'cleanup_pending', ...(frozenGuard ? { guard: frozenGuard } : {}) })
+    if (stillPending()) {
+      if (result.status === 'deleted') clearWorkoutDeleteRecovery(user.uid, id)
+      else writeWorkoutDeleteRecovery(user.uid, { workoutId: id, status: 'cleanup_pending', guard: frozenGuard })
     }
     return result
   } catch (error) {
     if (error instanceof ApiRejectedError) {
       // A rejected retry cannot disprove an earlier request's unknown outcome.
-      if (!previous) clearWorkoutDeleteRecovery(user.uid, id)
+      if (!previous && stillPending()) clearWorkoutDeleteRecovery(user.uid, id)
       throw error
     }
     const recovery = readWorkoutDeleteRecovery(user.uid)

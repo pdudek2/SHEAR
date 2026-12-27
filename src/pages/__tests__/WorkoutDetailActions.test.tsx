@@ -385,6 +385,26 @@ describe('WorkoutDetailPage delete action', () => {
     expect(mocks.deleteGuards).toEqual([{ baseline: 'a'.repeat(64), operationId: expect.any(String) }])
   })
 
+  it('ends recovery when the confirmed workout changed and offers a new review', async () => {
+    const guard = { baseline: 'a'.repeat(64), operationId: 'delete-operation-1' }
+    writeWorkoutDeleteRecovery('user-1', { workoutId: workout.id, status: 'unknown', guard })
+    const fresh = { ...workout, label: 'Newer name' }
+    mocks.getWorkout.mockResolvedValueOnce(workout).mockResolvedValueOnce(fresh)
+    mocks.deleteWorkout.mockImplementationOnce(async () => {
+      clearWorkoutDeleteRecovery('user-1', workout.id)
+      throw new ApiRejectedError('Review the workout again.')
+    })
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Review the workout again.'))
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: fresh.label })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Edit workout' })).toBeEnabled()
+    mocks.readWorkoutMutationState.mockResolvedValueOnce({ workout: fresh, baseline: 'b'.repeat(64) })
+    await clickDeleteWorkout()
+    expect(screen.getByRole('dialog', { name: 'Delete workout?' })).toHaveAccessibleDescription(/Newer name/)
+  })
+
   it('shows the server reason when a delete is rejected', async () => {
     const reason = 'Workout changed. Review it before deleting.'
     mocks.deleteWorkout.mockRejectedValueOnce(new ApiRejectedError(reason))

@@ -482,11 +482,13 @@ export default function WorkoutDetailPage() {
       toast.success('Workout deleted')
     } catch (error) {
       if (!isCurrent()) return
-      setTransientDeleteOperation((current) => (
-        current?.workoutId === workoutId
-          ? { uid: user.uid, workoutId, status: recoveryStatus }
-          : current
-      ))
+      if (error instanceof ApiRejectedError && readWorkoutDeleteRecovery(user.uid)?.workoutId !== workoutId) {
+        deleteGuard.current = null
+        setTransientDeleteOperation(null)
+        setReadAttempt(attempt => attempt + 1)
+      } else {
+        setTransientDeleteOperation({ uid: user.uid, workoutId, status: recoveryStatus })
+      }
       toast.error(error instanceof ApiRejectedError ? error.message : 'Could not delete the workout.')
     }
   }

@@ -294,6 +294,8 @@ describe('retryWorkoutMaterialization', () => {
 })
 
 describe('workout mutation results', () => {
+  const guard = { baseline: 'a'.repeat(64), operationId: 'delete-operation-1' }
+
   beforeEach(() => {
     const values = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -324,7 +326,7 @@ describe('workout mutation results', () => {
 
     const result = operation === updateWorkout
       ? await updateWorkout('workout-1', { label: 'Updated', exercises: [] })
-      : await deleteWorkout('workout-1')
+      : await deleteWorkout('workout-1', guard)
 
     expect(result).toEqual(payload)
     expect(fetchMock).toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
@@ -372,15 +374,15 @@ describe('workout mutation results', () => {
   it('persists before a request that commits then loses its response, and retries after reload', async () => {
     let committed = false
     const fetchMock = vi.fn().mockImplementationOnce(async () => {
-      expect(readWorkoutDeleteRecovery('user-1')).toEqual({ workoutId: 'workout-1', status: 'unknown' })
+      expect(readWorkoutDeleteRecovery('user-1')).toEqual({ workoutId: 'workout-1', status: 'unknown', guard })
       committed = true
       throw new TypeError('response lost')
     }).mockImplementationOnce(async () => {
-      expect(committed).toBe(true) // canonical workout is already gone; retry uses persisted ID only
-      return { ok: true, json: async () => ({ status: 'deleted' }) }
+      expect(committed).toBe(true)
+      return { ok: true, json: async () => ({ status: 'gone', operation: { action: 'delete', status: 'complete' } }) }
     })
     vi.stubGlobal('fetch', fetchMock)
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'unknown' })
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'unknown' })
     const restored = readWorkoutDeleteRecovery('user-1')!
     await expect(deleteWorkout('another-workout')).rejects.toThrow('Retry the previous workout deletion')
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -394,7 +396,7 @@ describe('workout mutation results', () => {
     { ok: false, status: 500, json: async () => ({ error: 'server interrupted' }) },
   ])('retains an unknown outcome for an ambiguous response', async (response) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'unknown' })
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'unknown' })
     expect(readWorkoutDeleteRecovery('user-1')?.status).toBe('unknown')
   })
 
@@ -402,11 +404,34 @@ describe('workout mutation results', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: false, status: 403, json: async () => ({ error: 'forbidden' }),
     }))
-    await expect(deleteWorkout('workout-1')).rejects.toThrow('forbidden')
+    await expect(deleteWorkout('workout-1', guard)).rejects.toThrow('forbidden')
     expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
     writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-1', status: 'unknown' })
     await expect(deleteWorkout('workout-1')).rejects.toThrow('forbidden')
     expect(readWorkoutDeleteRecovery('user-1')?.status).toBe('unknown')
+  })
+
+  it.each(['guarded', 'legacy'])('requires fresh confirmation after a %s recovery finds a newer workout', async kind => {
+    writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-1', status: 'unknown', ...(kind === 'guarded' ? { guard } : {}) })
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ status: 'available', operation: null, baseline: 'b'.repeat(64) }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(deleteWorkout('workout-1')).rejects.toThrow('Review')
+    expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
+    await expect(deleteWorkout('workout-1')).rejects.toThrow('Review')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/workout-mutation-state'])
+  })
+
+  it('finishes a legacy cleanup only after confirming the workout is already deleted', async () => {
+    writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-1', status: 'cleanup_pending' })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'gone', projection: 'deleted', operation: null }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'deleted' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'deleted' })
+    expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/workout-mutation-state', '/api/delete-workout'])
   })
 
   it('keeps confirmed cleanup pending when retry loses its response', async () => {
@@ -422,7 +447,7 @@ describe('workout mutation results', () => {
     }
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    await expect(deleteWorkout('workout-1')).rejects.toThrow('The user account has changed.')
+    await expect(deleteWorkout('workout-1', guard)).rejects.toThrow('The user account has changed.')
     expect(fetchMock).not.toHaveBeenCalled()
     expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
   })
@@ -433,27 +458,36 @@ describe('workout mutation results', () => {
       auth.currentUser = { uid: 'user-2', getIdToken: async () => 'token-b' }
       return { ok: true, json: async () => ({ status: 'deleted' }) }
     }))
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'deleted' })
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'deleted' })
     expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
     expect(readWorkoutDeleteRecovery('user-2')?.workoutId).toBe('workout-2')
   })
 
-  it('does not clear a newer workout recovery when an old response arrives', async () => {
+  it.each(['workout-1', 'workout-2'])('keeps a newer recovery for %s when an old response arrives', async next => {
+    const newer = { workoutId: next, status: 'unknown' as const, guard: { ...guard, operationId: 'delete-operation-2' } }
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => {
       // Another retry completed this delete and the next workout delete has started.
       clearWorkoutDeleteRecovery('user-1', 'workout-1')
-      writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-2', status: 'unknown' })
+      writeWorkoutDeleteRecovery('user-1', newer)
       return { ok: true, json: async () => ({ status: 'deleted' }) }
     }))
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'deleted' })
-    expect(readWorkoutDeleteRecovery('user-1')?.workoutId).toBe('workout-2')
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'deleted' })
+    expect(readWorkoutDeleteRecovery('user-1')).toEqual(newer)
+  })
+
+  it('keeps an unconfirmed deletion if a recovery check returns an incomplete response', async () => {
+    const original = { workoutId: 'workout-1', status: 'unknown' as const, guard }
+    writeWorkoutDeleteRecovery('user-1', original)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'unknown' })
+    expect(readWorkoutDeleteRecovery('user-1')).toEqual(original)
   })
 
   it('never sends the delete when persisting intent fails', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('storage full') } })
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    await expect(deleteWorkout('workout-1')).rejects.toThrow('storage full')
+    await expect(deleteWorkout('workout-1', guard)).rejects.toThrow('storage full')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
