@@ -1,6 +1,7 @@
+import { flushSync } from 'react-dom'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import type { ExerciseSummaryRow } from '../shared/progress'
-import { chartPoints, describeChange, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../shared/results'
+import { chartPoints, describeChange, liftChart, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../shared/results'
 import type { WeightUnits } from '../shared/weightUnits'
 import { pluralize } from '../lib/pluralize'
 import { ResultPicker } from './ResultPicker'
@@ -14,18 +15,20 @@ type Props = {
 function Line({ values, large, onSelect, whole }: {
   values: number[]; large?: boolean; onSelect?: (index: number) => void; whole?: boolean
 }) {
-  const { points, line, ticks } = chartPoints(values, 280, 106, whole)
-  return <svg className={large ? 'lift-line' : 'mini-line'} viewBox={large ? '-60 -15 360 136' : '-12 -14 305 134'}
-    aria-hidden={!large} aria-label={large ? values.join(', ') : undefined}>
+  const { markers, viewBox, select, line, ticks } = chartPoints(values, large, whole)
+  return <svg className={large ? 'lift-line' : 'mini-line'} viewBox={viewBox}
+    aria-hidden={!large} aria-label={large ? values.join(', ') : undefined}
+    onClick={onSelect && (event => {
+      const box = event.currentTarget.getBoundingClientRect()
+      const index = select(event.clientX - box.left, event.clientY - box.top, box.width, box.height)
+      if (index !== null) onSelect(index)
+    })}>
     {large && ticks.map(({ value, y }) => <g key={value}>
       <text x={-23} y={y + 4} textAnchor="end" fill="currentColor" fontSize="13">{value.toLocaleString('en-US')}</text>
       <path d={`M-12 ${y}h310`} stroke="var(--border)" />
     </g>)}
     <polyline points={line} fill="none" stroke="var(--puls-bone)" strokeWidth={large ? 2.2 : 8} />
-    {points.map(({ x, y }, i) => <g key={i}>
-      {(large || i === values.length - 1) && <circle cx={x} cy={y} r={large ? 4 : 11} fill="var(--puls-bone)" stroke="var(--bg)" />}
-      {large && <circle cx={x} cy={y} r={15} fill="transparent" onClick={() => onSelect?.(i)} />}
-    </g>)}
+    {markers.map(({ x, y }, i) => <circle key={i} cx={x} cy={y} r={large ? 4 : 11} fill="var(--puls-bone)" stroke="var(--bg)" />)}
   </svg>
 }
 
@@ -33,7 +36,7 @@ export function LiftRow({ row, units, onClick, simple }: {
   row: ExerciseSummaryRow; units: WeightUnits; onClick: () => void; simple?: boolean
 }) {
   const latest = row.history.at(-1)!
-  const chart = !simple && row.change && liftDetail(row, 'load', units).trend
+  const chart = !simple && row.change && liftChart(row, 'load', units).trend
   return <button className="progress-exercise-row lift-row" onClick={onClick}>
     <span>{row.exerciseName}{!simple && <small>{shortDate(latest.finishedAt)} · {row.sessions} {pluralize(row.sessions, 'session', 'sessions')}</small>}</span>
     {chart && chart.length > 1 && <Line values={chart} />}
@@ -86,7 +89,7 @@ export function LiftDetail({ row, units, view, update, range, workout }: Props &
     {!!detail.trend.length && <div className="lift-graph">
       <Line values={detail.trend} whole={detail.name === 'Reps'} large onSelect={index => {
         const id = row.history[index]!.workoutId
-        update({ open: [id] })
+        flushSync(() => update({ open: [id] }))
         document.getElementById('lift-' + id)?.scrollIntoView({ block: 'center' })
       }} />
       <div><span>{detail.start}</span>{detail.start !== detail.end && <span>{detail.end}</span>}</div>

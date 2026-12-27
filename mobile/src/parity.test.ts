@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { estimatedOneRepMax, exerciseMetrics, exerciseSummaryLabel, exerciseTargetLabel, focusExerciseIndex, focusSetIndex, formatPreviousSet, panelSetIndex, setPairLabel, upNextQueue, EQUIPMENT_LABELS } from '../../src/shared/workoutDisplay'
+import { bestSet, estimatedOneRepMax, exerciseMetrics, exerciseSummaryLabel, exerciseTargetLabel, focusExerciseIndex, focusSetIndex, formatPreviousSet, panelSetIndex, setPairLabel, upNextQueue, EQUIPMENT_LABELS } from '../../src/shared/workoutDisplay'
 import { getAuthErrorMessage } from '../../src/shared/authErrors'
 import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { buildProgression, progressionHintLabel } from '../../src/shared/progression'
 import { shouldDismissSheet } from '../../src/shared/sheetMotion'
-import { parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
+import { groupHistory, historyAction, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 test('shared rules keep Max, focus and history faithful beyond the screenshot fixture', () => {
@@ -38,6 +38,9 @@ test('the session shows one exercise: the queue, the target and the panel set ag
   assert.equal(exerciseSummaryLabel([{ weight: 80, reps: 8 }, { weight: 90, reps: 5 }, { weight: 90, reps: 6 }], 'kg'), '3 sets · 90 kg × 6')
   assert.equal(exerciseSummaryLabel([{ weight: 0, reps: 12 }], 'kg'), '1 set · 12 reps')
   assert.equal(exerciseSummaryLabel([], 'kg'), '0 sets')
+  const machine = [{ weight: 40, reps: 6 }, { weight: 20, reps: 7 }]
+  assert.deepEqual(bestSet(machine, 'assisted-pull-up', 'global'), machine[1])
+  assert.deepEqual(bestSet(machine, 'assisted-pull-up', 'user'), machine[0])
   assert.equal(estimatedOneRepMax(90, 5), 105)
   assert.equal(setPairLabel({ weight: '51.25', reps: '8' }, 'kg'), '51.25 × 8')
   assert.equal(setPairLabel({ weight: '', reps: '' }, 'kg'), '—')
@@ -61,9 +64,12 @@ test('the Coach read states only what the last workout recorded', () => {
   assert.equal(lastWorkoutRead({ startedAt: 0, exercises: [] }, 'kg').title, 'Workout')
   const assisted = lastWorkoutRead({ startedAt: 0, exercises: [
     { name: 'Bench Press', sets: [{ weight: 65, reps: 8 }] },
-    { exerciseId: 'assisted-pull-up', exerciseSource: 'global', name: 'Assisted Pull-up', sets: [{ weight: 30, reps: 8 }] },
+    { exerciseId: 'assisted-pull-up', exerciseSource: 'global', name: 'Assisted Pull-up', sets: [{ weight: 80, reps: 8 }] },
   ] }, 'kg')
   assert.equal(assisted.body, '2 sets across 2 exercises, 520 kg in total.')
+  assert.equal(assisted.title, 'Bench Press: 65 kg × 8')
+  const helpOnly = { exerciseId: 'assisted-pull-up', name: 'Machine', sets: [{ weight: 40, reps: 8 }, { weight: 0, reps: 2 }] }
+  assert.equal(lastWorkoutRead({ startedAt: 0, exercises: [helpOnly] }, 'kg').title, 'Machine: 0 kg assist × 2')
 })
 
 test('the month calendar pairs each day with its newest workout and starts weeks on Monday', () => {
@@ -102,8 +108,42 @@ test('the last session fills Last, and the history gives the same progression as
   const progression = buildProgression({ sessions: history.sessions, target: { reps: 8, sets: 3 }, equipment: 'barbell', units: 'kg', now })
   assert.equal(progression?.weight, 87.5)
   assert.equal(progressionHintLabel(progression!, 'kg'), 'Suggested +2.5 kg')
-  assert.deepEqual(parseExerciseHistory([], 'a', 'bench', 'global'), { sets: [], sessions: [] })
+  const target = { exerciseId: 'bench', exerciseSource: 'global' as const, name: 'Bench', targetWeight: 80, targetReps: 8, sets: 4 }
+  const cached = historyReference({ status: 'ready', data: history, fromCache: true }, target, 'kg')
+  assert.equal(cached.value(0), '85 × 10')
+  assert.equal(cached.value(3), '?')
   assert.throws(() => parseExerciseHistory([{ ...session(85, 10, 2), sets: [{ weight: 'bad', reps: 8 }] }], 'a', 'bench', 'global'))
+})
+
+test('a failed or cache-only empty history leaves the plan target readable', async () => {
+  const target = { exerciseId: 'rdl', exerciseSource: 'user' as const, name: 'RDL', targetWeight: 80, targetReps: 8, sets: 2 }
+  const empty = parseExerciseHistory([], 'a', 'rdl', 'user')
+  assert.deepEqual(empty, { sets: [], sessions: [] })
+  const known = parseExerciseHistory([{ userId: 'a', exerciseId: 'rdl', exerciseSource: 'global', sets: [{ weight: 65, reps: 6 }] }], 'a', 'rdl', 'global')
+  const { data } = await groupHistory([
+    Promise.resolve({ data: known, fromCache: false }),
+    Promise.resolve({ data: empty, fromCache: true }),
+    Promise.reject(new Error('offline')),
+  ])
+  assert.equal(historyReference(data[0]!, undefined, 'kg').value(0), '65 × 6')
+  assert.equal(historyReference(data[0]!, undefined, 'kg').value(1), '—')
+  assert.equal(historyAction([data[0]!, { status: 'ready', data: empty, fromCache: false }]), null)
+  assert.equal(historyAction([{ status: 'loading' }]), null)
+  const cached = { status: 'ready' as const, data: known, fromCache: true }
+  assert.equal(historyAction([cached]), 'refresh')
+  for (const state of data.slice(1)) {
+    assert.equal(historyAction([state]), 'retry')
+    assert.equal(historyAction([cached, state]), 'retry')
+    const reference = historyReference(state, target, 'kg')
+    assert.equal(reference.label, 'Target')
+    assert.equal(reference.value(1), '80 × 8')
+    assert.equal(reference.value(2), '—')
+    assert.equal(historyReference(state, { ...target, targetWeight: 0 }, 'lbs').value(0), '8 reps')
+    assert.equal(historyReference(state, { ...target, targetWeight: 0, targetReps: 0 }, 'kg').value(0), '?')
+    assert.equal(historyReference(state, undefined, 'kg').value(0), '?')
+  }
+  assert.equal(historyReference({ status: 'loading' }, target, 'kg').value(0), '…')
+  assert.equal(historyReference({ status: 'ready', data: empty, fromCache: false }, undefined, 'kg').value(0), '—')
 })
 
 test('a sheet closes on a long or fast pull and springs back otherwise', () => {

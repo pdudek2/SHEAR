@@ -2,7 +2,7 @@ import { rankByQuery, type Exercise } from '../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../../src/lib/exerciseLabels'
 import { parsePreviousSets } from './scopedRead'
 import { parseProgressRecord } from './progressData'
-import { progressExtras } from '../../src/shared/progress'
+import { countsTowardVolume, sessionBestSet } from '../../src/shared/progress'
 import type { ExerciseSource } from './session'
 
 export { categories, equipmentOptions, muscleOptions, validateExerciseInput, sameExerciseInput } from '../../src/shared/exerciseInput'
@@ -70,10 +70,10 @@ export function parseExerciseSession(id: string, uid: string, exerciseId: string
     return value
   }
   if (typeof data.workoutId !== 'string' || !data.workoutId) throw new Error('Invalid workout reference.')
-  return { id, workoutId: data.workoutId, exerciseName: typeof data.exerciseName === 'string' ? data.exerciseName : '',
+  return { id, workoutId: data.workoutId, exerciseName: typeof data.exerciseName === 'string' ? data.exerciseName.trim() : '',
     startedAt: number('startedAt'), finishedAt: typeof data.finishedAt === 'number' ? data.finishedAt : number('startedAt'), label: typeof data.label === 'string' && data.label.trim() ? data.label : null,
-    totalSets: number('totalSets'), totalReps: number('totalReps'), totalVolume: number('totalVolume'),
-    bestSetWeight: number('bestSetWeight'), bestSetReps: progressExtras(data, exerciseId, source).bestSetReps ?? 0, sets }
+    totalSets: number('totalSets'), totalReps: number('totalReps'), totalVolume: countsTowardVolume(exerciseId, source) ? number('totalVolume') : 0,
+    ...sessionBestSet(data, exerciseId, source, number('bestSetWeight')), sets }
 }
 export type ExerciseSession = ReturnType<typeof parseExerciseSession>
 export function parseExerciseRecord(id: string, uid: string, exerciseId: string, source: ExerciseSource, data: Data) {

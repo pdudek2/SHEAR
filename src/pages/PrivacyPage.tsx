@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { BrandLink } from '../components/AuthShell'
 import { FEEDBACK_EMAIL } from '../shared/feedbackMail'
 
-const UPDATED = '17 November 2026'
+const UPDATED = '27 December 2026'
 
 // Public: testers read it before creating an account, and Google Play links to its deletion section.
 export default function PrivacyPage() {
@@ -41,7 +41,7 @@ export default function PrivacyPage() {
         <h2>Who we share it with</h2>
         <p>We use these service providers, who process data on our behalf:</p>
         <ul>
-          <li>Google (Firebase and Google Fonts): sign-in, database, test app distribution and web fonts.</li>
+          <li>Google Firebase provides sign-in, the database and distribution of test builds.</li>
           <li>Vercel: hosting.</li>
           <li>Expo: updates for the Android app. When the app checks for an update, Expo sees your IP address and a random installation ID.</li>
           <li>Proton: email.</li>

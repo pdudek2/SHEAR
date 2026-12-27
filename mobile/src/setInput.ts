@@ -29,12 +29,13 @@ export function storedValueToSetInput(value: string, field: SetInputField, units
 
 export interface SubmissionReconciliation {
   pending: string[]
-  acknowledged: boolean
+  keepText: boolean
 }
 
-export function reconcileSetInputSubmissions(pending: readonly string[], incoming: string, rejected = false): SubmissionReconciliation {
-  if (rejected) return { pending: [], acknowledged: false }
+// Putting the stored value back under the caret would join it with the next digit: a refused 7 over 65, then 0, reads 650.
+export function reconcileSetInputSubmissions(pending: readonly string[], incoming: string, rejected = false, typing = false): SubmissionReconciliation {
+  if (rejected && !typing) return { pending: [], keepText: false }
   const acknowledgedIndex = pending.indexOf(incoming)
-  if (acknowledgedIndex < 0) return { pending: [], acknowledged: false }
-  return { pending: pending.slice(acknowledgedIndex + 1), acknowledged: true }
+  if (acknowledgedIndex >= 0) return { pending: pending.slice(acknowledgedIndex + 1), keepText: true }
+  return rejected && pending.length > 0 ? { pending: [...pending], keepText: true } : { pending: [], keepText: false }
 }

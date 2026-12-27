@@ -2,6 +2,10 @@ import { isWorkoutDraft, type WorkoutDraft } from './workoutEditor'
 import type { PlanDraftSlots } from './planEditorJournal'
 type Entry = { owner: string; draft: WorkoutDraft | null }
 type RecordData = { version: 1; uid: string; generation: number; entries: Record<string, Entry> }
+const MAX_DRAFTS = 20
+// A pending update can hold the original, editable and outgoing versions of all 400 sets.
+const MAX_JOURNAL_LENGTH = 4_000_000
+const validWorkoutId = (id: string) => !!id && !id.includes('/')
 // A bounded account journal keeps recovery discoverable after the server deletes a workout.
 export class WorkoutEditorJournal {
   private queues = new Map<string, Promise<void>>()
@@ -16,13 +20,20 @@ export class WorkoutEditorJournal {
     for (const raw of slots) {
       if (raw === null) continue
       try {
-        if (raw.length > 2_000_000) throw new Error()
+        if (raw.length > MAX_JOURNAL_LENGTH) throw new Error()
         const data = JSON.parse(raw) as RecordData
         if (data.version !== 1 || data.uid !== uid || !Number.isSafeInteger(data.generation) || data.generation < 1
-          || !data.entries || typeof data.entries !== 'object' || Array.isArray(data.entries) || Object.keys(data.entries).length > 20) throw new Error()
-        for (const [id, entry] of Object.entries(data.entries)) {
-          if (!id || id.includes('/') || !entry || typeof entry.owner !== 'string'
-            || (entry.draft !== null && !isWorkoutDraft(entry.draft, id))) throw new Error()
+          || !data.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) throw new Error()
+        const ids = Object.keys(data.entries)
+        // Older versions could reserve an invalid link ID or one extra slot before the server rejected it.
+        const overflow = ids.length > MAX_DRAFTS
+        if (overflow && (ids.length !== MAX_DRAFTS + 1 || ids.filter(id => data.entries[id]?.draft === null).length !== 1)) throw new Error()
+        for (const id of ids) {
+          const entry = data.entries[id]
+          if (!entry || typeof entry.owner !== 'string') throw new Error()
+          if (entry.draft === null) {
+            if (!validWorkoutId(id) || overflow) delete data.entries[id]
+          } else if (!validWorkoutId(id) || !isWorkoutDraft(entry.draft, id)) throw new Error()
         }
         records.push(data)
       } catch { throw new Error('The saved workout draft is damaged. Its files were preserved.') }
@@ -31,16 +42,23 @@ export class WorkoutEditorJournal {
   }
   private async write(data: RecordData): Promise<void> {
     data.generation += 1
-    await this.storage.write(data.uid, data.generation % 2 as 0 | 1, JSON.stringify(data))
+    const raw = JSON.stringify(data)
+    if (raw.length > MAX_JOURNAL_LENGTH) throw new Error('Finish or discard another saved workout draft first.')
+    await this.storage.write(data.uid, data.generation % 2 as 0 | 1, raw)
   }
   list(uid: string): Promise<WorkoutDraft[]> { return this.exclusive(uid, async () => Object.values((await this.read(uid)).entries).flatMap(e => e.draft ? [e.draft] : [])) }
   open(uid: string, id: string, owner: string): Promise<WorkoutDraft | null> {
     return this.exclusive(uid, async () => {
+      if (!validWorkoutId(id)) throw new Error('Invalid workout ID.')
       const data = await this.read(uid)
       for (const [key, entry] of Object.entries(data.entries)) if (key !== id && entry.draft === null) delete data.entries[key]
-      if (!data.entries[id] && Object.keys(data.entries).length >= 20) throw new Error('Finish or discard another saved workout draft first.')
-      const draft = data.entries[id]?.draft ?? null
-      data.entries[id] = { owner, draft }; await this.write(data); return draft
+      const ids = Object.keys(data.entries)
+      const existing = ids.includes(id)
+      if (!existing && ids.length >= MAX_DRAFTS) throw new Error('Finish or discard another saved workout draft first.')
+      const draft = existing ? data.entries[id]!.draft : null
+      data.entries = { ...data.entries, [id]: { owner, draft } }
+      await this.write(data)
+      return draft
     })
   }
   owns(uid: string, id: string, owner: string, draft: WorkoutDraft): Promise<boolean> {

@@ -30,6 +30,8 @@ describe('WeightInput', () => {
     input.setSelectionRange(1, 1)
     fireEvent.pointerDown(input)
     input.focus()
+    // jsdom has no caret handling, so this checks the browser is told not to drop the selection on release.
+    expect(fireEvent.mouseUp(input)).toBe(false)
     fireEvent.click(input)
     expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1])
   })

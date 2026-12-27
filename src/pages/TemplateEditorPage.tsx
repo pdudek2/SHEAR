@@ -5,12 +5,13 @@ import { dayMinutes, move } from '../shared/coachPreview'
 import { dayCounts } from '../shared/planOverview'
 import '../plans.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { PlanText, PlanReview, type DraftExercise, type DraftDay } from '../components/PlanImportReview'
 import ExercisePicker from '../components/ExercisePicker'
+import PlanLoadError from '../components/PlanLoadError'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
 import { startExerciseInput } from '../shared/exerciseDraft'
@@ -21,10 +22,6 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import type { ExerciseSource } from '../store/workoutStore'
-import {
-  clearTemplateDraft,
-  readTemplateDraft,
-} from '../lib/templateDraftStorage'
 import { clearLandingPlan } from '../lib/landingPlanStorage'
 import {
   createTemplate,
@@ -134,13 +131,22 @@ function TemplateEditorLoadingSkeleton({ title }: { title: string }) {
   )
 }
 
+// The browser keeps router state across sign-out and reload, so a pasted plan opens only for the account that pasted it.
 export default function TemplateEditorPage() {
+  const { user } = useAuthStore()
+  const { pathname, search, state } = useLocation()
+  if ((state?.pasted || state?.planText) && (!user || state.ownerUid !== user.uid)) {
+    return <Navigate to={{ pathname, search }} replace state={null} />
+  }
+  return <TemplateEditor key={`${user?.uid}${pathname}`} />
+}
+
+function TemplateEditor() {
   const { user } = useAuthStore()
   const { profile } = useProfileStore()
   const units = profile?.units ?? 'kg'
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const location = useLocation()
   const [pasted, setPasted] = useState(() => (!id ? (location.state as { pasted?: ImportedPlan } | null)?.pasted ?? null : null))
   // A plan started from Train goes back to Train, where its first day is ready to start.
@@ -151,9 +157,6 @@ export default function TemplateEditorPage() {
   const [editingText, setEditingText] = useState(!pasted)
   const [addition] = useState(() => (id ? (location.state as { addExercise?: PlanAddition } | null)?.addExercise ?? null : null))
   const [addedRowId, setAddedRowId] = useState<string | null>(null)
-  const [initialDraft] = useState(() => (
-    !id && searchParams.get('draft') === 'ai' ? readTemplateDraft() : null
-  ))
 
   const isEdit = Boolean(id)
   const [loading, setLoading] = useState(isEdit)
@@ -161,13 +164,14 @@ export default function TemplateEditorPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [template, setTemplate] = useState<WorkoutTemplate | null>(null)
   const [editBaseline, setEditBaseline] = useState<string | null>(null)
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const saveAttempt = useRef<{ payload: string; operationId: string } | null>(null)
-  const [name, setName] = useState(() => pasted?.name ?? initialDraft?.name ?? '')
-  const [days, setDays] = useState<DraftDay[]>(() => (
-    pasted ? pastedDays(pasted) : initialDraft?.days.length
-      ? initialDraft.days.map((day) => ({ ...day, _id: crypto.randomUUID(), exercises: day.exercises.map(r => ({ ...r, _id: crypto.randomUUID() })) }))
-      : [emptyDay()]
-  ))
+  const [name, setName] = useState(() => pasted?.name ?? '')
+  const [days, setDays] = useState<DraftDay[]>(() => pasted ? pastedDays(pasted) : [emptyDay()])
   const [selectedDayId, setSelectedDayId] = useState(() => days[0]._id)
   const [panel, panelTo] = useState<'day' | 'new' | 'copy' | 'rename' | 'move' | 'delete' | number | null>(null)
   const [dayName, setDayName] = useState('')
@@ -182,17 +186,18 @@ export default function TemplateEditorPage() {
     retry: retryUserExercises,
     updateExercises,
   } = useUserExercises(user?.uid ?? null)
-  const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState('', pasted || initialDraft ? [] : days))
+  const [savedSnapshot, setSavedSnapshot] = useState(() => serializeDraftState('', pasted ? [] : days))
   const [conflict, setConflict] = useState(false)
   const [confirmReload, setConfirmReload] = useState(false)
-  const [reload, setReload] = useState(0)
+  const [readAttempt, setReadAttempt] = useState<{ reload: boolean } | null>(null)
 
   useEffect(() => {
     if (!isEdit || !id) return
 
     let cancelled = false
 
-    getTemplate(id, reload > 0)
+    const reload = readAttempt?.reload
+    getTemplate(id, readAttempt !== null)
       .then((nextTemplate) => {
         if (cancelled) return
         if (!nextTemplate) {
@@ -240,11 +245,7 @@ export default function TemplateEditorPage() {
         setSavedSnapshot(serializeDraftState(nextTemplate.name, loadedDays))
       })
       .catch(() => {
-        if (!cancelled) {
-          if (reload) { setSaveError('Could not reload the plan.'); return }
-          toast.error('Could not load the plan.')
-          navigate('/templates', { replace: true })
-        }
+        if (!cancelled && reload) setSaveError('Could not reload the plan.')
       })
       .finally(() => {
         if (!cancelled) {
@@ -256,18 +257,7 @@ export default function TemplateEditorPage() {
     return () => {
       cancelled = true
     }
-  }, [id, isEdit, navigate, addition, reload])
-
-  useEffect(() => {
-    if (isEdit || searchParams.get('draft') !== 'ai') return
-
-    if (!initialDraft) {
-      toast.message('AI draft not found. You can build a plan manually.')
-      return
-    }
-
-    toast.success('AI-generated draft loaded.')
-  }, [initialDraft, isEdit, searchParams])
+  }, [id, isEdit, navigate, addition, readAttempt])
 
   const totalExercises = useMemo(
     () => days.reduce((sum, day) => sum + day.exercises.length, 0),
@@ -450,7 +440,6 @@ export default function TemplateEditorPage() {
       toast.error('Plan name must contain at least 2 characters.')
       return
     }
-    // A pasted plan or a draft can bring names longer than the fields let anyone type, and the server refuses them.
     if (trimmedName.length > 120) {
       toast.error('Shorten the plan name to 120 characters.')
       return
@@ -493,11 +482,13 @@ export default function TemplateEditorPage() {
     try {
       if (isEdit && id) {
         await updateTemplate(id, payload, editBaseline ? { operationId, baseline: editBaseline } : undefined)
+        if (!mounted.current) return
         toast.success('Plan updated')
       } else {
         await createTemplate(user.uid, payload, operationId)
-        clearTemplateDraft()
-        clearLandingPlan()
+        clearLandingPlan(user.uid)
+        // Leaving is blocked while saving, so an unmounted editor means the account changed.
+        if (!mounted.current) return
         toast.success('Plan saved')
       }
       setSavedSnapshot(serializeDraftState(payload.name, payload.days))
@@ -519,6 +510,20 @@ export default function TemplateEditorPage() {
 
   if (loading) {
     return <TemplateEditorLoadingSkeleton title={isEdit ? 'Edit plan' : 'New plan'} />
+  }
+
+  if (isEdit && !template) {
+    return (
+      <PlanLoadError
+        message="Could not load the plan."
+        onRetry={() => {
+          if (userExercisesState.status === 'error') retryUserExercises()
+          setLoading(true)
+          setReadAttempt({ reload: false })
+        }}
+        onBack={() => navigate('/templates', { replace: true })}
+      />
+    )
   }
 
   const items = selectedDay.exercises
@@ -784,7 +789,7 @@ export default function TemplateEditorPage() {
 
       {confirmReload && <ConfirmDialog title="Reload plan?" message="Your unsaved changes will be lost."
         confirmLabel="Reload" cancelLabel="Cancel" danger onCancel={() => setConfirmReload(false)}
-        onConfirm={() => { setConfirmReload(false); setSaving(true); setReload(n => n+1) }}/>}
+        onConfirm={() => { setConfirmReload(false); setSaving(true); setReadAttempt({ reload: true }) }}/>}
       {leaveGuard.blocked && (
         <ConfirmDialog
           title={saving ? 'Saving in progress' : 'Leave editor?'}

@@ -4,6 +4,7 @@ import { type ApiRequest, type ApiResponse, readJsonBody, sendApiError, sendJson
 
 interface DiscardSessionBody {
   sessionId?: unknown
+  sessionRevision?: unknown
 }
 
 const MAX_DISCARD_BODY_BYTES = 8 * 1024
@@ -17,7 +18,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   try {
     const userId = await requireUserId(req)
     const body = await readJsonBody<DiscardSessionBody>(req, { maxBytes: MAX_DISCARD_BODY_BYTES })
-    const result = await discardSessionForUser(userId, body.sessionId as string)
+    const result = await discardSessionForUser(userId, body.sessionId, { sessionRevision: body.sessionRevision })
     sendJson(res, 200, result)
   } catch (error) {
     sendApiError(res, error, {

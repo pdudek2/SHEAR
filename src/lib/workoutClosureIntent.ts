@@ -1,8 +1,26 @@
 import type { ActiveWorkout } from '../store/workoutStore'
 
+export type DiscardDestination = 'train' | 'restart'
+
 export type WorkoutClosureIntent =
-  | { action: 'finish'; session: ActiveWorkout; createdAt: number; sessionRevision?: string }
-  | { action: 'discard'; session: ActiveWorkout; createdAt: number }
+  | {
+      action: 'finish'
+      session: ActiveWorkout
+      createdAt: number
+      baseRevision?: string | null
+      staleBackupRevision?: string | null
+      unsynced?: boolean
+      sessionRevision?: string
+    }
+  // Older readers reject a discard intent containing the finish-only sessionRevision field.
+  | {
+      action: 'discard'
+      session: ActiveWorkout
+      createdAt: number
+      unsynced?: boolean
+      discardRevision?: string | null
+      afterDiscard?: DiscardDestination
+    }
 
 interface StoredWorkoutClosureIntent {
   uid: string
@@ -11,12 +29,33 @@ interface StoredWorkoutClosureIntent {
 
 const STORAGE_KEY_PREFIX = 'ironlog:workout-closure:'
 
+export class ClosureChangedError extends Error {
+  constructor() {
+    super('Another workout request is pending. Reopen the workout to check it.')
+    this.name = 'ClosureChangedError'
+  }
+}
+
 export function writeWorkoutClosureIntent(
   uid: string,
   intent: WorkoutClosureIntent,
   storage: Storage = getLocalStorage(),
+  previous?: WorkoutClosureIntent | null,
 ): void {
-  storage.setItem(storageKey(uid), JSON.stringify({ uid, intent } satisfies StoredWorkoutClosureIntent))
+  const key = storageKey(uid)
+  const value = serializeClosure(uid, intent)
+  const current = storage.getItem(key)
+  // A full disk can refuse even an identical value on a retry.
+  if (current === value) return
+  if (current !== null && (!previous || current !== serializeClosure(uid, previous))) throw new ClosureChangedError()
+  storage.setItem(key, value)
+}
+
+export class DamagedClosureError extends Error {
+  constructor() {
+    super('The saved workout request is damaged. Its original copy is still on this device.')
+    this.name = 'DamagedClosureError'
+  }
 }
 
 export function readWorkoutClosureIntent(
@@ -24,24 +63,48 @@ export function readWorkoutClosureIntent(
   storage: Storage = getLocalStorage(),
 ): WorkoutClosureIntent | null {
   const raw = storage.getItem(storageKey(uid))
-  if (!raw) return null
+  if (raw === null) return null
 
+  let stored: unknown
   try {
-    const stored = JSON.parse(raw) as unknown
-    if (!isRecord(stored) || stored.uid !== uid || !isWorkoutClosureIntent(stored.intent)) {
-      return null
-    }
-    return stored.intent
+    stored = JSON.parse(raw)
   } catch {
-    return null
+    throw new DamagedClosureError()
   }
+  if (!isRecord(stored) || stored.uid !== uid || !isWorkoutClosureIntent(stored.intent)) {
+    throw new DamagedClosureError()
+  }
+  return stored.intent
+}
+
+// Losing storage access after an edit still leaves the server's revision check.
+export function hasStoredClosure(uid: string, matches?: (intent: WorkoutClosureIntent) => boolean): boolean {
+  try {
+    const intent = readWorkoutClosureIntent(uid)
+    return intent !== null && (!matches || matches(intent))
+  } catch {
+    return false
+  }
+}
+
+function serializeClosure(uid: string, intent: WorkoutClosureIntent) {
+  return JSON.stringify({ uid, intent } satisfies StoredWorkoutClosureIntent)
 }
 
 export function clearWorkoutClosureIntent(
   uid: string,
-  storage: Storage = getLocalStorage(),
+  expected: WorkoutClosureIntent,
+  storage?: Storage,
 ): void {
-  storage.removeItem(storageKey(uid))
+  try {
+    const target = storage ?? getLocalStorage()
+    const key = storageKey(uid)
+    if (target.getItem(key) !== serializeClosure(uid, expected)) return
+    target.removeItem(key)
+  } catch (error) {
+    // The server recognizes a repeat of a settled request, so a leftover must not undo a confirmed outcome.
+    console.error('[workout closure storage error]', error)
+  }
 }
 
 function storageKey(uid: string): string {
@@ -58,10 +121,19 @@ function getLocalStorage(): Storage {
 function isWorkoutClosureIntent(value: unknown): value is WorkoutClosureIntent {
   if (!isRecord(value)) return false
   if (value.action !== 'finish' && value.action !== 'discard') return false
+  if (value.unsynced !== undefined && typeof value.unsynced !== 'boolean') return false
   if (value.action === 'finish') {
+    for (const revision of [value.baseRevision, value.staleBackupRevision]) {
+      if (revision != null && (typeof revision !== 'string' || !revision.trim())) return false
+    }
     if (value.sessionRevision !== undefined
       && (typeof value.sessionRevision !== 'string' || !value.sessionRevision)) return false
-  } else if ('sessionRevision' in value) return false
+  } else {
+    if ('sessionRevision' in value) return false
+    if (value.afterDiscard !== undefined && value.afterDiscard !== 'train' && value.afterDiscard !== 'restart') return false
+    if (value.discardRevision != null
+      && (typeof value.discardRevision !== 'string' || !value.discardRevision.trim())) return false
+  }
   return typeof value.createdAt === 'number'
     && Number.isFinite(value.createdAt)
     && isActiveWorkout(value.session)

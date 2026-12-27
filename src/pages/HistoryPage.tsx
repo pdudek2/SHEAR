@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDashboardStore, type HistoryFilters } from '../store/dashboardStore'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronRight, Search, X } from 'lucide-react'
-import { toast } from 'sonner'
 import { AnimatePresence } from 'framer-motion'
 import { Bone, PageSkeleton } from '../components/ui'
 import HistoryCalendarSheet from '../components/HistoryCalendarSheet'
@@ -32,6 +31,11 @@ function HistoryLoadingSkeleton() {
 
 export default function HistoryPage() {
   const { user } = useAuthStore()
+  return <AccountHistory key={user?.uid} />
+}
+
+function AccountHistory() {
+  const { user } = useAuthStore()
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
@@ -54,7 +58,7 @@ export default function HistoryPage() {
     input.current?.blur()
   }
   const [calendarOpen, setCalendarOpen] = useState(false)
-  const [loadError, setLoadError] = useState(false)
+  const [historyIssue, setHistoryIssue] = useState<'cached' | 'failed' | null>(null)
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
   const {
     state: userExercisesState,
@@ -79,21 +83,20 @@ export default function HistoryPage() {
     if (!user) return
 
     setLoading(true)
-    setLoadError(false)
+    setHistoryIssue(null)
 
     try {
       const history = await getWorkoutHistory(user.uid)
       if (!historyMountedRef.current || requestId !== historyRequestRef.current) return
 
+      setHistoryIssue(history.fromCache ? 'cached' : null)
       setWorkouts(history.workouts)
       setHistoryTruncated(history.truncated)
       setRangeAnchorMs(Date.now())
     } catch (err) {
       if (!historyMountedRef.current || requestId !== historyRequestRef.current) return
       console.error('[HistoryPage] load failed', err)
-      setLoadError(true)
-      setHistoryTruncated(false)
-      toast.error('Could not load workout history.')
+      setHistoryIssue('failed')
     } finally {
       if (historyMountedRef.current && requestId === historyRequestRef.current) {
         setLoading(false)
@@ -146,6 +149,11 @@ export default function HistoryPage() {
   const showRangeEmpty = workouts.length > 0 && filtered.length === 0 && !hasActiveFilters
   const showFilterEmpty = filtered.length === 0 && hasActiveFilters
 
+  function retryHistory() {
+    if (userExercisesState.status === 'error') retryUserExercises()
+    void loadHistory()
+  }
+
   if (loading && workouts.length === 0) return <HistoryLoadingSkeleton />
 
   return (
@@ -186,7 +194,15 @@ export default function HistoryPage() {
           </div>
         )}
 
-        {userExercisesState.status === 'error' && (
+        {historyIssue && workouts.length > 0 && (
+          <ActionFeedback
+            status="error"
+            message={historyIssue === 'cached' ? 'Showing history saved on this device. Some workouts may be missing.' : 'Could not load workout history.'}
+            onRetry={retryHistory}
+          />
+        )}
+
+        {!historyIssue && userExercisesState.status === 'error' && (
           <ActionFeedback
             status="error"
             message="Could not load your exercises. History is still available, but some categories may be incomplete."
@@ -205,15 +221,15 @@ export default function HistoryPage() {
 
       <div className="history-results">
         {/* Workout list */}
-        {loadError && workouts.length === 0 ? (
-          <div className="history-empty-state">
+        {historyIssue && workouts.length === 0 ? (
+          <div className="history-empty-state" role="alert">
             <p className="text-lg font-semibold text-white">Could not load history</p>
             <p className="mt-2 text-sm leading-6" style={{ color: 'var(--muted)' }}>
               Could not load data. Try again.
             </p>
             <button
               type="button"
-              onClick={() => void loadHistory()}
+              onClick={retryHistory}
               className="history-state-action mobile-touch-target mt-4"
             >
               Try again

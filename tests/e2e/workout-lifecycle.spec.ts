@@ -438,6 +438,46 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
   })
 
+  test('discard after a lost request and reload leaves a newer set untouched', async ({
+    context,
+    cleanup,
+    expectedBrowserDiagnostics,
+    observedContextFactory,
+  }) => {
+    const sessionId = phase1Id('discard-stale-revision')
+    cleanup.add('remove Phase 1 workout lifecycle state', cleanupWorkoutLifecycleState)
+    await cleanupWorkoutLifecycleState()
+    await seedLifecycleActiveSession({ sessionId })
+    const { page } = await openWorkoutClient(observedContextFactory, await context.storageState())
+
+    await page.route('**/api/discard-session', (route) => route.abort('failed'), { times: 1 })
+    await expectedBrowserDiagnostics.during(
+      'intentional loss before discard reaches the server',
+      isExpectedWorkoutLifecycleAckLossDiagnostic,
+      async () => {
+        await confirmOrdinaryDiscard(page)
+        await expect(page.getByRole('alert')).toContainText('Could not confirm session closure.')
+      },
+    )
+    await seedLifecycleActiveSession({ sessionId, reps: '8' })
+    await page.reload()
+    await expectedBrowserDiagnostics.allowing(
+      'discard refused for an outdated revision',
+      (entry) => entry.kind === 'console' && (
+        (entry.message.includes('409 (Conflict)') && entry.url?.includes('/api/discard-session') === true)
+        || entry.message.startsWith('[discard workout closure error] WorkoutClosureError:')
+      ),
+      async () => {
+        await page.getByRole('button', { name: 'Try again' }).click()
+        await expect(page.getByText('The session changed on another device. Nothing was discarded.')).toBeVisible()
+      },
+    )
+    await expect(page.getByRole('button', { name: 'Finish', exact: true })).toBeEnabled()
+    expect((await readLifecycleActiveSession())?.exercises?.[0]?.sets?.[0]?.reps).toBe('8')
+    expect(await readLifecycleClosedSession(sessionId)).toBeNull()
+    expect(await readLifecycleWorkout(sessionId)).toBeNull()
+  })
+
   test('lost ordinary discard acknowledgement stays on workout and succeeds on retry', async ({
     context,
     cleanup,
@@ -708,24 +748,28 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
         })
         expect(await readLifecycleActiveSession()).toBeNull()
         await setFirestoreNetworkEnabled(clientB.page, true)
-        await expect(clientB.page.getByRole('heading', { name: 'New workout' })).toBeVisible()
-        await expect(clientB.page.getByText('Could not sync the active session.', { exact: true })).not.toBeVisible()
-        await expect.poll(() => readCachedActiveSessionWrite(clientB.page)).toEqual({
+        const localSet = clientB.page.getByText('1. 80 kg × 6', { exact: true })
+        await expect(localSet).toBeVisible()
+        await expect(clientB.page.getByRole('heading', { name: 'Workout closed elsewhere' })).toBeVisible()
+        expect(await readCachedActiveSessionWrite(clientB.page)).toEqual({
           exists: false,
           hasPendingWrites: false,
           sessionId: null,
           exerciseNames: [],
           reps: null,
         })
+        await clientB.page.reload()
+        await expect(localSet).toBeVisible()
+        expect(await readLocalActiveSessionRecovery(clientB.page)).toMatchObject({ sessionId, reps: '6' })
+        await clientB.page.getByRole('button', { name: 'Use latest' }).click()
+        await clientB.page.getByRole('button', { name: 'Discard local edits' }).click()
+        await expect(clientB.page.getByRole('heading', { name: 'New workout' })).toBeVisible()
         expect(await readLocalActiveSessionRecovery(clientB.page)).toEqual({
           sessionId: null,
           exerciseNames: [],
           reps: null,
         })
-        await clientB.page.reload()
-        await expectAppReady(clientB.page, '/workout/new', 25_000)
-        await expect(clientB.page.getByRole('heading', { name: 'New workout' })).toBeVisible()
-        await expect.poll(() => readLifecycleActiveSession()).toBeNull()
+        expect(await readLifecycleActiveSession()).toBeNull()
         await clientB.context.close()
         await clientA.context.close()
       },
@@ -776,23 +820,24 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
           timeout: RESPONSE_TIMEOUT_MS,
         })
         await setFirestoreNetworkEnabled(clientB.page, true)
-        await expect.poll(() => readCachedActiveSessionWrite(clientB.page)).toMatchObject({
+        await expect(clientB.page.getByRole('heading', { name: 'A different workout is active' })).toBeVisible()
+        expect(await readLocalActiveSessionRecovery(clientB.page)).toMatchObject({ sessionId: oldSessionId, reps: '6' })
+        expect(await readCachedActiveSessionWrite(clientB.page)).toMatchObject({
           exists: true,
           hasPendingWrites: false,
           sessionId: newSessionId,
           exerciseNames: ['Phase 1 Bench Press'],
           reps: '5',
         })
+        await clientB.page.getByRole('button', { name: 'Use latest' }).click()
+        await clientB.page.getByRole('button', { name: 'Discard local edits' }).click()
+        await selectSet(clientB.page, 1)
+        await expect(clientB.page.getByLabel('Reps, Phase 1 Bench Press, set 1').first()).toHaveValue('5')
         expect(await readLocalActiveSessionRecovery(clientB.page)).toEqual({
           sessionId: newSessionId,
           exerciseNames: ['Phase 1 Bench Press'],
           reps: '5',
         })
-        // The replaced session arrives with new set identities, so select once it has settled.
-        await expect(async () => {
-          await selectSet(clientB.page, 1)
-          await expect(clientB.page.getByLabel('Reps, Phase 1 Bench Press, set 1').first()).toHaveValue('5', { timeout: 500 })
-        }).toPass()
         await clientC.context.close()
         await clientB.context.close()
         await clientA.context.close()

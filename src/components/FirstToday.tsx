@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { starterPlanInput, importPlanText } from '../shared/planImport'
 import { readLandingPlan } from '../lib/landingPlanStorage'
+import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { useStarterPlan } from '../hooks/useStarterPlan'
 import BottomSheet from './BottomSheet'
@@ -41,7 +42,8 @@ export default function FirstToday({ onCreated, onEmpty, opening }: {
   const navigate = useNavigate()
   const profile = useProfileStore(state => state.profile)
   const starter = useStarterPlan(onCreated)
-  const [text] = useState(readLandingPlan)
+  const uid = useAuthStore(state => state.user?.uid)
+  const text = useMemo(() => uid ? readLandingPlan(uid) : null, [uid])
   const landing = text && importPlanText(text, [], profile?.units)
   return (
     <section className="first-today">
@@ -52,7 +54,7 @@ export default function FirstToday({ onCreated, onEmpty, opening }: {
       <h2>Use your own plan</h2>
       <p>{landing ? 'The plan you pasted is ready. Check it, then save it.' : 'From notes, a spreadsheet or another app.'}</p>
       <button className="today-primary" onClick={() => navigate('/templates/new', {
-        state: { returnTo: '/dashboard', planText: landing ? text : '', pasted: landing || null },
+        state: { returnTo: '/dashboard', planText: landing ? text : '', pasted: landing || null, ownerUid: uid },
       })}>{landing ? 'Save your pasted plan' : 'Paste a plan'}</button>
       <StarterChoice starter={starter} />
       <button className="first-route" onClick={() => navigate('/templates/new', { state: { returnTo: '/dashboard' } })}>

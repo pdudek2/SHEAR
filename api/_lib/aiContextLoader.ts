@@ -82,6 +82,8 @@ export function createFirestoreAiContextReaders(database: Firestore = adminDb): 
       return snapshot.docs.map((document) => {
         const data = document.data()
         return {
+          exerciseId: typeof data.exerciseId === 'string' ? data.exerciseId : undefined,
+          exerciseSource: data.exerciseSource === 'user' ? 'user' : 'global',
           exerciseName: typeof data.exerciseName === 'string' ? data.exerciseName : 'Exercise',
           maxWeight: Number(data.maxWeight ?? 0),
           maxReps: Number(data.maxReps ?? 0),

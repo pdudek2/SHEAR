@@ -1,12 +1,19 @@
 import { deleteApp, getApps, initializeApp } from 'firebase-admin/app'
 import { getFirestore, type DocumentData, type DocumentReference, type Query } from 'firebase-admin/firestore'
-import { test, expect, type Page } from './fixtures'
+import { test, expect, type ExpectedBrowserDiagnostics, type Page } from './fixtures'
 import { deleteTemplateByName, discardActiveSession } from './support/accountCleanup'
 import { expectAppReady } from './support/appReady'
 import { openExercisePicker } from './support/workoutActions'
 import type { BrowserDiagnostic } from './support/browserDiagnostics'
 import { isExpectedFirestoreOfflineDiagnostic } from './support/offlineDiagnostics'
-import { waitForActiveSessionWrite } from './support/firestoreBrowserBridge'
+import { setFirestoreNetworkEnabled, waitForActiveSessionWrite } from './support/firestoreBrowserBridge'
+import {
+  cleanupWorkoutLifecycleState,
+  closeWorkoutLifecycleEmulator,
+  readLifecycleActiveSession,
+  readLifecycleClosedSession,
+  seedLifecycleActiveSession,
+} from './support/workoutLifecycleEmulator'
 
 const REPLACE_TEMPLATE_NAME = '_E2E Launch Replace_'
 const OFFLINE_TEMPLATE_NAME = '_E2E Launch Offline_'
@@ -70,18 +77,41 @@ async function createLaunchTemplate(page: Page, templateName: string): Promise<v
   await expect(page.getByRole('heading', { name: 'Open ' + templateName, exact: true }).first()).toBeVisible({ timeout: 10_000 })
 }
 
-async function startFreshSessionWithExercise(page: Page, exerciseName: string): Promise<void> {
+async function startFreshSessionWithExercise(page: Page, exerciseName: string, replay?: ExpectedBrowserDiagnostics): Promise<void> {
   await discardActiveSession(page)
   await page.goto('/workout/new')
   await expectAppReady(page, '/workout/new', 25_000)
   await waitForWorkoutState(page)
 
   const startButton = page.getByRole('button', { name: 'Start a new session' })
-  if (await startButton.isVisible({ timeout: 1_500 }).catch(() => false)) {
-    await startButton.click()
+  if (replay && process.env.E2E_BACKEND === 'emulator') {
+    // The create landed but the transaction saw the reply to its replay.
+    let replayedUrl = ''
+    await page.route('**/documents:commit*', async route => {
+      const { writes } = route.request().postDataJSON()
+      expect(writes).toHaveLength(1)
+      expect(writes[0].currentDocument).toEqual({ exists: false })
+      expect(writes[0].update.name).toContain('/documents/activeSessions/')
+      expect((await route.fetch()).status()).toBe(200)
+      const { sessionId, sessionRevision } = writes[0].update.fields
+      expect(await readLifecycleActiveSession()).toMatchObject({
+        sessionId: sessionId.stringValue, sessionRevision: sessionRevision.stringValue,
+      })
+      const duplicate = await route.fetch()
+      expect(duplicate.status()).toBe(409)
+      replayedUrl = route.request().url()
+      await route.fulfill({ response: duplicate })
+    }, { times: 1 })
+    await replay.during('the confirmed session already exists on replay',
+      entry => entry.kind === 'console' && entry.url === replayedUrl && entry.message.includes('409 (Conflict)'),
+      async () => {
+        await startButton.click()
+        await openExercisePicker(page)
+      })
+  } else {
+    if (await startButton.isVisible()) await startButton.click()
+    await openExercisePicker(page)
   }
-
-  await openExercisePicker(page)
 
   const picker = page.getByRole('dialog', { name: 'Add exercise' })
   await expect(picker).toBeVisible({ timeout: 5_000 })
@@ -96,12 +126,13 @@ async function startFreshSessionWithExercise(page: Page, exerciseName: string): 
 }
 
 test.describe('Template launch contract', () => {
-  test('cancel keeps the current session and confirm replaces it from plans', async ({ page, cleanup }) => {
+  test('cancel keeps the current session and confirm replaces it from plans', async ({ page, cleanup, expectedBrowserDiagnostics }) => {
     cleanup.add('delete replace template', () => deleteTemplateByName(page, REPLACE_TEMPLATE_NAME))
     cleanup.add('discard active session', () => discardActiveSession(page))
     await createLaunchTemplate(page, REPLACE_TEMPLATE_NAME)
 
-    await startFreshSessionWithExercise(page, 'Bench Press')
+    if (process.env.E2E_BACKEND === 'emulator') cleanup.add('close the local workout fixture', closeWorkoutLifecycleEmulator)
+    await startFreshSessionWithExercise(page, 'Bench Press', expectedBrowserDiagnostics)
     await page.goto('/templates')
 
     const launch = page.getByRole('button', {
@@ -130,14 +161,60 @@ test.describe('Template launch contract', () => {
     await expect(page.getByText('Bench Press', { exact: true })).toHaveCount(0)
   })
 
+  for (const change of ['during confirmation', 'after discard'] as const) {
+    test(`plan start protects a concurrent edit ${change}`, async ({ page, cleanup, expectedBrowserDiagnostics }) => {
+      test.skip(process.env.E2E_BACKEND !== 'emulator', 'Simulates a second device on the local Firestore emulator')
+      const sessionId = 'phase-1-plan-active'
+      const competingId = change === 'after discard' ? 'phase-1-plan-new' : sessionId
+      cleanup.add('close the local workout fixture', closeWorkoutLifecycleEmulator)
+      cleanup.add('remove the simulated sessions', cleanupWorkoutLifecycleState)
+      cleanup.add('delete replace template', () => deleteTemplateByName(page, REPLACE_TEMPLATE_NAME))
+      await cleanupWorkoutLifecycleState()
+      await createLaunchTemplate(page, REPLACE_TEMPLATE_NAME)
+      await seedLifecycleActiveSession({ sessionId })
+      await page.goto('/templates')
+      await page.getByRole('button', { name: `Open ${REPLACE_TEMPLATE_NAME}`, exact: true }).click()
+      await page.getByRole('button', { name: 'Start workout', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Replace active session?' })
+      await expect(dialog).toBeVisible()
+
+      const edit = () => seedLifecycleActiveSession({ sessionId: competingId, reps: '9' })
+      if (change === 'during confirmation') {
+        await edit()
+      } else {
+        await page.route('**/api/discard-session', async route => {
+          const response = await route.fetch()
+          await edit()
+          await route.fulfill({ response })
+        }, { times: 1 })
+      }
+
+      await expectedBrowserDiagnostics.allowing(
+        'the version confirmed for replacement has changed',
+        entry => change === 'during confirmation' && entry.kind === 'console'
+          && entry.message.includes('409 (Conflict)') && entry.url?.includes('/api/discard-session') === true,
+        async () => {
+          await dialog.getByRole('button', { name: 'Start plan' }).click()
+          await page.getByText(/^The session changed\b/).or(
+            page.getByRole('button', { name: 'Finish', exact: true }),
+          ).first().waitFor()
+        },
+      )
+      const current = await readLifecycleActiveSession()
+      expect(current?.sessionId).toBe(competingId)
+      expect(current?.exercises[0].sets[0].reps).toBe('9')
+      await expect(page).toHaveURL('/templates')
+      expect(await readLifecycleClosedSession(competingId)).toBeNull()
+      if (change === 'after discard') expect(await readLifecycleClosedSession(sessionId)).toMatchObject({ outcome: 'discarded' })
+    })
+  }
+
   test('offline launch stays retryable on the source page and preserves its target', async ({
     context,
     page,
     cleanup,
     expectedBrowserDiagnostics,
   }) => {
-    test.setTimeout(60_000)
-
     cleanup.add('delete offline template', () => deleteTemplateByName(page, OFFLINE_TEMPLATE_NAME))
     cleanup.add('discard active session', () => discardActiveSession(page))
     await createLaunchTemplate(page, OFFLINE_TEMPLATE_NAME)
@@ -169,6 +246,7 @@ test.describe('Template launch contract', () => {
           await page.getByRole('button', { name: 'Start workout', exact: true }).click()
           await expect(dialog).toBeVisible({ timeout: 5_000 })
 
+          if (process.env.E2E_BACKEND === 'emulator') await setFirestoreNetworkEnabled(page, false)
           await context.setOffline(true)
           await dialog.getByRole('button', { name: 'Start plan' }).click()
 
@@ -182,7 +260,7 @@ test.describe('Template launch contract', () => {
           await expect(page).toHaveURL('/templates')
         } finally {
           await context.setOffline(false)
-          await page.waitForTimeout(6_000)
+          if (process.env.E2E_BACKEND === 'emulator') await setFirestoreNetworkEnabled(page, true)
         }
       },
     )

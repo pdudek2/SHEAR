@@ -1,3 +1,4 @@
+import { isAssistedExercise, leastAssistedSet } from '../../src/shared/assistance.js'
 import type { WorkoutMutationGuard, WorkoutMutationState } from '../../src/shared/workoutMutation.js'
 import { parseWorkoutMutationGuard, validateMutationOperationId, workoutContentBaseline, mutationRequestHash, requireMatchingReceipt, workoutConflict, operationSuperseded } from './workoutMutationGuard.js'
 import { adminDb } from './firebaseAdmin.js'
@@ -125,13 +126,14 @@ export interface DeletionReviewCheckpoints {
 
 export interface DeleteWorkoutReviewOptions {
   guard?: WorkoutMutationGuard | null
+  undoImportId?: string
   db?: Firestore
   now?: () => number
   checkpoints?: DeletionReviewCheckpoints
 }
 
 export type UpdateWorkoutStatus = 'materialized' | 'projection_pending'
-export type DeleteWorkoutStatus = 'deleted' | 'cleanup_pending'
+export type DeleteWorkoutStatus = 'deleted' | 'cleanup_pending' | 'kept_edited'
 
 export interface UpdateWorkoutResult {
   status: UpdateWorkoutStatus
@@ -501,27 +503,49 @@ export async function deleteFinishedWorkoutForUser(
   const workoutDocumentId = validateFirestoreDocumentId(workoutId, 'workoutId')
   const workoutRef = database.collection('workouts').doc(workoutDocumentId)
   const tombstoneRef = database.collection('closedSessions').doc(workoutDocumentId)
+  const { undoImportId } = options
   const guard = parseWorkoutMutationGuard(options.guard)
   const operationRef = guard ? database.collection('workoutMutationOperations').doc(`${userId}_${guard.operationId}`) : null
   const requestHash = guard ? mutationRequestHash(userId, workoutDocumentId, 'delete', guard) : null
   const claim = await database.runTransaction(async (transaction) => {
     const [workoutSnap, tombstoneSnap, operationSnap] = await transaction.getAll(workoutRef, tombstoneRef, ...(operationRef ? [operationRef] : []))
+    if (undoImportId && !workoutSnap.exists && !tombstoneSnap.exists) {
+      transaction.create(tombstoneRef, {
+        userId, sessionId: workoutDocumentId, outcome: 'discarded', workoutId: null,
+        closedAt: (options.now ?? Date.now)(), undoImportId,
+      })
+      return null
+    }
+
     let storedFence: ProjectionFence | null = null
 
     if (tombstoneSnap.exists) {
-      const tombstone = requireOwnedDeletionTombstone(
-        tombstoneSnap.data(),
-        userId,
-        workoutDocumentId,
-      )
+      const marker = tombstoneSnap.data()!
+      if (
+        undoImportId && !workoutSnap.exists && marker.undoImportId === undoImportId
+        && marker.userId === userId && marker.sessionId === workoutDocumentId
+        && marker.outcome === 'discarded' && marker.workoutId === null && !parseProjectionFence(marker)
+      ) return null
+      const tombstone = requireOwnedDeletionTombstone(marker, userId, workoutDocumentId)
       storedFence = parseProjectionFence(tombstone)
     }
 
     let workout: StoredWorkout | undefined
     if (workoutSnap.exists) {
-      workout = parseStoredWorkout(workoutSnap.data())
+      const raw = workoutSnap.data()!
+      workout = parseStoredWorkout(raw)
       assertOwnership(userId, workout.userId)
       assertFinishedWorkout(workout)
+      // The previous web client sent only workoutId for Undo, but a guard for explicit deletion.
+      if (undoImportId || (!guard && raw.imported?.source === 'csv')) {
+        if (raw.sessionId !== workoutDocumentId || raw.imported?.source !== 'csv'
+          || (undoImportId && raw.imported.importId !== undoImportId) || !storedFence || storedFence.projectionState === 'deleted') {
+          throw closureConflict()
+        }
+        if (storedFence.projectionRevision !== INITIAL_PROJECTION_REVISION) return 'kept_edited'
+      }
+      // A stale tab can lose the guard on a second retry after a version conflict.
+      if (!guard && storedFence && storedFence.projectionRevision !== INITIAL_PROJECTION_REVISION) throw workoutConflict()
     }
 
     if (operationSnap?.exists) {
@@ -575,6 +599,9 @@ export async function deleteFinishedWorkoutForUser(
 
     return deletedFence
   })
+
+  if (claim === null) return { status: 'deleted' }
+  if (claim === 'kept_edited') return { status: claim }
 
   try {
     await options.checkpoints?.afterDeleteClaim?.()
@@ -855,14 +882,15 @@ function buildExerciseSessions(
       muscleGroups = metadata?.muscleGroups ?? []
     }
 
+    const assisted = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)
     const totals = exercise.sets.reduce((acc, set) => ({
       totalReps: acc.totalReps + set.reps,
-      totalVolume: acc.totalVolume + set.weight * set.reps,
-      bestSet: comparePerformance(acc.bestSet, set) >= 0 ? acc.bestSet : set,
+      totalVolume: assisted ? 0 : acc.totalVolume + set.weight * set.reps,
+      bestSet: comparePerformance(acc.bestSet, set, assisted) >= 0 ? acc.bestSet : set,
     }), {
       totalReps: 0,
       totalVolume: 0,
-      bestSet: { weight: 0, reps: 0 },
+      bestSet: exercise.sets[0] ?? { weight: 0, reps: 0 },
     })
 
     return {
@@ -1044,17 +1072,21 @@ async function recomputeRecordForExercise(
         return
       }
 
-      const sessions = sessionsSnap.docs.map((doc) => doc.data() as ExerciseSessionDoc)
-      let best = sessions[0]
-      let bestVolume = sessions[0].totalVolume
-      let lastPerformedAt = sessions[0].finishedAt
+      const assisted = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)
+      const bestSetOf = (session: ExerciseSessionDoc) =>
+        (assisted && leastAssistedSet(session.sets)) || { weight: session.bestSetWeight, reps: session.bestSetReps }
+      const sessions = sessionsSnap.docs
+      let best = sessions[0].data() as ExerciseSessionDoc
+      let bestSet = bestSetOf(best)
+      let bestVolume = best.totalVolume
+      let lastPerformedAt = best.finishedAt
 
-      for (const session of sessions.slice(1)) {
-        if (comparePerformance(
-          { weight: session.bestSetWeight, reps: session.bestSetReps },
-          { weight: best.bestSetWeight, reps: best.bestSetReps }
-        ) > 0) {
+      for (let i = 1; i < sessions.length; i++) {
+        const session = sessions[i].data() as ExerciseSessionDoc
+        const candidate = bestSetOf(session)
+        if (comparePerformance(candidate, bestSet, assisted) > 0) {
           best = session
+          bestSet = candidate
         }
         if (session.totalVolume > bestVolume) bestVolume = session.totalVolume
         if (session.finishedAt > lastPerformedAt) lastPerformedAt = session.finishedAt
@@ -1065,10 +1097,10 @@ async function recomputeRecordForExercise(
         exerciseId: exercise.exerciseId,
         exerciseSource: exercise.exerciseSource,
         exerciseName: best.exerciseName,
-        maxWeight: best.bestSetWeight,
-        maxReps: best.bestSetReps,
+        maxWeight: bestSet.weight,
+        maxReps: bestSet.reps,
         totalSessions: sessions.length,
-        bestVolume,
+        bestVolume: assisted ? 0 : bestVolume,
         lastPerformedAt,
         updatedAt: Date.now(),
       } satisfies RecordDoc)
@@ -1080,7 +1112,7 @@ function buildRecordId(userId: string, exercise: ExerciseKey): string {
   return `${userId}_${exercise.exerciseSource}_${exercise.exerciseId}`
 }
 
-function comparePerformance(a: WorkoutSet, b: WorkoutSet): number {
-  if (a.weight !== b.weight) return a.weight - b.weight
+function comparePerformance(a: WorkoutSet, b: WorkoutSet, assisted: boolean): number {
+  if (a.weight !== b.weight) return assisted ? b.weight - a.weight : a.weight - b.weight
   return a.reps - b.reps
 }

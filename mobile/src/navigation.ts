@@ -55,3 +55,10 @@ export const planEditorOnStack = (routeNames: string[]) => routeNames.some((name
 export function addToPlanSteps(routeNames: string[], exerciseHref: string): NavigationStep[] {
   return planEditorOnStack(routeNames) ? [{ kind: 'dismissTo', href: TAB_ROUTES.Train }, { kind: 'navigate', href: exerciseHref }] : []
 }
+
+// Hardware Back returns to the opener. A cold link has no opener, so use the same destination as the header.
+export function planEditorExit(action: 'saved' | 'leave' | 'back', returnTo: 'dashboard' | undefined, canGoBack: boolean): { kind: 'back' } | NavigationStep {
+  if (canGoBack && (action === 'back' || returnTo === 'dashboard')) return { kind: 'back' }
+  if (returnTo === 'dashboard') return { kind: 'replace', href: TAB_ROUTES.Train }
+  return { kind: 'dismissTo', href: action === 'saved' ? '/templates?saved=1' : '/templates' }
+}

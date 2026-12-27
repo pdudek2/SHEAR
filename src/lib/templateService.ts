@@ -1,11 +1,9 @@
 import {
   collection,
-  deleteDoc,
   doc,
-  getDoc,
-  getDocFromServer,
   getDocs,
   query,
+  runTransaction,
   where,
 } from 'firebase/firestore'
 import type { ActiveWorkout, ExerciseSource } from '../store/workoutStore'
@@ -17,6 +15,7 @@ import { planDayId, planDayName } from '../shared/planDay'
 import { createSessionId } from './sessionIdentity'
 import { templateStartWeight } from '../shared/workoutDisplay'
 import { confirmedQuery } from './confirmedQuery'
+import { readOwnedDocument } from './ownedDocument'
 
 export interface TemplateExercise {
   exerciseId: string
@@ -72,16 +71,15 @@ export async function getTemplates(uid: string): Promise<WorkoutTemplate[]> {
 // The server compares this fingerprint of the stored document before an edit is saved, so it is taken from the raw
 // data rather than the normalized template. null when the stored plan is too malformed to fingerprint.
 export async function getTemplate(id: string, serverOnly = false): Promise<(WorkoutTemplate & { editBaseline: string | null }) | null> {
-  const ref = doc(db, 'templates', id)
-  const snap = serverOnly ? await getDocFromServer(ref) : await getDoc(ref)
-  if (!snap.exists()) return null
+  const stored = await readOwnedDocument('templates', id, serverOnly)
+  if (!stored) return null
   let editBaseline: string | null
   try {
-    editBaseline = templateFingerprint(snap.data() as EditableTemplate)
+    editBaseline = templateFingerprint(stored.data as EditableTemplate)
   } catch {
     editBaseline = null
   }
-  return { ...normalizeTemplate(snap.id, snap.data()), editBaseline }
+  return { ...normalizeTemplate(stored.id, stored.data), editBaseline }
 }
 
 // A retried save reuses its operationId, so a lost response cannot create the plan twice.
@@ -100,8 +98,18 @@ export async function updateTemplate(
   await saveTemplate(input, id, undefined, guard)
 }
 
-export async function deleteTemplate(id: string): Promise<void> {
-  await deleteDoc(doc(db, 'templates', id))
+export async function deleteTemplate(target: WorkoutTemplate): Promise<WorkoutTemplate | null> {
+  const ref = doc(db, 'templates', target.id)
+  const baseline = templateFingerprint(target)
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(ref)
+    if (!snapshot.exists()) return null
+    const current = normalizeTemplate(target.id, snapshot.data())
+    if (current.userId !== target.userId) throw new Error('Plan owner changed.')
+    if (current.updatedAt !== target.updatedAt || templateFingerprint(current) !== baseline) return current
+    transaction.delete(ref)
+    return null
+  })
 }
 
 function launchItems(exercises: TemplateExercise[], launch?: TemplateLaunch): { exercise: TemplateExercise; sets: number; weight?: number; reps?: number; group?: string }[] {

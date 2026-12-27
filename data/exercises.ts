@@ -124,36 +124,56 @@ const MUSCLE_WORDS: [RegExp, MuscleGroup][] = [
 export const muscleOfWord = (word: string): MuscleGroup | undefined => MUSCLE_WORDS.find(([pattern]) => pattern.test(word))?.[1]
 const searchSynonym = (word: string): string | undefined => word === 'nogi' ? 'legs' : muscleOfWord(word)
 
+function hasSearchMetadata(exercise: Searchable) {
+  return Boolean(exercise.aliases || exercise.muscles || exercise.category || exercise.equipment)
+}
+
 // 0 when the name or an alias holds every word of the query, 1 when the main muscle, category or equipment complete it
 // ("biceps curl", "barbell squat"), 2 when a secondary muscle does, null when a word is missing. A query of other
 // scripts ("жим") is read as typed.
-export function exerciseQueryRank(exercise: Searchable, query: string): 0 | 1 | 2 | null {
-  const words = normalizeExerciseName(query).split(' ').filter(Boolean)
-  if (!words.length) return !query.trim() || exercise.name.toLowerCase().includes(query.trim().toLowerCase()) ? 0 : null
-  const names = [exercise.name, ...(exercise.aliases ?? [])].map(normalizeExerciseName)
-  const holds = (texts: string[]) => {
-    const text = texts.join(' | ')
-    return words.every((word) => {
-      const synonym = searchSynonym(word)
-      return text.includes(word) || (synonym !== undefined && text.includes(synonym))
-    })
+function exerciseRanker(query: string) {
+  const words = normalizeExerciseName(query).split(' ').filter(Boolean).map(word => ({ word, synonym: searchSynonym(word) }))
+  const raw = query.trim().toLowerCase()
+  const holds = (text: string) => words.every(({ word, synonym }) =>
+    text.includes(word) || (synonym !== undefined && text.includes(synonym)))
+
+  return (exercise: Searchable): 0 | 1 | 2 | null => {
+    if (!words.length) return !raw || exercise.name.toLowerCase().includes(raw) ? 0 : null
+    const name = normalizeExerciseName(exercise.name)
+    if (!hasSearchMetadata(exercise)) return holds(name) ? 0 : null
+    const names = [name, ...(exercise.aliases ?? []).map(normalizeExerciseName)]
+    if (names.some(holds)) return 0
+    const [main, ...secondary] = (exercise.muscles ?? []).map(normalizeExerciseName)
+    const primary = [...names, main ?? '', normalizeExerciseName(exercise.category ?? ''), normalizeExerciseName(exercise.equipment ?? '')]
+    if (holds(primary.join(' | '))) return 1
+    return holds([...primary, ...secondary].join(' | ')) ? 2 : null
   }
-  if (names.some((name) => holds([name]))) return 0
-  const [main, ...secondary] = (exercise.muscles ?? []).map(normalizeExerciseName)
-  const primary = [...names, main ?? '', normalizeExerciseName(exercise.category ?? ''), normalizeExerciseName(exercise.equipment ?? '')]
-  if (holds(primary)) return 1
-  return holds([...primary, ...secondary]) ? 2 : null
 }
 
-export const matchesExerciseQuery = (exercise: Searchable, query: string): boolean => exerciseQueryRank(exercise, query) !== null
+// A history repeats both saved names and catalogue entries. Reuse answers only within this search.
+export function createExerciseMatcher(query: string) {
+  const rank = exerciseRanker(query)
+  const answers = new Map<string | Searchable, boolean>()
+  return (exercise: Searchable) => {
+    const key = hasSearchMetadata(exercise) ? exercise : exercise.name
+    const cached = answers.get(key)
+    if (cached !== undefined) return cached
+    const matches = rank(exercise) !== null
+    answers.set(key, matches)
+    return matches
+  }
+}
 
 // Matching exercises by rank, each rank in its own order.
 export function rankByQuery<T extends Searchable>(list: T[], query: string): T[] {
-  const ranked = list.flatMap((exercise) => {
-    const rank = exerciseQueryRank(exercise, query)
-    return rank === null ? [] : [{ exercise, rank }]
-  })
-  return [0, 1, 2].flatMap((wanted) => ranked.filter(({ rank }) => rank === wanted).map(({ exercise }) => exercise))
+  if (!query.trim()) return list.slice()
+  const rank = exerciseRanker(query)
+  const groups: [T[], T[], T[]] = [[], [], []]
+  for (const exercise of list) {
+    const index = rank(exercise)
+    if (index !== null) groups[index].push(exercise)
+  }
+  return groups.flat()
 }
 
 export function searchExercises(query: string, category?: Category): Exercise[] {

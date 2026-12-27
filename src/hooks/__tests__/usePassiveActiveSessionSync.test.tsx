@@ -14,6 +14,7 @@ vi.mock('../../lib/activeSessionService', () => ({
 }))
 
 import { readActiveSessionBackupRecord, writeActiveSessionBackup } from '../../lib/activeSessionBackup'
+import { writeWorkoutClosureIntent } from '../../lib/workoutClosureIntent'
 import { useWorkoutStore } from '../../store/workoutStore'
 import { usePassiveActiveSessionSync } from '../usePassiveActiveSessionSync'
 
@@ -54,6 +55,28 @@ describe('usePassiveActiveSessionSync', () => {
 
     expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('5')
     expect(readActiveSessionBackupRecord('user-1')).toMatchObject({ baseRevision: 'revision-1', unsynced: true })
+  })
+
+  it.each([null, session('8')])('keeps another tab’s pending workout through an earlier server snapshot %j', (previous) => {
+    renderHook(() => usePassiveActiveSessionSync('user-1'))
+    const next = { ...session('10'), sessionId: 'new-session' }
+    const saved = writeActiveSessionBackup('user-1', next, { baseRevision: 'new', unsynced: true })
+    act(() => listener.current?.({ session: previous, sessionRevision: previous ? 'old' : null, fromCache: false, hasPendingWrites: false }))
+
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(saved)
+    expect(useWorkoutStore.getState().active?.sessionId).not.toBe(next.sessionId)
+  })
+
+  it('keeps a new local edit when an older Finish in another tab closed this session', () => {
+    writeWorkoutClosureIntent('user-1', { action: 'finish', session: session('5'), createdAt: Date.now(), sessionRevision: 'revision-1' })
+    useWorkoutStore.getState().clearWorkout()
+    writeActiveSessionBackup('user-1', session('9'), { baseRevision: 'revision-1', unsynced: true })
+    renderHook(() => usePassiveActiveSessionSync('user-1'))
+
+    act(() => listener.current?.({ session: null, sessionRevision: null, fromCache: false, hasPendingWrites: false }))
+
+    expect(useWorkoutStore.getState().displaced?.session.exercises[0].sets[0].reps).toBe('9')
+    expect(readActiveSessionBackupRecord('user-1')?.displaced).toBe('closed')
   })
 
   it('shows and keeps unsaved edits after a reload empties the store', () => {

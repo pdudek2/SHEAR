@@ -1,10 +1,11 @@
+import type { ProgressFreshness } from '../shared/progress'
 import {
   getProgressSessions,
-  getRecords,
+  getLatestProgressRecord,
   type ProgressRecordsResult,
   type ProgressSessionsResult,
 } from './progressService'
-import { getFirstWorkoutAt, getRecentWorkouts, retryPendingMaterializations, type WorkoutSummary } from './workoutService'
+import { getFirstWorkoutAt, getRecentWorkoutPage, retryPendingMaterializations, type WorkoutSummary } from './workoutService'
 
 export type ProgressDatasetResult<T> =
   | { status: 'success'; value: T }
@@ -13,11 +14,10 @@ export type ProgressDatasetResult<T> =
 export interface ProgressLoadResult {
   sessions: ProgressDatasetResult<ProgressSessionsResult>
   records: ProgressDatasetResult<ProgressRecordsResult>
-  // Null when unknown; Progress then compares as if the history were complete.
   firstWorkoutAt: number | null
   // The latest workouts, the list Train counts its week from; null when the read failed.
   recentWorkouts: WorkoutSummary[] | null
-  freshness: 'fresh' | 'uncertain'
+  freshness: ProgressFreshness
   fetchedAt: number
 }
 
@@ -30,25 +30,36 @@ function toDatasetResult<T>(result: PromiseSettledResult<T>): ProgressDatasetRes
 export async function loadProgressData(
   uid: string,
   rangeDays: number,
+  signal: AbortSignal,
   now = Date.now(),
 ): Promise<ProgressLoadResult> {
-  let freshness: ProgressLoadResult['freshness'] = 'fresh'
+  signal.throwIfAborted()
+  let freshness: ProgressFreshness = 'fresh'
   let recentWorkouts: WorkoutSummary[] | null = null
+  let firstWorkoutAt: number | null | undefined
 
   try {
-    recentWorkouts = await getRecentWorkouts(uid, 50)
-    const retry = await retryPendingMaterializations(recentWorkouts)
-    if (retry.failed > 0) freshness = 'uncertain'
+    const recent = await getRecentWorkoutPage(uid, 50)
+    recentWorkouts = recent.workouts
+    if (!recent.confirmed) freshness = 'uncertain'
+    else if (!signal.aborted) {
+      firstWorkoutAt = recent.firstWorkoutAt
+      const retry = await retryPendingMaterializations(recentWorkouts)
+      if (retry.failed > 0) freshness = 'uncertain'
+    }
   } catch {
     freshness = 'uncertain'
   }
 
+  signal.throwIfAborted()
   const [sessionsResult, recordsResult, firstResult] = await Promise.allSettled([
-    getProgressSessions(uid, now - 2 * rangeDays * 86_400_000),
-    getRecords(uid),
-    getFirstWorkoutAt(uid, 'finishedAt'),
+    getProgressSessions(uid, now - 2 * rangeDays * 86_400_000, signal),
+    getLatestProgressRecord(uid),
+    firstWorkoutAt === undefined ? getFirstWorkoutAt(uid, 'finishedAt') : firstWorkoutAt,
   ])
 
+  signal.throwIfAborted()
+  if (freshness === 'fresh' && firstResult.status === 'rejected') freshness = 'missing-start'
   return {
     sessions: toDatasetResult(sessionsResult),
     records: toDatasetResult(recordsResult),

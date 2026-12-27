@@ -1,6 +1,9 @@
 import { exercises, type Category } from '../../data/exercises'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { addLocalDays, startOfWeek } from './week'
+import { isAssistedExercise, leastAssistedSet } from './assistance'
+
+export { isAssistedExercise }
 
 export interface ProgressSessionLite {
   id: string
@@ -20,7 +23,6 @@ export interface ProgressSessionLite {
   // Older documents may lack these: unknown reps stay absent and the category of a global exercise comes from the catalogue.
   bestSetReps?: number
   category?: string | null
-  // Assisted exercises only: the set with the least assistance, since the stored best set has the most.
   leastAssisted?: { weight: number; reps: number }
 }
 
@@ -50,9 +52,18 @@ export interface RecordSummary {
   lastPerformedAt: number
 }
 
+export const PROGRESS_SESSION_LIMIT = 5_000
+export const CATALOGUE_SESSION_LIMIT = 300
+
 export interface ProgressSessionsResult {
   sessions: ProgressSessionLite[]
-  truncated: boolean
+  omittedAt: number | null
+}
+
+// The extra row can share the last visible workout, or belong to an entirely different week.
+export function progressSessionWindow(rows: ProgressSessionLite[]): ProgressSessionsResult {
+  const omittedAt = rows[PROGRESS_SESSION_LIMIT]?.finishedAt ?? null
+  return { sessions: omittedAt === null ? rows : rows.slice(0, PROGRESS_SESSION_LIMIT), omittedAt }
 }
 
 export interface ProgressRecordsResult {
@@ -68,11 +79,42 @@ function calcDelta(current: number, previous: number): number {
 // ── All exercises ───────────────────────────────────────────────────────────
 
 const DAY_MS = 86_400_000
-const ASSISTED = new Set(['assisted-pull-up'])
 const catalogue = new Map(exercises.map((exercise) => [exercise.id, exercise]))
 
-export function isAssistedExercise(exerciseId: string | undefined, exerciseSource: 'global' | 'user' | undefined): boolean {
-  return exerciseSource === 'global' && !!exerciseId && ASSISTED.has(exerciseId)
+export function progressDay(timestamp = Date.now()) {
+  return new Date(timestamp).toDateString()
+}
+
+export type ProgressFreshness = 'fresh' | 'uncertain' | 'missing-start'
+
+export function progressView(input: {
+  sessions: ProgressSessionLite[] | null
+  records: RecordSummary[] | null
+  recent: { workouts: { finishedAt: number }[]; firstWorkoutAt: number | null } | null
+  rangeDays: number
+  fetchedAt: number
+  sessionsError: boolean
+  freshness: ProgressFreshness
+}): { content: 'results' | 'unknown' | 'earlier' | 'empty'; retryableIssues: string[] } {
+  const { sessions, records, recent } = input
+  const start = input.fetchedAt - input.rangeDays * DAY_MS
+  const workoutReadFailed = input.sessionsError || (!records && sessions?.length === 0)
+  const retryableIssues: string[] = []
+  if (input.freshness === 'missing-start') retryableIssues.push('Could not load the first workout. Some comparisons are unavailable.')
+  if (input.freshness === 'uncertain') retryableIssues.push('Could not confirm data freshness. Recent workouts may not be visible yet.')
+  if (workoutReadFailed) retryableIssues.push('Could not refresh workout data.')
+
+  if (sessions?.some(s => s.finishedAt >= start)) return { content: 'results', retryableIssues }
+  if (!sessions || !recent || workoutReadFailed || input.freshness === 'uncertain') return { content: 'unknown', retryableIssues }
+
+  // A workout can be saved before its exercise sessions are available.
+  if (recent.workouts.some(w => w.finishedAt >= start) || (recent.firstWorkoutAt !== null && recent.firstWorkoutAt >= start)
+    || records?.some(r => r.lastPerformedAt >= start)) {
+    return { content: 'unknown', retryableIssues: ['Workout results are not available yet.'] }
+  }
+  const earlier = sessions.length || records?.length || recent.workouts.length || recent.firstWorkoutAt !== null
+  if (earlier) return { content: 'earlier', retryableIssues }
+  return { content: input.freshness === 'fresh' ? 'empty' : 'unknown', retryableIssues }
 }
 
 // The weight of an assisted exercise is help, not load, so it never counts as volume.
@@ -89,16 +131,7 @@ export function workoutVolume(exercises: readonly { exerciseId?: string; exercis
 // Reads the optional fields of an `exerciseSessions` document; old or odd values fall back instead of failing the load.
 export function progressExtras(data: Record<string, unknown>, exerciseId: string, exerciseSource: 'global' | 'user'): Pick<ProgressSessionLite, 'bestSetReps' | 'category' | 'leastAssisted'> {
   const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-  let leastAssisted: { weight: number; reps: number } | undefined
-  if (isAssistedExercise(exerciseId, exerciseSource) && Array.isArray(data.sets)) {
-    for (const raw of data.sets as unknown[]) {
-      const set = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-      const weight = finite(set.weight)
-      const reps = finite(set.reps)
-      if (weight === null || reps === null || reps === 0) continue
-      if (!leastAssisted || better({ weight, reps }, leastAssisted, true)) leastAssisted = { weight, reps }
-    }
-  }
+  const leastAssisted = isAssistedExercise(exerciseId, exerciseSource) ? leastAssistedSet(data.sets) : undefined
   // Documents written before `bestSetReps` existed: take the reps of the heaviest stored set, or leave them unknown.
   let bestSetReps = finite(data.bestSetReps)
   if (bestSetReps === null && Array.isArray(data.sets)) {
@@ -114,6 +147,11 @@ export function progressExtras(data: Record<string, unknown>, exerciseId: string
     category: typeof data.category === 'string' ? data.category : (exerciseSource === 'global' ? catalogue.get(exerciseId)?.category : undefined) ?? null,
     ...(leastAssisted ? { leastAssisted } : {}),
   }
+}
+
+export function sessionBestSet(data: Record<string, unknown>, exerciseId: string, source: 'global' | 'user', weight: number) {
+  const { bestSetReps, leastAssisted } = progressExtras(data, exerciseId, source)
+  return { bestSetWeight: leastAssisted?.weight ?? weight, bestSetReps: leastAssisted?.reps ?? bestSetReps ?? 0 }
 }
 
 export interface SummaryWeek {
@@ -138,6 +176,7 @@ export interface ExerciseSummaryRow {
   best: BestSet
   assisted: boolean
   history: LiftSession[]
+  historyLimited?: boolean
   change: { unit: 'kg' | 'reps'; value: number; reps?: number } | null
 }
 
@@ -157,12 +196,13 @@ export interface AllExercisesSummary {
   averageVolume: number | null
   // The average, else this week when it has training, else nothing to show.
   headlineVolume: number | null
-  // At least 2 calendar weeks on each side, trained or not, and training from before the period before: enough to compare workout counts.
+  // At least 2 calendar weeks on each side, trained or not, and a period before that is covered and read in full: enough to compare workout counts.
   comparable: boolean
-  // Percent against the same mean in the period before; null under 2 training weeks on either side or over a mean of 0. Shown on its own.
+  // Percent against the same mean in the period before; null under 2 training weeks on either side, over a mean of 0 or when the weeks before were not read in full. Shown on its own.
   averageDelta: number | null
   exercisesCompared: boolean
   workouts: number
+  limited: 'current' | 'previous' | null
   previousWorkouts: number
   trainingStarts: number[]
   exercises: ExerciseSummaryRow[]
@@ -183,12 +223,12 @@ function mondayOf(ms: number): number {
   return startOfWeek(new Date(ms)).getTime()
 }
 
-// firstWorkoutAt is the account's first workout, if known; without it every comparison and full week counts as before.
-export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null): AllExercisesSummary {
+export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null, omittedAt: number | null = null): AllExercisesSummary {
   const rangeStart = anchorMs - rangeDays * DAY_MS
   const previousStart = rangeStart - rangeDays * DAY_MS
   // A longer load, left from a wider range, must read the same as twice this range.
   const sessions = loaded.filter(({ finishedAt }) => finishedAt >= previousStart)
+  const cutAt = omittedAt ?? -Infinity
   const currentMonday = mondayOf(anchorMs)
   const firstMonday = sessions.length ? mondayOf(Math.min(...sessions.map(({ finishedAt }) => finishedAt))) : currentMonday
   const rangeMonday = mondayOf(rangeStart)
@@ -202,7 +242,9 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
     weekVolume.set(monday, (weekVolume.get(monday) ?? 0) + session.totalVolume)
   }
   const mondays: number[] = []
-  for (let monday = firstFullWeek; monday <= currentMonday; monday = addLocalDays(new Date(monday), 7).getTime()) mondays.push(monday)
+  for (let monday = firstFullWeek; monday <= currentMonday; monday = addLocalDays(new Date(monday), 7).getTime()) {
+    if (monday > cutAt || monday === currentMonday) mondays.push(monday)
+  }
   const weeks = mondays.map((monday) => ({
     weekStart: monday,
     weekLabel: new Date(monday).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }),
@@ -212,38 +254,48 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   const full = weeks.filter(({ current }) => !current)
   const trained = new Set(sessions.filter(({ category }) => category !== 'cardio').map(({ finishedAt }) => mondayOf(finishedAt)))
   const trainedFull = full.filter(({ weekStart }) => trained.has(weekStart))
-  // The week of the first workout is usually partial, so it never counts as a training week; this week stands in meanwhile.
-  const partialWeek = firstWorkoutAt === null ? null : mondayOf(firstWorkoutAt)
+  // When the account start is unknown, the earliest week we can see might be partial.
+  const partialWeek = firstWorkoutAt === null ? firstMonday : mondayOf(firstWorkoutAt)
   const training = trainedFull.filter(({ weekStart }) => weekStart !== partialWeek)
   // Workout counts are sums, so they compare only once the history covers the whole period before.
-  const covered = firstWorkoutAt === null || firstWorkoutAt <= previousStart
+  const covered = cutAt < previousStart && firstWorkoutAt !== null && firstWorkoutAt <= previousStart
   // The period before has its own full weeks: they start inside it and end by the range start.
   const previousMonday = mondayOf(previousStart)
+  const previousFullWeek = previousMonday >= previousStart ? previousMonday : addLocalDays(new Date(previousMonday), 7).getTime()
   const previousMondays: number[] = []
-  for (let monday = Math.max(firstMonday, previousMonday >= previousStart ? previousMonday : addLocalDays(new Date(previousMonday), 7).getTime()); addLocalDays(new Date(monday), 7).getTime() <= rangeStart; monday = addLocalDays(new Date(monday), 7).getTime()) previousMondays.push(monday)
+  for (let monday = Math.max(firstMonday, previousFullWeek); addLocalDays(new Date(monday), 7).getTime() <= rangeStart; monday = addLocalDays(new Date(monday), 7).getTime()) previousMondays.push(monday)
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
   const averageVolume = training.length ? mean(training.map(({ volume }) => volume)) : null
   const headlineVolume = averageVolume ?? (trained.has(currentMonday) ? weekVolume.get(currentMonday) ?? 0 : null)
   const comparable = covered && full.length >= 2 && previousMondays.length >= 2
   const previousTraining = previousMondays.filter((monday) => trained.has(monday) && monday !== partialWeek)
   const previousAverage = previousTraining.length >= 2 ? mean(previousTraining.map((monday) => weekVolume.get(monday) ?? 0)) : 0
-  const averageDelta = training.length >= 2 && averageVolume !== null && previousAverage > 0 ? calcDelta(averageVolume, previousAverage) : null
+  const averageDelta = cutAt < previousFullWeek && training.length >= 2 && averageVolume !== null && previousAverage > 0 ? calcDelta(averageVolume, previousAverage) : null
 
   const workoutsIn = (from: number, to: number) => new Set(sessions.filter(({ finishedAt }) => finishedAt >= from && finishedAt < to).map(({ workoutId }) => workoutId)).size
 
-  const exercisesInRange = summarizeLifts(sessions.filter(s => s.finishedAt >= rangeStart))
+  const exercisesInRange = summarizeLifts(sessions, rangeStart)
   const exercisesCompared = exercisesInRange.some(row => row.change !== null)
   return {
     weeks, trainingWeeks: training.length, averageVolume, headlineVolume, comparable, averageDelta,
     workouts: workoutsIn(rangeStart, Infinity), previousWorkouts: workoutsIn(previousStart, rangeStart),
+    limited: cutAt >= rangeStart ? 'current' : cutAt >= previousStart ? 'previous' : null,
     trainingStarts: training.map(w => w.weekStart), exercises: exercisesInRange, exercisesCompared,
   }
 }
 
-export function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummaryRow[] {
+function byLiftDate(a: ProgressSessionLite, b: ProgressSessionLite) {
+  return a.finishedAt - b.finishedAt || a.workoutId.localeCompare(b.workoutId)
+}
+
+export function summarizeLifts(sessions: ProgressSessionLite[], rangeStart = -Infinity): ExerciseSummaryRow[] {
+  const names = new Map<string, ProgressSessionLite>()
   const lifts = new Map<string, Map<string, LiftSession>>()
   for (const session of sessions.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))) {
     const key = `${session.exerciseSource}:${session.exerciseId}`
+    const named = names.get(key)
+    if ((!named || byLiftDate(session, named) > 0) && session.exerciseName?.trim()) names.set(key, session)
+    if (session.finishedAt < rangeStart) continue
     const workouts = lifts.get(key) ?? new Map<string, LiftSession>()
     const assisted = isAssistedExercise(session.exerciseId, session.exerciseSource)
     const best = bestOf(session, assisted)
@@ -259,8 +311,10 @@ export function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummary
     lifts.set(key, workouts)
   }
   return Array.from(lifts, ([key, workouts]) => {
-    const history = [...workouts.values()].sort((a, b) => a.finishedAt - b.finishedAt || a.workoutId.localeCompare(b.workoutId))
-    const { exerciseId, exerciseSource, exerciseName, best } = history.at(-1)!
+    const history = [...workouts.values()].sort(byLiftDate)
+    const { exerciseId, exerciseSource, best } = history.at(-1)!
+    const exerciseName = names.get(key)?.exerciseName.trim()
+      || (exerciseSource === 'global' && catalogue.get(exerciseId)?.name) || 'Unnamed exercise'
     return {
       key, exerciseId, exerciseSource, exerciseName, best, history, sessions: history.length,
       assisted: isAssistedExercise(exerciseId, exerciseSource),

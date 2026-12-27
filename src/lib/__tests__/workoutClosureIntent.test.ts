@@ -73,12 +73,37 @@ describe('workout closure intent', () => {
   })
 
   it.each([
+    ['empty value', ''],
     ['malformed JSON', '{'],
     ['wrong UID', JSON.stringify({ uid: 'user-2', intent: intent('finish') })],
     ['invalid action', JSON.stringify({ uid: 'user-1', intent: { ...intent('finish'), action: 'archive' } })],
+    ['invalid discard destination', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('discard'), afterDiscard: 'unknown' },
+    })],
     ['invalid finish revision', JSON.stringify({
       uid: 'user-1',
       intent: { ...intent('finish'), sessionRevision: 42 },
+    })],
+    ['invalid finish base', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('finish'), baseRevision: ' ' },
+    })],
+    ['invalid stale backup revision', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('finish'), staleBackupRevision: 42 },
+    })],
+    ['invalid pending edit marker', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('finish'), unsynced: 'false' },
+    })],
+    ['invalid pending discard edit marker', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('discard'), unsynced: 'false' },
+    })],
+    ['invalid discard revision', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('discard'), discardRevision: 42 },
     })],
     ['missing session', JSON.stringify({ uid: 'user-1', intent: { action: 'finish', createdAt: 100 } })],
     ['numeric label', JSON.stringify({
@@ -97,11 +122,12 @@ describe('workout closure intent', () => {
       uid: 'user-1',
       intent: { ...intent('finish'), session: { ...session, templateId: { id: 'template-1' } } },
     })],
-  ])('returns null for %s', (_case, stored) => {
+  ])('reports %s and keeps the original for recovery', (_case, stored) => {
     const storage = new MemoryStorage()
     storage.setItem('ironlog:workout-closure:user-1', stored)
 
-    expect(readWorkoutClosureIntent('user-1', storage)).toBeNull()
+    expect(() => readWorkoutClosureIntent('user-1', storage)).toThrow()
+    expect(storage.getItem('ironlog:workout-closure:user-1')).toBe(stored)
   })
 
   it.each([
@@ -134,7 +160,7 @@ describe('workout closure intent', () => {
     const storage = new MemoryStorage()
     writeWorkoutClosureIntent('user-1', intent('finish'), storage)
 
-    clearWorkoutClosureIntent('user-1', storage)
+    clearWorkoutClosureIntent('user-1', intent('finish'), storage)
 
     expect(readWorkoutClosureIntent('user-1', storage)).toBeNull()
   })

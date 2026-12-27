@@ -10,7 +10,7 @@ import { importedPlanDraft, type PlanDraft } from './planEditor'
 import { useSessionRead } from './useSessionRead'
 import { colors, primaryGradient, fieldColors } from './theme'
 import { EXAMPLE_PLAN_TEXT } from '../../src/shared/examplePlan'
-import { importPlanText } from '../../src/shared/planImport'
+import { importPlanText, previewPlanText } from '../../src/shared/planImport'
 
 const EXAMPLE = 'Example:\nUpper\nBench press 4x8 60 kg\nPull-up 3x8\n\nLower\nSquat 3x5 @80'
 
@@ -21,7 +21,7 @@ export function PastePlanSheet({ uid, onClose, returnTo, original, onReview }: {
   const submitted = useRef(false)
   const [text, setText] = useState(original ?? '')
   const [error, setError] = useState<string | null>(null)
-  const [empty, setEmpty] = useState(false)
+  const [emptyMessage, setEmptyMessage] = useState('')
   const [collision, setCollision] = useState(false)
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => readExerciseMetadata(uid), [uid])
@@ -41,11 +41,14 @@ export function PastePlanSheet({ uid, onClose, returnTo, original, onReview }: {
       ? catalog.state.data.map((exercise) => ({ exerciseId: exercise.id, exerciseSource: 'user' as const, name: exercise.name, muscles: exercise.muscles }))
       : []
     submitted.current = true
-    setBusy(true); setError(null); setEmpty(false); setCollision(false)
+    setBusy(true); setError(null); setEmptyMessage(''); setCollision(false)
     try {
       const units = await readUnits(uid)
-      const pasted = importPlanText(text, own, units)
-      if (!pasted) { setEmpty(true); return }
+      const { plan: pasted, hint } = previewPlanText(text, own, units)
+      if (!pasted) {
+        setEmptyMessage(hint ?? 'No exercises found. Write one exercise per line, like “Bench press 4x8 60 kg”, or build the plan by hand.')
+        return
+      }
       const draft = { ...importedPlanDraft(pasted, units, createSessionRevision), pastedText: text }
       if (onReview) { close(() => onReview(draft)); return }
       if (!await planEditorJournal.installIfEmpty(uid, draft, createSessionRevision())) { setCollision(true); return }
@@ -69,12 +72,12 @@ export function PastePlanSheet({ uid, onClose, returnTo, original, onReview }: {
       </View>
     {original && text !== original && <Text style={styles.help}>Reviewing changed text replaces the edits in this draft.</Text>}
     {catalog.state.status === 'error' && <Pressable accessibilityRole="button" onPress={catalog.retry} style={styles.link}><Text style={styles.linkText}>Your exercises could not load. Retry</Text></Pressable>}
-    <TextInput accessibilityLabel="Plan text" multiline editable={!busy} value={text} maxLength={20000} onChangeText={(value) => { setText(value); setError(null); setEmpty(false) }}
+    <TextInput accessibilityLabel="Plan text" multiline editable={!busy} value={text} maxLength={20000} onChangeText={(value) => { setText(value); setError(null); setEmptyMessage('') }}
       placeholder={EXAMPLE} placeholderTextColor={colors.mutedSoft} {...fieldColors} textAlignVertical="top" style={styles.field} />
     {preview && <Text style={styles.summary}>{preview.days.length} {preview.days.length === 1 ? 'day' : 'days'} · {preview.days.reduce((n, d) => n + d.rows.length, 0)} exercises</Text>}
     {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-    {empty && <View accessibilityRole="alert">
-      <Text style={styles.error}>No exercises found. Write one exercise per line, like “Bench press 4x8 60 kg”, or build the plan by hand.</Text>
+    {!!emptyMessage && <View accessibilityRole="alert">
+      <Text style={styles.error}>{emptyMessage}</Text>
       {!original && <Pressable accessibilityRole="button" onPress={() => close(() => router.push(editor))} style={styles.link}><Text style={styles.linkText}>Build it by hand</Text></Pressable>}
     </View>}
     {collision && <View style={styles.collision}>

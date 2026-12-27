@@ -15,7 +15,7 @@ import { forgetReads } from './scopedRead'
 import { workoutEditorJournal } from './fileWorkoutEditorJournal'
 import { WorkoutEditorController } from './workoutEditorController'
 import { readWorkoutMutation, sendWorkoutMutation } from './workoutMutationNative'
-import { editedWeightSlip, normalizeWorkoutDraft, workoutDraftDirty, type WorkoutDraft, type WorkoutDraftExercise } from './workoutEditor'
+import { editedWeightSlip, normalizeWorkoutDraft, workoutDraftDirty, type WorkoutDraft, type WorkoutDraftExercise, type WorkoutPendingOperation } from './workoutEditor'
 import { acceptSetInput } from '../../src/shared/setInput'
 import { formatWorkoutDate, formatWorkoutDuration, hasRecordedDuration } from './history'
 import { workoutTitle } from '../../src/lib/workoutCopy'
@@ -30,6 +30,19 @@ import { Icon } from './icons'
 
 const id = createSessionRevision
 interface Dialog { title: string; copy: string; confirm: string; run: () => void; cancel?: () => void; keep?: () => void; back?: string }
+function confirmDelete(draft: WorkoutDraft, controller: WorkoutEditorController, cancel?: () => void): Dialog {
+  return {
+    title: 'Delete workout?', confirm: 'Delete workout', cancel,
+    copy: `${workoutTitle(draft.original)} · ${formatWorkoutDate(draft.startedAt)}\nThis removes the workout and updates your records.`,
+    run: () => { void controller.submit('delete') },
+  }
+}
+function pendingStatus(pending: WorkoutPendingOperation, storageFailed: boolean) {
+  const deleting = pending.action === 'delete'
+  if (pending.committed) return deleting ? 'Workout deleted. Stats cleanup is still pending.' : 'Workout saved. Stats are still syncing.'
+  if (storageFailed) return 'The request could not be stored. Nothing was sent.'
+  return deleting ? 'Deletion not confirmed. Check before trying again.' : 'Outcome not confirmed. Your change is saved on this device.'
+}
 export default function WorkoutEditorScreen({ workoutId, deleting }: { workoutId: string; deleting: boolean }) {
   const { user } = useAuthRuntime()
   return user ? <Editor key={`${user.uid}:${workoutId}`} uid={user.uid} workoutId={workoutId} deleting={deleting} /> : <View style={styles.screen}><Text style={styles.muted}>Restoring sign-in…</Text></View>
@@ -42,63 +55,81 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
   const draft = state.draft
   const [labelPicker, setLabelPicker] = useState(false)
   const [picking, setPicking] = useState(false), [dialog, setDialog] = useState<Dialog | null>(null)
-  const focused = useRef(false), navigated = useRef(false), initialDelete = useRef(deleting)
+  const focus = useRef<object | null>(null), navigated = useRef(false), initialDelete = useRef(deleting)
   const loadCatalog = useCallback(() => readExerciseMetadata(uid), [uid])
   const catalog = useSessionRead(`workout-picker:${uid}`, loadCatalog)
   let content = draft?.original
   try { if (draft) content = normalizeWorkoutDraft(draft) } catch { /* keep the last saved summary while a field is incomplete */ }
   const sets = content?.exercises.flatMap(ex => ex.sets) ?? []
   useEffect(() => () => controller.dispose(), [controller])
-  const headingFor = (workout: { label?: string | null; exercises: { name: string }[] }) => workoutTitle(workout)
-  // The editor always sits on this workout's detail; web replaces it with History, so drop it too and Back cannot reopen a deleted workout.
-  const toHistory = () => { router.dismiss(); router.dismissTo('/history') }
-  const exitAfter = (toList: boolean) => toList ? toHistory() : router.dismissTo({ pathname: '/workout/[workoutId]', params: { workoutId } })
-  function finishNavigation() {
-    if (!focused.current || navigated.current) return
-    navigated.current = true; exitAfter(draft?.pending?.action === 'delete' || state.phase === 'gone')
-  }
+  const back = useCallback((toList = false) => {
+    // Drop the detail underneath the editor so Android Back cannot reopen a deleted workout.
+    if (toList || controller.returnToHistory) { router.dismiss(); router.dismissTo('/history') }
+    else router.dismissTo({ pathname: '/workout/[workoutId]', params: { workoutId } })
+  }, [controller, router, workoutId])
+  const finishNavigation = useCallback(() => {
+    if (!['complete', 'gone', 'pending'].includes(controller.state.phase)) return false
+    if (focus.current && !navigated.current) { navigated.current = true; back() }
+    return true
+  }, [back, controller])
+  useEffect(() => { finishNavigation() }, [finishNavigation, state.phase])
   useEffect(() => {
-    if (['complete', 'gone', 'pending'].includes(state.phase)) finishNavigation()
-  }, [state.phase])
-  useEffect(() => {
-    if (!initialDelete.current || !draft || state.busy) return
+    if (!initialDelete.current || !draft || state.busy || !focus.current || navigated.current) return
     initialDelete.current = false
-    if (!draft.pending) setDialog({ title: 'Delete workout?', copy: `${headingFor(draft.original)} · ${formatWorkoutDate(draft.startedAt)}\nThis removes the workout and updates your records.`, confirm: 'Delete workout', cancel: () => { if (!workoutDraftDirty(draft)) void controller.discard(); else router.dismissTo({ pathname: '/workout/[workoutId]', params: { workoutId } }) }, run: () => { void controller.submit('delete') } })
-  }, [draft, state.busy])
-  const leave: NavigationExit = proceed => {
-    void (async () => {
-      if (!await controller.flush() || !focused.current) return
-      const current = controller.state.draft
-      const go = () => { if (focused.current) void proceed() }
-      if (!current || current.pending) { go(); return }
-      if (!workoutDraftDirty(current)) { navigated.current = true; if (await controller.discard()) go(); else navigated.current = false; return }
-      setDialog({ title: 'Leave this edit?', copy: 'Your changes have not been saved to the workout.', confirm: 'Discard changes',
-        run: () => { navigated.current = true; void controller.discard().then(ok => { if (ok) go(); else navigated.current = false }) }, keep: go })
-    })()
-  }
-  useFocusEffect(useCallback(() => {
-    focused.current = true; navigated.current = false
-    if (['complete', 'gone', 'pending'].includes(controller.state.phase)) {
+    if (!draft.pending) setDialog(confirmDelete(draft, controller, () => {
+      if (!workoutDraftDirty(draft)) void controller.discard()
+      else back()
+    }))
+  }, [back, controller, draft, state.busy])
+  const leave = useCallback<NavigationExit>(async proceed => {
+    const here = focus.current
+    if (!here || navigated.current) return
+    const exit = await controller.prepareExit()
+    if (exit === 'blocked' || focus.current !== here || navigated.current) return
+    const go = async (discard: boolean) => {
+      if (focus.current !== here || navigated.current) return
       navigated.current = true
-      exitAfter(controller.state.draft?.pending?.action === 'delete' || controller.state.phase === 'gone')
+      if (discard && !await controller.discard()) { navigated.current = false; return }
+      if (focus.current === here) void proceed()
     }
-    else void controller.open()
+    if (exit === 'confirm') {
+      setDialog({ title: 'Leave this edit?', copy: 'Your changes have not been saved to the workout.', confirm: 'Discard changes',
+        run: () => void go(true), keep: () => void go(false), cancel: () => controller.cancelExit() })
+    } else await go(exit === 'discard')
+  }, [controller])
+  useFocusEffect(useCallback(() => {
+    focus.current = {}; navigated.current = false
+    if (!finishNavigation()) void controller.open()
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (Keyboard.isVisible()) { Keyboard.dismiss(); return true }
-      leave(() => router.dismissTo({ pathname: '/workout/[workoutId]', params: { workoutId } })); return true
+      leave(back); return true
     })
-    return () => { focused.current = false; subscription.remove() }
-  }, [controller, workoutId]))
+    return () => { focus.current = null; subscription.remove(); setDialog(null); controller.cancelExit() }
+  }, [back, controller, finishNavigation, leave]))
+  async function checkDeletion() {
+    const here = focus.current
+    const result = await controller.submit('check')
+    if (!here || focus.current !== here || navigated.current || !draft) return
+    if (result === 'confirm-delete') setDialog(confirmDelete(draft, controller))
+    if (result === 'confirm-cleanup') setDialog({ title: 'Retry stats cleanup?', copy: 'The workout was deleted. Your records still need to update.',
+      confirm: 'Retry cleanup', run: () => { void controller.submit('delete') } })
+  }
   function change(edit: (draft: WorkoutDraft) => WorkoutDraft) { void controller.change(edit) }
   function changeExercise(rowId: string, edit: (ex: WorkoutDraftExercise) => WorkoutDraftExercise) {
     change(d => ({ ...d, exercises: d.exercises.map(ex => ex.rowId === rowId ? edit(ex) : ex) }))
   }
-  const locked = state.busy || !!draft?.pending
+  const pending = draft?.pending
+  const deletingWorkout = pending?.action === 'delete'
+  const actionTitle = deletingWorkout
+    ? state.busy ? 'Checking deletion…' : 'Check deletion'
+    : state.busy ? 'Saving…' : pending ? 'Check and retry' : 'Save changes'
+  const disabled = state.busy || state.leaving || !!dialog
+  const locked = disabled || !!pending || state.phase !== 'editing'
   return <HeaderScreen>
     <HistoryHeader hideBrand onRequestAction={(_, go) => leave(go)}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.remove} onPress={() => leave(() => exitAfter(false))}><Icon name="chevron-left" size={20} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.remove} onPress={() => leave(back)}><Icon name="chevron-left" size={20} /></Pressable>
       <View style={styles.heading}>
-        <Text accessibilityRole="header" style={styles.title}>Edit workout</Text>
+        <Text accessibilityRole="header" style={styles.title}>{deletingWorkout ? 'Workout deletion' : 'Edit workout'}</Text>
         {draft && <Text style={styles.date}>{formatSavedWorkoutDate(draft.startedAt)}</Text>}
       </View>
     </HistoryHeader>
@@ -143,18 +174,24 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
       </KeyboardAwareScrollView>
       <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {state.error && <Text accessibilityRole="alert" style={styles.error}>{state.error}</Text>}
-        {draft?.pending && state.phase === 'unknown' && <Text style={styles.muted}>{draft.pending.committed ? draft.pending.action === 'delete' ? 'Workout deleted. Stats cleanup is still pending.' : 'Workout saved. Stats are still syncing.' : 'Outcome not confirmed. Your change is saved on this device.'}</Text>}
+        {pending && state.phase === 'unknown' && <Text style={styles.muted}>{pendingStatus(pending, state.storageFailed)}</Text>}
         <View>
-          {state.storageFailed ? <Action title="Retry draft" onPress={() => void controller.retryStorage()} />
-            : state.phase === 'conflict' ? <Action title="Discard draft" onPress={() => setDialog({ title: 'Discard this draft?', copy: 'The latest saved workout will be kept.', confirm: 'Discard draft', run: () => { void controller.discard() } })} />
+          {state.storageFailed ? <>
+            <Action title="Retry draft" disabled={disabled} onPress={() => void controller.retryStorage()} />
+            {pending && (pending.committed
+              ? <Action title="Back to history" disabled={disabled} onPress={() => leave(() => back(true))} />
+              : <Action title="Cancel request" disabled={disabled} onPress={() => controller.cancelRequest()} />)}
+          </>
+            : state.phase === 'conflict' ? <Action title="Discard draft" disabled={disabled} onPress={() => setDialog({ title: 'Discard this draft?', copy: 'This removes your local draft from this device.', confirm: 'Discard draft', run: () => { void controller.discard() } })} />
               : draft ? <>
-                <Action primary title={state.busy ? 'Saving…' : draft.pending ? 'Check and retry' : 'Save changes'} disabled={state.busy} onPress={() => {
-                  const slip = draft.pending ? null : editedWeightSlip(draft)
+                <Action primary title={actionTitle} disabled={disabled} onPress={() => {
+                  if (deletingWorkout) { void checkDeletion(); return }
+                  const slip = pending ? null : editedWeightSlip(draft)
                   if (slip) setDialog({ title: slip.title, copy: slip.message, confirm: 'Save anyway', back: 'Fix', run: () => { void controller.submit('update') } })
-                  else void controller.submit(draft.pending?.action ?? 'update')
+                  else void controller.submit('update')
                 }} />
-                <Action title={draft.pending ? 'Back to history' : 'Cancel'} disabled={state.busy} onPress={() => leave(() => exitAfter(!!draft.pending))} />
-              </> : <Action title="Try again" disabled={state.busy} onPress={() => void controller.open()} />}
+                <Action title={pending ? 'Back to history' : 'Cancel'} disabled={disabled} onPress={() => leave(() => back(!!pending))} />
+              </> : <Action title="Try again" disabled={disabled} onPress={() => void controller.open()} />}
         </View>
       </View>
     </View>

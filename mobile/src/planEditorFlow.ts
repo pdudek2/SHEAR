@@ -23,7 +23,7 @@ export async function requestPlanEditorExit(options: {
   const message = unsafe ? 'Latest changes could not be saved on this device. Leaving may lose them.'
     : draft.pending ? 'The save operation is stored on this device. Return here to retry it.'
       : 'Your plan draft will remain on this device.'
-  options.confirm(title, message, options.proceed)
+  options.confirm(title, message, () => { if (options.isCurrent()) options.proceed() })
 }
 
 export async function finishAcknowledgedPlanSave(options: {

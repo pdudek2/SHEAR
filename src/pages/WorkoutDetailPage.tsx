@@ -14,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import BrandMark from '../components/BrandMark'
+import ResultBrandMark from '../components/ResultBrandMark'
 import SetProgress from '../components/workout/SetProgress'
 import BottomSheet from '../components/BottomSheet'
 import {
@@ -44,7 +44,7 @@ import { WorkoutDetailMobileActions } from '../components/WorkoutDetailMobileAct
 import WorkoutProjectionStatus, {
   type ProjectionRetryState,
 } from '../components/workout/WorkoutProjectionStatus'
-import { Bone, PageSkeleton } from '../components/ui'
+import WorkoutDetailSkeleton from '../components/workout/WorkoutDetailSkeleton'
 import { WorkoutSteps } from '../components/WorkoutSteps'
 import {
   EXERCISE_CATEGORY_LABELS,
@@ -148,35 +148,6 @@ function getWorkoutEditError(exercises: WorkoutSummary['exercises']): string | n
   return null
 }
 
-function WorkoutDetailLoadingSkeleton() {
-  return (
-    <PageSkeleton label="Loading workout..." className="workout-detail-page workout-detail-content">
-      <Bone width="4rem" height="1rem" style={{ marginBlock: '0.875rem' }} />
-      <div className="workout-detail-session-head">
-        <div className="min-w-0">
-          <Bone width="11rem" height="0.8rem" style={{ marginBottom: '0.75rem' }} />
-          <Bone width="min(17rem, 80%)" height="2.4rem" />
-        </div>
-        <div className="workout-detail-desktop-actions">
-          <Bone width="10rem" height="2.75rem" />
-        </div>
-      </div>
-      <div className="workout-summary-panel workout-detail-session-facts">
-        {[0, 1, 2, 3].map((fact) => (
-          <div key={fact} style={{ display: 'grid', gap: '0.5rem' }}>
-            <Bone width="3rem" height="0.7rem" />
-            <Bone width="4rem" height="1.2rem" />
-          </div>
-        ))}
-      </div>
-      <div className="workout-exercise-list" style={{ paddingTop: '1.5rem' }}>
-        <Bone width="min(14rem, 70%)" height="1.4rem" style={{ marginBottom: '1rem' }} />
-        <Bone height="9rem" />
-      </div>
-    </PageSkeleton>
-  )
-}
-
 export default function WorkoutDetailPage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
@@ -200,6 +171,7 @@ export default function WorkoutDetailPage() {
     workout: previewWorkout,
   }))
   const [readAttempt, setReadAttempt] = useState(0)
+  const confirmedVersion = useRef(0)
   const ownsWorkoutResource = workoutResource.uid === (user?.uid ?? null) && workoutResource.workoutId === id
   const workout = ownsWorkoutResource ? workoutResource.workout : null
   const readStatus = ownsWorkoutResource ? workoutResource.status : 'loading'
@@ -243,6 +215,7 @@ export default function WorkoutDetailPage() {
   }, [isEditing])
   if (!ownsWorkoutResource) {
     setWorkoutResource({ uid: user?.uid ?? null, workoutId: id, status: 'loading', workout: null })
+    setSaving(false)
     setIsEditing(false)
     setShowPicker(false)
     setConfirmDeleteOpen(false)
@@ -278,11 +251,16 @@ export default function WorkoutDetailPage() {
     const uid = user?.uid
     if (!id || !uid) return
     let cancelled = false
-    const isCurrent = () => !cancelled && useAuthStore.getState().user?.uid === uid
+    const version = confirmedVersion.current
+    const isCurrent = () => !cancelled && version === confirmedVersion.current && useAuthStore.getState().user?.uid === uid
 
     getWorkout(id)
       .then((nextWorkout) => {
         if (!isCurrent()) return
+        if (nextWorkout?.fromCache) {
+          setWorkoutResource(current => ({ ...current, status: 'error', workout: current.workout ?? nextWorkout }))
+          return
+        }
         setWorkoutResource({ uid, workoutId: id, status: 'ready', workout: nextWorkout })
         if (nextWorkout) useDashboardStore.getState().patchWorkout(uid, id, nextWorkout)
       })
@@ -302,6 +280,15 @@ export default function WorkoutDetailPage() {
     setReadAttempt((attempt) => attempt + 1)
   }
 
+  function applyConfirmedWorkout(saved: WorkoutSummary) {
+    confirmedVersion.current += 1
+    setProjectionRetry(status => status === 'retrying' && !saved.materialized ? status : 'idle')
+    setWorkoutResource((current) => current.uid === user?.uid && current.workoutId === id
+      ? { ...current, status: 'ready', workout: saved }
+      : current)
+    if (user) useDashboardStore.getState().patchWorkout(user.uid, saved.id, saved)
+  }
+
   async function handleStartEditing() {
     if (!workout || saving || pendingEdit.current) return
     const scope = deleteScopeRef.current
@@ -310,13 +297,14 @@ export default function WorkoutDetailPage() {
       const state = await readWorkoutMutationState(workout.id)
       if (scope !== deleteScopeRef.current) return
       if (!state.workout || !state.baseline) throw new Error('Workout is no longer available.')
+      applyConfirmedWorkout({ ...workout, ...state.workout })
       editBaseline.current = state.baseline
       const edited = cloneExercises(state.workout.exercises)
       originalWeights.current = new WeakMap(edited.flatMap((exercise) => exercise.sets.map((set) => [set, set.weight] as const)))
       confirmedSlip.current = null
       setEditedLabel(state.workout.label ?? '')
       setEditedExercises(edited)
-      setEditOpenedWith(JSON.stringify({ label: state.workout.label ?? '', exercises: state.workout.exercises }))
+      setEditOpenedWith(JSON.stringify({ label: state.workout.label ?? '', exercises: edited }))
       setShowEditErrors(false)
       setIsEditing(true)
     } catch (error) { if (scope === deleteScopeRef.current) toast.error(error instanceof Error ? error.message : 'Could not open editor.') }
@@ -393,6 +381,7 @@ export default function WorkoutDetailPage() {
 
   async function handleSave() {
     if (!workout || saving || !editBaseline.current) return
+    if (!editDirty && !pendingEdit.current) return handleCancelEditing()
     const scope = deleteScopeRef.current
     const validationError = getWorkoutEditError(editedExercises)
     if (validationError) {
@@ -426,11 +415,7 @@ export default function WorkoutDetailPage() {
       if (!state.workout || state.operation?.status === 'superseded') throw new ApiRejectedError('Workout changed after saving. Cancel and reopen the editor.')
       pendingEdit.current = null
       editBaseline.current = null
-      const saved = { ...workout, ...state.workout }
-      setWorkoutResource((current) => current.uid === user?.uid && current.workoutId === id
-        ? { ...current, workout: saved }
-        : current)
-      if (user) useDashboardStore.getState().patchWorkout(user.uid, workout.id, saved)
+      applyConfirmedWorkout({ ...workout, ...state.workout })
       setEditedLabel(nextLabel ?? '')
       setEditedExercises(cloneExercises(nextExercises))
       setShowPicker(false)
@@ -473,11 +458,13 @@ export default function WorkoutDetailPage() {
       toast.success('Workout deleted')
     } catch (error) {
       if (!isCurrent()) return
-      setTransientDeleteOperation((current) => (
-        current?.workoutId === workoutId
-          ? { uid: user.uid, workoutId, status: recoveryStatus }
-          : current
-      ))
+      if (error instanceof ApiRejectedError && readWorkoutDeleteRecovery(user.uid)?.workoutId !== workoutId) {
+        deleteGuard.current = null
+        setTransientDeleteOperation(null)
+        setReadAttempt(attempt => attempt + 1)
+      } else {
+        setTransientDeleteOperation({ uid: user.uid, workoutId, status: recoveryStatus })
+      }
       toast.error(error instanceof ApiRejectedError ? error.message : 'Could not delete the workout.')
     }
   }
@@ -501,7 +488,7 @@ export default function WorkoutDetailPage() {
       if (scope !== deleteScopeRef.current) return
       if (!state.workout || !state.baseline) throw new Error('Workout is no longer available.')
       deleteGuard.current = { baseline: state.baseline, operationId: crypto.randomUUID() }
-      setWorkoutResource(current => ({ ...current, workout: state.workout }))
+      applyConfirmedWorkout({ ...workout, ...state.workout })
       setConfirmDeleteOpen(true)
     } catch (error) { if (scope === deleteScopeRef.current) toast.error(error instanceof Error ? error.message : 'Could not check workout.') }
     finally { if (scope === deleteScopeRef.current) setSaving(false) }
@@ -510,22 +497,25 @@ export default function WorkoutDetailPage() {
   async function handleProjectionRetry() {
     if (!workout || projectionRetry === 'retrying') return
     const scope = deleteScopeRef.current
+    let version = confirmedVersion.current
     setProjectionRetry('retrying')
     try {
       await retryWorkoutMaterialization(workout.id)
       if (scope !== deleteScopeRef.current) return
-      const refreshed = await getWorkout(workout.id)
+      version = confirmedVersion.current
+      const refreshed = await getWorkout(workout.id, true)
       if (scope !== deleteScopeRef.current) return
-      if (!refreshed?.materialized) {
+      if (version !== confirmedVersion.current) {
+        setProjectionRetry('idle')
+        return
+      }
+      if (!refreshed?.materialized || refreshed.fromCache) {
         setProjectionRetry('failed')
         return
       }
-      setProjectionRetry('idle')
-      setWorkoutResource((current) => current.workout
-        ? { ...current, workout: { ...current.workout, materialized: true } }
-        : current)
+      applyConfirmedWorkout(refreshed)
     } catch {
-      if (scope === deleteScopeRef.current) setProjectionRetry('failed')
+      if (scope === deleteScopeRef.current) setProjectionRetry(version === confirmedVersion.current ? 'failed' : 'idle')
     }
   }
 
@@ -542,7 +532,7 @@ export default function WorkoutDetailPage() {
   }
 
   if (!workout && !deleteOperation && readStatus === 'loading') {
-    return <WorkoutDetailLoadingSkeleton />
+    return <WorkoutDetailSkeleton />
   }
 
   if (!workout) {
@@ -683,7 +673,7 @@ export default function WorkoutDetailPage() {
             aria-label={workoutResult ? 'Back to Train' : undefined}
             whileTap={{ scale: 0.97 }}
           >
-            {workoutResult ? <BrandMark slip /> : <><ChevronLeft size={17} aria-hidden="true" />{backLabel}</>}
+            {workoutResult ? <ResultBrandMark /> : <><ChevronLeft size={17} aria-hidden="true" />{backLabel}</>}
           </motion.button>
           {workoutResult ? <time>{date}</time> : !isEditing && actions}
         </div>

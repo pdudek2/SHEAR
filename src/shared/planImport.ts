@@ -1,5 +1,5 @@
 import type { ExerciseRef, MatchCandidate } from './exerciseMatch'
-import { parsePlanText, resolvedPlan, type ParsedExercise, type ParsedPlan, type SkipReason } from './planText'
+import { measuredPlanHint, parsePlanText, resolvedPlan, type ParsedExercise, type ParsedPlan, type SkipReason } from './planText'
 import { STARTER_PLAN_TEXT } from './starterPlan'
 import type { WeightUnits } from './weightUnits'
 
@@ -26,6 +26,7 @@ const SKIP_LABELS: Record<Exclude<SkipReason, 'comment'>, string> = {
   tooManyDays: 'More than 14 days',
   tooManyExercises: 'More than 20 exercises in a day',
   outOfRange: 'Sets, reps or weight could not be read',
+  measured: 'Time and distance sets are not supported',
 }
 
 function detailOf(exercise: ParsedExercise): string | null {
@@ -62,9 +63,14 @@ export function importedPlan(parsed: ParsedPlan): ImportedPlan {
   }
 }
 
+export function previewPlanText(text: string, userExercises: MatchCandidate[] = [], units: WeightUnits = 'kg') {
+  const parsed = parsePlanText(text, userExercises, units)
+  if (parsed.days.length) return { plan: importedPlan(parsed), hint: null }
+  return { plan: null, hint: measuredPlanHint(parsed) }
+}
+
 export function importPlanText(text: string, userExercises: MatchCandidate[] = [], units: WeightUnits = 'kg'): ImportedPlan | null {
-  const plan = importedPlan(parsePlanText(text, userExercises, units))
-  return plan.days.length ? plan : null
+  return previewPlanText(text, userExercises, units).plan
 }
 
 export const CHECK_HINT = 'Check the numbers'

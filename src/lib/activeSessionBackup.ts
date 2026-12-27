@@ -1,4 +1,4 @@
-import type { ActiveWorkout } from '../store/workoutStore'
+import type { ActiveWorkout, DisplacedWorkout } from '../store/workoutStore'
 import { normalizeSessionId } from './sessionIdentity'
 
 const BACKUP_PREFIX = 'ironlog-active-session-backup:'
@@ -10,6 +10,7 @@ export interface ActiveSessionBackupRecord {
   session: ActiveWorkout
   baseRevision: string | null
   unsynced: boolean
+  displaced?: DisplacedWorkout['reason']
   // Revisions of saves whose answer was lost: the server may hold one of them, so a later save may overwrite it
   unanswered?: string[]
 }
@@ -41,6 +42,7 @@ export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupR
       savedAt: parsed.savedAt,
       baseRevision: typeof parsed.baseRevision === 'string' ? parsed.baseRevision : null,
       unsynced: parsed.unsynced === true,
+      ...(parsed.unsynced && (parsed.displaced === 'closed' || parsed.displaced === 'replaced' || parsed.displaced === 'pending' || parsed.displaced === 'changed') ? { displaced: parsed.displaced } : {}),
       ...(Array.isArray(parsed.unanswered) && parsed.unanswered.every((item) => typeof item === 'string') && parsed.unanswered.length
         ? { unanswered: parsed.unanswered }
         : {}),
@@ -63,10 +65,12 @@ export function writeActiveSessionBackup(
   uid: string,
   session: ActiveWorkout,
   sync: { baseRevision: string | null; unsynced: boolean; unanswered?: string[] } = { baseRevision: null, unsynced: false },
-): void {
-  if (typeof window === 'undefined') return
+  mode: 'replace' | 'if-empty' = 'replace',
+): ActiveSessionBackupRecord | null {
+  if (typeof window === 'undefined') return null
 
   try {
+    if (mode === 'if-empty' && window.localStorage.getItem(storageKey(uid)) !== null) return null
     const payload: ActiveSessionBackupRecord = {
       uid,
       savedAt: Date.now(),
@@ -74,15 +78,25 @@ export function writeActiveSessionBackup(
       ...sync,
     }
     window.localStorage.setItem(storageKey(uid), JSON.stringify(payload))
+    return payload
   } catch {
-    // Ignore localStorage write failures. Firestore remains canonical.
+    return null
   }
 }
 
-export function clearActiveSessionBackup(uid: string): void {
+export function markDisplacedBackup(backup: ActiveSessionBackupRecord, reason: DisplacedWorkout['reason']) {
+  try {
+    window.localStorage.setItem(storageKey(backup.uid), JSON.stringify({ ...backup, displaced: reason }))
+  } catch {
+    // The original draft remains on disk even if the status no longer fits.
+  }
+}
+
+export function clearActiveSessionBackup(uid: string, sessionId: string): void {
   if (typeof window === 'undefined') return
 
   try {
+    if (readActiveSessionBackupRecord(uid)?.session.sessionId !== sessionId) return
     window.localStorage.removeItem(storageKey(uid))
   } catch {
     // Ignore localStorage delete failures.

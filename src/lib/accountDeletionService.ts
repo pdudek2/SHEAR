@@ -12,8 +12,11 @@ export function clearLocalAccountData(uid: string, local: Storage = window.local
     `ironlog.openrouterApiKey:${uid}`,
     'ironlog.openrouterModel',
     'ironlog:landing-plan',
+    `ironlog:landing-plan:${uid}`,
     'ironlog:train-cover-played',
   ]) local.removeItem(key)
+  session.removeItem('ironlog:landing-plan')
+  session.removeItem(`ironlog:landing-plan:${uid}`)
   session.removeItem('ironlog:template-draft')
 }
 

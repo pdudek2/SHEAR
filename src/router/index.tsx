@@ -1,18 +1,19 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useRef } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   createBrowserRouter,
   createRoutesFromElements,
+  matchRoutes,
   Navigate,
   Outlet,
   Route,
   RouterProvider,
   useLocation,
+  useNavigation,
 } from 'react-router-dom'
 import { useAuthStore } from '../store/authStore'
-import { useProfileStore } from '../store/profileStore'
-import { ActionFeedback } from '../components/ActionFeedback'
+import { mayHaveSavedSession, prepareUserSession } from '../lib/auth'
 import { LoadingState } from '../components/ui'
-import AppLayout from '../components/AppLayout'
+import WorkoutDetailSkeleton from '../components/workout/WorkoutDetailSkeleton'
 import { routeTitle } from '../lib/routeTitle'
 import { RouteError } from './RouteError'
 import {
@@ -37,14 +38,22 @@ import {
   loadWorkoutPage,
 } from './pageLoaders'
 
+async function loadProfileRoute() {
+  const [route] = await Promise.all([import('./ProfileRouteOutlet'), prepareUserSession()])
+  return { Component: route.default }
+}
+
+async function loadAppLayout() {
+  const { default: Component } = await import('../components/AppLayout')
+  return { Component }
+}
+
 const LandingPage = lazy(loadLandingPage)
 const PrivacyPage = lazy(loadPrivacyPage)
 const LoginPage = lazy(loadLoginPage)
 const LogoutPage = lazy(loadLogoutPage)
 const RegisterPage = lazy(loadRegisterPage)
-const DashboardPage = lazy(loadDashboardPage)
 const OnboardingPage = lazy(loadOnboardingPage)
-const WorkoutPage = lazy(loadWorkoutPage)
 const WorkoutDetailPage = lazy(loadWorkoutDetailPage)
 const HistoryPage = lazy(loadHistoryPage)
 const HistoryImportPage = lazy(loadHistoryImportPage)
@@ -57,7 +66,24 @@ const ProgressPage = lazy(loadProgressPage)
 const ChatPage = lazy(loadChatPage)
 const NotFoundPage = lazy(loadNotFoundPage)
 
+function AuthRedirect({ to }: { to: '/dashboard' | '/login' }) {
+  return (
+    <>
+      <LoadingState message={to === '/dashboard' ? 'Loading profile...' : 'Checking session...'} />
+      <Navigate to={to} replace />
+    </>
+  )
+}
+
 function LogoutRoute() {
+  const uid = useAuthStore(state => state.user?.uid)
+  const { state } = useLocation()
+  const { location: pending } = useNavigation()
+  // Returning to the original account before Dashboard loads must not revive a cancelled logout.
+  if (!uid || state?.logoutUid !== uid || pending?.pathname === '/dashboard') {
+    return <AuthRedirect to="/dashboard" />
+  }
+
   return (
     <Suspense fallback={<LoadingState message="Signing out..." />}>
       <LogoutPage />
@@ -68,54 +94,18 @@ function LogoutRoute() {
 function PrivateRouteOutlet() {
   const { user, loading } = useAuthStore()
   if (loading) return <LoadingState message="Checking session..." />
-  if (!user) return <Navigate to="/login" replace />
+  if (!user) return <AuthRedirect to="/login" />
   return <Outlet />
-}
-
-export function ProfileRouteOutlet() {
-  const { user } = useAuthStore()
-  const location = useLocation()
-  const { profileUid, status, loadProfile } = useProfileStore()
-
-  useEffect(() => {
-    if (user && profileUid !== user.uid) void loadProfile(user.uid)
-  }, [loadProfile, profileUid, user])
-
-  if (!user || profileUid !== user.uid || status === 'loading') {
-    return <LoadingState message="Loading profile..." />
-  }
-
-  if (status === 'error') {
-    return (
-      <div className="page-shell flex items-center justify-center">
-        <div className="page-container max-w-lg">
-          <ActionFeedback
-            status="error"
-            message="Could not load your profile. Check your connection and try again."
-            onRetry={() => { void loadProfile(user.uid) }}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  if (status === 'missing') {
-    return location.pathname === '/onboarding'
-      ? <Outlet />
-      : <Navigate to="/onboarding" replace />
-  }
-
-  return location.pathname === '/onboarding'
-    ? <Navigate to="/dashboard" replace />
-    : <Outlet />
 }
 
 function PublicRouteOutlet() {
   const { pathname, state } = useLocation()
+  const { location: pending } = useNavigation()
   const { user, loading } = useAuthStore()
   if (pathname === '/privacy') return state?.fromRegister && !user ? <Outlet /> : <PrivacyPage />
   if (loading) return <LoadingState message="Checking session..." />
-  if (user) return <Navigate to="/dashboard" replace />
+  if (user) return <AuthRedirect to="/dashboard" />
+  if (pending?.pathname === '/dashboard') return <AuthRedirect to="/login" />
   return <Outlet />
 }
 
@@ -173,23 +163,27 @@ function RootRoute() {
   )
 }
 
-const router = createBrowserRouter(createRoutesFromElements(
+const routes = createRoutesFromElements(
   <Route element={<RootRoute />} errorElement={<RouteError framed />}>
     <Route element={<PublicRouteOutlet />}>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RegisterPage />}>
-        <Route path="/register" />
+        <Route path="/register" element={null} />
         <Route path="/privacy" element={<PrivacyPage />} />
       </Route>
     </Route>
-    <Route element={<PrivateRouteOutlet />}>
-      <Route path="/logout" element={<LogoutRoute />} />
-      <Route element={<ProfileRouteOutlet />}>
+    <Route id="private" element={<PrivateRouteOutlet />}>
+      <Route path="/logout" element={<LogoutRoute />} errorElement={<RouteError framed />} />
+      <Route
+        lazy={loadProfileRoute}
+        errorElement={<RouteError framed />}
+        hydrateFallbackElement={<LoadingState message="Loading profile..." />}
+      >
         <Route path="/onboarding" element={<OnboardingPage />} />
-        <Route element={<AppLayout />}>
+        <Route lazy={loadAppLayout}>
           <Route errorElement={<RouteError />}>
-            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/dashboard" lazy={async () => ({ Component: (await loadDashboardPage()).default })} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/history/import" element={<HistoryImportPage />} />
             <Route path="/progress" element={<ProgressPage />} />
@@ -200,16 +194,46 @@ const router = createBrowserRouter(createRoutesFromElements(
             <Route path="/exercises/:source/:id" element={<ExerciseDetailPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/workout/new" element={<WorkoutPage />} />
-            <Route path="/workout/:id" element={<WorkoutDetailPage />} />
+            <Route path="/workout/new" lazy={async () => ({ Component: (await loadWorkoutPage()).default })} />
+            <Route path="/workout/:id" element={
+              <Suspense fallback={<WorkoutDetailSkeleton />}>
+                <WorkoutDetailPage />
+              </Suspense>
+            } />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
       </Route>
     </Route>
   </Route>,
-))
+)
+
+function startRouter() {
+  const { user, loading } = useAuthStore.getState()
+  // React Router starts lazy imports before the first guard renders, including on the installed app's /dashboard.
+  if (!user && matchRoutes(routes, window.location)?.some(match => match.route.id === 'private')) {
+    if (loading && !mayHaveSavedSession()) return null
+    // A blocked Back uses the distance between entries. Retain the position while dropping the previous account's state.
+    if (!loading) window.history.replaceState({ idx: window.history.state?.idx }, '', '/login')
+  }
+  return createBrowserRouter(routes)
+}
+
+let router = startRouter()
 
 export default function AppRouter() {
-  return <RouterProvider router={router} />
+  const [active, setActive] = useState(router)
+  useEffect(() => {
+    if (active) return
+    function initialize() {
+      router ??= startRouter()
+      if (!router) return
+      unsubscribe()
+      setActive(router)
+    }
+    const unsubscribe = useAuthStore.subscribe(initialize)
+    initialize()
+    return unsubscribe
+  }, [active])
+  return active ? <RouterProvider router={active} /> : <LoadingState message="Checking session..." />
 }

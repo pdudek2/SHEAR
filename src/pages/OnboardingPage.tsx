@@ -46,7 +46,7 @@ export default function OnboardingPage() {
   }
 
   return <AuthShell title="Your profile" action={
-    !loading && <Link className="entry-logout" to="/logout" replace>Sign out</Link>
+    !loading && user && <Link className="entry-logout" to="/logout" state={{ logoutUid: user.uid }} replace>Sign out</Link>
   }>
     <form className="entry-setup" onSubmit={handleSubmit}>
       <div className="entry-field">

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter } from 'expo-router'
 
+import type { ActiveSessionController } from './activeSessionController'
 import { closureIntentStorage } from './fileSessionJournal'
 import { apiBaseUrl, currentIdToken } from './firebase'
 import { forgetReads } from './scopedRead'
@@ -9,7 +10,7 @@ import {
   isClosureLocked,
   requestClosure,
   WorkoutClosureController,
-  type ClosureAction,
+  type ClosureChoice,
   type ClosureResult,
   type ClosureState,
 } from './workoutClosure'
@@ -18,7 +19,7 @@ export type { ClosureState } from './workoutClosure'
 
 const initialState: ClosureState = { status: 'loading' }
 
-export function useWorkoutClosure(uid: string) {
+export function useWorkoutClosure(uid: string, savedSession: ActiveSessionController['savedSession']) {
   const pathname = usePathname()
   const router = useRouter()
   const [owned, setOwned] = useState<{ uid: string | null; state: ClosureState; completed: ClosureResult | null }>({
@@ -47,15 +48,19 @@ export function useWorkoutClosure(uid: string) {
     if (workoutId) router.replace({ pathname: '/workout/[workoutId]', params: { workoutId, saved: '1' } })
   }, [controller, current.completed, pathname, router])
 
+  const consumeDiscardNavigation = useCallback((activeId: string | null, focused: boolean) =>
+    controller.consumeDiscardNavigation(activeId, focused), [controller])
+
   return {
     closure: current.state,
+    consumeDiscardNavigation,
     completed: current.completed,
     locked: isClosureLocked(current.state),
     // The saved workout is about to replace the workout screen.
     handingOff: !!current.completed && pathname === '/' && controller.finishNavigationPending(),
     canEdit: () => controller.canEdit(),
-    start: (action: ClosureAction, session: ActiveWorkout) => controller.startClosure(action, session),
-    retry: () => controller.retry(),
+    start: (choice: ClosureChoice, session: ActiveWorkout) => controller.startClosure(choice, savedSession(session)),
+    retry: () => controller.retry(savedSession()),
     dismiss: () => controller.dismiss(),
   }
 }

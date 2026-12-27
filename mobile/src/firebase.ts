@@ -40,15 +40,16 @@ import { todayKey, type ReadinessEntry } from '../../src/shared/readiness'
 import type { SubscribeToSession } from './activeSessionController'
 import { parseSessionDocument, type ActiveWorkout, type Units, type ExerciseSource } from './session'
 import { forgetReads, parseExerciseHistory, type ExerciseMetadata, type ReadResult } from './scopedRead'
-import { parseSavedWorkout, type SavedWorkout } from './history'
+import type { SavedWorkout } from './history'
+import { workoutReader } from './workoutRead'
+import { PROGRESS_SESSION_LIMIT, progressSessionWindow, sessionBestSet, type ProgressRecordsResult, type ProgressSessionsResult } from '../../src/shared/progress'
 import { parseHomeProfile, type HomeProfile } from './home'
 import { parseCatalogueExercise } from './exerciseCatalogue'
 import { NativeActiveSessionConflictError, updateExistingActiveSession } from './activeSessionTransaction'
 import { claimAbsentSession, parseTemplate, type BestSet, type LaunchResult, type WorkoutTemplate } from './workoutLaunch'
 import { templateFingerprint } from '../../src/shared/templateFingerprint'
 import type { PlanSaveRequest } from './planEditor'
-import { compareProgressRecords, parseProgressRecord, parseProgressSession } from './progressData'
-import type { ProgressRecordsResult, ProgressSessionsResult } from '../../src/shared/progress'
+import { checkProgressRead, compareProgressRecords, parseProgressRecord, parseProgressSession, RECENT_PROGRESS_LIMIT, recentProgressRead } from './progressData'
 
 const backend = Constants.expoConfig?.extra?.firebaseBackend
 const emulatorHost = Constants.expoConfig?.extra?.firebaseEmulatorHost
@@ -319,18 +320,26 @@ export async function readHome(uid: string): Promise<ReadResult<{ profile: HomeP
   return { data: { profile: profile.data, workouts: workouts.data }, fromCache: profile.fromCache || workouts.fromCache }
 }
 
-export async function readRecentWorkouts(uid: string, count: number): Promise<ReadResult<SavedWorkout[]>> {
+async function readRecentWorkoutPage(uid: string, count: number) {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
-  const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(count)))
-  return { data: snapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())), fromCache: snapshot.metadata.fromCache }
+  const { docs, metadata } = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(count)))
+  const data = docs.map(document => read(document.id, document.data(), metadata.fromCache)).filter(workout => workout !== null)
+  return { data, rawCount: docs.length, metadata }
+}
+
+export async function readRecentWorkouts(uid: string, count: number): Promise<ReadResult<SavedWorkout[]>> {
+  const { data, metadata } = await readRecentWorkoutPage(uid, count)
+  return { data, fromCache: metadata.fromCache }
 }
 
 export async function readFirstWorkoutAt(uid: string, field: 'startedAt' | 'finishedAt' = 'startedAt'): Promise<number | null> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'asc'), limit(1)))
-  // Offline, the earliest cached workout need not be the first one.
-  if (snapshot.metadata.fromCache) throw new Error('The first workout could not be confirmed.')
-  return snapshot.docs[0] ? parseSavedWorkout(snapshot.docs[0].id, uid, snapshot.docs[0].data())[field] : null
+  if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) throw new Error('The first workout could not be confirmed.')
+  const first = snapshot.docs[0]
+  return first ? read(first.id, first.data(), false)?.[field] ?? null : null
 }
 
 export async function readReadiness(uid: string, date: string, server = false): Promise<ReadResult<ReadinessEntry | null>> {
@@ -441,8 +450,7 @@ export async function readTemplateBestSet(uid: string, exerciseId: string, sourc
   const data = snapshot.docs[0]!.data()
   if (data.userId !== uid || data.exerciseId !== exerciseId || data.exerciseSource !== source) throw new Error('Invalid exercise history.')
   const bestSetWeight = typeof data.bestSetWeight === 'number' && Number.isFinite(data.bestSetWeight) ? data.bestSetWeight : 0
-  const bestSetReps = typeof data.bestSetReps === 'number' && Number.isFinite(data.bestSetReps) ? data.bestSetReps : 0
-  return { bestSetWeight, bestSetReps }
+  return sessionBestSet(data, exerciseId, source, bestSetWeight)
 }
 
 export async function readActiveFromServer(uid: string): Promise<ActiveWorkout | null> {
@@ -527,6 +535,7 @@ export interface WorkoutHistoryData {
 }
 
 export async function readWorkoutHistory(uid: string): Promise<ReadResult<WorkoutHistoryData>> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(
     collection(firestore, 'workouts'),
@@ -536,21 +545,18 @@ export async function readWorkoutHistory(uid: string): Promise<ReadResult<Workou
   ))
   return {
     data: {
-      workouts: snapshot.docs.slice(0, HISTORY_LIMIT).map((document) => parseSavedWorkout(document.id, uid, document.data())),
+      workouts: snapshot.docs.slice(0, HISTORY_LIMIT)
+        .map(document => read(document.id, document.data(), snapshot.metadata.fromCache))
+        .filter(workout => workout !== null),
       truncated: snapshot.docs.length > HISTORY_LIMIT,
     },
     fromCache: snapshot.metadata.fromCache,
   }
 }
 
-export async function readRecentProgressWorkouts(uid: string): Promise<ReadResult<SavedWorkout[]>> {
+export async function readRecentProgressWorkouts(uid: string) {
   await currentIdToken(uid)
-  const { firestore } = await getServices()
-  const snapshot = await getDocs(query(collection(firestore, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'desc'), limit(50)))
-  return {
-    data: snapshot.docs.map((document) => parseSavedWorkout(document.id, uid, document.data())),
-    fromCache: snapshot.metadata.fromCache,
-  }
+  return recentProgressRead(await readRecentWorkoutPage(uid, RECENT_PROGRESS_LIMIT))
 }
 
 export async function readWeeklyGoal(uid: string): Promise<number> {
@@ -575,24 +581,38 @@ export async function retryProgressMaterialization(uid: string, workoutId: strin
   } finally { clearTimeout(timeout) }
 }
 
-export async function readProgressSessions(uid: string, fromMs: number): Promise<ReadResult<ProgressSessionsResult>> {
+export async function readProgressSessions(uid: string, fromMs: number, signal?: AbortSignal): Promise<ReadResult<ProgressSessionsResult>> {
   await currentIdToken(uid)
   const { firestore } = await getServices()
   const sessions: ProgressSessionsResult['sessions'] = []
   let cursor: QuerySnapshot['docs'][number] | null = null
   let fromCache = false
-  while (sessions.length < 5_001) {
-    const currentLimit = Math.min(1_000, 5_001 - sessions.length)
+  while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
+    checkProgressRead(signal)
+    const currentLimit = Math.min(1_000, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
     const base = [where('userId', '==', uid), where('finishedAt', '>=', fromMs), orderBy('finishedAt', 'desc')]
     const snapshot: QuerySnapshot = await getDocs(query(collection(firestore, 'exerciseSessions'), ...base,
       ...(cursor ? [startAfter(cursor)] : []), limit(currentLimit)))
+    checkProgressRead(signal)
     fromCache ||= snapshot.metadata.fromCache
     sessions.push(...snapshot.docs.map((document) => parseProgressSession(document.id, uid, document.data())))
     if (snapshot.docs.length < currentLimit) break
     cursor = snapshot.docs.at(-1) ?? null
     if (!cursor) break
   }
-  return { data: { sessions: sessions.slice(0, 5_000), truncated: sessions.length > 5_000 }, fromCache }
+  return { data: progressSessionWindow(sessions), fromCache }
+}
+
+export async function readLatestProgressRecord(uid: string): Promise<ReadResult<ProgressRecordsResult>> {
+  await currentIdToken(uid)
+  const { firestore } = await getServices()
+  const snapshot = await getDocs(query(
+    collection(firestore, 'records'), where('userId', '==', uid), orderBy('lastPerformedAt', 'desc'), limit(1),
+  ))
+  return {
+    data: { records: snapshot.docs.map(document => parseProgressRecord(document.id, uid, document.data())), truncated: false },
+    fromCache: snapshot.metadata.fromCache,
+  }
 }
 
 export async function readProgressRecords(uid: string): Promise<ReadResult<ProgressRecordsResult>> {
@@ -615,10 +635,11 @@ export async function readProgressRecords(uid: string): Promise<ReadResult<Progr
 }
 
 export async function readSavedWorkout(uid: string, workoutId: string): Promise<ReadResult<SavedWorkout | null>> {
+  const read = workoutReader(uid)
   const { firestore } = await getServices()
   const snapshot = await getDoc(doc(firestore, 'workouts', workoutId))
   return {
-    data: snapshot.exists() ? parseSavedWorkout(snapshot.id, uid, snapshot.data()) : null,
+    data: read(workoutId, snapshot.data(), snapshot.metadata.fromCache),
     fromCache: snapshot.metadata.fromCache,
   }
 }

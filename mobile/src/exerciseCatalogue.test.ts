@@ -32,13 +32,21 @@ test('source-qualified catalogue and detail do not collapse source collisions', 
   assert.deepEqual(filterExercises(list, '', 'chest'), [])
   assert.deepEqual(filterExercises(list, '', 'all', 'barbell'), [])
   const session = { userId: 'a', exerciseId: 'same', exerciseSource: 'user', workoutId: 'w', startedAt: 10, sets: [{ weight: 10, reps: 5 }], totalSets: 1, totalReps: 5, totalVolume: 50, bestSetWeight: 10, bestSetReps: 5 }
-  assert.equal(parseExerciseSession('s', 'a', 'same', 'user', session).totalVolume, 50)
+  const latest = parseExerciseSession('s', 'a', 'same', 'user', { ...session, exerciseName: '  ' })
+  assert.equal(latest.totalVolume, 50)
+  assert.equal(latest.exerciseName, '')
   const older: Record<string, unknown> = { ...session, sets: [{ weight: 10, reps: 5 }, { weight: 8, reps: 9 }] }
   delete older.bestSetReps
   assert.equal(parseExerciseSession('s', 'a', 'same', 'user', older).bestSetReps, 5, 'history saved before best-set reps takes them from the heaviest set')
+  const assisted = { ...session, exerciseId: 'assisted-pull-up', exerciseSource: 'global', sets: [{ weight: 10, reps: 5 }, { weight: 0, reps: 3 }] }
+  const parsed = parseExerciseSession('s', 'a', assisted.exerciseId, 'global', assisted)
+  assert.deepEqual([parsed.totalVolume, parsed.bestSetWeight, parsed.bestSetReps], [0, 0, 3])
   assert.throws(() => parseExerciseSession('s', 'b', 'same', 'user', session))
   assert.throws(() => parseExerciseSession('s', 'a', 'same', 'global', session))
   const record = { ...session, exerciseName: input.name, maxWeight: 10, maxReps: 5, bestVolume: 50, totalSessions: 1, lastPerformedAt: 10 }
+  const untitled = parseExerciseRecord('a_user_same', 'a', 'same', 'user', { ...record, exerciseName: undefined })
+  assert.equal(untitled.exerciseName, '')
+  assert.equal(untitled.maxWeight, 10)
   assert.throws(() => parseExerciseRecord('a_user_same', 'a', 'same', 'global', record))
 })
 test('native transactions reject client create, move owned claims, upgrade and delete legacy exercises', async () => {

@@ -1,9 +1,12 @@
 import { createElement, type ReactNode } from 'react'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import ExerciseDetailPage from '../ExerciseDetailPage'
+import ExerciseDetailPage, { ExerciseDetail } from '../ExerciseDetailPage'
 
 const mocks = vi.hoisted(() => ({
+  user: { uid: 'user-1' },
+  cachedSessions: false,
+  cachedRecord: false,
   getUserExercises: vi.fn(),
   getExerciseSessions: vi.fn(),
   getExerciseRecord: vi.fn(),
@@ -13,16 +16,31 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../store/authStore', () => ({
-  useAuthStore: () => ({ user: { uid: 'user-1' } }),
+  useAuthStore: () => ({ user: mocks.user }),
 }))
 
 vi.mock('../../lib/userExercisesService', () => ({
   getUserExercises: mocks.getUserExercises,
 }))
 
-vi.mock('../../lib/exerciseDetailService', () => ({
-  getExerciseSessions: mocks.getExerciseSessions,
-  getExerciseRecord: mocks.getExerciseRecord,
+vi.mock('../../lib/firebase', () => ({ db: {} }))
+vi.mock('firebase/firestore', () => ({
+  collection: (_db: unknown, name: string) => name,
+  where: (field: string, _op: string, value: string) => ({ [field]: value }),
+  limit: (count: number) => ({ count }),
+  orderBy: vi.fn(),
+  query: (name: string, ...filters: object[]) => ({ name, ...Object.assign({}, ...filters) }),
+  getDocs: async ({ name, ...filters }: { name: string }) => {
+    const sessions = name === 'exerciseSessions'
+    const rows: { id?: string }[] = sessions
+      ? await mocks.getExerciseSessions(filters)
+      : [await mocks.getExerciseRecord(filters)].filter(Boolean)
+    return {
+      docs: rows.map(row => ({ id: row.id ?? 'record', data: () => row })),
+      empty: rows.length === 0,
+      metadata: { fromCache: sessions ? mocks.cachedSessions : mocks.cachedRecord },
+    }
+  },
 }))
 
 vi.mock('../../lib/templateService', () => ({
@@ -55,6 +73,9 @@ vi.mock('framer-motion', () => ({
 }))
 
 beforeEach(() => {
+  mocks.user.uid = 'user-1'
+  mocks.cachedSessions = false
+  mocks.cachedRecord = false
   mocks.getUserExercises.mockReset()
   mocks.getExerciseSessions.mockReset()
   mocks.getExerciseRecord.mockReset()
@@ -64,9 +85,13 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  window.history.replaceState(null, '')
+  vi.restoreAllMocks()
+})
 
-it('keeps sessions and records visible while user exercise metadata is retryable', async () => {
+it.each([false, true])('keeps history visible with one retry for missing metadata (cached history: %s)', async cached => {
+  mocks.cachedSessions = mocks.cachedRecord = cached
   mocks.getUserExercises
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce([{
@@ -102,16 +127,24 @@ it('keeps sessions and records visible while user exercise metadata is retryable
 
   expect(await screen.findByRole('heading', { name: 'Wiosłowanie custom' })).toBeInTheDocument()
   expect(screen.getByText(/Day siły/)).toBeInTheDocument()
-  expect(screen.getByText(/best 95 kg × 10 · est\. max 127 kg/)).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Could not load this exercise name and category. History and records are still available.',
-  )
+  expect(screen.getByText(/best 95 kg × 10/)).toBeInTheDocument()
+  const alert = screen.getByRole('alert')
+  expect(alert).toHaveTextContent(/name and category/)
+  if (cached) {
+    expect(alert).toHaveTextContent(/sessions.*record.*device/i)
+    expect(screen.queryByText(/sessions total/)).not.toBeInTheDocument()
+  } else {
+    expect(alert).toHaveTextContent('History and records are still available.')
+  }
 
+  mocks.cachedSessions = mocks.cachedRecord = false
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByRole('heading', { name: 'Wiosłowanie custom' })).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Edit exercise' })).toBeInTheDocument()
+  expect(await screen.findByText(/4 sessions total · best 95 kg × 10 · est\. max 127 kg/)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
-it('labels the capped session slice separately from the all-time session count', async () => {
+it.each([410, null])('never uses a capped list as the lifetime count (record count: %s)', async totalSessions => {
   mocks.getUserExercises.mockResolvedValue([{
     id: 'custom-row',
     name: 'Wiosłowanie custom',
@@ -119,31 +152,23 @@ it('labels the capped session slice separately from the all-time session count',
     equipment: 'cable',
     muscles: ['back'],
   }])
-  mocks.getExerciseSessions.mockResolvedValue(Array.from({ length: 10 }, (_, index) => ({
-    id: `session-${index}`,
-    workoutId: `workout-${index}`,
-    startedAt: Date.now() - (index + 1) * 86_400_000,
-    label: null,
-    totalSets: 3,
-    totalReps: 24,
-    totalVolume: 1_000,
-    bestSetWeight: 80,
-    bestSetReps: 8,
-    sets: [{ weight: 80, reps: 8 }],
-  })))
-  mocks.getExerciseRecord.mockResolvedValue({
+  mocks.getExerciseSessions.mockResolvedValue(Array.from({ length: 300 }, (_, index) =>
+    session(String(index), index * 7 + 1, 80, 8)))
+  mocks.getExerciseRecord.mockResolvedValue(totalSessions === null ? null : {
     exerciseId: 'custom-row',
     exerciseName: 'Wiosłowanie custom',
     maxWeight: 95,
     maxReps: 10,
-    totalSessions: 14,
+    totalSessions,
     bestVolume: 2_100,
     lastPerformedAt: Date.now() - 86_400_000,
   })
 
   render(<ExerciseDetailPage />)
 
-  expect(await screen.findByText(/^14 sessions total · best 95 kg × 10/)).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '80 kg × 8' })).toBeInTheDocument()
+  if (totalSessions) expect(screen.getByText(/^410 sessions total · best 95 kg × 10/)).toBeInTheDocument()
+  else expect(screen.queryByText(/sessions total/)).not.toBeInTheDocument()
   expect(screen.queryByText('Total')).not.toBeInTheDocument()
 })
 
@@ -193,11 +218,170 @@ it('charts weight or volume for a weighted exercise, with edit only for your own
   fireEvent.click(within(measure).getByRole('button', { name: 'Volume' }))
   expect(within(measure).getByRole('button', { name: 'Volume' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('heading', { name: '900 kg' })).toBeInTheDocument()
-  expect(mocks.getExerciseSessions).toHaveBeenCalledWith('user-1', 'custom-row', 'user', 300)
+  expect(mocks.getExerciseSessions).toHaveBeenCalledExactlyOnceWith({
+    userId: 'user-1', exerciseId: 'custom-row', exerciseSource: 'user', count: 300,
+  })
+  expect(mocks.getExerciseRecord).toHaveBeenCalledExactlyOnceWith({
+    userId: 'user-1', exerciseId: 'custom-row', exerciseSource: 'user', count: 1,
+  })
   expect(screen.getByRole('button', { name: 'Edit exercise' })).toBeInTheDocument()
 
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect(mocks.navigate).toHaveBeenCalledWith('/exercises')
+})
+
+it.each([
+  { totalSessions: 2, cached: false },
+  { totalSessions: 410, cached: false },
+  { totalSessions: 2, cached: true },
+])('reports a best assisted set only with all sessions confirmed ($totalSessions total, cached $cached)', async ({ totalSessions, cached }) => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'assisted-pull-up'
+  mocks.cachedSessions = cached
+  const latest = session('latest', 2, 30, 8)
+  latest.sets[1] = { weight: 0, reps: 2 }
+  mocks.getExerciseSessions.mockResolvedValue([latest, session('older', 100, 50, 5)])
+  mocks.getExerciseRecord.mockResolvedValue({ maxWeight: 50, maxReps: 5, totalSessions, bestVolume: 750 })
+
+  render(<ExerciseDetailPage />)
+
+  expect(await screen.findByRole('heading', { name: '0 kg assist × 2' })).toBeInTheDocument()
+  expect(screen.queryByText(/est\. max|best 50 kg/)).not.toBeInTheDocument()
+  const record = screen.getByText(/sessions total/)
+  if (cached) expect(screen.getByRole('alert')).toHaveTextContent(/sessions.*device/i)
+  if (totalSessions === 2 && !cached) expect(record).toHaveTextContent('0 kg assist × 2')
+  else expect(record).not.toHaveTextContent('best')
+})
+
+it('keeps cached sessions and the selected view through a failed refresh, then replaces them on recovery', async () => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'bench-press'
+  mocks.cachedSessions = mocks.cachedRecord = true
+  mocks.getExerciseSessions.mockResolvedValueOnce([session('older', 150, 75, 4)])
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue([session('newer', 100, 80, 4)])
+  mocks.getExerciseRecord.mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ totalSessions: 5, maxWeight: 95, maxReps: 10 })
+
+  const { unmount } = render(<ExerciseDetailPage />)
+
+  const range = await screen.findByRole('button', { name: '90 days' })
+  expect(screen.getByRole('alert')).toHaveTextContent(/sessions.*device/i)
+  expect(screen.getByRole('alert')).toHaveTextContent(/record/i)
+  expect(screen.queryByText(/No sessions|No history|sessions? total/i)).not.toBeInTheDocument()
+  fireEvent.click(range)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Year' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Volume' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(screen.getByRole('heading', { name: '900 kg' })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  const retry = await screen.findByRole('button', { name: 'Try again' })
+  expect(screen.getByRole('button', { name: 'Year' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '900 kg' })).toBeInTheDocument()
+
+  mocks.cachedSessions = mocks.cachedRecord = false
+  fireEvent.click(retry)
+  expect(await screen.findByRole('heading', { name: '960 kg' })).toBeInTheDocument()
+  expect(screen.getByText(/5 sessions total · best 95 kg/)).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'View workout' }))
+  expect(mocks.navigate).toHaveBeenCalledWith('/workout/workout-newer', { state: { from: 'exercise' } })
+  unmount()
+  const { rerender } = render(<ExerciseDetailPage />)
+  expect(await screen.findByRole('heading', { name: '960 kg' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Year' })).toBeInTheDocument()
+  mocks.user = { uid: 'user-2' }
+  mocks.getExerciseSessions.mockResolvedValue([session('own', 2, 45, 8)])
+  mocks.getExerciseRecord.mockResolvedValue(null)
+  rerender(<ExerciseDetailPage />)
+  expect(await screen.findByRole('heading', { name: '45 kg × 8' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '90 days' })).toBeInTheDocument()
+})
+
+it('keeps known sessions if a retry finds only an older subset in the cache', async () => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'bench-press'
+  const older = session('older', 100, 60, 4)
+  mocks.getExerciseSessions.mockResolvedValueOnce([session('latest', 2, 75, 4), older]).mockResolvedValue([older])
+  mocks.cachedRecord = true
+  mocks.getExerciseRecord.mockResolvedValueOnce({ totalSessions: 5, maxWeight: 95, maxReps: 10 })
+    .mockRejectedValueOnce(new Error('offline'))
+
+  render(<ExerciseDetailPage />)
+
+  expect(await screen.findByRole('heading', { name: '75 kg × 4' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(/record.*device/i)
+  expect(screen.queryByText(/sessions total/)).not.toBeInTheDocument()
+  mocks.cachedSessions = true
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/sessions.*device/i)
+  expect(screen.getByRole('heading', { name: '75 kg × 4' })).toBeInTheDocument()
+  expect(screen.getByText(/95 kg × 10/)).toBeInTheDocument()
+})
+
+it.each([false, true])('keeps the record when sessions fail (cached record: %s)', async cached => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'bench-press'
+  mocks.cachedRecord = cached
+  mocks.getExerciseSessions.mockRejectedValue(new Error('offline'))
+  mocks.getExerciseRecord.mockResolvedValue({ totalSessions: 4, maxWeight: 95, maxReps: 10 })
+
+  render(<ExerciseDetailPage />)
+
+  await screen.findByRole('button', { name: 'Try again' })
+  expect(screen.getByRole('alert')).toHaveTextContent(/sessions/i)
+  expect(screen.getByText(/95 kg × 10/)).toBeInTheDocument()
+  expect(screen.queryByText(/No sessions|No history/i)).not.toBeInTheDocument()
+  if (cached) {
+    expect(screen.getByRole('alert')).toHaveTextContent(/record.*device/i)
+    expect(screen.queryByText(/sessions total/)).not.toBeInTheDocument()
+  } else {
+    expect(screen.getByText(/4 sessions total/)).toBeInTheDocument()
+  }
+})
+
+it.each(['global', 'user'])('keeps the %s session name without inventing a total when the record fails', async source => {
+  mocks.params.source = source
+  mocks.params.id = source === 'global' ? 'bench-press' : 'custom-row'
+  mocks.getUserExercises.mockResolvedValue([])
+  mocks.getExerciseSessions.mockResolvedValue([
+    { ...session('latest', 2, 75, 4), exerciseName: '  ' },
+    { ...session('older', 7, 70, 5), exerciseName: 'Wiosłowanie z hantlami' },
+  ])
+  mocks.getExerciseRecord.mockRejectedValue(new Error('offline'))
+
+  render(<ExerciseDetailPage />)
+
+  await screen.findByRole('button', { name: 'Try again' })
+  expect(screen.getByRole('alert')).toHaveTextContent(/record/i)
+  expect(screen.getByRole('heading', { name: source === 'global' ? 'Bench Press' : 'Wiosłowanie z hantlami' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '75 kg × 4' })).toBeInTheDocument()
+  expect(screen.queryByText(/sessions? total/)).not.toBeInTheDocument()
+})
+
+it('isolates the open picker by account and exercise, including late reads', async () => {
+  let resolve!: (rows: ReturnType<typeof session>[]) => void
+  const pending = new Promise<ReturnType<typeof session>[]>(done => { resolve = done })
+  mocks.getExerciseSessions.mockResolvedValueOnce([session('private', 2, 75, 4)])
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce([session('own', 2, 30, 8)])
+  mocks.getExerciseRecord.mockResolvedValueOnce({ totalSessions: 5, maxWeight: 95, maxReps: 10 }).mockResolvedValue(null)
+  mocks.getUserExercises.mockResolvedValue([{ id: 'bench-press', name: 'Custom press', muscles: [] }])
+  const embedded = (source: string) => <ExerciseDetail source={source} id="bench-press" onBack={mocks.navigate} />
+  const { rerender } = render(embedded('global'))
+  expect(await screen.findByRole('heading', { name: '75 kg × 4' })).toBeInTheDocument()
+
+  mocks.user = { uid: 'user-2' }
+  rerender(embedded('global'))
+  expect(screen.queryByRole('heading', { name: '75 kg × 4' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/95 kg/)).not.toBeInTheDocument()
+  rerender(embedded('user'))
+  expect(await screen.findByRole('heading', { name: '30 kg × 8' })).toBeInTheDocument()
+  await act(async () => { resolve([session('late', 2, 100, 8)]) })
+  expect(screen.getByRole('heading', { name: '30 kg × 8' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Back|View workout|Add to plan/ })).not.toBeInTheDocument()
 })
 
 it('charts reps for a bodyweight exercise and shows no weight for it', async () => {
@@ -289,8 +473,8 @@ it('keeps deleted user exercises readable when materialized history remains', as
   expect(screen.getByText(/Day siły/)).toBeInTheDocument()
 })
 
-it('does not repeat the global workout start action in an empty exercise state', async () => {
-  mocks.getUserExercises.mockResolvedValue([{
+it('only shows an empty exercise after the server confirms the missing history', async () => {
+  mocks.getUserExercises.mockRejectedValueOnce(new Error('offline')).mockResolvedValue([{
     id: 'custom-row',
     name: 'Wiosłowanie custom',
     category: 'back',
@@ -299,10 +483,18 @@ it('does not repeat the global workout start action in an empty exercise state',
   }])
   mocks.getExerciseSessions.mockResolvedValue([])
   mocks.getExerciseRecord.mockResolvedValue(null)
+  mocks.cachedSessions = true
 
   render(<ExerciseDetailPage />)
 
+  expect(await screen.findByText('Could not load exercise')).toBeInTheDocument()
+  expect(screen.queryByText(/No history|Similar exercises/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Back' })).toBeVisible()
+  mocks.cachedSessions = false
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText(/No history/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Wiosłowanie custom' })).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start workout' })).not.toBeInTheDocument()
   expect(mocks.navigate).not.toHaveBeenCalled()
 })

@@ -5,7 +5,8 @@ import { initializeApp as initializeAdminApp, deleteApp as deleteAdminApp } from
 import { getFirestore as adminFirestore } from 'firebase-admin/firestore'
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth'
 import { disableNetwork, enableNetwork, collection, getDocs, query, terminate, where } from 'firebase/firestore'
-import { getServices, readExerciseMetadata } from '../src/firebase'
+import { getServices, readExerciseMetadata, readFirstWorkoutAt, readSavedWorkout } from '../src/firebase'
+import { confirmWorkoutChange } from '../src/workoutRead'
 import { confirmExerciseMutation, ExerciseCreateConflictError, readExerciseDetail, writeCustomExercise } from '../src/nativeExercises'
 import { exerciseClaimId, type ExerciseInput } from '../src/exerciseCatalogue'
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto'
@@ -50,7 +51,7 @@ async function main() {
     await writeCustomExercise(uid, { kind: 'delete', source: 'user', id: ids('legacy-delete') })
     await writeCustomExercise(uid, { kind: 'delete', source: 'user', id: ids('legacy-delete') })
     console.log('stage: references')
-    const reference = { exerciseId: id, exerciseSource: 'user', name: input.name, sets: [{ weight: 50, reps: 8 }] }
+    const reference = { exerciseId: id, exerciseSource: 'user' as const, name: input.name, sets: [{ weight: 50, reps: 8 }] }
     await seed('templates', ids('plan'), { userId: uid, name: 'Reference', days: [{ name: 'Day', exercises: [reference] }] })
     await seed('workouts', ids('workout'), { userId: uid, exercises: [reference], startedAt: 1, finishedAt: 2 })
     await seed('activeSessions', uid, { userId: uid, sessionId: ids('active'), exercises: [reference], startedAt: 1 })
@@ -85,11 +86,24 @@ async function main() {
     await assert.rejects(writeCustomExercise(other.uid, { kind: 'delete', source: 'global', id: 'squat' }), /Shared exercises/)
     await signInWithEmailAndPassword(auth, ownerEmail, password)
     console.log('stage: offline')
+    confirmWorkoutChange(uid, ids('workout'), {
+      status: 'available', baseline: 'a'.repeat(64), projection: 'ready',
+      operation: { action: 'update', status: 'complete', revision: 2 },
+      workout: { id: ids('workout'), startedAt: 1, finishedAt: 2, label: 'Earlier edit', materialized: true, exercises: [reference] },
+    })
+    await db.collection('workouts').doc(ids('workout')).update({ label: 'Newer edit' })
+    assert.equal(await readFirstWorkoutAt(uid, 'finishedAt'), 2)
     const originalFetch = globalThis.fetch
     globalThis.fetch = async (...args) => { if (String(args[0]).endsWith('/api/create-exercise')) throw new TypeError('offline'); return originalFetch(...args) }
     await disableNetwork(firestore)
     const unchanged = JSON.stringify(input)
-    try { await assert.rejects(mutation('create', ids('offline'))) } finally { globalThis.fetch = originalFetch; await enableNetwork(firestore) }
+    try {
+      await assert.rejects(mutation('create', ids('offline')))
+      await assert.rejects(readFirstWorkoutAt(uid))
+      const cached = await readSavedWorkout(uid, ids('workout'))
+      assert.equal(cached.fromCache, true)
+      assert.equal(cached.data?.label, 'Newer edit')
+    } finally { globalThis.fetch = originalFetch; await enableNetwork(firestore) }
     assert.equal(JSON.stringify(input), unchanged)
     assert.equal((await db.collection('userExercises').doc(ids('offline')).get()).exists, false)
     console.log('stage: lost response')

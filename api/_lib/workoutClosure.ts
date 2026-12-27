@@ -121,11 +121,15 @@ export async function finalizeWorkoutForUser(
 
 export async function discardSessionForUser(
   userId: string,
-  sessionId: string,
-  options: WorkoutClosureOptions = {},
+  sessionId: unknown,
+  options: WorkoutClosureOptions & { sessionRevision?: unknown } = {},
 ): Promise<{ status: 'discarded' }> {
   const database = options.db ?? adminDb
   const normalizedSessionId = validateFirestoreDocumentId(sessionId, 'sessionId')
+  // Older clients omit the revision. Explicit null only matches a session saved before revisions.
+  const revision = options.sessionRevision == null
+    ? options.sessionRevision
+    : validateFirestoreDocumentId(options.sessionRevision, 'sessionRevision')
   const workoutRef = database.collection('workouts').doc(normalizedSessionId)
   const tombstoneRef = database.collection('closedSessions').doc(normalizedSessionId)
   const activeRef = database.collection('activeSessions').doc(userId)
@@ -163,8 +167,8 @@ export async function discardSessionForUser(
 
     if (storedWorkout) throw closureConflict()
 
-    if (!active.exists) throw sessionMismatch()
-    requireMatchingActiveSession(userId, normalizedSessionId, active)
+    const activeData = requireMatchingActiveSession(userId, normalizedSessionId, active)
+    requireActiveSessionRevision(activeData, revision)
 
     transaction.create(tombstoneRef, {
       userId,
@@ -231,10 +235,10 @@ function requireMatchingActiveSession(
 
 function requireActiveSessionRevision(
   active: DocumentData,
-  expectedRevision: string | undefined,
+  expectedRevision: string | null | undefined,
 ): void {
   if (expectedRevision === undefined) return
-  if (active.sessionRevision !== expectedRevision) {
+  if ((active.sessionRevision ?? null) !== expectedRevision) {
     throw new ApiError(409, 'The active session changed on another device.', {
       code: 'active_session_changed',
     })

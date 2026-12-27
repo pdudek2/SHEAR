@@ -4,7 +4,7 @@ import BottomSheet from './BottomSheet'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { useUserExercises } from '../hooks/useUserExercises'
-import { importPlanText } from '../shared/planImport'
+import { previewPlanText } from '../shared/planImport'
 
 const EXAMPLE = 'Example:\nUpper\nBench press 4x8 60 kg\nPull-up 3x8\n\nLower\nSquat 3x5 @80'
 
@@ -15,7 +15,7 @@ export default function PastePlanSheet({ onClose, returnTo }: { onClose: () => v
   const { state } = useUserExercises(user?.uid ?? null)
   const units = useProfileStore((store) => store.profile?.units)
   const [text, setText] = useState('')
-  const [error, setError] = useState(false)
+  const [error, setError] = useState('')
   const fieldRef = useRef<HTMLTextAreaElement>(null)
   const helpId = useId()
   const errorId = useId()
@@ -26,13 +26,13 @@ export default function PastePlanSheet({ onClose, returnTo }: { onClose: () => v
     const userExercises = state.status === 'success'
       ? state.data.map((exercise) => ({ exerciseId: exercise.id, exerciseSource: 'user' as const, name: exercise.name, muscles: exercise.muscles }))
       : []
-    const pasted = importPlanText(text, userExercises, units)
+    const { plan: pasted, hint } = previewPlanText(text, userExercises, units)
     if (!pasted) {
-      setError(true)
+      setError(hint ?? 'No exercises found. Write one exercise per line, like “Bench press 4x8 60 kg”, or build the plan by hand.')
       fieldRef.current?.focus()
       return
     }
-    navigate('/templates/new', { state: { pasted, planText: text, ...(returnTo ? { returnTo } : {}) } })
+    navigate('/templates/new', { state: { pasted, planText: text, ownerUid: user?.uid, ...(returnTo ? { returnTo } : {}) } })
   }
 
   return (
@@ -51,12 +51,12 @@ export default function PastePlanSheet({ onClose, returnTo }: { onClose: () => v
         maxLength={20000}
         onChange={(event) => {
           setText(event.target.value)
-          if (error) setError(false)
+          if (error) setError('')
         }}
       />
       {error && (
         <div id={errorId} role="alert" className="paste-plan-error">
-          <p>No exercises found. Write one exercise per line, like “Bench press 4x8 60 kg”, or build the plan by hand.</p>
+          <p>{error}</p>
           <button
             type="button"
             className="paste-plan-manual"

@@ -21,6 +21,7 @@ export function ElapsedSessionTimer({ startedAt, className = '', minutes = false
 export default function ActiveWorkoutReturnBar() {
   const uid = useAuthStore((state) => state.user?.uid)
   const active = useWorkoutStore((state) => state.active)
+  const review = useWorkoutStore((state) => !!state.displaced && state.displaced.uid === uid)
   const rest = useWorkoutStore((state) => state.restTimer)
   const location = useLocation()
   const navigate = useNavigate()
@@ -38,8 +39,15 @@ export default function ActiveWorkoutReturnBar() {
     // Train offers Resume as its main button instead.
     || location.pathname.startsWith('/dashboard')
     || !uid
-    || !active
   ) return null
+  if (review) {
+    return (
+      <div className="active-workout-return-bar">
+        <button type="button" onClick={() => navigate('/workout/new')}>Review local changes</button>
+      </div>
+    )
+  }
+  if (!active) return null
 
   const leftMs = restLeftMs(rest, now)
   const left = Math.ceil(leftMs / 1000)

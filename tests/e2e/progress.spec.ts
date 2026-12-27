@@ -4,6 +4,7 @@ import {
   cleanupExerciseDetailEmulatorState,
   cleanupProgressEmulatorState,
   closeProgressEmulator,
+  seedEarlierProgressSessions,
   seedExerciseDetailEmulatorState,
   seedProgressEmulatorState,
 } from './support/progressEmulator'
@@ -77,8 +78,11 @@ test.describe('Progress analytics', () => {
     page,
     expectedBrowserDiagnostics,
   }) => {
+    if (emulatorMode) await useHistoricalSessionClock(page, '2026-04-30T12:00:00.000Z')
     await gotoProgressReady(page)
 
+    const count = page.locator('.progress-hero-count')
+    if (emulatorMode) await expect(count).toHaveText('7')
     const progressPage = page.getByTestId('progress-page')
     const board = page.locator('.result-hero')
     const boardHandle = await board.elementHandle()
@@ -88,15 +92,17 @@ test.describe('Progress analytics', () => {
 
     expect(boardHandle).not.toBeNull()
 
-    await expectedBrowserDiagnostics.during(
+    await expectedBrowserDiagnostics.allowing(
       'intentional offline progress range switch',
       isExpectedFirestoreOfflineDiagnostic,
       async () => {
         await page.context().setOffline(true)
         try {
+          expect(await page.evaluate(() => navigator.onLine)).toBe(false)
           await button90.click()
           await button30.click()
           await expect(button30).toHaveAttribute('aria-expanded', 'false')
+          if (emulatorMode) await expect(count).toHaveText('3')
           await expect(progressHeading(page)).toBeVisible()
           await expect(board).toBeVisible()
           await expect(progressPage).toHaveAttribute('aria-busy', 'false')
@@ -106,6 +112,7 @@ test.describe('Progress analytics', () => {
           await button30.click()
           await button90.click()
           await expect(button90).toHaveAttribute('aria-expanded', 'false')
+          if (emulatorMode) await expect(count).toHaveText('7')
           await expect(progressHeading(page)).toBeVisible()
           await expect(board).toBeVisible()
           await expect(progressPage).toHaveAttribute('aria-busy', 'false')
@@ -113,7 +120,7 @@ test.describe('Progress analytics', () => {
           expect(await boardHandle!.evaluate((node) => node.isConnected)).toBe(true)
         } finally {
           await page.context().setOffline(false)
-          await page.waitForTimeout(1_000)
+          expect(await page.evaluate(() => navigator.onLine)).toBe(true)
         }
       },
     )
@@ -162,12 +169,20 @@ test.describe('Progress analytics', () => {
     await expect(page).toHaveURL('/progress')
   })
 
-  test('shows a deliberate empty-range state without analytics or a false trend', async ({ page }) => {
+  test('distinguishes an empty range and keeps tied sessions when expanding to a year', async ({ page, cleanup }) => {
     await useHistoricalSessionClock(page, '2026-08-17T12:00:00.000Z')
     await gotoProgressReady(page)
 
     await expect(page.getByRole('status').filter({ hasText: 'No workouts in this date range' })).toBeVisible()
-    await expect(page.locator('.progress-analysis-grid')).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'All exercises' })).toHaveCount(0)
+    if (!emulatorMode) return
+
+    await seedEarlierProgressSessions(cleanup)
+    await page.getByRole('button', { name: 'Show year' }).click()
+    await expect(page.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByRole('region', { name: 'All exercises' })).toBeVisible()
+    await page.getByRole('button', { name: 'Exercises', exact: true }).click()
+    await expect(page.getByRole('button', { name: /Earlier press/ })).toContainText('50 sessions')
   })
 
   test('mobile content fits without overflow and clears the bottom navigation', async ({ page }) => {

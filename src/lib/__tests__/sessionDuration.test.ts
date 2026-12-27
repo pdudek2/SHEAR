@@ -6,6 +6,7 @@ import {
   getStaleSessionAgeLabel,
   isActiveSessionStale,
   refreshStaleActiveSession,
+  sessionVisit,
 } from '../sessionDuration'
 import type { ActiveWorkout } from '../../store/workoutStore'
 
@@ -38,6 +39,19 @@ describe('sessionDuration', () => {
 
     expect(isActiveSessionStale(session(staleStartedAt), now)).toBe(true)
     expect(isActiveSessionStale(session(freshStartedAt), now)).toBe(false)
+  })
+
+  it('only rechecks the age of an open workout on return or a change of start', () => {
+    const first = session(1_000)
+    const boundary = first.startedAt + MAX_ACTIVE_SESSION_AGE_MS
+    const visit = sessionVisit(null, first, boundary)
+    expect(visit?.stale).toBe(false)
+    expect(sessionVisit(visit, { ...first }, boundary + 1)?.stale).toBe(false)
+    const returned = sessionVisit(null, first, boundary + 1)
+    expect(returned?.stale).toBe(true)
+    expect(sessionVisit(returned, { ...first, startedAt: boundary }, boundary + 1)?.stale).toBe(false)
+    expect(sessionVisit(visit, { ...first, sessionId: 'other' }, boundary + 1)?.stale).toBe(true)
+    expect(sessionVisit(visit, null, boundary + 1)).toBeNull()
   })
 
   it('refreshes stale sessions without losing entered exercises', () => {

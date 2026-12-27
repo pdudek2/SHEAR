@@ -1,3 +1,4 @@
+import { isAssistedExercise, leastAssistedSet } from './assistance'
 import { computeReadinessScore, type ReadinessEntry } from './readiness'
 import { exercises as exerciseCatalogue } from '../../data/exercises'
 import { buildProgression, type ProgressionSession } from './progression'
@@ -46,19 +47,21 @@ export function applyOverload<T extends { weight: string; reps: string; done: bo
 // A logged weight goes to the open sets that have none, so the next "Log set" cannot record 0 by accident, and to the open
 // sets after it while they all still share one weight it changed (a tail the user varied stays). Only a change within
 // 80–125% of that tail moves it: below is a warm-up, far above is a top set before planned back-off sets.
-export function carryLoggedWeight<T extends { weight: string; done: boolean }>(sets: T[], logged: T): T[] {
+export function carryLoggedWeight<T extends { weight: string; done: boolean }>(sets: T[], logged: T, exercise?: Pick<DayExercise, 'exerciseId' | 'exerciseSource'>): T[] {
   const weight = Number.parseFloat(logged.weight)
   if (!logged.done || !(weight > 0)) return sets
+  const assistance = isAssistedExercise(exercise?.exerciseId, exercise?.exerciseSource)
   const at = sets.indexOf(logged)
   const tail = new Set(sets.flatMap((set, index) => {
     const own = Number.parseFloat(set.weight)
-    return index > at && !set.done && own > 0 ? [own] : []
+    return index > at && !set.done && (own > 0 || (assistance && own === 0)) ? [own] : []
   }))
   const shared = tail.size === 1 ? [...tail][0]! : null
   const follow = shared !== null && shared !== weight && weight >= shared * 0.8 && weight <= shared * 1.25
   return sets.map((set, index) => {
     if (set.done) return set
     const own = Number.parseFloat(set.weight)
+    if (assistance && own === 0) return set
     return !(own > 0) || (follow && index > at) ? { ...set, weight: logged.weight } : set
   })
 }
@@ -162,10 +165,12 @@ function doneEstimateSec(workout: RecommendationWorkout, meta: (exerciseId: stri
 }
 
 // A workout cut mid-session mixes long and short rests, so its model does not say how fast the user is.
-function calibrationSample(workout: RecommendationWorkout, meta: (exerciseId: string, source: ExerciseSource) => ExerciseMeta): CalibrationSample[] {
-  if (workout.startedAt === undefined || workout.compression?.cut) return []
-  const realSec = workoutSeconds(workout.startedAt, workout.exercises.flatMap((exercise) => exercise.sets))
-  return realSec === null ? [] : [{ realSec: realSec / 1000, estimateSec: doneEstimateSec(workout, meta) }]
+function* calibrationSamples(workouts: RecommendationWorkout[], meta: (exerciseId: string, source: ExerciseSource) => ExerciseMeta): Iterable<CalibrationSample> {
+  for (const workout of workouts) {
+    if (workout.startedAt === undefined || workout.compression?.cut) continue
+    const realSec = workoutSeconds(workout.startedAt, workout.exercises.flatMap((exercise) => exercise.sets))
+    if (realSec !== null) yield { realSec: realSec / 1000, estimateSec: doneEstimateSec(workout, meta) }
+  }
 }
 
 export function catalogueMeta(exerciseId: string, exerciseSource: ExerciseSource, userExercises?: ReadonlyMap<string, ExerciseMeta>): ExerciseMeta {
@@ -195,15 +200,16 @@ export function buildNextSessionRecommendation(
   const meta = (exerciseId: string, source: ExerciseSource) => catalogueMeta(exerciseId, source, options.userExercises)
   const metas = exercises.map((exercise) => meta(exercise.exerciseId, exercise.exerciseSource))
   const roles = exerciseRoles(metas)
-  const latestAt = workouts.reduce((latest, workout) => Math.max(latest, workout.finishedAt), -Infinity)
+  const newest = [...workouts].sort((a, b) => b.finishedAt - a.finishedAt)
+  const latestAt = newest[0]?.finishedAt ?? -Infinity
   const gap = Number.isFinite(latestAt) ? Math.floor((now - latestAt) / DAY_MS) : null
   const breakDays = gap !== null && gap >= BREAK_DAYS ? gap : null
 
   const recommendedExercises = exercises.map((exercise, index): NextSessionExercise => {
-    const sessions = exerciseProgressionSessions(workouts, exercise.exerciseId, exercise.exerciseSource)
+    const sessions = exerciseProgressionSessions(newest, exercise.exerciseId, exercise.exerciseSource)
     const { equipment, category } = metas[index]!
     const progression = buildProgression({
-      sessions,
+      exercise, sessions,
       target: { reps: exercise.targetReps, sets: exercise.sets, weight: exercise.targetWeight },
       equipment,
       category,
@@ -211,8 +217,10 @@ export function buildNextSessionRecommendation(
       lowReadiness: low,
       now,
     })
-    const latest = [...sessions].sort((a, b) => b.finishedAt - a.finishedAt)[0]
-    const lastWeight = latest ? Math.max(0, ...latest.sets.map((set) => set.weight)) : 0
+    const lastSets = sessions[0]?.sets ?? []
+    const lastWeight = isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)
+      ? leastAssistedSet(lastSets)?.weight ?? 0
+      : Math.max(0, ...lastSets.map(set => set.weight))
     // A very long break leaves the start weight to the user (empty field).
     const weight = progression ? progression.weight ?? 0 : lastWeight > 0 ? lastWeight : exercise.targetWeight
     const weightDelta = progression?.change === 'weight' ? progression.delta : 0
@@ -237,9 +245,8 @@ export function buildNextSessionRecommendation(
     }
   })
 
-  const newest = [...workouts].sort((a, b) => b.finishedAt - a.finishedAt)
   const sameDay = newest.filter((workout) => options.planDayId && workout.templateId === options.templateId && workout.planDayId === options.planDayId)
-  const pace = calibration(sameDay.flatMap((workout) => calibrationSample(workout, meta)), newest.flatMap((workout) => calibrationSample(workout, meta)))
+  const pace = calibration(calibrationSamples(sameDay, meta), calibrationSamples(newest, meta))
   // Rotation: what the last workout of this day dropped or cut goes last today.
   const protectedKeys = new Map((sameDay[0]?.compression?.exercises ?? []).filter((entry) => entry.sets < entry.plannedSets)
     .map((entry) => [exerciseKey(entry), entry.sets === 0 ? 2 : 1] as const))

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { latestRecord, recordLine, stepsNote, topSet, workoutSteps } from '../../shared/workoutMoments'
+import { latestRecord, mainExercise, recordLine, stepsNote, topSet, workoutSteps } from '../../shared/workoutMoments'
 
 const HOUR = 3_600_000
 const NOW = new Date(2026, 10, 2, 18).getTime()
@@ -13,6 +13,14 @@ function workout(id: string, hoursAgo: number, weight: number, reps = 5, exercis
     startedAt,
     finishedAt: startedAt + HOUR,
     exercises: [{ exerciseId, exerciseSource: 'global' as const, name: 'Bench Press', sets: [{ weight, reps }] }],
+  }
+}
+
+function pullUp(id: string, hoursAgo: number, weight: number, exerciseSource?: 'global' | 'user') {
+  const session = workout(id, hoursAgo, weight, 5, 'assisted-pull-up')
+  return {
+    ...session,
+    exercises: [{ ...session.exercises[0], exerciseSource, name: 'Assisted Pull-up' }],
   }
 }
 
@@ -39,6 +47,49 @@ describe('latestRecord', () => {
     expect(latestRecord([workout('new', 20, 90), workout('old', 72, 85, 5, 'squat')], NOW)).toBeNull()
   })
 
+  it('records zero assistance and shows the most reps at the lowest valid assistance', () => {
+    const current = pullUp('new', 2, 0, 'global')
+    current.exercises[0].sets.push({ weight: -1, reps: 9 }, { weight: 0, reps: 7 })
+    const record = latestRecord([current, pullUp('old', 72, 25)], NOW)!
+    expect(record).toMatchObject({ weight: 0, reps: 7 })
+    expect(recordLine(record, new Date(NOW), kg)).toBe('New record today: Assisted Pull-up 0 kg assist × 7')
+  })
+
+  it('uses the least assistance across repeated rows and sets in one workout', () => {
+    const current = pullUp('new', 2, 20)
+    current.exercises.push(pullUp('new', 2, 15, 'global').exercises[0])
+    current.exercises[1].sets.push({ weight: 30, reps: 10 })
+    expect(latestRecord([current, pullUp('old', 72, 25)], NOW)).toMatchObject({ weight: 15, reps: 5 })
+  })
+
+  it('requires less assistance than every previous session, even with more reps', () => {
+    const previous = pullUp('old', 72, 25, 'global')
+    expect(latestRecord([pullUp('new', 2, 30), previous], NOW)).toBeNull()
+    const current = pullUp('new', 2, 25)
+    current.exercises[0].sets[0].reps = 8
+    expect(latestRecord([current, pullUp('recent', 48, 30), previous], NOW)).toBeNull()
+    expect(latestRecord([current, pullUp('recent', 48, 30), pullUp('old', 72, 0)], NOW)).toBeNull()
+  })
+
+  it('needs valid assisted sets on both sides of the comparison', () => {
+    const previous = pullUp('old', 72, 25)
+    const current = pullUp('new', 2, 10)
+    previous.exercises[0].sets[0].reps = 0
+    expect(latestRecord([current, previous], NOW)).toBeNull()
+    expect(latestRecord([current, previous, pullUp('older', 96, 15)], NOW)).toMatchObject({ weight: 10 })
+    current.exercises[0].sets = []
+    expect(latestRecord([current, pullUp('older', 96, 15)], NOW)).toBeNull()
+  })
+
+  it('keeps a custom exercise with the same id separate and treats its weight as load', () => {
+    const current = pullUp('new', 2, 30, 'user')
+    const global = pullUp('old', 72, 40)
+    expect(latestRecord([current, global], NOW)).toBeNull()
+    const record = latestRecord([current, global, pullUp('custom', 96, 25, 'user')], NOW)!
+    expect(record).toEqual({ exerciseName: 'Assisted Pull-up', weight: 30, reps: 5, finishedAt: current.finishedAt })
+    expect(recordLine(record, new Date(NOW), kg)).toBe('New record today: Assisted Pull-up 30 kg × 5')
+  })
+
   it('names the day of the record', () => {
     const record = latestRecord([workout('new', 20, 90), workout('old', 72, 85)], NOW)!
     expect(recordLine(record, new Date(NOW), kg)).toBe('New record yesterday: Bench Press 90 kg × 5')
@@ -53,6 +104,18 @@ describe('workoutSteps', () => {
 
   it('needs an earlier session', () => {
     expect(workoutSteps(workout('w', 1, 90), [session('w', 1, 90)])).toBeNull()
+  })
+
+  it('skips assistance and uses the next weighted exercise for the chart', () => {
+    const current = pullUp('w', 1, 30)
+    const history = [session('a', 48, 85)]
+    expect(workoutSteps(current, history)).toBeNull()
+    const bench = workout('w', 1, 90).exercises[0]
+    current.exercises.push(bench)
+    expect(mainExercise(current)).toBe(bench)
+    expect(workoutSteps(current, history)).toMatchObject({ exerciseName: 'Bench Press', best: true, delta: 5 })
+    const custom = pullUp('custom', 1, 30, 'user')
+    expect(mainExercise(custom)).toBe(custom.exercises[0])
   })
 
   it('ends on this workout and flags a new best against every earlier session', () => {

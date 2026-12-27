@@ -5,6 +5,7 @@ import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TemplateEditorPage from '../TemplateEditorPage'
 import TopNav from '../../components/TopNav'
+import { importPlanText } from '../../shared/planImport'
 
 const multiDayTemplate = {
   id: 'template-tabs',
@@ -78,23 +79,6 @@ vi.mock('../../lib/auth', () => ({
 vi.mock('../../router/pageLoaders', () => ({
   preloadRouteByPath: mocks.preloadRouteByPath,
 }))
-vi.mock('../../lib/templateDraftStorage', () => ({
-  readTemplateDraft: () => ({
-    name: 'Upper / Lower',
-    days: [{
-      name: 'Upper A',
-      exercises: [{
-        exerciseId: 'bench-press',
-        exerciseSource: 'global',
-        name: 'Bench Press',
-        sets: 4,
-        targetReps: 8,
-        targetWeight: 60,
-      }],
-    }],
-  }),
-  clearTemplateDraft: vi.fn(),
-}))
 vi.mock('../../lib/templateService', () => ({
   createTemplate: mocks.createTemplate,
   getTemplate: mocks.getTemplate,
@@ -139,7 +123,7 @@ function getEditorBackButton() {
   return within(heading.closest('section')!).getByRole('button', { name: 'Plans' })
 }
 
-function renderEditor(initialEntry = '/templates/new?draft=ai') {
+function renderEditor(initialEntry?: string) {
   const router = createMemoryRouter([
     {
       element: <EditorShell />,
@@ -150,7 +134,10 @@ function renderEditor(initialEntry = '/templates/new?draft=ai') {
         { path: '/profile', element: <p>Trasa profilu</p> },
       ],
     },
-  ], { initialEntries: [initialEntry] })
+  ], { initialEntries: [initialEntry ?? {
+    pathname: '/templates/new',
+    state: { ownerUid: 'user-1', pasted: importPlanText('Upper / Lower\n\nUpper A\nBench Press 4x8 60 kg') },
+  }] })
 
   render(<RouterProvider router={router} />)
   return router

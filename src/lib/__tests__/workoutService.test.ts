@@ -8,11 +8,20 @@ const { auth } = vi.hoisted(() => ({
 
 // Mock Firebase before any service imports — prevents initializeApp() from running
 vi.mock('../firebase', () => ({ db: {}, auth }))
-vi.mock('firebase/firestore', () => ({}))
+vi.mock('firebase/firestore', () => ({
+  doc: vi.fn(), getDoc: vi.fn(), getDocFromServer: vi.fn(), getDocs: vi.fn(), getDocsFromServer: vi.fn(), collection: vi.fn(), query: vi.fn(),
+  where: vi.fn(), orderBy: vi.fn(), limit: vi.fn(), startAfter: vi.fn(),
+}))
 
+import { getExistingWorkoutDays } from '../historyImportDays'
 import {
   calcStreak,
   deleteWorkout,
+  getWorkout,
+  getWorkoutHistory,
+  getFirstWorkoutAt,
+  getRecentWorkoutPage,
+  getHistoryForCsv,
   retryPendingMaterializations,
   retryWorkoutMaterialization,
   updateWorkout,
@@ -27,6 +36,125 @@ function workoutDaysAgo(daysAgo: number): WorkoutSummary {
   d.setHours(12, 0, 0, 0) // noon, deterministic
   return { id: `w-${daysAgo}`, startedAt: d.getTime() } as WorkoutSummary
 }
+
+describe('workout reads', () => {
+  afterEach(() => { auth.currentUser = null })
+
+  it('only shows an offline workout to its owner, even after an account switch', async () => {
+    const { getDoc } = await import('firebase/firestore')
+    const data = { userId: 'owner', label: 'Upper', exercises: [] }
+    vi.mocked(getDoc).mockResolvedValue({
+      exists: () => true, id: 'w', data: () => data, metadata: { fromCache: true },
+    } as never)
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    await expect(getWorkout('w')).resolves.toMatchObject({ label: 'Upper', fromCache: true })
+    const { getDocFromServer } = await import('firebase/firestore')
+    vi.mocked(getDocFromServer).mockRejectedValueOnce(new Error('offline'))
+    await expect(getWorkout('w', true)).rejects.toThrow('offline')
+    auth.currentUser = { uid: 'other', getIdToken: async () => 'other' }
+    await expect(getWorkout('w')).rejects.toThrow()
+  })
+
+  it('distinguishes partial history from a confirmed end, even when only a later page is cached', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    const page = (ids: string[], fromCache: boolean) => ({
+      docs: ids.map(id => ({ id, data: () => ({ userId: 'owner', exercises: [] }) })),
+      empty: !ids.length, metadata: { fromCache },
+    }) as never
+    const read = vi.mocked(getDocs)
+    read.mockResolvedValueOnce(page([], true))
+    await expect(getWorkoutHistory('owner')).rejects.toThrow()
+    read.mockResolvedValueOnce(page(['one'], true))
+    expect(await getWorkoutHistory('owner')).toMatchObject({ workouts: [{ id: 'one' }], fromCache: true })
+    read.mockResolvedValueOnce(page(['one', 'two'], false)).mockResolvedValueOnce(page([], true))
+    expect(await getWorkoutHistory('owner', 2, 4)).toMatchObject({ workouts: [{ id: 'one' }, { id: 'two' }], fromCache: true })
+    read.mockResolvedValueOnce(page(['one', 'two'], false)).mockResolvedValueOnce(page(['three', 'four'], false))
+    expect(await getWorkoutHistory('owner', 2, 4)).toMatchObject({ fromCache: false, truncated: false })
+    read.mockResolvedValueOnce(page(['one', 'two'], false)).mockResolvedValueOnce(page(['three', 'four', 'five'], false))
+    const result = await getWorkoutHistory('owner', 2, 4)
+    expect(result.truncated).toBe(true)
+    expect(result.workouts.map(row => row.id)).toEqual(['one', 'two', 'three', 'four'])
+  })
+
+  it('does not prepare a CSV from a partial cache or a read completed after changing account', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    const row = { id: 'one', data: () => ({ userId: 'owner', exercises: [] }) }
+    vi.mocked(getDocs).mockResolvedValueOnce({ docs: [row], metadata: { fromCache: true } } as never)
+    await expect(getHistoryForCsv('owner')).rejects.toThrow()
+    vi.mocked(getDocs).mockImplementationOnce(async () => {
+      auth.currentUser = { uid: 'other', getIdToken: async () => 'token' }
+      return { docs: [row], metadata: { fromCache: false } } as never
+    })
+    await expect(getHistoryForCsv('owner')).rejects.toThrow()
+  })
+
+  it('checks only the requested local dates through duplicate rows, missing days and a change of account', async () => {
+    const { getDocsFromServer } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    const rows = ['2025-03-30', '2025-10-25', '2025-10-26', '2025-10-26'].map(date => ({ date, time: '12:00' }))
+    const page = (...timestamps: string[]) => ({
+      docs: timestamps.map(timestamp => ({ get: () => new Date(timestamp).getTime() })),
+    }) as never
+    const read = vi.mocked(getDocsFromServer)
+    read.mockResolvedValueOnce(page('2025-10-26T23:59', '2025-10-26T03:00', '2025-10-26T03:00'))
+      .mockResolvedValueOnce(page('2025-10-24T12:00', '2025-03-30T00:00'))
+    expect(await getExistingWorkoutDays('owner', rows)).toEqual(new Set(['2025-03-30', '2025-10-26']))
+    read.mockResolvedValueOnce(page('2025-10-26T23:59', '2025-10-26T03:00', '2025-10-26T01:00'))
+      .mockRejectedValueOnce(new Error('offline'))
+    await expect(getExistingWorkoutDays('owner', rows)).rejects.toThrow()
+    read.mockImplementationOnce(async () => {
+      auth.currentUser = null
+      return page('2025-03-30T12:00')
+    })
+    await expect(getExistingWorkoutDays('owner', rows)).rejects.toThrow()
+  })
+
+  it('can confirm the first finish only from a complete recent page from the server', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    const row = (id: string, finishedAt: number) => {
+      const data = { startedAt: finishedAt - 10, finishedAt }
+      return { id, data: () => data, get: (field: keyof typeof data) => data[field] }
+    }
+    const docs = [row('late', 310), row('early', 110)]
+    const page = (fromCache = false, hasPendingWrites = false) => ({ docs, metadata: { fromCache, hasPendingWrites } }) as never
+    const read = vi.mocked(getDocs)
+    read.mockResolvedValueOnce(page()).mockResolvedValueOnce(page())
+    expect(await getRecentWorkoutPage('owner', 3)).toMatchObject({ confirmed: true, firstWorkoutAt: 110 })
+    expect((await getRecentWorkoutPage('owner', 2)).firstWorkoutAt).toBeUndefined()
+    for (const local of [page(true), page(false, true)]) {
+      read.mockResolvedValueOnce(local)
+      expect(await getRecentWorkoutPage('owner', 3)).toMatchObject({ confirmed: false, firstWorkoutAt: undefined })
+    }
+    read.mockResolvedValueOnce({ docs: [], empty: true, metadata: { fromCache: false } } as never)
+    expect(await getRecentWorkoutPage('owner', 3)).toMatchObject({ confirmed: true, firstWorkoutAt: null })
+  })
+
+  it('never counts an unconfirmed or invalid first date as complete history', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    const page = (finishedAt: number, hasPendingWrites: boolean) => ({
+      docs: [{ id: 'first', get: (field: string) => field === 'startedAt' ? 100 : finishedAt }],
+      metadata: { fromCache: false, hasPendingWrites },
+    }) as never
+    const read = vi.mocked(getDocs)
+    read.mockResolvedValueOnce(page(99, false))
+    await expect(getFirstWorkoutAt('owner', 'finishedAt')).resolves.toBeNull()
+    read.mockResolvedValueOnce(page(110, true))
+    await expect(getFirstWorkoutAt('owner', 'finishedAt')).rejects.toThrow()
+    read.mockResolvedValueOnce(page(110, false))
+    await expect(getFirstWorkoutAt('owner', 'finishedAt')).resolves.toBe(110)
+  })
+
+  it('only reports an absent workout after confirmation from the server', async () => {
+    const { getDoc } = await import('firebase/firestore')
+    auth.currentUser = { uid: 'owner', getIdToken: async () => 'token' }
+    vi.mocked(getDoc).mockResolvedValueOnce({ exists: () => false, metadata: { fromCache: true } } as never)
+      .mockResolvedValueOnce({ exists: () => false, metadata: { fromCache: false } } as never)
+    await expect(getWorkout('w')).rejects.toThrow()
+    await expect(getWorkout('w')).resolves.toBeNull()
+  })
+})
 
 describe('calcStreak', () => {
   it('returns 0 for empty workout list', () => {
@@ -166,6 +294,8 @@ describe('retryWorkoutMaterialization', () => {
 })
 
 describe('workout mutation results', () => {
+  const guard = { baseline: 'a'.repeat(64), operationId: 'delete-operation-1' }
+
   beforeEach(() => {
     const values = new Map<string, string>()
     vi.stubGlobal('localStorage', {
@@ -196,7 +326,7 @@ describe('workout mutation results', () => {
 
     const result = operation === updateWorkout
       ? await updateWorkout('workout-1', { label: 'Updated', exercises: [] })
-      : await deleteWorkout('workout-1')
+      : await deleteWorkout('workout-1', guard)
 
     expect(result).toEqual(payload)
     expect(fetchMock).toHaveBeenCalledWith(path, expect.objectContaining({ method: 'POST' }))
@@ -244,15 +374,15 @@ describe('workout mutation results', () => {
   it('persists before a request that commits then loses its response, and retries after reload', async () => {
     let committed = false
     const fetchMock = vi.fn().mockImplementationOnce(async () => {
-      expect(readWorkoutDeleteRecovery('user-1')).toEqual({ workoutId: 'workout-1', status: 'unknown' })
+      expect(readWorkoutDeleteRecovery('user-1')).toEqual({ workoutId: 'workout-1', status: 'unknown', guard })
       committed = true
       throw new TypeError('response lost')
     }).mockImplementationOnce(async () => {
-      expect(committed).toBe(true) // canonical workout is already gone; retry uses persisted ID only
-      return { ok: true, json: async () => ({ status: 'deleted' }) }
+      expect(committed).toBe(true)
+      return { ok: true, json: async () => ({ status: 'gone', operation: { action: 'delete', status: 'complete' } }) }
     })
     vi.stubGlobal('fetch', fetchMock)
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'unknown' })
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'unknown' })
     const restored = readWorkoutDeleteRecovery('user-1')!
     await expect(deleteWorkout('another-workout')).rejects.toThrow('Retry the previous workout deletion')
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -266,7 +396,7 @@ describe('workout mutation results', () => {
     { ok: false, status: 500, json: async () => ({ error: 'server interrupted' }) },
   ])('retains an unknown outcome for an ambiguous response', async (response) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'unknown' })
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'unknown' })
     expect(readWorkoutDeleteRecovery('user-1')?.status).toBe('unknown')
   })
 
@@ -274,11 +404,34 @@ describe('workout mutation results', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: false, status: 403, json: async () => ({ error: 'forbidden' }),
     }))
-    await expect(deleteWorkout('workout-1')).rejects.toThrow('forbidden')
+    await expect(deleteWorkout('workout-1', guard)).rejects.toThrow('forbidden')
     expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
     writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-1', status: 'unknown' })
     await expect(deleteWorkout('workout-1')).rejects.toThrow('forbidden')
     expect(readWorkoutDeleteRecovery('user-1')?.status).toBe('unknown')
+  })
+
+  it.each(['guarded', 'legacy'])('requires fresh confirmation after a %s recovery finds a newer workout', async kind => {
+    writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-1', status: 'unknown', ...(kind === 'guarded' ? { guard } : {}) })
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, json: async () => ({ status: 'available', operation: null, baseline: 'b'.repeat(64) }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(deleteWorkout('workout-1')).rejects.toThrow('Review')
+    expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
+    await expect(deleteWorkout('workout-1')).rejects.toThrow('Review')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/workout-mutation-state'])
+  })
+
+  it('finishes a legacy cleanup only after confirming the workout is already deleted', async () => {
+    writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-1', status: 'cleanup_pending' })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'gone', projection: 'deleted', operation: null }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'deleted' }) })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'deleted' })
+    expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/api/workout-mutation-state', '/api/delete-workout'])
   })
 
   it('keeps confirmed cleanup pending when retry loses its response', async () => {
@@ -294,7 +447,7 @@ describe('workout mutation results', () => {
     }
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    await expect(deleteWorkout('workout-1')).rejects.toThrow('The user account has changed.')
+    await expect(deleteWorkout('workout-1', guard)).rejects.toThrow('The user account has changed.')
     expect(fetchMock).not.toHaveBeenCalled()
     expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
   })
@@ -305,27 +458,36 @@ describe('workout mutation results', () => {
       auth.currentUser = { uid: 'user-2', getIdToken: async () => 'token-b' }
       return { ok: true, json: async () => ({ status: 'deleted' }) }
     }))
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'deleted' })
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'deleted' })
     expect(readWorkoutDeleteRecovery('user-1')).toBeNull()
     expect(readWorkoutDeleteRecovery('user-2')?.workoutId).toBe('workout-2')
   })
 
-  it('does not clear a newer workout recovery when an old response arrives', async () => {
+  it.each(['workout-1', 'workout-2'])('keeps a newer recovery for %s when an old response arrives', async next => {
+    const newer = { workoutId: next, status: 'unknown' as const, guard: { ...guard, operationId: 'delete-operation-2' } }
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => {
       // Another retry completed this delete and the next workout delete has started.
       clearWorkoutDeleteRecovery('user-1', 'workout-1')
-      writeWorkoutDeleteRecovery('user-1', { workoutId: 'workout-2', status: 'unknown' })
+      writeWorkoutDeleteRecovery('user-1', newer)
       return { ok: true, json: async () => ({ status: 'deleted' }) }
     }))
-    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'deleted' })
-    expect(readWorkoutDeleteRecovery('user-1')?.workoutId).toBe('workout-2')
+    await expect(deleteWorkout('workout-1', guard)).resolves.toEqual({ status: 'deleted' })
+    expect(readWorkoutDeleteRecovery('user-1')).toEqual(newer)
+  })
+
+  it('keeps an unconfirmed deletion if a recovery check returns an incomplete response', async () => {
+    const original = { workoutId: 'workout-1', status: 'unknown' as const, guard }
+    writeWorkoutDeleteRecovery('user-1', original)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+    await expect(deleteWorkout('workout-1')).resolves.toEqual({ status: 'unknown' })
+    expect(readWorkoutDeleteRecovery('user-1')).toEqual(original)
   })
 
   it('never sends the delete when persisting intent fails', async () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('storage full') } })
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    await expect(deleteWorkout('workout-1')).rejects.toThrow('storage full')
+    await expect(deleteWorkout('workout-1', guard)).rejects.toThrow('storage full')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

@@ -33,6 +33,14 @@
       ]
     },
     {
+      "collectionGroup": "records",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "userId", "order": "ASCENDING" },
+        { "fieldPath": "lastPerformedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "exerciseSessions",
       "queryScope": "COLLECTION",
       "fields": [

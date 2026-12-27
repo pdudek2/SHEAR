@@ -1,14 +1,36 @@
 const LANDING_PLAN_KEY = 'ironlog:landing-plan'
+const claimedKey = (uid: string) => `${LANDING_PLAN_KEY}:${uid}`
 
-// A plan pasted on the landing waits in this browser until the new account saves it.
+// Only the tab that started registration can hand the guest's plan to an account.
 export function saveLandingPlan(text: string) {
-  try { window.localStorage.setItem(LANDING_PLAN_KEY, text) } catch { /* storage blocked: the account starts empty */ }
+  try { sessionStorage.setItem(LANDING_PLAN_KEY, text) } catch { /* storage blocked */ }
 }
 
-export function readLandingPlan(): string | null {
-  try { return window.localStorage.getItem(LANDING_PLAN_KEY) } catch { return null }
+export function readLandingPlan(uid?: string): string | null {
+  try {
+    if (!uid) return sessionStorage.getItem(LANDING_PLAN_KEY)
+    const key = claimedKey(uid)
+    return sessionStorage.getItem(key) ?? localStorage.getItem(key)
+  } catch { return null }
 }
 
-export function clearLandingPlan() {
-  try { window.localStorage.removeItem(LANDING_PLAN_KEY) } catch { /* nothing to clear */ }
+export function claimLandingPlan(uid: string, text: string) {
+  if (text !== readLandingPlan()) return
+  const key = claimedKey(uid)
+  try {
+    sessionStorage.removeItem(LANDING_PLAN_KEY)
+    sessionStorage.removeItem(key)
+    try { localStorage.setItem(key, text) }
+    catch { sessionStorage.setItem(key, text) }
+  } catch { /* storage blocked */ }
+}
+
+export function clearGuestLandingPlan() {
+  try { sessionStorage.removeItem(LANDING_PLAN_KEY) } catch { /* storage blocked */ }
+}
+
+export function clearLandingPlan(uid: string) {
+  const key = claimedKey(uid)
+  try { sessionStorage.removeItem(key) } catch { /* storage blocked */ }
+  try { localStorage.removeItem(key) } catch { /* storage blocked */ }
 }

@@ -12,7 +12,8 @@ function monthLabel(timestamp: number): string {
   return label.charAt(0).toLocaleUpperCase('en-US') + label.slice(1)
 }
 
-test.describe('History and list workbenches', () => {
+test.describe('Seeded workout history', () => {
+  test.skip(process.env.E2E_BACKEND !== 'emulator', 'Uses the local Firestore workout fixture')
   test.beforeEach(async () => cleanupWorkoutLifecycleState())
   test.afterEach(async () => cleanupWorkoutLifecycleState())
   test.afterAll(async () => closeWorkoutLifecycleEmulator())
@@ -66,7 +67,9 @@ test.describe('History and list workbenches', () => {
     })
     await expect(workoutRow).toContainText('2 sets')
   })
+})
 
+test.describe('History and list workbenches', () => {
   test('keeps workbench routes bounded without horizontal overflow', async ({ page }, testInfo) => {
     await page.setViewportSize(testInfo.project.name === 'desktop'
       ? { width: 1440, height: 900 }

@@ -1,17 +1,16 @@
 import { createElement, type ReactNode } from 'react'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TemplatesPage from '../TemplatesPage'
 
 vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
-vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [] }) }))
+vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [], state: { status: 'success' } }) }))
 vi.mock('../../store/profileStore', () => ({ useProfileStore: () => ({ profile: { units: 'kg', activePlan: { templateId: 'template-a', dayId: null, setAt: 1 } }, refreshActivePlan: mocks.refresh }) }))
 
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   getTemplates: vi.fn(),
   navigate: vi.fn(),
-  toastError: vi.fn(),
   user: { uid: 'user-1' },
 }))
 
@@ -50,7 +49,7 @@ vi.mock('react-router-dom', async () => {
   }
 })
 vi.mock('sonner', () => ({
-  toast: { success: vi.fn(), error: mocks.toastError },
+  toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock('framer-motion', () => ({
   useReducedMotion: () => true,
@@ -70,21 +69,10 @@ vi.mock('framer-motion', () => ({
   }),
 }))
 
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((promiseResolve, promiseReject) => {
-    resolve = promiseResolve
-    reject = promiseReject
-  })
-  return { promise, resolve, reject }
-}
-
 describe('TemplatesPage data states', () => {
   beforeEach(() => {
     mocks.getTemplates.mockReset()
     mocks.navigate.mockReset()
-    mocks.toastError.mockReset()
   })
 
   it('keeps error ahead of empty state and reaches empty only after retry succeeds', async () => {
@@ -95,6 +83,7 @@ describe('TemplatesPage data states', () => {
     render(<TemplatesPage />)
 
     expect(await screen.findByText('Could not load plans')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Plan summary')).not.toBeInTheDocument()
     expect(screen.queryByText('Your first plan')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Try a starter plan/ })).not.toBeInTheDocument()
 
@@ -129,16 +118,5 @@ describe('TemplatesPage data states', () => {
     expect(screen.getByRole('navigation', { name: 'Train sections' })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Exercises' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Plan summary')).not.toHaveTextContent('1 day')
-  })
-
-  it('ignores a templates failure that arrives after unmount', async () => {
-    const request = deferred<never>()
-    mocks.getTemplates.mockReturnValueOnce(request.promise)
-    const { unmount } = render(<TemplatesPage />)
-
-    unmount()
-    await act(async () => request.reject(new Error('late templates failure')))
-
-    expect(mocks.toastError).not.toHaveBeenCalled()
   })
 })

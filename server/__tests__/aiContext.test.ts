@@ -68,6 +68,21 @@ describe('buildAiUserContext', () => {
     expect(sections.workoutsLine).toContain('Bench Press')
   })
 
+  it('keeps assistance in the set history without reporting it as lifted volume or a weight record', () => {
+    const assisted = { exerciseId: 'assisted-pull-up', exerciseSource: 'global' as const, name: 'Machine', sets: [{ weight: 30, reps: 8 }] }
+    const custom = { ...assisted, exerciseSource: 'user' as const, name: 'Custom' }
+    const history = [assisted, custom, { exerciseId: assisted.exerciseId, name: 'Legacy', sets: assisted.sets }]
+    const context = buildAiUserContext({
+      now: NOW, profile: {}, readinessEntries: [],
+      workouts: [{ startedAt: NOW - DAY_MS, exercises: history }],
+      records: history.map(({ name, ...item }) => ({ ...item, exerciseName: name, maxWeight: 30, maxReps: 8, bestVolume: 240 })),
+    })
+    expect(context.recentWorkouts[0]?.exercises.map(e => e.totalVolume)).toEqual([0, 240, 0])
+    expect(context.monthlyInsights.totalVolume).toBe(240)
+    expect(context.topRecords.map(record => record.exerciseName)).toEqual(['Custom'])
+    expect(context.recentWorkouts[0]?.exercises[0]?.setsSummary).toContain('30 kg assist')
+  })
+
   it('preserves recent sessions but suppresses totals and weak-week inference for a dense truncated month', () => {
     const context = buildAiUserContext({
       now: NOW,

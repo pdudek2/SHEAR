@@ -71,6 +71,18 @@ const recentWorkouts: WorkoutSummary[] = [
 ]
 
 describe('buildNextSessionRecommendation', () => {
+  it('uses the best assisted set without applying load progression or trial sets to help', () => {
+    const exercise = { exerciseId: 'assisted-pull-up', exerciseSource: 'global' as const, name: 'Assisted Pull-up', sets: 3, targetReps: 8, targetWeight: 15 }
+    const plan = { ...template, days: [{ name: 'Pull', exercises: [exercise] }] }
+    const next = (days: number, weights: number[]) => buildNextSessionRecommendation(plan, 0, null,
+      [workout('last', NOW - days * 86_400_000, [{ ...exercise, sets: weights.map(weight => ({ weight, reps: 8 })) }])], NOW).exercises[0]
+    expect(next(2, [30, 30, 30])).toMatchObject({ weight: 30, reps: 8, weightDelta: 0 })
+    expect(next(43, [50, 50, 50])).toMatchObject({ weight: 50, reps: 8, weightDelta: 0 })
+    expect(next(2, [30, 20, 25])).toMatchObject({ weight: 20, reps: 8, weightDelta: 0 })
+    expect(next(2, [30, 0, 25])).toMatchObject({ weight: 15, reps: 8, weightDelta: 0 })
+    expect(buildProgression({ exercise, sessions: [], target: { weight: 0, reps: 8, sets: 3 }, units: 'kg', now: NOW })).toBeNull()
+  })
+
   it('raises a lift that reached the top of its range, holds an ambiguous one and cuts no sets for mid readiness', () => {
     const recommendation = buildNextSessionRecommendation(
       template,
@@ -243,6 +255,10 @@ describe('carryLoggedWeight', () => {
     expect(carry(sets('77.5', '75', '75', '75'))).toEqual(['77.5', '77.5', '77.5', '77.5'])
     expect(carry(sets('70', '75', '75'))).toEqual(['70', '70', '70'])
     expect(carry(sets('80', '', ''))).toEqual(['80', '80', '80'])
+    const tail = sets('30', '', '0', '25')
+    const assisted = { exerciseId: 'assisted-pull-up', exerciseSource: 'global' as const }
+    expect(carryLoggedWeight(tail, tail[0]!, assisted).map(s => s.weight)).toEqual(['30', '30', '0', '25'])
+    expect(carryLoggedWeight(tail, tail[0]!, { ...assisted, exerciseSource: 'user' }).map(s => s.weight)).toEqual(['30', '30', '30', '30'])
   })
 
   it('leaves a varied tail, a warm-up, a top set over back-off sets and earlier sets alone', () => {

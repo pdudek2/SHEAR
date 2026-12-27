@@ -1,3 +1,4 @@
+import { isAssistedExercise } from './assistance'
 import { formatCompactVolume, kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { exerciseKey, type DayExercise, groupRestSec, restSec, type Role } from './compression'
 
@@ -177,10 +178,12 @@ export function exerciseTargetLabel(sets: DisplaySet[], units: WeightUnits): str
   const volume = reps > 0 ? `${sets.length} × ${reps}` : `${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`
   return weight > 0 ? `${volume} · ${kgToDisplayWeight(weight, units)} ${units}` : volume
 }
-export function bestSet<T extends { weight: number; reps: number }>(sets: T[]): T | null {
-  return sets.reduce<T | null>((top, set) => (
-    !top || set.weight > top.weight || (set.weight === top.weight && set.reps > top.reps) ? set : top
-  ), null)
+export function bestSet<T extends { weight: number; reps: number }>(sets: T[], exerciseId?: string, source?: 'global' | 'user'): T | null {
+  const assisted = isAssistedExercise(exerciseId, source)
+  return sets.reduce<T | null>((top, set) => {
+    if (!top || top.weight === set.weight) return !top || set.reps > top.reps ? set : top
+    return (assisted ? set.weight < top.weight : set.weight > top.weight) ? set : top
+  }, null)
 }
 export function exerciseSummaryLabel(sets: { weight: number; reps: number }[], units: WeightUnits): string {
   const count = `${sets.length} ${sets.length === 1 ? 'set' : 'sets'}`
@@ -250,8 +253,8 @@ export function setPanelStatus(set: { done: boolean } | null | undefined, setInd
 }
 
 // Above the set panel: the member in a pair or circuit, which set only while its row is scrolled away, and a logged set being edited.
-export function setPanelLine(set: { done: boolean } | null | undefined, setIndex: number, name: string, letter: string | null, rowHidden: boolean): string | null {
-  if (!set) return 'All sets done'
+export function setPanelLine(set: { done: boolean } | null | undefined, setIndex: number, name: string, letter: string | null, rowHidden: boolean, hasNextExercise = false): string | null {
+  if (!set) return hasNextExercise ? 'Exercise complete' : 'All sets done'
   const who = letter ? `${letter} · ${name}` : name
   if (rowHidden) return `${who} · ${set.done ? 'editing ' : ''}${letter ? 'round' : 'set'} ${setIndex + 1}`
   if (letter) return set.done ? `${who} · editing` : who
@@ -282,13 +285,13 @@ export function planPositions(day: ExerciseRef[], session: ExerciseRef[]): numbe
   })
 }
 
-// Only a confirmed empty history can switch the reference column to the plan.
+// A plan can supply the display even when history is unknown. Only null confirms there was no previous session.
 export function setReference(
   previous: { startedAt: number; sets: { weight: number; reps: number }[] } | null | undefined,
   target: { targetWeight: number; targetReps: number; sets: number } | undefined,
   units: WeightUnits,
 ) {
-  if (previous === null && target) {
+  if (!previous && target && (previous === null || target.targetReps > 0 || target.targetWeight > 0)) {
     const weight = target.targetWeight ? kgToDisplayWeight(target.targetWeight, units) : null
     const reps = target.targetReps || '—'
     const text = weight ? `${weight} × ${reps}` : target.targetReps ? `${reps} ${reps === 1 ? 'rep' : 'reps'}` : '—'

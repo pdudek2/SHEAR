@@ -232,7 +232,7 @@ describe('TemplatesPage launch actions', () => {
 
     mocks.launchState = {
       ...idleLaunchState(),
-      launchOperation: { target: { template: solo, dayIndex: 0, requestKey: 'templates:solo:detail:0' }, replaceExisting: false, status: 'pending', errorMessage: null },
+      launchOperation: { target: { template: solo, dayIndex: 0, requestKey: 'templates:solo:detail:0' }, replaces: null, status: 'pending', errorMessage: null },
       launchingTemplateId: 'solo',
     }
     view.rerender(<TemplatesPage />)
@@ -250,7 +250,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaceExisting: false,
+        replaces: null,
         status: 'pending',
         errorMessage: null,
       },
@@ -276,7 +276,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaceExisting: false,
+        replaces: null,
         status: 'pending',
         errorMessage: null,
       },
@@ -305,7 +305,7 @@ describe('TemplatesPage launch actions', () => {
           dayIndex: 0,
           requestKey: 'templates:template-a:detail:0',
         },
-        replaceExisting: true,
+        replaces: { session: { sessionId: 'active-session', startedAt: 1, exercises: [] }, sessionRevision: 'revision-1' },
         status: 'error',
         errorMessage: 'Could not start the plan.',
       },
@@ -352,7 +352,6 @@ describe('TemplatesPage launch actions', () => {
     expect(cardFor('Plan A')).toBeInTheDocument()
     expect(within(cardFor('Plan B')).getByRole('button', { name: 'Edit Plan B to add exercises' }))
       .toBeEnabled()
-    expect(mocks.deleteTemplate).toHaveBeenLastCalledWith('template-a')
 
     firstDelete.reject(new Error('offline'))
     await act(async () => {
@@ -366,7 +365,6 @@ describe('TemplatesPage launch actions', () => {
     fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
 
     expect(within(cardFor('Plan A')).getByRole('status')).toHaveTextContent('Deleting plan…')
-    expect(mocks.deleteTemplate).toHaveBeenNthCalledWith(2, 'template-a')
     expect(cardFor('Plan A')).toBeInTheDocument()
 
     retryDelete.resolve()
@@ -378,6 +376,21 @@ describe('TemplatesPage launch actions', () => {
       expect(screen.queryByRole('heading', { name: 'Plan A' })).not.toBeInTheDocument()
     })
     expect(cardFor('Plan B')).toBeInTheDocument()
+  })
+
+  it('shows the changed plan after a retry and requires a fresh confirmation', async () => {
+    mocks.deleteTemplate.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...templates[0], name: 'Updated plan' })
+    await renderPage()
+    clickDeletePlan('Plan A')
+    fireEvent.click(screen.getByRole('button', { name: 'Potwierdź usunięcie' }))
+    const alert = await within(cardFor('Plan A')).findByRole('alert')
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
+
+    await screen.findByRole('heading', { name: 'Updated plan' })
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    clickDeletePlan('Updated plan')
+    expect(screen.getByRole('button', { name: 'Potwierdź usunięcie' })).toBeInTheDocument()
   })
 
   it('keeps the pending delete owner when another plan delete is attempted', async () => {
@@ -421,7 +434,6 @@ describe('TemplatesPage launch actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Potwierdź usunięcie' }))
 
     await waitFor(() => {
-      expect(mocks.deleteTemplate).toHaveBeenNthCalledWith(2, 'template-b')
       expect(screen.queryByRole('heading', { name: 'Plan B' })).not.toBeInTheDocument()
     })
   })

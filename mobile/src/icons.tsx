@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Easing, View } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { Animated, Easing, View } from 'react-native'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { BRAND_MARK, BRAND_MARK_SLIP } from '../../src/shared/brandMark'
 import { slipFrames } from './brandSlip'
 import { colors } from './theme'
+import { useReduceMotion } from './useReduceMotion'
 
 // Lucide-style strokes for the places that used text glyphs (⌄ ⌃ × ✓ ‹ › ＋).
 const paths = {
@@ -62,14 +63,8 @@ const frames = slipFrames(BRAND_MARK_SLIP, Easing.bezier)
 
 // Stacked layers so the native driver can move them: SVG props would need the JS thread, which is busy at startup.
 function SlipBrandMark({ width }: { width: number }) {
-  const [reduced, setReduced] = useState<boolean | null>(null)
+  const reduced = useReduceMotion()
   const progress = useRef(new Animated.Value(0)).current
-  useEffect(() => {
-    let mounted = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (mounted) setReduced(value) })
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced)
-    return () => { mounted = false; subscription.remove() }
-  }, [])
   useEffect(() => {
     if (reduced !== false) return
     const animation = Animated.timing(progress, { toValue: 1, duration, easing: Easing.linear, useNativeDriver: true })

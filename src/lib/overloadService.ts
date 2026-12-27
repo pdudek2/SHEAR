@@ -1,5 +1,6 @@
 import { collection, getDocs, limit, orderBy, query, where } from 'firebase/firestore'
 import { db } from './firebase'
+import { confirmedQuery } from './confirmedQuery'
 import type { ExerciseSource } from '../store/workoutStore'
 import type { ProgressionSession } from '../shared/progression'
 
@@ -9,7 +10,7 @@ export async function readProgressionSessions(
   exerciseId: string,
   source: ExerciseSource,
 ): Promise<ProgressionSession[]> {
-  const snap = await getDocs(
+  const snap = confirmedQuery(await getDocs(
     query(
       collection(db, 'exerciseSessions'),
       where('userId', '==', uid),
@@ -18,7 +19,7 @@ export async function readProgressionSessions(
       orderBy('finishedAt', 'desc'),
       limit(3),
     ),
-  )
+  ))
   return snap.docs.map((document) => {
     const data = document.data()
     const sets: unknown[] = Array.isArray(data.sets) ? data.sets : []

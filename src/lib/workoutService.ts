@@ -4,8 +4,6 @@ import {
   type DocumentData,
   type QuerySnapshot,
   collection,
-  doc,
-  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -18,6 +16,7 @@ import { auth, db } from './firebase'
 import { ApiRejectedError, callAuthedApi } from './authedApi'
 import { clearWorkoutDeleteRecovery, readWorkoutDeleteRecovery, writeWorkoutDeleteRecovery } from './workoutDeleteRecovery'
 import { confirmedQuery } from './confirmedQuery'
+import { readOwnedDocument } from './ownedDocument'
 import { parseCompressionRecord, parseGroup, type CompressionRecord } from '../shared/compressionRecord'
 import { workoutVolume } from '../shared/progress'
 
@@ -50,6 +49,7 @@ export interface WorkoutSummary {
 export interface WorkoutHistoryResult {
   workouts: WorkoutSummary[]
   truncated: boolean
+  fromCache: boolean
 }
 
 export interface MaterializationRetryResult {
@@ -65,7 +65,20 @@ export interface WorkoutDeleteResult {
   status: 'deleted' | 'cleanup_pending' | 'unknown'
 }
 
+function firstWorkoutDate(doc: QueryDocumentSnapshot<DocumentData> | undefined, field: 'startedAt' | 'finishedAt') {
+  if (!doc) return null
+  const startedAt = doc.get('startedAt')
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || startedAt < 0) return null
+  if (field === 'startedAt') return startedAt
+  const finishedAt = doc.get('finishedAt')
+  return typeof finishedAt === 'number' && Number.isFinite(finishedAt) && finishedAt >= startedAt ? finishedAt : null
+}
+
 export async function getRecentWorkouts(uid: string, count = 20): Promise<WorkoutSummary[]> {
+  return (await getRecentWorkoutPage(uid, count)).workouts
+}
+
+export async function getRecentWorkoutPage(uid: string, count: number) {
   const q = query(
     collection(db, 'workouts'),
     where('userId', '==', uid),
@@ -73,14 +86,19 @@ export async function getRecentWorkouts(uid: string, count = 20): Promise<Workou
     limit(count)
   )
   const snap = confirmedQuery(await getDocs(q))
-  return snap.docs.map((docSnap) => normalizeWorkoutSummary(docSnap.id, docSnap.data()))
+  const confirmed = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites
+  return {
+    workouts: snap.docs.map((docSnap) => normalizeWorkoutSummary(docSnap.id, docSnap.data())),
+    confirmed,
+    firstWorkoutAt: confirmed && snap.docs.length < count ? firstWorkoutDate(snap.docs.at(-1), 'finishedAt') : undefined,
+  }
 }
 
 export async function getFirstWorkoutAt(uid: string, field: 'startedAt' | 'finishedAt'): Promise<number | null> {
   const snap = confirmedQuery(await getDocs(query(collection(db, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'asc'), limit(1))))
   // Offline, the earliest cached workout need not be the first one.
-  if (snap.metadata?.fromCache) throw new Error('The first workout could not be confirmed.')
-  return snap.docs[0] ? normalizeWorkoutSummary(snap.docs[0].id, snap.docs[0].data())[field] : null
+  if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) throw new Error('The first workout could not be confirmed.')
+  return firstWorkoutDate(snap.docs[0], field)
 }
 
 export async function getWorkoutHistory(
@@ -90,52 +108,42 @@ export async function getWorkoutHistory(
 ): Promise<WorkoutHistoryResult> {
   const workouts: WorkoutSummary[] = []
   let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null
-  let truncated = false
+  let fromCache = false
+  if (auth.currentUser?.uid !== uid) throw new Error('No active user session.')
 
   while (workouts.length < maxDocs) {
     const remaining = maxDocs - workouts.length
-    const currentLimit = Math.min(batchSize, remaining)
-    let snap: QuerySnapshot<DocumentData>
-    if (lastDoc) {
-      snap = await getDocs(
-        query(
-          collection(db, 'workouts'),
-          where('userId', '==', uid),
-          orderBy('startedAt', 'desc'),
-          startAfter(lastDoc),
-          limit(currentLimit),
-        ),
-      )
-    } else {
-      snap = confirmedQuery(await getDocs(
-        query(
-          collection(db, 'workouts'),
-          where('userId', '==', uid),
-          orderBy('startedAt', 'desc'),
-          limit(currentLimit),
-        ),
-      ))
-    }
+    // Only the last page needs one more item to distinguish the exact limit from truncation.
+    const currentLimit = remaining <= batchSize ? remaining + 1 : batchSize
+    const snap: QuerySnapshot<DocumentData> = await getDocs(query(
+      collection(db, 'workouts'),
+      where('userId', '==', uid),
+      orderBy('startedAt', 'desc'),
+      ...(lastDoc ? [startAfter(lastDoc)] : []),
+      limit(currentLimit),
+    ))
+    if (auth.currentUser?.uid !== uid) throw new Error('The user account has changed.')
+    if (!lastDoc) confirmedQuery(snap)
+    fromCache ||= snap.metadata.fromCache
+    workouts.push(...snap.docs.slice(0, remaining).map(row => normalizeWorkoutSummary(row.id, row.data())))
 
-    workouts.push(...snap.docs.map((docSnap) => normalizeWorkoutSummary(docSnap.id, docSnap.data())))
-
-    if (snap.docs.length < currentLimit) {
-      return { workouts, truncated: false }
-    }
-
-    lastDoc = snap.docs[snap.docs.length - 1] ?? null
-    if (!lastDoc) {
-      return { workouts, truncated: false }
-    }
+    if (snap.docs.length > remaining) return { workouts, truncated: true, fromCache }
+    if (snap.docs.length < currentLimit) break
+    lastDoc = snap.docs.at(-1) ?? null
+    if (!lastDoc) break
   }
-
-  truncated = true
-  return { workouts, truncated }
+  return { workouts, truncated: false, fromCache }
 }
 
-export async function getWorkout(id: string): Promise<WorkoutSummary | null> {
-  const snap = await getDoc(doc(db, 'workouts', id))
-  return snap.exists() ? normalizeWorkoutSummary(snap.id, snap.data()) : null
+export async function getHistoryForCsv(uid: string) {
+  const history = await getWorkoutHistory(uid, 250, 20_000)
+  if (history.fromCache) throw new Error('Connect to confirm your workout history.')
+  return history
+}
+
+export async function getWorkout(id: string, serverOnly = false) {
+  const stored = await readOwnedDocument('workouts', id, serverOnly)
+  return stored ? { ...normalizeWorkoutSummary(stored.id, stored.data), fromCache: stored.fromCache } : null
 }
 
 export async function updateWorkout(
@@ -164,35 +172,46 @@ export async function deleteWorkout(id: string, guard?: WorkoutMutationGuard): P
   const user = auth.currentUser
   if (!user) throw new Error('No active user session.')
   const previous = readWorkoutDeleteRecovery(user.uid)
+  if (!previous && !guard) throw new ApiRejectedError('Review the workout before deleting it.')
   const frozenGuard = previous?.workoutId === id ? previous.guard : guard
   writeWorkoutDeleteRecovery(user.uid, previous?.workoutId === id
     ? previous
-    : { workoutId: id, status: 'unknown', ...(frozenGuard ? { guard: frozenGuard } : {}) })
+    : { workoutId: id, status: 'unknown', guard: frozenGuard })
 
+  const stillPending = () => {
+    const current = readWorkoutDeleteRecovery(user.uid)
+    return current?.workoutId === id && current.guard?.operationId === frozenGuard?.operationId
+  }
   try {
-    if (previous?.guard) {
-      const state = await readWorkoutMutationState(id, previous.guard.operationId)
-      if (state.operation?.status === 'complete') {
+    if (previous) {
+      const state = await readWorkoutMutationState(id, previous.guard?.operationId)
+      if (!stillPending()) throw new ApiRejectedError('Deletion status changed. Review the workout again.')
+      if (state.status !== 'gone' && (state.status !== 'available' || !state.baseline)) throw new Error('Invalid server response.')
+      const receipt = state.operation?.action === 'delete' ? state.operation : null
+      if (state.status === 'gone' && receipt?.status === 'complete') {
         clearWorkoutDeleteRecovery(user.uid, id)
         return { status: 'deleted' }
       }
-      if (state.operation?.status === 'superseded' || (!state.operation && state.baseline !== previous.guard.baseline)) {
+      // A recovery from older clients can only finish cleanup of a confirmed deletion.
+      const cleanup = state.status === 'gone' && state.projection === 'deleted'
+        && (!previous.guard || receipt?.status === 'committed')
+      const unchanged = state.status === 'available' && !state.operation && previous.guard?.baseline === state.baseline
+      if (!cleanup && !unchanged) {
         clearWorkoutDeleteRecovery(user.uid, id)
         throw new ApiRejectedError('Workout changed. Review it before deleting.')
       }
     }
     const result = await callAuthedApi<unknown>('/api/delete-workout', { workoutId: id, ...frozenGuard }, user.uid)
     if (!isWorkoutDeleteResult(result)) throw new Error('Invalid server response.')
-    if (result.status === 'deleted') {
-      clearWorkoutDeleteRecovery(user.uid, id)
-    } else if (readWorkoutDeleteRecovery(user.uid)?.workoutId === id) {
-      writeWorkoutDeleteRecovery(user.uid, { workoutId: id, status: 'cleanup_pending', ...(frozenGuard ? { guard: frozenGuard } : {}) })
+    if (stillPending()) {
+      if (result.status === 'deleted') clearWorkoutDeleteRecovery(user.uid, id)
+      else writeWorkoutDeleteRecovery(user.uid, { workoutId: id, status: 'cleanup_pending', guard: frozenGuard })
     }
     return result
   } catch (error) {
     if (error instanceof ApiRejectedError) {
       // A rejected retry cannot disprove an earlier request's unknown outcome.
-      if (!previous) clearWorkoutDeleteRecovery(user.uid, id)
+      if (!previous && stillPending()) clearWorkoutDeleteRecovery(user.uid, id)
       throw error
     }
     const recovery = readWorkoutDeleteRecovery(user.uid)
@@ -294,8 +313,8 @@ function toFiniteNumber(value: unknown): number {
   return Number.isFinite(numeric) ? numeric : 0
 }
 
-export async function materializeWorkout(workoutId: string): Promise<void> {
-  await callAuthedApi<{ ok: true }>('/api/materialize-workout', { workoutId })
+export async function materializeWorkout(workoutId: string, uid?: string): Promise<void> {
+  await callAuthedApi<{ ok: true }>('/api/materialize-workout', { workoutId }, uid)
 }
 
 export async function retryWorkoutMaterialization(workoutId: string): Promise<void> {

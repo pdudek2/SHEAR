@@ -3,9 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { CollapsedExercise, GroupBlock, SessionTimeLine } from '../workout/SessionList'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
 
-vi.mock('../../lib/exerciseDetailService', () => ({
-  getExerciseSessions: () => Promise.resolve([]),
-}))
+const getExerciseSessions = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions }))
 
 const member = (exerciseId: string, name: string, done: number, total: number): WorkoutExercise => ({
   clientId: exerciseId, exerciseId, exerciseSource: 'global', name, group: 'g1',
@@ -13,7 +12,7 @@ const member = (exerciseId: string, name: string, done: number, total: number): 
 })
 
 describe('session list', () => {
-  it('shows a pair in rounds with the rest between them, no cut rounds, set removal and one Add round', () => {
+  it('shows a pair in rounds with the rest between them, no cut rounds, set removal and one Add round', async () => {
     const session: ActiveWorkout = {
       sessionId: 's', startedAt: 1,
       exercises: [member('leg-curl', 'Leg Curl', 1, 2), member('hip-abduction', 'Hip Abduction', 0, 2)],
@@ -26,11 +25,16 @@ describe('session list', () => {
       },
     }
     const on = { onSelect: vi.fn(), onToggle: vi.fn(), onRemove: vi.fn(), onRemoveSet: vi.fn(), onAddRound: vi.fn() }
-    render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userExercises={new Map()} drawnSetId={null} {...on} />)
+    const targets = session.exercises.map(exercise => ({ ...exercise, sets: 3, targetWeight: 45, targetReps: 12 }))
+    getExerciseSessions.mockResolvedValueOnce([{ startedAt: 1, sets: [{ weight: 55, reps: 6 }] }]).mockRejectedValueOnce(new Error('offline'))
+    render(<GroupBlock session={session} indices={[0, 1]} currentIndex={1} panelSet={0} units="kg" userId="u" targets={targets} userExercises={new Map()} drawnSetId={null} {...on} />)
 
     expect(screen.getByRole('region', { name: 'Superset' })).toBeInTheDocument()
+    expect(await screen.findByText('Last / Target')).toBeInTheDocument()
     const rows = screen.getAllByRole('button', { name: /^\d[AB],/ })
     expect(rows.map((row) => row.getAttribute('aria-label')?.split(',')[0])).toEqual(['1A', '1B', '2A', '2B'])
+    expect(rows[0]).toHaveAccessibleName(/last 55 × 6/)
+    expect(rows[1]).toHaveAccessibleName(/target 45 × 12, today 70 × 8/)
     expect(rows[0]).toHaveAccessibleName(/logged$/)
     expect(rows[1]).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByText(/^rest \d:\d\d$/)).toHaveLength(1)

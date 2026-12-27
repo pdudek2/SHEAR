@@ -13,11 +13,8 @@ import { doc, getDocFromServer, runTransaction } from 'firebase/firestore'
 import {
   ActiveSessionConflictError,
   claimActiveSession,
-  hasActiveSessionWork,
-  persistTemplateLaunchSession,
   attemptedRevisionOf,
   saveActiveSession,
-  TemplateLaunchConflictError,
 } from '../activeSessionService'
 import { deriveLegacySessionId } from '../sessionIdentity'
 import type { ActiveWorkout } from '../../store/workoutStore'
@@ -67,99 +64,6 @@ beforeEach(() => {
       set: transactionSet,
     } as never)
   ))
-})
-
-describe('hasActiveSessionWork', () => {
-  it('detects whether an active session contains resumable work', () => {
-    expect(hasActiveSessionWork(null)).toBe(false)
-    expect(hasActiveSessionWork({ sessionId: 'session-1', startedAt: 1, exercises: [] })).toBe(false)
-    expect(hasActiveSessionWork({ sessionId: 'session-1', startedAt: 1, label: '   ', exercises: [] })).toBe(false)
-    expect(hasActiveSessionWork({ sessionId: 'session-1', startedAt: 1, label: 'Push A', exercises: [] })).toBe(true)
-    expect(hasActiveSessionWork({
-      sessionId: 'session-1',
-      startedAt: 1,
-      exercises: [{
-        exerciseId: 'squat',
-        exerciseSource: 'global',
-        name: 'Squat',
-        sets: [],
-      }],
-    })).toBe(true)
-  })
-})
-
-describe('persistTemplateLaunchSession', () => {
-  it('writes the existing active-session document shape when remote work is blank', async () => {
-    transactionGet.mockResolvedValue(sessionSnapshot({
-      sessionId: 'session-1',
-      sessionRevision: null,
-      label: '   ',
-      exercises: [],
-    }))
-    const expectedDocument = expect.objectContaining({
-      userId: 'user-1',
-      sessionId: 'session-1',
-      sessionRevision: expect.any(String),
-      startedAt: 123,
-      templateId: 'template-1',
-      label: 'Push A',
-      exercises: [{
-        exerciseId: 'bench-press',
-        exerciseSource: 'global',
-        name: 'Bench Press',
-        sets: [{ weight: '80', reps: '8', done: false }],
-      }],
-      updatedAt: 999,
-    })
-
-    await persistTemplateLaunchSession('user-1', workout, false)
-    await saveActiveSession('user-1', workout, null)
-
-    expect(transactionGet).toHaveBeenCalledTimes(2)
-    expect(transactionSet).toHaveBeenCalledTimes(2)
-    expect(transactionSet).toHaveBeenNthCalledWith(1, sessionRef, expectedDocument)
-    expect(transactionSet).toHaveBeenNthCalledWith(2, sessionRef, expectedDocument)
-  })
-
-  it('throws a typed conflict without writing when remote work exists', async () => {
-    transactionGet.mockResolvedValue(sessionSnapshot({ label: null, exercises: [{ exerciseId: 'squat' }] }))
-
-    const persistence = persistTemplateLaunchSession('user-1', workout, false)
-
-    await expect(persistence).rejects.toBeInstanceOf(TemplateLaunchConflictError)
-    expect(transactionSet).not.toHaveBeenCalled()
-  })
-
-  it('treats finding its own launch on the SDK\'s retry as success, not as someone else\'s work', async () => {
-    let stored: Record<string, unknown> | undefined
-    transactionGet.mockImplementation(async () => sessionSnapshot(stored))
-    transactionSet.mockImplementation((_ref, document: Record<string, unknown>) => { stored = document })
-    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
-      await update({ get: transactionGet, set: transactionSet } as never)
-      return update({ get: transactionGet, set: vi.fn() } as never)
-    })
-
-    const revision = await persistTemplateLaunchSession('user-1', workout, false)
-    expect(revision).toBe(stored?.sessionRevision)
-  })
-
-  it('writes when replacement is explicitly allowed despite remote work', async () => {
-    transactionGet.mockResolvedValue(sessionSnapshot({ label: 'Current workout', exercises: [] }))
-
-    await persistTemplateLaunchSession('user-1', workout, true)
-
-    expect(transactionSet).toHaveBeenCalledOnce()
-  })
-
-  it('propagates transaction read failures without writing', async () => {
-    const offlineError = new Error('client is offline')
-    transactionGet.mockRejectedValue(offlineError)
-
-    await expect(
-      persistTemplateLaunchSession('user-1', workout, false),
-    ).rejects.toBe(offlineError)
-    expect(transactionSet).not.toHaveBeenCalled()
-  })
 })
 
 describe('saveActiveSession', () => {
@@ -254,24 +158,38 @@ describe('claimActiveSession', () => {
   it('creates the candidate only when no server session exists', async () => {
     transactionGet.mockResolvedValue(sessionSnapshot())
 
+    const expectedDocument = expect.objectContaining({
+      userId: 'user-1',
+      sessionId: 'session-1',
+      sessionRevision: expect.any(String),
+      startedAt: 123,
+      templateId: 'template-1',
+      label: 'Push A',
+      exercises: [{
+        exerciseId: 'bench-press',
+        exerciseSource: 'global',
+        name: 'Bench Press',
+        sets: [{ weight: '80', reps: '8', done: false }],
+      }],
+      updatedAt: 999,
+    })
+
     await expect(claimActiveSession('user-1', workout)).resolves.toEqual({
       session: workout,
       sessionRevision: expect.any(String),
     })
 
     expect(transactionSet).toHaveBeenCalledOnce()
-    expect(transactionSet).toHaveBeenCalledWith(sessionRef, expect.objectContaining({
-      sessionRevision: expect.any(String),
-    }))
+    expect(transactionSet).toHaveBeenCalledWith(sessionRef, expectedDocument)
   })
 
-  it('returns the server session instead of overwriting it', async () => {
+  it.each(['Pull', undefined])('preserves a concurrent session even if blank (label: %s)', async (label) => {
     transactionGet.mockResolvedValue(sessionSnapshot({
       sessionId: 'server-session',
       sessionRevision: 'revision-server',
       startedAt: 456,
       templateId: null,
-      label: 'Pull',
+      label,
       exercises: [],
     }))
 
@@ -279,10 +197,52 @@ describe('claimActiveSession', () => {
       session: {
         sessionId: 'server-session',
         startedAt: 456,
-        label: 'Pull',
+        label,
       },
       sessionRevision: 'revision-server',
     })
+    expect(transactionSet).not.toHaveBeenCalled()
+  })
+
+  it('returns the committed launch on SDK retry without writing twice', async () => {
+    let stored: Record<string, unknown> | undefined
+    transactionGet.mockImplementation(async () => sessionSnapshot(stored))
+    transactionSet.mockImplementation((_ref, document: Record<string, unknown>) => { stored = document })
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      await update({ get: transactionGet, set: transactionSet } as never)
+      return update({ get: transactionGet, set: transactionSet } as never)
+    })
+
+    const claimed = await claimActiveSession('user-1', workout)
+    expect(transactionSet).toHaveBeenCalledOnce()
+    expect(claimed.sessionRevision).toBe(stored?.sessionRevision)
+    expect(claimed.session.sessionId).toBe(workout.sessionId)
+  })
+
+  it.each(['before replay', 'during read'])('abandons a superseded launch %s even if the session was then closed', async when => {
+    let current = true
+    transactionGet.mockResolvedValueOnce(sessionSnapshot()).mockImplementationOnce(async () => {
+      current = false
+      return sessionSnapshot()
+    })
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      await update({ get: transactionGet, set: transactionSet } as never)
+      if (when === 'before replay') current = false
+      return update({ get: transactionGet, set: transactionSet } as never)
+    })
+
+    await expect(claimActiveSession('user-1', workout, () => current)).rejects.toThrow()
+    expect(transactionSet).toHaveBeenCalledOnce()
+    expect(transactionGet).toHaveBeenCalledTimes(when === 'before replay' ? 1 : 2)
+  })
+
+  it('propagates transaction read failures without writing', async () => {
+    const offlineError = new Error('client is offline')
+    transactionGet.mockRejectedValue(offlineError)
+
+    await expect(
+      claimActiveSession('user-1', workout),
+    ).rejects.toBe(offlineError)
     expect(transactionSet).not.toHaveBeenCalled()
   })
 })

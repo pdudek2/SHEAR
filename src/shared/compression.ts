@@ -119,15 +119,17 @@ export type CalibrationSource = 'day' | 'user' | 'none'
 export interface CalibrationSample { realSec: number; estimateSec: number }
 
 // Pace from the user's finished workouts, newest first: this plan day when it has two, else all their days.
-export function calibration(day: CalibrationSample[], user: CalibrationSample[]): { factor: number; samples: number; source: CalibrationSource } {
-  const ratios = (samples: CalibrationSample[]) => samples
-    .filter((sample) => sample.realSec > 0 && sample.realSec <= 3 * 3600 && sample.estimateSec > 0)
-    .slice(0, 5)
-    .map((sample) => (sample.realSec - SESSION_OVERHEAD) / sample.estimateSec)
-    .sort((a, b) => a - b)
+export function calibration(day: Iterable<CalibrationSample>, user: Iterable<CalibrationSample>): { factor: number; samples: number; source: CalibrationSource } {
   for (const [source, samples] of [['day', day], ['user', user]] as const) {
-    const sorted = ratios(samples)
+    const sorted: number[] = []
+    for (const sample of samples) {
+      if (sample.realSec > 0 && sample.realSec <= 3 * 3600 && sample.estimateSec > 0) {
+        sorted.push((sample.realSec - SESSION_OVERHEAD) / sample.estimateSec)
+        if (sorted.length === 5) break
+      }
+    }
     if (sorted.length < 2) continue
+    sorted.sort((a, b) => a - b)
     const mid = sorted.length / 2
     const median = sorted.length % 2 ? sorted[Math.floor(mid)]! : (sorted[mid - 1]! + sorted[mid]!) / 2
     return { factor: Math.min(1.6, Math.max(0.75, median)), samples: sorted.length, source }

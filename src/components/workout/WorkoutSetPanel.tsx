@@ -133,7 +133,7 @@ export default function WorkoutSetPanel({
           )}
         </div>
       ) : nextExercise ? (
-        <button type="button" className="workout-set-panel-action" onClick={() => onGoToExercise(nextExercise.index)}>
+        <button type="button" className="workout-set-panel-action" data-next onClick={() => onGoToExercise(nextExercise.index)}>
           Go to {nextExercise.name}
         </button>
       ) : (

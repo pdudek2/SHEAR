@@ -1,6 +1,6 @@
 import { MuscleResults } from '../components/MuscleResults'
 import { getMuscleLabel } from '../lib/exerciseLabels'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowLeft } from 'lucide-react'
 import { Button } from '../components/ui'
@@ -9,7 +9,7 @@ import { LiftList, LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
 import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
-import { summarizeAllExercises, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
+import { progressDay, progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
@@ -17,13 +17,11 @@ import { calcVolume, type WorkoutSummary } from '../lib/workoutService'
 import { weekMeasure } from '../shared/week'
 
 const EMPTY_SESSIONS: ProgressSessionLite[] = []
-const EMPTY_RECORDS: RecordSummary[] = []
 
 interface ProgressSnapshot {
   rangeDays: number
   sessions: ProgressSessionLite[]
-  sessionsTruncated: boolean
-  recordsTruncated: boolean
+  omittedAt: number | null
   firstWorkoutAt: number | null
   // Read only to tell an account without workouts from a range without them.
   records: RecordSummary[]
@@ -61,21 +59,35 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const weeklyGoal = useProfileStore((state) => state.profile?.weeklyGoal ?? 3)
   // Null until the latest workouts are read, and again when that read fails: no tiles then, not an empty week.
-  const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number } | null>(null)
+  const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number; firstWorkoutAt: number | null } | null>(null)
   const saved = window.history.state?.usr?.results
   const returning = saved?.uid === userId ? saved : null
   const [rangeDays, setRangeDays] = useState<number>(returning?.rangeDays ?? 90)
-  const [requestedRangeDays, setRequestedRangeDays] = useState(rangeDays)
+  const [request, setRequest] = useState<{ days: number } | null>({ days: rangeDays })
+  const requestedDay = useRef('')
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const refreshing = request !== null
+  const coveredDays = snapshot?.rangeDays ?? 0
+  const fetchedAt = snapshot?.fetchedAt ?? 0
   const [sessionsError, setSessionsError] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
-  const [freshnessUncertain, setFreshnessUncertain] = useState(false)
-  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [freshness, setFreshness] = useState<ProgressFreshness>('fresh')
   const navigate = useNavigate()
   const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
   const scroll = useRef<number | null>(returning?.top ?? null)
+
+  const hasRangeCoverage = coveredDays >= rangeDays
+  const sessions = hasRangeCoverage ? snapshot?.sessions ?? EMPTY_SESSIONS : EMPTY_SESSIONS
+  const hasUsableData = snapshot !== null
+  const hasSessionSnapshot = hasRangeCoverage && fetchedAt > 0
+  const { content, retryableIssues } = progressView({
+    sessions: hasSessionSnapshot ? sessions : null,
+    records: recordsError ? null : snapshot?.records ?? null,
+    recent, rangeDays, fetchedAt, sessionsError, freshness,
+  })
+  const needsRetry = retryableIssues.length > 0
+
   function update(patch: Partial<ResultsView>) {
     setView(current => ({ ...current, ...patch }))
   }
@@ -98,52 +110,59 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     remember()
     navigate('/workout/' + id, { state: { from: 'progress' } })
   }
+  const selectRange = useCallback((days: number) => {
+    if (days === rangeDays) return
+    setRangeDays(days)
+    const sameDay = progressDay(fetchedAt) === progressDay()
+    setRequest(days > coveredDays || needsRetry || !sameDay ? { days } : null)
+  }, [rangeDays, coveredDays, needsRetry, fetchedAt])
+
+  useEffect(() => {
+    function refreshDay() {
+      if (document.visibilityState === 'visible' && requestedDay.current !== progressDay()) {
+        setRequest({ days: rangeDays })
+      }
+    }
+    document.addEventListener('visibilitychange', refreshDay)
+    return () => document.removeEventListener('visibilitychange', refreshDay)
+  }, [rangeDays])
+
   useEffect(() => {
     function restore(event: PopStateEvent) {
       const entry = event.state?.usr?.results
       if (!entry || entry.uid !== userId) return
       scroll.current = entry.top
       setView(entry.view)
-      setRangeDays(entry.rangeDays)
-      if (entry.rangeDays > requestedRangeDays) {
-        setRequestedRangeDays(entry.rangeDays)
-        setRefreshing(true)
-      }
+      selectRange(entry.rangeDays)
     }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
-  }, [userId, requestedRangeDays])
+  }, [userId, selectRange])
   useEffect(() => {
-    if (loading || refreshing || scroll.current === null) return
+    if (loading || (refreshing && !hasSessionSnapshot) || scroll.current === null) return
     window.scrollTo(0, scroll.current)
     scroll.current = null
-  }, [loading, refreshing, view])
-
+  }, [loading, refreshing, hasSessionSnapshot, view])
 
   function handleRangeChange(days: number) {
     if (days === rangeDays) return
-    setRangeDays(days)
+    selectRange(days)
     update({ filter: null, week: null, open: null })
-    if (days > (snapshot?.rangeDays ?? 0)) {
-      setRequestedRangeDays(days)
-      setRefreshing(true)
-      setLoadAttempt((current) => current + 1)
-    }
   }
 
   function handleRetry() {
-    setRequestedRangeDays(rangeDays)
-    setRefreshing(true)
-    setLoadAttempt((current) => current + 1)
+    setRequest({ days: rangeDays })
   }
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || !request) return
 
-    let cancelled = false
-    loadProgressData(userId, requestedRangeDays)
+    requestedDay.current = progressDay()
+    const controller = new AbortController()
+    const { signal } = controller
+    loadProgressData(userId, request.days, signal)
       .then((result) => {
-        if (cancelled) return
+        if (signal.aborted) return
 
         if (result.sessions.status === 'error') {
           console.error('[ProgressPage] sessions load failed', result.sessions.error)
@@ -157,11 +176,10 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
 
           if (result.sessions.status === 'success') {
             next = {
-              rangeDays: requestedRangeDays,
+              rangeDays: request.days,
               sessions: result.sessions.value.sessions,
-              recordsTruncated: next?.recordsTruncated ?? false,
-              sessionsTruncated: result.sessions.value.truncated,
-              firstWorkoutAt: result.firstWorkoutAt ?? previous?.firstWorkoutAt ?? null,
+              omittedAt: result.sessions.value.omittedAt,
+              firstWorkoutAt: result.firstWorkoutAt,
               records: next?.records ?? [],
               fetchedAt: result.fetchedAt,
             }
@@ -171,10 +189,9 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             next = {
               rangeDays: next?.rangeDays ?? 0,
               sessions: next?.sessions ?? [],
-              sessionsTruncated: next?.sessionsTruncated ?? false,
+              omittedAt: next?.omittedAt ?? null,
               firstWorkoutAt: next?.firstWorkoutAt ?? null,
               records: result.records.value.records,
-              recordsTruncated: result.records.value.truncated,
               fetchedAt: next?.fetchedAt ?? 0,
             }
           }
@@ -183,68 +200,37 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         })
         setSessionsError(result.sessions.status === 'error')
         setRecordsError(result.records.status === 'error')
-        setFreshnessUncertain(result.freshness === 'uncertain')
-        setRecent(result.recentWorkouts && { workouts: result.recentWorkouts, at: result.fetchedAt })
+        setFreshness(result.freshness)
+        setRecent(result.recentWorkouts && { workouts: result.recentWorkouts, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt })
       })
       .catch((error) => {
-        if (cancelled) return
+        if (signal.aborted) return
         console.error('[ProgressPage] load failed', error)
         setSessionsError(true)
         setRecordsError(true)
-        setFreshnessUncertain(true)
+        setFreshness('uncertain')
       })
       .finally(() => {
-        if (cancelled) return
+        if (signal.aborted) return
         setLoading(false)
-        setRefreshing(false)
+        setRequest(current => current === request ? null : current)
       })
 
-    return () => {
-      cancelled = true
-    }
-  }, [userId, requestedRangeDays, loadAttempt])
-
-
-  const hasRangeCoverage = (snapshot?.rangeDays ?? 0) >= rangeDays
-  const sessions = hasRangeCoverage ? snapshot?.sessions ?? EMPTY_SESSIONS : EMPTY_SESSIONS
-  const records = snapshot?.records ?? EMPTY_RECORDS
-  const fetchedAt = snapshot?.fetchedAt ?? 0
-
-  const currentSessions = useMemo(() => {
-    const cutoff = fetchedAt - rangeDays * 86_400_000
-    return sessions.filter((s) => s.finishedAt >= cutoff)
-  }, [sessions, rangeDays, fetchedAt])
+    return () => controller.abort()
+  }, [userId, request])
 
   const summary = useMemo(
-    () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null),
-    [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt],
+    () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null, snapshot?.omittedAt),
+    [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt, snapshot?.omittedAt],
   )
   const selected = summary.exercises.find(row => row.key === view.exercise)
   const range = <div role="group" aria-label="Date range"><ResultPicker title="Date range" options={periods} value={String(rangeDays)}
     onChange={value => handleRangeChange(Number(value))} /></div>
 
-  const hasUsableData = snapshot !== null
-  const hasSessionSnapshot = hasRangeCoverage && fetchedAt > 0
-  const hasStoredData = sessions.length > 0 || records.length > 0
-  const showEmptyState = hasUsableData
-    && hasSessionSnapshot
-    && !sessionsError
-    && !recordsError
-    && !hasStoredData
-  const showRangeEmpty = hasSessionSnapshot
-    && currentSessions.length === 0
-    && !showEmptyState
-  const retryableIssues: string[] = []
-  if (freshnessUncertain) {
-    retryableIssues.push('Could not confirm data freshness. Recent workouts may not be visible yet.')
-  }
-  // Records only decide whether an empty range means an empty account.
-  if (sessionsError || (recordsError && sessions.length === 0)) retryableIssues.push('Could not refresh workout data.')
   const limitNotices: string[] = []
-  if (hasRangeCoverage && snapshot?.sessionsTruncated) {
+  if (hasRangeCoverage && summary.limited) {
     limitNotices.push('Workout analytics include the 5,000 most recent entries.')
   }
-  if (snapshot?.recordsTruncated) limitNotices.push('1,000 records · partial')
   const issues = [...retryableIssues, ...limitNotices]
   const detail = !!(view.exercise || view.muscle)
   function back() {
@@ -264,7 +250,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             <button key={section} aria-current={section === view.section ? 'location' : undefined}
               onClick={() => { scroll.current = 0; update({ section }) }}>{section}</button>)}
         </nav>
-        {!selected && !(view.muscle && !view.exercise && currentSessions.length) && <header className="result-hero" data-section={view.section}>
+        {!selected && !(view.muscle && !view.exercise && content === 'results') && <header className="result-hero" data-section={view.section}>
           <h1>{view.section === 'Overview' ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</h1>
           {range}
           {hasUsableData && !hasSessionSnapshot && <p>{refreshing ? 'Loading progress' : 'Workout data is temporarily unavailable.'}</p>}
@@ -289,7 +275,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
           </div>
         )}
 
-        {hasSessionSnapshot && currentSessions.length > 0 && (
+        {content === 'results' && (
           <div className="result-body">
             {selected ? <LiftDetail row={selected} units={units} range={range} view={view} update={update} workout={workout} />
               : view.exercise ? <p role="status">No workouts in this date range</p>
@@ -302,7 +288,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
           </div>
         )}
 
-        {showRangeEmpty && (
+        {content === 'earlier' && (
           <div className="progress-panel progress-empty-state" role="status">
             <div className="progress-empty-copy">
               <p className="text-base font-semibold text-white">No workouts in this date range</p>
@@ -318,7 +304,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
           </div>
         )}
 
-        {showEmptyState && (
+        {content === 'empty' && (
           <div className="progress-panel progress-empty-state">
             <div className="progress-empty-copy">
               <p className="text-lg font-semibold text-white">No workouts yet</p>

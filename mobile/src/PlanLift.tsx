@@ -36,8 +36,8 @@ export function PlanLift({ uid, row, units, open, locked, toggle, update, move, 
         <Text style={[c.grow,s.heading]}>{row.name}</Text>
         {row.exerciseSource === 'user' && <Text style={c.note}>mine</Text>}
         {open ? <Icon name="chevron-up" size={14}/> : <>
-          <Text style={c.label}>{row.sets} × {row.targetReps || 0}</Text>
-          <Text style={[s.weight,c.label]}>{Number(row.weight.replace(',','.')) ? row.weight + ' ' + units : 'Auto'}</Text>
+          <Text style={c.label}>{row.sets || '—'} × {row.targetReps || '—'}</Text>
+          <Text style={[s.weight,c.label]}>{Number(row.weight.replace(',','.')) === 0 ? 'Auto' : row.weight + ' ' + units}</Text>
         </>}
       </Pressable>
       {open && <Action label={'Remove ' + row.name} disabled={locked} onPress={remove}><Icon name="trash" size={17}/></Action>}

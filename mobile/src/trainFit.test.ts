@@ -3,7 +3,36 @@ import test from 'node:test'
 
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { prepareTodayStart } from '../../src/shared/todayScale'
-import { entryDestination, savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey } from './trainFit'
+import { entryDestination, savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey, workoutVisit } from './trainFit'
+
+test('reloading the same workout is not a new visit, but leaving the screen is', () => {
+  const startedAt = 100
+  const ready = { status: 'ready' as const, session: { sessionId: 'one', sessionRevision: 'v1', startedAt, templateId: null, exercises: [] } }
+  const now = startedAt + 12 * 3600000
+  const current = workoutVisit(null, ready, null, null, now).visit
+  const retry = workoutVisit(current, { status: 'loading', session: null }, null, null, now + 1)
+  assert.equal(workoutVisit(retry.visit, ready, null, null, now + 1).resume, false)
+  assert.equal(workoutVisit(null, ready, null, null, now + 1).resume, true)
+  assert.equal(workoutVisit(current, { status: 'empty', session: null }, null, null, now + 1).visit, null)
+})
+
+test('a stale return waits for a confirmed finish or the current exercise form, never another workout', () => {
+  const exercise = { clientId: 'row', exerciseId: 'bench', exerciseSource: 'global' as const, name: 'Bench', sets: [] }
+  const session = { sessionId: 'one', sessionRevision: 'v1', startedAt: 100, templateId: null, exercises: [exercise] }
+  const ready = { status: 'ready' as const, session }
+  const now = session.startedAt + 13 * 3600000
+  const finish = workoutVisit(null, ready, 'one', null, now)
+  assert.equal(finish.resume, false)
+  assert.equal(workoutVisit(finish.visit, ready, null, null, now).resume, true)
+  const replace = { sessionId: 'one', replaceId: 'row' }
+  assert.equal(workoutVisit(null, ready, null, { sessionId: 'one' }, now).resume, false)
+  assert.equal(workoutVisit(null, ready, null, replace, now).replacing, exercise)
+  assert.equal(workoutVisit(null, ready, null, replace, now).resume, false)
+  assert.equal(workoutVisit(null, ready, null, { ...replace, replaceId: 'missing' }, now).resume, true)
+  const changed = workoutVisit(null, { ...ready, session: { ...session, sessionId: 'two' } }, 'one', replace, now)
+  assert.equal(changed.replacing, null)
+  assert.equal(changed.resume, true)
+})
 
 test('rows grow when the day is short and shrink to 48 px before the list scrolls', () => {
   assert.equal(trainRowHeight(3, 3, null), 76)

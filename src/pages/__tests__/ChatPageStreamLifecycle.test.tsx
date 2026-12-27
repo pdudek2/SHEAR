@@ -46,7 +46,6 @@ vi.mock('../../lib/chatService', () => ({
   streamChatReply: mocks.streamChatReply,
 }))
 vi.mock('../../lib/templateService', () => ({ createTemplate: vi.fn() }))
-vi.mock('../../lib/templateDraftStorage', () => ({ saveTemplateDraft: vi.fn() }))
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
   return { ...actual, useNavigate: () => mocks.navigate }

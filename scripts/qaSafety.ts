@@ -27,8 +27,6 @@ export function isAllowedQaCaptureRequest(rawUrl: string, baseUrl: string): bool
   return [
     'http://127.0.0.1:8080',
     'http://127.0.0.1:9099',
-    'https://fonts.googleapis.com',
-    'https://fonts.gstatic.com',
   ].includes(url.origin)
 }
 

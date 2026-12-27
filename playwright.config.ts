@@ -49,8 +49,12 @@ export default defineConfig({
       '**/ai-key-isolation.spec.ts',
       '**/chat.spec.ts',
       '**/workout-detail-mobile.spec.ts',
+      // These suites prepare and clean up workouts directly in the local emulator.
+      '**/home-workout-selection.spec.ts',
+      '**/training-stabilization.spec.ts',
       '**/workout-lifecycle.spec.ts',
       '**/session-recovery.spec.ts',
+      '**/cold-resume.spec.ts',
     ]),
   ],
   fullyParallel: false,

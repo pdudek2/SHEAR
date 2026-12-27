@@ -112,11 +112,13 @@ test('finish posts the saved revision and validates the echoed workout id', asyn
   await assert.rejects(requestClosure(finish, wrongId.dependencies), (error) => closureFailure(error) === 'closure_unconfirmed')
 })
 
-test('discard posts only the session id', async () => {
-  const { calls, dependencies } = requestDependencies(() => json(200, { status: 'discarded' }))
-  const result = await requestClosure({ action: 'discard', sessionId: 'session-a', sessionRevision: null, createdAt: 1 }, dependencies)
-  assert.deepEqual(result, { action: 'discard', sessionId: 'session-a', status: 'discarded' })
-  assert.deepEqual(calls[0]?.body, { sessionId: 'session-a' })
+test('discard sends the confirmed revision, including an explicit legacy null', async () => {
+  for (const sessionRevision of ['revision-a', null]) {
+    const { calls, dependencies } = requestDependencies(() => json(200, { status: 'discarded' }))
+    const result = await requestClosure({ ...discard, sessionRevision }, dependencies)
+    assert.deepEqual(result, { action: 'discard', sessionId: discard.sessionId, status: 'discarded' })
+    assert.deepEqual(calls[0]?.body, { sessionId: discard.sessionId, sessionRevision })
+  }
 })
 
 test('structured 4xx is definitive; 5xx, network and garbage stay unconfirmed', async () => {
@@ -243,6 +245,74 @@ test('an initial intent write failure makes no API call and offers a safe return
   assert.equal(h.calls.length, 0)
   h.controller.dismiss()
   assert.equal(lastState(h.states).status, 'ready')
+  await h.controller.startClosure('discard-and-restart', session())
+  assert.equal(await h.controller.startClosure('finish', null), 'not_ready')
+  assert.equal(lastState(h.states).status, 'ready')
+})
+
+test('a close request the device could not store is sent again only for the session it was made for', async () => {
+  for (const action of ['finish', 'discard'] as const) {
+    // Null: a set logged since then has not reached the server, which would close the session without it.
+    for (const saved of [session('session-a', 'revision-b'), session('session-b'), null]) {
+      const h = harness()
+      await h.controller.start()
+      h.slots.failWrite = true
+      await h.controller.startClosure(action, session())
+      h.slots.failWrite = false
+      assert.equal(await h.controller.retry(saved), 'not_ready')
+      assert.deepEqual(h.calls, [])
+      assert.equal(lastState(h.states).status, 'ready')
+    }
+    const h = harness()
+    await h.controller.start()
+    assert.equal(await h.controller.startClosure(action, null), 'not_ready')
+    assert.equal(h.slots.writeCount, 0)
+    h.slots.failWrite = true
+    await h.controller.startClosure(action, session())
+    h.slots.failWrite = false
+    void h.controller.retry(session())
+    await wait()
+    assert.equal(h.calls[0]?.sessionRevision, 'revision-a')
+  }
+})
+
+test('only the confirmed discard that requested a restart can start another workout', async () => {
+  for (const outcome of ['changed', 'lost reply'] as const) {
+    const h = harness()
+    await h.controller.start()
+    const first = h.controller.startClosure('discard-and-restart', session())
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(h.calls[0]?.action, 'discard')
+    h.requests[0]!.reject(outcome === 'changed'
+      ? new ClosureRequestError('definitive', 'Changed', 409, 'active_session_changed')
+      : new Error('offline'))
+    await first
+    if (outcome === 'changed') h.controller.dismiss()
+    const next = outcome === 'changed'
+      ? h.controller.startClosure('discard', session('session-a', 'revision-b'))
+      : h.controller.retry()
+    await new Promise(resolve => setImmediate(resolve))
+    if (outcome === 'lost reply') assert.deepEqual(h.calls[1], h.calls[0])
+    const result = { action: 'discard', sessionId: 'session-a', status: 'discarded' } as const
+    h.requests[1]!.resolve(result)
+    await next
+    assert.deepEqual(h.states.at(-1)?.completed, outcome === 'changed' ? result : { ...result, restart: true })
+    assert.equal(h.controller.consumeDiscardNavigation('session-a', true), null)
+    assert.equal(h.controller.consumeDiscardNavigation(null, true), outcome === 'changed' ? 'train' : 'restart')
+    assert.equal(h.controller.consumeDiscardNavigation(null, true), null)
+  }
+})
+
+test('a session on another device consumes the old restart choice even before an empty snapshot', async () => {
+  const controller = new WorkoutClosureController(
+    'user-a', new ClosureIntentJournal(new MemorySlots()),
+    async ({ sessionId }) => ({ action: 'discard', sessionId, status: 'discarded' }),
+    () => {},
+  )
+  await controller.start()
+  await controller.startClosure('discard-and-restart', session())
+  assert.equal(controller.consumeDiscardNavigation('session-b', true), null)
+  assert.equal(controller.consumeDiscardNavigation(null, true), null)
 })
 
 test('a recovered ambiguous intent stays locked when retry persistence fails', async () => {

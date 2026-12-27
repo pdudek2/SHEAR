@@ -12,12 +12,13 @@ interface ReadWorkout {
 export function lastWorkoutRead(workout: ReadWorkout, units: WeightUnits) {
   const started = new Date(workout.startedAt)
   const day = `${started.toLocaleDateString('en-US', { weekday: 'short' })} ${started.getDate()}`
-  const sets = workout.exercises.flatMap(({ name, sets: exerciseSets }) => exerciseSets.map((set) => ({ ...set, name })))
-  const top = bestSet(sets)
+  const sets = workout.exercises.flatMap(({ name, exerciseId, exerciseSource, sets }) =>
+    sets.map(set => ({ ...set, name, exerciseId, exerciseSource, assisted: isAssistedExercise(exerciseId, exerciseSource) })))
+  const top = bestSet(sets.filter(set => !set.assisted)) ?? bestSet(sets, sets[0]?.exerciseId, sets[0]?.exerciseSource)
   const volume = workoutVolume(workout.exercises)
   return {
     eyebrow: `Last workout · ${workoutTitle(workout)}, ${day}`,
-    title: top ? `${top.name}: ${kgToDisplayWeight(top.weight, units)} ${units} × ${top.reps}` : workoutTitle(workout),
+    title: top ? `${top.name}: ${kgToDisplayWeight(top.weight, units)} ${units}${top.assisted ? ' assist' : ''} × ${top.reps}` : workoutTitle(workout),
     body: `${sets.length} ${sets.length === 1 ? 'set' : 'sets'} across ${workout.exercises.length} ${workout.exercises.length === 1 ? 'exercise' : 'exercises'}, ${formatCompactVolume(volume, units)} in total.`,
   }
 }

@@ -10,7 +10,7 @@ vi.mock('../firebase', () => ({ db: {}, auth }))
 vi.mock('firebase/firestore', () => ({
   addDoc: vi.fn(),
   collection: vi.fn(),
-  deleteDoc: vi.fn(),
+  runTransaction: vi.fn(),
   doc: vi.fn(),
   getDoc: vi.fn(),
   getDocs: vi.fn(),
@@ -23,6 +23,7 @@ vi.mock('firebase/firestore', () => ({
 import {
   buildActiveWorkoutFromTemplate,
   createTemplate,
+  deleteTemplate,
   getTemplate,
   templateExerciseKey,
   updateTemplate,
@@ -30,7 +31,7 @@ import {
 } from '../templateService'
 import { templateFingerprint, type EditableTemplate } from '../../shared/templateFingerprint'
 import { useProfileStore } from '../../store/profileStore'
-import { updateDoc } from 'firebase/firestore'
+import { runTransaction, updateDoc } from 'firebase/firestore'
 
 function template(overrides: Partial<WorkoutTemplate> = {}): WorkoutTemplate {
   return {
@@ -116,17 +117,55 @@ describe('buildActiveWorkoutFromTemplate', () => {
 })
 
 describe('template reads', () => {
+  beforeEach(() => {
+    auth.currentUser = { uid: 'user-1', getIdToken: async () => 'token' }
+  })
+  afterEach(() => { auth.currentUser = null })
+
   it('reads a lbs target stored in kg back without rounding it to 0.1 kg, with the raw edit baseline', async () => {
     const stored = { userId: 'user-1', name: 'Plan', createdAt: 1, updatedAt: 2, days: [{ name: 'Day 1', exercises: [
       { exerciseId: 'deadlift', exerciseSource: 'global', name: 'Deadlift', sets: 3, targetReps: 5, targetWeight: 61.2349 },
     ] }] }
     const firestore = await import('firebase/firestore')
-    vi.mocked(firestore.getDoc).mockResolvedValue({ exists: () => true, id: 'plan-1', data: () => stored } as never)
+    vi.mocked(firestore.getDoc).mockResolvedValue({ exists: () => true, id: 'plan-1', data: () => stored, metadata: { fromCache: false } } as never)
 
     const template = await getTemplate('plan-1')
 
     expect(template?.days[0].exercises[0].targetWeight).toBe(61.2349)
     expect(template?.editBaseline).toBe(templateFingerprint(stored as EditableTemplate))
+
+    auth.currentUser = { uid: 'user-2', getIdToken: async () => 'other' }
+    await expect(getTemplate('plan-1')).rejects.toThrow()
+  })
+
+  it('does not deliver an earlier read after signing out or switching accounts', async () => {
+    const firestore = await import('firebase/firestore')
+    const data = template()
+    vi.mocked(firestore.getDoc).mockResolvedValue({ exists: () => true, id: data.id, data: () => data } as never)
+    const pending = getTemplate(data.id)
+    auth.currentUser = null
+    await expect(pending).rejects.toThrow()
+    await expect(getTemplate(data.id)).rejects.toThrow()
+  })
+})
+
+describe('template deletion', () => {
+  it('keeps a concurrent edit until the user confirms the new version', async () => {
+    const target = template()
+    const changed = template()
+    changed.days[0].exercises[0].targetWeight = 55
+    let stored: WorkoutTemplate | null = changed
+    vi.mocked(runTransaction).mockImplementation(async (_, run) => run({
+      get: async () => ({ exists: () => stored !== null, data: () => stored }),
+      delete: () => { stored = null },
+    } as never))
+
+    const latest = await deleteTemplate(target)
+    expect(stored).toEqual(changed)
+    expect(latest?.days[0].exercises[0].targetWeight).toBe(55)
+    expect(await deleteTemplate(latest!)).toBeNull()
+    expect(stored).toBeNull()
+    expect(await deleteTemplate(target)).toBeNull()
   })
 })
 

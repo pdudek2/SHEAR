@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from './fixtures'
 import { discardActiveSession, openWorkoutDiscardDialog } from './support/accountCleanup'
 import { expectAppReady } from './support/appReady'
+import { expectFullyInViewport, restoreVisualViewportHeight, setVisualViewportBottomInset } from './support/workoutViewport'
 import { openExercisePicker } from './support/workoutActions'
 import {
   readCachedActiveSessionWrite,
@@ -68,62 +69,6 @@ async function expectMinHitArea(locator: Locator, label: string) {
   expect(box, `${label} should be visible`).not.toBeNull()
   expect(Math.round(box!.width * 100) / 100, `${label} width`).toBeGreaterThanOrEqual(44)
   expect(Math.round(box!.height * 100) / 100, `${label} height`).toBeGreaterThanOrEqual(44)
-}
-
-async function expectFullyInViewport(page: Page, locator: Locator, label: string) {
-  const box = await locator.boundingBox()
-  const viewport = page.viewportSize()
-  expect(box, `${label} should be visible`).not.toBeNull()
-  expect(viewport, 'Viewport should be available').not.toBeNull()
-  expect(box!.x, `${label} left edge`).toBeGreaterThanOrEqual(0)
-  expect(box!.x + box!.width, `${label} right edge`).toBeLessThanOrEqual(viewport!.width)
-
-  const lifecycleBar = page.locator('.workout-session-top')
-  const panel = page.locator('.workout-set-panel')
-  const insidePanel = await locator.evaluate((element) => element.closest('.workout-set-panel') !== null)
-  let visibleTop = 0
-  let visibleBottom = viewport!.height
-
-  if (await lifecycleBar.isVisible().catch(() => false)) {
-    const lifecycleBox = await lifecycleBar.boundingBox()
-    expect(lifecycleBox, 'Lifecycle bar should have a bounding box when visible').not.toBeNull()
-    visibleTop = Math.max(visibleTop, Math.ceil(lifecycleBox!.y + lifecycleBox!.height))
-  }
-
-  if (!insidePanel && await panel.isVisible().catch(() => false)) {
-    const panelBox = await panel.boundingBox()
-    expect(panelBox, 'Set panel should have a bounding box when visible').not.toBeNull()
-    visibleBottom = Math.min(visibleBottom, Math.floor(panelBox!.y))
-  }
-
-  expect(box!.y, `${label} top edge`).toBeGreaterThanOrEqual(visibleTop)
-  expect(box!.y + box!.height, `${label} bottom edge`).toBeLessThanOrEqual(visibleBottom)
-}
-
-async function setVisualViewportBottomInset(page: Page, bottomInset: number): Promise<void> {
-  await page.evaluate((inset) => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('visualViewport is required for this mobile contract')
-    Object.defineProperty(viewport, 'height', {
-      configurable: true,
-      value: window.innerHeight - inset,
-    })
-    window.dispatchEvent(new Event('resize'))
-    viewport.dispatchEvent(new Event('resize'))
-  }, bottomInset)
-  await page.evaluate(() => new Promise<void>((resolve) => {
-    window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
-  }))
-}
-
-async function restoreVisualViewportHeight(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) return
-    Reflect.deleteProperty(viewport, 'height')
-    window.dispatchEvent(new Event('resize'))
-    viewport.dispatchEvent(new Event('resize'))
-  })
 }
 
 async function discardActiveSessionAfterFontsSettle(page: Page): Promise<void> {
@@ -630,14 +575,22 @@ test.describe('Active workout shell reduction', () => {
     await expect(restTimer).toHaveAttribute('data-variant', 'compact')
     await expect(skipRestButton).toBeVisible()
     await expect(restTimer.getByRole('button', { name: 'Add 30 seconds' })).toHaveCount(0)
-    await weightInput.blur()
+    await setVisualViewportBottomInset(page, 215)
+    await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set while typing during rest')
+    await expectMinHitArea(skipRestButton, 'Skip rest while typing')
+    await fillCurrentSet(page, '62.5', '7')
+    await panel.getByRole('button', { name: 'Log set 2 for Squat' }).tap()
+    await expect(panel.getByRole('button', { name: 'Log set 3 for Squat' })).toBeVisible()
+    await restoreVisualViewportHeight(page)
 
     await expect(page.locator('html')).not.toHaveAttribute('data-mobile-input-focused', '')
     await page.evaluate(() => new Promise<void>((resolve) => {
       window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()))
     }))
+    await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set after logging above the keyboard')
     await setVisualViewportBottomInset(page, 120)
     await expect(restTimer).toHaveAttribute('data-variant', 'compact')
+    await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Next set during rest')
     await restoreVisualViewportHeight(page)
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(restTimer).toHaveAttribute('data-variant', 'full')
@@ -681,6 +634,29 @@ test.describe('Active workout shell reduction', () => {
     expect(inputBox!.y + inputBox!.height).toBeLessThanOrEqual(keyboardTop)
 
     await restoreVisualViewportHeight(page)
+    await weightInput.blur()
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.getByRole('button', { name: /^Edit set 3/ }).click()
+    const lastWeight = panel.getByRole('spinbutton', { name: 'Weight, Squat, set 3, kg' })
+    await lastWeight.fill('1250.75')
+    await setVisualViewportBottomInset(page, 238)
+    await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Selected set above the keyboard')
+    await expectMinHitArea(lastWeight, 'Weight input')
+    expect(await lastWeight.evaluate(input => input.scrollWidth <= input.clientWidth)).toBe(true)
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+    await setVisualViewportBottomInset(page, 248)
+    await expectFullyInViewport(page, page.locator('.workout-set-row').first(), 'First set after scrolling back')
+    await expect(lastWeight).toHaveValue('1250.75')
+    await restoreVisualViewportHeight(page)
+    await lastWeight.blur()
+    await expect(page.locator('.session')).not.toHaveAttribute('data-compact')
+    await page.getByRole('button', { name: 'Add set', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    const addExerciseButton = page.getByRole('button', { name: 'Add exercise', exact: true })
+    await expect(addExerciseButton).toBeFocused()
+    await page.setViewportSize({ width: 320, height: 480 })
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+    await expectFullyInViewport(page, addExerciseButton, 'Keyboard focus above the set panel')
   })
 
   test('desktop workout keeps shell chrome visible, mounts one rest timer, and preserves the remove exit contract', async ({ page, cleanup }, testInfo) => {

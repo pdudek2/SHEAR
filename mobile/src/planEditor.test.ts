@@ -23,6 +23,12 @@ test('normalizes source identity and refuses malformed numeric input', () => {
   assert.equal(request.name, 'Day split')
   assert.equal(draft.days[0]!.name, '', 'a new day starts unnamed, with "Day 1" only as a placeholder')
   assert.equal(request.days[0]!.name, 'Day 1', 'an unnamed day saves as Day N')
+  const second = { ...draft.days[0]!.exercises[0]!, rowId: 'squat', name: 'Squat', targetReps: '' }
+  draft.days.push({ rowId: 'legs', name: 'Legs', exercises: [second] })
+  assert.throws(() => normalizePlanDraft(draft, 'operation-1'), {
+    dayRowId: 'legs', rowId: 'squat', message: /Legs.*Squat[\s\S]*reps/i,
+  })
+  second.targetReps = '8'
   draft.days[0]!.exercises[0]!.weight = '220lbs'
   assert.throws(() => normalizePlanDraft(draft, 'operation-1'), /weight/)
   draft.days[0]!.exercises[0]!.weight = '0'
@@ -45,6 +51,15 @@ test('restores owner-scoped pending save and cannot clear a newer revision', asy
   draft.pending = { operationId: 'operation-a', name: 'Stable plan', days: [{ name: 'Day 1', exercises: [exercise('global')] }] }
   await journal.open('alice', null, 'editor-a')
   assert.equal(await journal.saveIfOwned('alice', draft, 'editor-a', null), true)
+  const key = `${journal.key('alice', null)}:0`
+  const original = slots.get(key)!
+  for (const pending of [undefined, { ...draft.pending, operationId: undefined }, { ...draft.pending, id: 'foreign-target' }]) {
+    const malformed = JSON.stringify({ ...JSON.parse(original), draft: { ...draft, pending } })
+    slots.set(key, malformed)
+    await assert.rejects(journal.open('alice', null, 'next-editor'), /recovery/)
+    assert.equal(slots.get(key), malformed)
+  }
+  slots.set(key, original)
   assert.deepEqual(await new PlanEditorJournal(storage).load('alice', null), draft)
   assert.equal(await journal.load('bob', null), null)
   const newer = { ...draft, revision: 2, name: 'Newer plan' }
@@ -406,4 +421,15 @@ test('replacement clears previous load and check while an import keeps its own d
   assert.ok(!guessed.unmatched)
   assert.equal(resolveExercise(guessed, 'overhead-press', 'Overhead Press', 'global', true).weight, '40')
   assert.equal(resolveExercise({ ...row, originalWeightDisplay: undefined }, 'raise','Raise','global',true).weight,'')
+})
+
+test('a Leave prompt answered after the editor was left does not navigate again', async () => {
+  const draft = { ...newPlanDraft('draft-stale', 'kg', null, () => 'row-stale'), dirty: true }
+  let current = true
+  let exits = 0
+  let leave!: () => void
+  await requestPlanEditorExit({ flush: async () => undefined, draft: () => draft, storageFailed: () => false,
+    isCurrent: () => current, confirm: (_title, _message, proceed) => { leave = proceed }, proceed: () => { exits++; current = false } })
+  leave(); leave()
+  assert.equal(exits, 1)
 })

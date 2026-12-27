@@ -5,7 +5,9 @@ import OverloadHint from '../OverloadHint'
 import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
 import type { SessionHint } from '../../shared/progression'
 import type { TemplateExercise } from '../../lib/templateService'
-import { setReference, usePreviousSessions } from './sessionHelpers'
+import { setReference } from './sessionHelpers'
+import { usePreviousSessions } from '../../hooks/usePreviousSessions'
+import { HistoryRetry } from './SessionList'
 import { SPRING } from '../../shared/motion'
 import type { Units } from '../../lib/userProfile'
 
@@ -91,8 +93,8 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   const liveExercise = useWorkoutStore((state) => selectExerciseByIdentity(state, exerciseIndex, exerciseClientId))
   // AnimatePresence keeps exiting children mounted after the selector loses the exercise.
   const exercise = liveExercise ?? fallbackExercise
-  const previousSessions = usePreviousSessions(userId, exercise ? [exercise] : [])
-  const reference = setReference(previousSessions[0], target, units)
+  const { sessions, retry } = usePreviousSessions(userId, exercise ? [exercise] : [])
+  const reference = setReference(sessions?.[0], sessions ? target : undefined, units)
 
   if (!exercise) return null
 
@@ -149,10 +151,9 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   return (
     <motion.div
       className="workout-exercise-card"
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={false}
+      animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: 0.1 } }}
-      transition={{ duration: 0.18, ease: 'easeOut' }}
     >
       <div className="workout-exercise-head">
         <div className="min-w-0">
@@ -184,6 +185,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
       </div>
 
       <div className="workout-set-list">{setRows}</div>
+      {retry && <HistoryRetry onRetry={retry} />}
 
       <button
         type="button"

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../__fixtures__/notionUpperLower.json'
 import foreignPlans from '../__fixtures__/foreignPlans.json'
-import { exercises, matchesExerciseQuery, normalizeExerciseName, searchExercises } from '../../../data/exercises'
+import { exercises, createExerciseMatcher, normalizeExerciseName, searchExercises } from '../../../data/exercises'
 import { matchExerciseName } from '../exerciseMatch'
+import { importPlanText } from '../planImport'
 import { parsePlanText, planToText, resolvedPlan, type PlanTextInput } from '../planText'
 import { STARTER_PLAN_TEXT } from '../starterPlan'
 
@@ -49,6 +50,14 @@ describe('parsePlanText: set notation', () => {
     ['Deadlift 3x5 @ RPE 8', 3, 5, 0],
     ['Barbell row 3x10, 90s rest', 3, 10, 0],
     ['Overhead press 3x8 rest 2 min', 3, 8, 0],
+    ['Squat 3x5 rest 2min30', 3, 5, 0],
+    ['Przysiad 3x5 przerwa 2min30', 3, 5, 0],
+    ['Squat 3x5 2min30', 3, 5, 0],
+    ['Squat 3x5 2 min 80kg', 3, 5, 80],
+    ['Bench press 3x8 (min. 60 kg)', 3, 8, 60],
+    ['Bench press 3x8 min 60 kg', 3, 8, 60],
+    ['Bench press 3 sets, 90s rest, 8 reps', 3, 8, 0],
+    ['Bench press 4 serie, 90 s przerwy, 8-12 powtórzeń', 4, 12, 0],
     ['Squat 3x5 100kg RPE 8', 3, 5, 100],
     ['Squat 5x5 @ 75% 1RM', 5, 5, 0],
     ['Squat 3x5 5RM', 3, 5, 0],
@@ -156,6 +165,7 @@ describe('parsePlanText: set notation', () => {
     expect(one('Squat 3x5 - 100kg')).toMatchObject({ name: 'Squat', note: null })
     expect(one('Lat pulldown 3x12 RIR 2').note).toBe('RIR 2')
     expect(one('Squat 3x5 @80%').note).toBe('@80%')
+    expect(one('Przysiad 4x5 100 kg (90s rest)')).toMatchObject({ targetWeight: 100, note: '90s rest' })
   })
 })
 
@@ -299,6 +309,96 @@ describe('parsePlanText: days, title and skipped lines', () => {
   })
 })
 
+describe('parsePlanText: time and distance are never reps or weight', () => {
+  const measured = (text: string) => parsePlanText(text).skipped.filter((entry) => entry.reason === 'measured').map((entry) => entry.line)
+  const names = (text: string) => parsePlanText(text).days.map((day) => [day.name, ...day.exercises.map((exercise) => `${exercise.name} ${exercise.sets}x${exercise.targetReps}`)])
+
+  it.each([
+    'Plank 3x45s', 'Plank 3 x 45 sec', 'Plank 3x45sek', 'Deska 3x45 sekund', 'Plank 3x45"', "Plank 3x45''", 'Plank 3x45”', "Plank 3x1'",
+    'Plank 3x30-45s', 'Plank 3x30s-45s', 'Plank 3 x 30 - 45 sek', 'Plank 3x1 min', 'Plank 3x1,5 min', 'Plank 3x1:30', 'Plank 3x0:45', 'Plank 3x1m30s',
+    'Plank 45s x 3', 'Plank 1 min x 3', 'Plank 45s, 3 sets', 'Plank 3 sets of 45 seconds', 'Plank 3 sets: 45, 45, 30 s', 'Deska 3 serie po 45 s', 'Deska - 3 serie po 1 minucie', 'Plank 20/20/20s',
+    'Plank 3x1 min 5kg', "Farmer's walk 3x1 min 24kg", 'Plank 3x45 (sekund)', 'Plank (sek) 3x45', 'Plank 3x45s 10kg', 'Plank 10kg 3x45s', 'Plank 3x45s, 60s przerwy', 'Plank 1x60s, 2x45s', '3x45s Plank', 'Side plank 3x30s/side',
+    "Farmer's walk 3x40m", 'Spacer farmera 3x40 metrów 24kg', "Farmer's walk 24kg 3x40 m", "Farmer's walk 3 sets of 40 yards", "Farmer's walk 3x50ft", 'Rowing 500m x 4', 'Bieżnia 1x5km', 'Rower 8x20s/10s',
+    'Treadmill 20 min', 'Bieżnia 20 minut', '10 min bike', 'Side plank 45s', 'Deska boczna 45 s', 'Bieg 5 km', 'Run 5 km',
+    'Deska na czas 3x45', 'Plank (for time) 3x45',
+    'Plank 45s/45s/30s', 'Plank 1:30',
+    'Plank\t3\t45s', "Farmer's walk\t3\t40 m\t24", '| Plank | 3x45s | |',
+  ])('lists %s as not added', (line) => {
+    const plan = parsePlanText(`Day A\nSquat 3x5\n${line}\nBench press 3x8`)
+    expect(plan.days.map((day) => [day.name, day.exercises.map((exercise) => exercise.name)])).toEqual([['Day A', ['Squat', 'Bench press']]])
+    expect(plan.skipped).toEqual([{ line: 3, source: line, reason: 'measured' }])
+  })
+
+  // Reps are written on these lines; the time or distance next to them is rest, a hold, a height or a carry.
+  it.each([
+    ['Squat 3x5 100kg 90s rest', 5, 100], ['Squat 3x5 - 2 min przerwy', 5, 0], ['Squat 3x5 - 90 s przerwy', 5, 0], ['Squat 3x5 100kg - 2 min', 5, 100],
+    ['Squat 3x5 2:00 rest', 5, 0], ['Squat 3x5 100kg 2:00', 5, 100], ['Przysiad 3x5 przerwy 90 sekund', 5, 0], ['Przysiad 3x5, 90 sekund przerwy', 5, 0],
+    ['Przysiad 3 serie po 8 powtórzeń, przerwa 2 minuty', 8, 0], ['Squat 5 reps x 3 sets 2 min rest', 5, 0], ['Squat 3 sets of 8 reps min', 8, 0],
+    ['Bench press 3x8 rest 60/90s', 8, 0], ['Bench press 3x8 tempo 3/1/1s', 8, 0], ['Squat 3x8-12, 90s', 12, 0], ['Push-up 3x15-20 60s rest', 20, 0],
+    ['Plank 3x10 5s hold', 10, 0], ['Plank 3x10x5s', 10, 0], ['Squat 3x5 3 sec eccentric', 5, 0],
+    ['Step-up 3x10 40 cm 20kg', 10, 20], ['Step-up 3x10 24"', 10, 0], ['Deadlift 3x5 5 cm deficit 100kg', 5, 100], ["Farmer's walk 3x1 40m 24kg", 1, 24],
+    ['Dumbbell curl 3x10 @ 50s', 10, 50], ['Lunge 3x20 kroków', 20, 0], ['Lunge 3x10 m. czworogłowy', 10, 0], ['Squat 3x5 M', 5, 0], ['Bench press 3x8 (M)', 8, 0], ["Squat 3x10's", 10, 0],
+    ['"Squat 3x10"', 10, 0], ['„Przysiad 3x10”', 10, 0], ["'Squat 3x10'", 10, 0], ['Squat\t3\t5\t2 min', 5, 0],
+  ])('%s keeps %i reps at %f kg', (line, reps, weight) => {
+    expect(one(line)).toMatchObject({ sets: 3, targetReps: reps, targetWeight: weight, match: { status: 'matched' } })
+    expect(parsePlanText(line).skipped).toEqual([])
+  })
+
+  it('reads a quote that closes on a later line as a quote, not as seconds', () => {
+    expect(names('"Push\nBench press 3x8\nDips 3x10"').flat()).toContain('Dips 3x10')
+  })
+
+  it('keeps a day title with a length, and the exercises after a cardio line in their day', () => {
+    expect(names('Push 60 min\nBench press 3x8\nLegs - 45 min\nSquat 3x5\nSquat day 60 min\nLeg press 3x10').map(([day]) => day)).toEqual(['Push 60 min', 'Legs - 45 min', 'Squat day 60 min'])
+    expect(names('Push\nBieżnia 10 min\nBench press 3x8')).toEqual([['Push', 'Bench press 3x8']])
+    const namesWithRest = parsePlanText('Push\nBench press 90s rest\nOverhead press rest 2 min')
+    expect(namesWithRest.days[0]?.exercises.map(e => [e.sets, e.targetReps, e.match.status])).toEqual([[4, 8, 'matched'], [4, 8, 'matched']])
+    // A list of names is still read as one when a cardio line in it has a time.
+    expect(names('Day 1\nSquat\nTreadmill 20 min\nBench press')).toEqual([['Day 1', 'Squat 4x8', 'Bench press 4x8']])
+  })
+
+  it('leaves timed sets out of share text without moving the next exercise', () => {
+    expect(one('Bench press (rest 2 min)\nSet 1: 80 kg x 8\nSet 2: 80 kg x 8')).toMatchObject({ sets: 2, targetReps: 8, targetWeight: 80, match: { status: 'matched' } })
+    const text = 'Squat\nSet 1: 100 kg x 5\n\nPlank\nSet 1: 45s\nSet 2: 1:00\n\nBench press\nSet 1: 80 kg x 8'
+    expect(names(text)).toEqual([['Day 1', 'Squat 1x5', 'Bench press 1x8']])
+    expect(measured(text)).toEqual([4, 5, 6])
+    expect(measured("Farmer's walk\nSet 1: 24 kg x 40 m")).toEqual([1, 2])
+    expect(measured('Running\nSet 1: 2.5 km')).toEqual([1, 2])
+    // A timed set after counted ones is left out, and the exercise asks for a look.
+    const mixed = parsePlanText('Plank\nSet 1: 10 reps\nSet 2: 45s')
+    expect(mixed.days[0]!.exercises[0]).toMatchObject({ sets: 1, targetReps: 10, check: 'Set 2: 45s' })
+  })
+
+  it('reads a time or distance column of a table as neither reps nor weight', () => {
+    expect(measured('Exercise\tSets\tTime\nPlank\t3\t45')).toEqual([2])
+    const table = 'Ćwiczenie\tSerie\tPowtórzenia\tPrzerwa\tCzas\tDystans\nPrzysiad\t3\t5\t90 s\t\t\nDeska\t3\t\t60 s\t45\t\nSpacer farmera\t3\t\t60 s\t\t40 m\nDeska\t3\t30-45 sek\t60 s\t\t'
+    expect(names(table)).toEqual([['Day 1', 'Przysiad 3x5']])
+    expect(measured(table)).toEqual([3, 4, 5])
+    // Rest has its own column, and a time next to written reps only asks for a look.
+    expect(one('Exercise\tSets\tReps\tRest time\nSquat\t3\t5\t90')).toMatchObject({ targetReps: 5, targetWeight: 0, check: null })
+    expect(one('Exercise\tSets\tReps\tTime\nSquat\t3\t5\t40')).toMatchObject({ targetReps: 5, check: expect.any(String) })
+  })
+
+  it('matches the user\'s own exercise the same way', () => {
+    const own = [{ exerciseId: 'u1', exerciseSource: 'user' as const, name: 'Dead hang' }]
+    const plan = parsePlanText('Push\nDead hang 45s\nDead hang 3x30s\nDead hang 3x8 90s rest', own)
+    expect(plan.skipped.map(({ line, reason }) => [line, reason])).toEqual([[2, 'measured'], [3, 'measured']])
+    expect(plan.days[0]!.exercises).toEqual([expect.objectContaining({ targetReps: 8, match: expect.objectContaining({ exercise: expect.objectContaining({ exerciseId: 'u1', exerciseSource: 'user' }) }) })])
+    // Their own exercise may carry the unit in its name.
+    const named = ['Plank (sec)', 'Plank 60s'].map((name, index) => ({ exerciseId: `u${index}`, exerciseSource: 'user' as const, name }))
+    expect(parsePlanText('Plank (sec) 3x45\nPlank 60s 3x1', named).days[0]!.exercises.map((exercise) => [exercise.match.status === 'matched' && exercise.match.exercise.exerciseId, exercise.targetReps])).toEqual([['u0', 45], ['u1', 1]])
+    expect(parsePlanText('Squat\nPlank 60s', named).days[0]!.exercises).toHaveLength(2)
+  })
+
+  it('still calls a timed warm-up a warm-up', () => {
+    expect(parsePlanText('Squat 3x5\nWarm-up: bike 1x10 min\nPlank 2x30s (warm-up)').skipped.map((entry) => entry.reason)).toEqual(['warmUp', 'warmUp'])
+  })
+
+  it('names the reason in the preview', () => {
+    expect(importPlanText('Squat 3x5\nPlank 3x45s')!.skipped).toEqual([{ line: 'Plank 3x45s', reason: 'Time and distance sets are not supported' }])
+  })
+})
+
 describe('matchExerciseName', () => {
   it('matches Polish and English names, variants and clear typos', () => {
     expect(matchedId('Przysiad 3x5')).toBe('squat')
@@ -348,7 +448,7 @@ describe('matchExerciseName', () => {
     const row = (matchExerciseName('Row') as { suggestions: { exerciseId: string }[] }).suggestions.map(({ exerciseId }) => exerciseId)
     expect(row).toContain('barbell-row')
     expect(row).not.toContain('stationary-bike')
-    expect(matchedId('Rower 20 min')).toBe('stationary-bike')
+    expect(matchedId('Rower 3x10')).toBe('stationary-bike')
   })
 
   it('prefers the user\'s own exercise of that name', () => {
@@ -507,8 +607,13 @@ describe('catalogue', () => {
     expect(shoulder.slice(0, 2).every((name) => /shoulder press/i.test(name))).toBe(true)
     expect(searchExercises('tricep')[0]!.name).toMatch(/tricep/i)
     expect(searchExercises('barbell squat').map((exercise) => exercise.id)).toContain('squat')
-    expect(matchesExerciseQuery({ name: 'Жим лёжа' }, 'жим')).toBe(true)
-    expect(matchesExerciseQuery({ name: 'Plank' }, 'жим')).toBe(false)
+    const matches = createExerciseMatcher('жим')
+    expect(matches({ name: 'Жим лёжа' })).toBe(true)
+    expect(matches({ name: 'Plank' })).toBe(false)
+    const curlsOnly = createExerciseMatcher('curl')
+    expect(curlsOnly({ name: 'A', aliases: ['Curl'] })).toBe(true)
+    expect(curlsOnly({ name: 'A' })).toBe(false)
+    expect(curlsOnly({ name: 'A', category: 'curl' })).toBe(true)
     // A main muscle ranks above a secondary one; "abs" is the core.
     const shoulders = searchExercises('shoulders')
     expect(shoulders[0]!.muscles[0]).toBe('shoulders')

@@ -152,7 +152,7 @@ test.describe('training stabilization', () => {
       materialized: true,
       label: 'Phase 1 training stabilization units',
       exercises: [{
-        exerciseId: 'bench-press',
+        exerciseId: 'phase-1-bench-press',
         exerciseSource: 'global',
         name: 'Bench Press',
         sets: [{ weight: 65, reps: 8 }],

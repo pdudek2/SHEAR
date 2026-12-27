@@ -44,12 +44,66 @@ test('journal retains frozen operations after restart, isolates accounts and fen
   await j.open('alice', d.workoutId, 'owner-a'); assert.equal(await j.save('alice', 'owner-a', d, null), true)
   const frozen = { ...d, revision: 1, pending: { action: 'update' as const, workoutId: d.workoutId, operationId: newId(), baseline: d.baseline, content: normalizeWorkoutDraft(d) } }
   assert.equal(await j.save('alice', 'owner-a', frozen, d.revision), true)
+  const before = new Map(s.data)
+  for (const id of ['', 'a/b', 'x'.repeat(4_000_000)]) await assert.rejects(j.open('alice', id, 'invalid-link'))
+  assert.deepEqual(s.data, before)
   const restored = await new WorkoutEditorJournal(s).open('alice', d.workoutId, 'owner-b')
   assert.deepEqual(restored?.pending, frozen.pending)
   assert.equal(await j.clear('alice', d.workoutId, 'owner-a', frozen), false)
   assert.equal(await j.save('alice', 'owner-a', { ...frozen, revision: 2 }, 1), false)
   assert.deepEqual(await j.list('bob'), [])
   assert.equal((await j.list('alice')).length, 1)
+})
+test('a legacy empty entry from a malformed edit link cannot hide another workout draft', async () => {
+  const s = storage(), d = draft()
+  const invalid = { ...d, workoutId: 'a/b' }
+  const entries = { [d.workoutId]: { owner: 'editor', draft: d }, 'a/b': { owner: 'link', draft: null } }
+  s.data.set('alice:1', JSON.stringify({ version: 1, uid: 'alice', generation: 1, entries }))
+  const journal = new WorkoutEditorJournal(s)
+  assert.deepEqual(await journal.list('alice'), [d])
+  assert.equal(await journal.save('alice', 'link', invalid, null), false)
+  assert.deepEqual(await journal.open('alice', d.workoutId, 'new-editor'), d)
+  s.data.set('alice:1', JSON.stringify({ version: 1, uid: 'alice', generation: 3, entries: {
+    'a/b': { owner: 'link', draft: invalid },
+  } }))
+  await assert.rejects(journal.list('alice'), /damaged/)
+})
+test('only a stored workout can open at the draft limit, including after an extra empty reservation', async () => {
+  const s = storage(), d = draft()
+  const drafts = Array.from({ length: 20 }, (_, i) => ({ ...d, workoutId: `workout-${i}` }))
+  const entries = Object.fromEntries(drafts.map(item => [item.workoutId, { owner: 'editor', draft: item }]))
+  const record = { version: 1, uid: 'alice', generation: 1, entries }
+  s.data.set('alice:1', JSON.stringify(record))
+  const journal = new WorkoutEditorJournal(s)
+  await assert.rejects(journal.open('alice', 'constructor', 'link'))
+  assert.deepEqual(await journal.open('alice', 'workout-0', 'new-editor'), drafts[0])
+  const reservation = { owner: 'link', draft: null }
+  const withExtra = { ...entries, constructor: reservation }
+  s.data.set('alice:1', JSON.stringify({ ...record, generation: 3, entries: withExtra }))
+  assert.deepEqual(await journal.list('alice'), drafts)
+  s.data.set('alice:1', JSON.stringify({ ...record, generation: 3, entries: { ...withExtra, 'workout-0': reservation } }))
+  await assert.rejects(journal.list('alice'), /damaged/)
+  s.data.set('alice:1', JSON.stringify({ ...record, generation: 3, entries: { ...entries, [d.workoutId]: { owner: 'editor', draft: d } } }))
+  await assert.rejects(journal.list('alice'), /damaged/)
+})
+test('twenty large workouts with pending updates survive reopening and changing editor', async () => {
+  const s = storage()
+  const exercise = { ...snapshot.exercises[0]!, sets: Array.from({ length: 20 }, (_, i) =>
+    ({ weight: 42.375, reps: 12, completedAt: 1760000000000 + i })) }
+  const d = newWorkoutDraft({ ...snapshot, exercises: Array(20).fill(exercise) }, 'a'.repeat(64), 'lbs', () => newId().padStart(32, '0'))
+  d.label = 'Edited'
+  const content = normalizeWorkoutDraft(d)
+  const entries = Object.fromEntries(Array.from({ length: 20 }, (_, i) => {
+    const workoutId = `workout-${i}`
+    const pending = { action: 'update', workoutId, operationId: newId(), baseline: d.baseline, content }
+    return [workoutId, { owner: 'editor', draft: { ...d, workoutId, pending } }]
+  }))
+  s.data.set('alice:1', JSON.stringify({ version: 1, uid: 'alice', generation: 1, entries }))
+  const journal = new WorkoutEditorJournal(s)
+  assert.deepEqual((await journal.open('alice', 'workout-0', 'next'))?.pending, entries['workout-0']!.draft.pending)
+  const resumed = await new WorkoutEditorJournal(s).list('alice')
+  assert.equal(resumed.length, 20)
+  assert.deepEqual(resumed.at(-1)?.pending, entries['workout-19']!.draft.pending)
 })
 test('corrupt latest slot cannot roll back a pending operation and write failure leaves no intent', async () => {
   const s = storage(), j = new WorkoutEditorJournal(s), d = draft()

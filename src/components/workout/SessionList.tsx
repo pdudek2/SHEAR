@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
-import { MEMBER_LETTERS, setReference, usePreviousSessions } from './sessionHelpers'
+import { MEMBER_LETTERS, setReference } from './sessionHelpers'
+import { usePreviousSessions } from '../../hooks/usePreviousSessions'
 import OverloadHint from '../OverloadHint'
 import type { TemplateExercise } from '../../lib/templateService'
 import { TimeChip } from '../TimeControl'
@@ -15,6 +16,10 @@ import { sessionRoles, type ExerciseMeta } from '../../shared/nextSessionRecomme
 import { exerciseTargetLabel, roundRows, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+
+export function HistoryRetry({ onRetry }: { onRetry: () => void }) {
+  return <button type="button" className="min-h-11 text-sm" style={{ color: 'var(--muted)' }} onClick={onRetry}>History unavailable · Retry</button>
+}
 
 // Under the header: what is left, and the only way into Shorten. On Train's dock only the minutes, as a chip.
 export function SessionTimeLine({ session, userExercises, chip = false, onOpen }: {
@@ -98,8 +103,8 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
   onAddRound: (indices: number[]) => void
 }) {
   const members = indices.map((index) => session.exercises[index]!)
-  const previousSessions = usePreviousSessions(userId, members)
-  const references = indices.map((member, index) => setReference(previousSessions[index], targets?.[member], units))
+  const { sessions, retry } = usePreviousSessions(userId, members)
+  const references = indices.map((member, index) => setReference(sessions?.[index], sessions ? targets?.[member] : undefined, units))
   const labels = new Set(references.map(reference => reference.label))
   const column = labels.size === 1 ? references[0]!.label : labels.has('Target') ? 'Last / Target' : 'Last'
   const rows = roundRows(session.exercises, indices)
@@ -111,7 +116,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
   const shownSet = useRef<string | null>(null)
   const currentAt = rows.findIndex(({ member, setIndex }) => member === currentIndex && setIndex === panelSet)
   const hinted = session.exercises[currentIndex]
-  // The group scrolls in by itself when it opens; after that the current set is kept between the header and the panel.
+  // Only the desktop panel scrolls with the list. MobileSessionLayout measures the fixed panel.
   const followCurrent = (id: string) => (node: HTMLDivElement | null) => {
     if (!node || shownSet.current === id) return
     const opened = shownSet.current === null
@@ -136,7 +141,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
     const roundEnd = rows[position + 1] !== undefined && rows[position + 1]!.round !== round
     const id = set.clientId ?? label
     items.push(
-      <div key={`${id}${side(position)}`} ref={current ? followCurrent(id) : undefined} className="workout-set-row" data-done={set.done || undefined} data-current={current || undefined}>
+      <div key={`${id}${side(position)}`} ref={current && inlinePanel ? followCurrent(id) : undefined} className="workout-set-row" data-done={set.done || undefined} data-current={current || undefined}>
         <button type="button" className="workout-set-toggle" onClick={() => onToggle(member, setIndex)}
           aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${label} for ${exercise.name}`}>
           {label}
@@ -187,6 +192,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
         <span />
       </div>
       <div className="workout-set-list">{items}</div>
+      {retry && <HistoryRetry onRetry={retry} />}
       <button type="button" className="workout-add-set" onClick={() => onAddRound(indices)}>
         <span className="inline-flex items-center justify-center gap-2"><Plus size={15} strokeWidth={2.4} />Add round</span>
       </button>

@@ -295,7 +295,7 @@ describe('workout closure', () => {
     await seedLegacyActive()
 
     await expect(discardSessionForUser(USER_ID, legacySessionId, {
-      db,
+      db, sessionRevision: null,
       now: () => FINISHED_AT + 1,
     })).resolves.toEqual({ status: 'discarded' })
 
@@ -462,15 +462,42 @@ describe('workout closure', () => {
     })).resolves.toEqual({ workoutId: input.sessionId, status: 'materialized' })
   })
 
+  it.each(['previous', null])('rejects discard of a changed session from revision %s without closing it', async (sessionRevision) => {
+    await seedActive()
+    await expect(discardSessionForUser(USER_ID, input.sessionId, { db, sessionRevision }))
+      .rejects.toMatchObject({ status: 409, code: 'active_session_changed' })
+
+    const state = await readClosure()
+    expect(state.active.data()?.sessionRevision).toBe('revision-1')
+    expect(state.tombstone.exists).toBe(false)
+    expect(state.workout.exists).toBe(false)
+  })
+
+  it('rejects a malformed discard revision instead of treating it as an old client', async () => {
+    await seedActive()
+    await expect(discardSessionForUser(USER_ID, input.sessionId, { db, sessionRevision: 1 }))
+      .rejects.toMatchObject({ status: 400 })
+    expect((await readClosure()).active.exists).toBe(true)
+  })
+
+  it('keeps accepting discard from a client which omits the revision', async () => {
+    await seedActive()
+    await expect(discardSessionForUser(USER_ID, input.sessionId, { db })).resolves.toEqual({ status: 'discarded' })
+    expect((await readClosure()).active.exists).toBe(false)
+  })
+
   it('discards idempotently without creating a workout', async () => {
     await seedActive()
 
     await expect(discardSessionForUser(USER_ID, input.sessionId, {
       db,
+      sessionRevision: 'revision-1',
       now: () => FINISHED_AT + 1,
     })).resolves.toEqual({ status: 'discarded' })
+    await seedActive('new-session')
     await expect(discardSessionForUser(USER_ID, input.sessionId, {
       db,
+      sessionRevision: 'revision-1',
       now: () => FINISHED_AT + 2,
     })).resolves.toEqual({ status: 'discarded' })
 
@@ -478,7 +505,7 @@ describe('workout closure', () => {
     expect(state.workout.exists).toBe(false)
     expect(state.tombstone.data()).toMatchObject({ outcome: 'discarded', workoutId: null })
     expect(state.tombstone.data()?.closedAt).toBe(FINISHED_AT + 1)
-    expect(state.active.exists).toBe(false)
+    expect(state.active.data()?.sessionId).toBe('new-session')
   })
 
   it('rejects a first discard when the active session and owned tombstone are absent', async () => {

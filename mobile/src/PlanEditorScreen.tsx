@@ -13,7 +13,7 @@ import { shouldSaveImportedDraft } from './coachPlan'
 import { KeyboardAwareScrollView, type KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, ScrollView, useWindowDimensions, BackHandler, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from './HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
@@ -23,11 +23,12 @@ import ExerciseForm from './ExerciseForm'
 import { createSessionRevision, PlanRequestError, readExerciseMetadata, readTemplateFromServer, readUnits, savePlan } from './firebase'
 import { useActiveRuntime, useAuthRuntime } from './runtime'
 import { useSessionRead } from './useSessionRead'
-import { renamePlanDay, resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
+import { renamePlanDay, resolveExercise, addPicksToDay, applyPlanAddition, newPlanDraft, normalizePlanDraft, PlanFieldError, refreshPlanDraftUnits, type EditorDay, type PlanAddition, type PlanDraft } from './planEditor'
 import { applyPlanAdditionOnce, finishAcknowledgedPlanSave, releaseRejectedPlanSave, requestPlanEditorExit } from './planEditorFlow'
 import { planEditorJournal } from './filePlanEditorJournal'
 import { colors, fieldColors } from './theme'
 import { showDialog } from './dialog'
+import { planEditorExit } from './navigation'
 import { Icon } from './icons'
 import { pluralize } from '../../src/lib/pluralize'
 import { newPlanDayId } from '../../src/shared/planDay'
@@ -120,34 +121,39 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   function changeDay(edit: (day: EditorDay) => EditorDay) {
     change((current) => ({ ...current, days: current.days.map((day) => day.rowId === current.selectedDayId ? edit(day) : day) }))
   }
+  // The dialog host is global, so a dialog of this editor is closed when the editor is left with it still open.
+  const closeDialog = useRef<(() => void) | null>(null)
+  const ask = (...dialog: Parameters<typeof showDialog>) => { closeDialog.current = showDialog(...dialog) }
+  useFocusEffect(useCallback(() => () => closeDialog.current?.(), []))
   function leave(proceed: () => void | Promise<boolean>) {
     void requestPlanEditorExit({ flush: () => writeRef.current, draft: () => draftRef.current,
       storageFailed: () => !!storageError, isCurrent: () => alive.current && focused.current && !exiting.current,
-      confirm: (title, copy, go) => showDialog(title, copy, [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', onPress: go }]),
+      confirm: (title, copy, go) => ask(title, copy, [{ text: 'Stay', style: 'cancel' }, { text: 'Leave', onPress: go }]),
       proceed: () => { exiting.current = true; void Promise.resolve(proceed()).then((navigated) => { if (navigated === false) exiting.current = false }) },
     })
   }
   // The Back handler outlives renders; it calls the latest leave so a storage error raised since focus is seen.
-  // A plan started from Train goes back to Train (one stack entry, not a second Train); otherwise to the plan list.
-  function exit(saved: boolean) {
-    if (returnTo === 'dashboard') { if (router.canGoBack()) router.back(); else router.replace('/dashboard'); return }
-    router.replace(saved ? { pathname: '/templates', params: { saved: '1' } } : '/templates')
-  }
+  const exit = useCallback((action: 'saved' | 'leave' | 'back') => {
+    exiting.current = true
+    const step = planEditorExit(action, returnTo, router.canGoBack())
+    if (step.kind === 'back') router.back()
+    else router[step.kind](step.href as Href)
+  }, [returnTo, router])
   const latestLeave = useRef(leave)
   latestLeave.current = leave
   useFocusEffect(useCallback(() => {
     focused.current = true
     exiting.current = false
-    if (completed.current) { exit(true); return () => { focused.current = false } }
+    if (completed.current) { exit('saved'); return () => { focused.current = false } }
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (picking) { setPicking(false); return true }
       if (resolving) { setResolving(null); return true }
       if (inputFocused.current) { Keyboard.dismiss(); inputFocused.current = false; return true }
       if (editingImport && draftRef.current?.pastedText) { setEditingImport(false); return true }
-      latestLeave.current(() => router.back()); return true
+      latestLeave.current(() => exit('back')); return true
     })
     return () => { focused.current = false; subscription.remove() }
-  }, [picking, resolving, editingImport]))
+  }, [picking, resolving, editingImport, exit]))
 
   useFocusEffect(useCallback(() => {
     let cancelled = false
@@ -203,7 +209,19 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       if (!alive.current) return
       current = draftRef.current!
       if (!current.pending) {
-        const request = normalizePlanDraft(current, newId())
+        let request
+        try {
+          request = normalizePlanDraft(current, newId())
+        } catch (error) {
+          if (error instanceof PlanFieldError) {
+            if (current.selectedDayId !== error.dayRowId) change(d => ({ ...d, selectedDayId: error.dayRowId }), false)
+            if (current.pastedText) setEditingImport(true)
+            expand(error.rowId)
+            setAddedRowId(error.rowId)
+          }
+          setMessage(error instanceof Error ? error.message : 'Check the plan before saving.')
+          return
+        }
         await persist({ ...current, pending: request })
         current = draftRef.current!
       }
@@ -214,7 +232,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         read: (id) => readTemplateFromServer(uid, id), persist,
         clear: (latest) => planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, latest.draftId, latest.revision),
         shouldNavigate: () => alive.current && focused.current && !exiting.current,
-        navigate: () => exit(true),
+        navigate: () => exit('saved'),
       })
       if (!alive.current) return
       if (outcome === 'saved') {
@@ -239,15 +257,15 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
   async function discard() {
     const current = draftRef.current
     if (!current || current.pending || busy) return
-    showDialog('Discard draft?', 'Your local changes will be removed.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: () => {
+    ask('Discard draft?', 'Your local changes will be removed.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Discard', style: 'destructive', onPress: () => {
       void planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, current.draftId, current.revision).then((cleared) => {
-        if (alive.current && cleared) exit(false)
+        if (alive.current && cleared) exit('leave')
         else if (alive.current) setMessage('Could not discard this draft. Retry.')
       }, () => { if (alive.current) setStorageError('Could not remove local draft. Retry.') })
     } }])
   }
   function reload() {
-    showDialog('Reload plan?', 'This discards local changes and loads the latest server version.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Reload', style: 'destructive', onPress: () => {
+    ask('Reload plan?', 'This discards local changes and loads the latest server version.', [{ text: 'Keep draft', style: 'cancel' }, { text: 'Reload', style: 'destructive', onPress: () => {
       const current = draftRef.current
       if (!current || current.pending) return
       void (async () => {
@@ -256,13 +274,14 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
           const cleared = await planEditorJournal.clearIfOwned(uid, targetId, ownerId.current, current.draftId, current.revision)
           if (!alive.current) return
           if (!cleared) { setStorageError('Could not discard the local draft.'); return }
-          if (current.resolvedId) router.replace(latest ? `/templates/${current.resolvedId}/edit` : '/templates')
+          if (current.resolvedId && latest) router.replace(`/templates/${current.resolvedId}/edit`)
+          else if (current.resolvedId) router.dismissTo('/templates')
           else setAttempt((value) => value + 1)
         } catch { if (alive.current) setMessage('Could not load the latest plan. Retry Reload.') }
       })()
     } }])
   }
-  if (!draft) return <SafeAreaView edges={['top']} style={styles.screen}><StatusBar style="light" /><View style={styles.loading}>{loadingError ? <><Text style={styles.error}>{loadingError}</Text><Pressable onPress={() => setAttempt((value) => value + 1)} style={styles.button}><Text style={styles.actionText}>Retry</Text></Pressable><Pressable onPress={() => router.replace('/templates')} style={styles.button}><Text style={styles.muted}>Plans</Text></Pressable></> : <ActivityIndicator color={colors.accent} />}</View></SafeAreaView>
+  if (!draft) return <SafeAreaView edges={['top']} style={styles.screen}><StatusBar style="light" /><View style={styles.loading}>{loadingError ? <><Text style={styles.error}>{loadingError}</Text><Pressable onPress={() => setAttempt((value) => value + 1)} style={styles.button}><Text style={styles.actionText}>Retry</Text></Pressable><Pressable onPress={() => router.dismissTo('/templates')} style={styles.button}><Text style={styles.muted}>Plans</Text></Pressable></> : <ActivityIndicator color={colors.accent} />}</View></SafeAreaView>
   const day = draft.days.find((item) => item.rowId === draft.selectedDayId) ?? draft.days[0]!
   const locked = busy || !!draft.pending
   const canAddDay = draft.days.length < 14
@@ -311,7 +330,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       disabled={!canSubmit} busy={busy} error={error} onSave={() => void save()} /> : <>
     <View style={styles.screen}>
       <View style={[c.row,styles.header]}>
-        <Action onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit(false))}>
+        <Action onPress={() => draft.pastedText ? setEditingImport(false) : leave(() => exit('leave'))}>
           <Icon name="chevron-left"/><Text style={c.body}>{draft.pastedText ? 'Review' : returnTo ? 'Train' : 'Plans'}</Text>
         </Action>
         <Pressable accessibilityRole="button" disabled={saveDisabled} onPress={() => void save()} style={[styles.save,saveDisabled && styles.quiet]}>
@@ -393,7 +412,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
         onPress={() => dismiss(() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') })}>
         <Icon name="copy"/><Text style={[styles.dayAction,c.grow]}>Duplicate</Text><Icon name="chevron-right" size={16}/>
       </Pressable>
-      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => showDialog('Remove day?', title, [
+      {draft.days.length > 1 && <Pressable accessibilityRole="button" style={[styles.option,styles.last]} onPress={() => dismiss(() => ask('Remove day?', title, [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Remove', style: 'destructive', onPress: () => change(current => {
           const days = current.days.filter(d => d.rowId !== day.rowId)

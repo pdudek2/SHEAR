@@ -1,5 +1,6 @@
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { planDayIndex } from './planDay'
+import { isAssistedExercise } from './assistance'
 import { workingSets as workingSetsOf } from './compressionRecord'
 
 // Rules and their sources: PRODUCT.md, „Specyfikacja punktu 1 — silnik progresji”.
@@ -8,6 +9,7 @@ export interface ProgressionSet { weight: number; reps: number }
 export interface ProgressionSession { finishedAt: number; sets: ProgressionSet[]; shortened?: boolean }
 
 export interface ProgressionInput {
+  exercise?: { exerciseId: string; exerciseSource: 'global' | 'user' }
   sessions: ProgressionSession[]
   // Plan prescription; null when the session has no plan, 'ambiguous' when the plan has the exercise on days with
   // different targets and the day is unknown.
@@ -91,7 +93,7 @@ const onUnitGrid = (kg: number, units: WeightUnits) => (units === 'lbs' ? Math.r
 const finish = (kg: number, units: WeightUnits) => Math.max(0, round2(onUnitGrid(kg, units)))
 
 export function buildProgression(input: ProgressionInput): Progression | null {
-  if (input.category === 'cardio' || input.target === 'ambiguous') return null
+  if (input.category === 'cardio' || input.target === 'ambiguous' || isAssistedExercise(input.exercise?.exerciseId, input.exercise?.exerciseSource)) return null
   const sessions = cleanSessions(input.sessions)
   const latest = sessions[0]
   if (!latest) {

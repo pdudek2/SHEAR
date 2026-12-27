@@ -46,8 +46,16 @@ export interface RestTimerState {
   totalSec: number
 }
 
+export interface DisplacedWorkout {
+  uid: string
+  session: ActiveWorkout
+  reason: 'closed' | 'replaced' | 'pending' | 'changed'
+}
+
 interface WorkoutState {
   active: ActiveWorkout | null
+  displaced: DisplacedWorkout | null
+  keepForReview: (draft: DisplacedWorkout) => void
   restTimer: RestTimerState | null
   // The newest logged set already checked for a rest to bring back, as on Android.
   restChecked: RestCheck | null
@@ -216,6 +224,8 @@ function restAfterAdding(s: WorkoutState): Pick<WorkoutState, 'restTimer' | 'res
 
 export const useWorkoutStore = create<WorkoutState>()((set) => ({
   active: null,
+  displaced: null,
+  keepForReview: (draft) => set({ active: null, displaced: draft, restTimer: null, restChecked: null, restHandled: null, weightCorrection: null }),
   restTimer: null,
   restChecked: null,
   restHandled: null,
@@ -237,6 +247,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
       const next = reconcileRest(current, checked, active, roles, active.compression?.shortRest === true, Date.now())
       return {
         active,
+        displaced: null,
         restTimer: next.rest === current ? (current && state.restTimer) : next.rest && { startedAt: next.rest.startedAt, totalSec: next.rest.totalSec },
         restChecked: next.checked,
         // The skipped set also stays handled, so adding a set after the reload does not bring its rest back
@@ -340,7 +351,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
           const completed = ex.sets.filter((other) => other.done).length
           return completed < MAX_DONE_SETS_PER_EXERCISE && isValidCompletedSet(st) ? { ...st, done: true, completedAt: Date.now() } : st
         })
-        return { ...ex, sets: wasDone || !sets[setIndex] ? sets : carryLoggedWeight(sets, sets[setIndex]) }
+        return { ...ex, sets: wasDone || !sets[setIndex] ? sets : carryLoggedWeight(sets, sets[setIndex], ex) }
       })
       // The check follows the sets logged here as reconcileRest would, so the next snapshot does not restore their rest.
       const toggled = exercises[exerciseIndex]?.sets[setIndex]
@@ -395,5 +406,5 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
 
   cutRest: (choice, now, userExercises) => set((s) => (s.active ? { active: cutRest(s.active, choice, now, userExercises) } : s)),
 
-  clearWorkout: () => set({ active: null, restTimer: null, restChecked: null, restHandled: null, weightCorrection: null }),
+  clearWorkout: () => set({ active: null, displaced: null, restTimer: null, restChecked: null, restHandled: null, weightCorrection: null }),
 }))

@@ -17,6 +17,7 @@ import { ReadinessRuntimeProvider } from '../src/readinessRuntime'
 import '../src/splash'
 import { colors, pageTitle } from '../src/theme'
 import { forgetReads } from '../src/scopedRead'
+import { forgetWorkoutChanges } from '../src/workoutRead'
 import { resetActivePlan } from '../src/activePlanStore'
 
 // A render error shows a way back instead of a blank screen.
@@ -67,7 +68,7 @@ function RootStack() {
     if (user === null && pathname !== '/') router.replace('/')
   }, [pathname, router, user])
   const uid = user?.uid
-  useEffect(() => { forgetReads(); resetActivePlan(uid ?? '') }, [uid])
+  useEffect(() => { forgetReads(); forgetWorkoutChanges(); resetActivePlan(uid ?? '') }, [uid])
   const stack = <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
   return (
     <ActiveRuntimeProvider key={user?.uid ?? 'signed-out'} uid={user?.uid ?? null}>

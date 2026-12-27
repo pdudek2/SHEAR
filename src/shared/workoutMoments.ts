@@ -1,3 +1,5 @@
+import { isAssistedExercise, leastAssistedSet } from './assistance'
+
 interface MomentSet {
   weight: number
   reps: number
@@ -15,6 +17,12 @@ interface MomentWorkout {
   startedAt: number
   finishedAt: number
   exercises: MomentExercise[]
+}
+
+interface WorkoutRecord extends MomentSet {
+  exerciseName: string
+  finishedAt: number
+  assisted?: true
 }
 
 export interface StepSession {
@@ -36,18 +44,26 @@ const sameExercise = (a: MomentExercise, b: MomentExercise) => (
   a.exerciseId === b.exerciseId && (a.exerciseSource ?? 'global') === (b.exerciseSource ?? 'global')
 )
 
-// shortcut: compares only the workouts Train already loaded (the last 50), so a heavier lift older than that
-// is missed; read the records collection if that ever shows up in practice.
-export function latestRecord(workouts: MomentWorkout[], now: number) {
+// Train only compares the last 50 workouts it already loaded, so an older best can be missed.
+export function latestRecord(workouts: MomentWorkout[], now: number): WorkoutRecord | null {
   const newestFirst = [...workouts].sort((a, b) => b.startedAt - a.startedAt)
   for (const [index, workout] of newestFirst.entries()) {
     if (now - workout.finishedAt >= DAY_MS) continue
     for (const exercise of workout.exercises) {
       if (!exercise.exerciseId) continue
+      const matches = (candidate: MomentExercise) => sameExercise(candidate, exercise)
+      const earlier = newestFirst.slice(index + 1).flatMap((other) => other.exercises.filter(matches))
+      if (!earlier.length) continue
+      if (isAssistedExercise(exercise.exerciseId, exercise.exerciseSource)) {
+        const top = leastAssistedSet(workout.exercises.filter(matches).flatMap(({ sets }) => sets))
+        const previous = leastAssistedSet(earlier.flatMap(({ sets }) => sets))
+        if (top && previous && top.weight < previous.weight) {
+          return { exerciseName: exercise.name, ...top, assisted: true, finishedAt: workout.finishedAt }
+        }
+        continue
+      }
       const top = topSet(exercise)
-      const earlier = newestFirst.slice(index + 1)
-        .flatMap((other) => other.exercises.filter((candidate) => sameExercise(candidate, exercise)))
-      if (earlier.length > 0 && top.weight > Math.max(...earlier.map((candidate) => topSet(candidate).weight))) {
+      if (top.weight > Math.max(...earlier.map((candidate) => topSet(candidate).weight))) {
         return { exerciseName: exercise.name, ...top, finishedAt: workout.finishedAt }
       }
     }
@@ -56,16 +72,19 @@ export function latestRecord(workouts: MomentWorkout[], now: number) {
 }
 
 export function recordLine(
-  record: NonNullable<ReturnType<typeof latestRecord>>,
+  record: WorkoutRecord,
   now: Date,
   formatWeight: (kg: number) => string,
 ) {
   const day = new Date(record.finishedAt).toDateString() === now.toDateString() ? 'today' : 'yesterday'
-  return `New record ${day}: ${record.exerciseName} ${formatWeight(record.weight)} × ${record.reps}`
+  const weight = formatWeight(record.weight) + (record.assisted ? ' assist' : '')
+  return `New record ${day}: ${record.exerciseName} ${weight} × ${record.reps}`
 }
 
 export function mainExercise<T extends MomentExercise>(workout: { exercises: T[] }): T | null {
-  return workout.exercises.find((exercise) => exercise.exerciseId && topSet(exercise).weight > 0) ?? null
+  return workout.exercises.find((exercise) => (
+    exercise.exerciseId && !isAssistedExercise(exercise.exerciseId, exercise.exerciseSource) && topSet(exercise).weight > 0
+  )) ?? null
 }
 
 export function workoutSteps(workout: MomentWorkout, sessions: StepSession[]) {

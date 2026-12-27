@@ -11,9 +11,6 @@ import { HeaderScreen } from './HeaderScreen'
 import Svg, { Path } from 'react-native-svg'
 import { exercises, type Exercise } from '../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel, getMuscleLabel } from '../../src/lib/exerciseLabels'
-import { pluralize } from '../../src/lib/pluralize'
-import { kgToDisplayWeight } from '../../src/shared/weightUnits'
-import { estimatedOneRepMax } from '../../src/shared/workoutDisplay'
 import { categories, equipmentOptions } from './exerciseCatalogue'
 import { readExerciseMetadata, readTemplates } from './firebase'
 import { readExerciseDetail } from './nativeExercises'
@@ -26,7 +23,7 @@ import { exerciseBack, type NavigationTab } from './navigation'
 import { LiftDetail } from './LiftResults'
 import { ResultPicker } from './ResultPicker'
 import { periods } from '../../src/shared/workoutHistory'
-import { catalogueLift, initialView } from '../../src/shared/results'
+import { catalogueHistory, catalogueLift, initialView } from '../../src/shared/results'
 import HistoryHeader from './HistoryHeader'
 import ExerciseForm from './ExerciseForm'
 import { colors, fieldColors } from './theme'
@@ -186,6 +183,8 @@ function Detail({ uid, source, id, from }: { uid: string; source: string; id: st
 // The plan editor's picker shows it inside its sheet (`embedded`): no Back of its own, no edit and no Add to plan.
 export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false }: { from?: string; uid: string; source: string; id: string; onBack: () => void; embedded?: boolean }) {
   const router = useRouter()
+  const scroll = useRef<ScrollView>(null)
+  const contentRef = useRef<View>(null!)
   const [rangeDays, setRange] = useState(90)
   const [view, setView] = useState(initialView)
   const [form, setForm] = useState(false)
@@ -208,16 +207,11 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
   const units = data?.units ?? 'kg'
   const taxonomy = [exercise?.category ? EXERCISE_CATEGORY_LABELS[exercise.category] : null, exercise?.equipment ? getEquipmentLabel(exercise.equipment) : null, source === 'user' ? 'Custom' : null].filter(Boolean)
   const muscles = [...new Set((exercise?.muscles ?? []).map(getMuscleLabel).filter(label => label !== EXERCISE_CATEGORY_LABELS[exercise?.category ?? '']))]
-  const allTime = Math.max(record?.totalSessions ?? 0, sessions.length)
-  const historyLine = [
-    `${allTime} ${pluralize(allTime, 'session', 'sessions')} total`,
-    record && record.maxWeight <= 0 ? `best ${record.maxReps} reps` : null,
-    record && record.maxWeight > 0 ? `best ${kgToDisplayWeight(record.maxWeight, units)} ${units} × ${record.maxReps}` : null,
-    record && record.maxWeight > 0 ? `est. max ${kgToDisplayWeight(estimatedOneRepMax(record.maxWeight, record.maxReps), units)} ${units}` : null,
-  ].filter(Boolean).join(' · ')
-  const name = exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id
-  const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays)
-  const related = !embedded && !allTime && !record && exercise ? similarExercises(exercise,source as ExerciseSource) : []
+  const hasHistory = sessions.length > 0 || !!record
+  const historyLine = catalogueHistory(id, source, sessions, record, units)
+  const name = exercise?.name || record?.exerciseName || sessions.find(session => session.exerciseName)?.exerciseName || id
+  const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays, record)
+  const related = !embedded && !hasHistory && exercise ? similarExercises(exercise,source as ExerciseSource) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
     setRange(Number(value))
     setView(current => ({ ...current,open:null }))
@@ -229,7 +223,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
       </Pressable>
       {own && <Action label="Edit exercise" onPress={() => setForm(true)}>Edit</Action>}
     </View>}
-    <ScrollView contentContainerStyle={[styles.detailContent,embedded && {paddingHorizontal:0}]}>
+    <ScrollView ref={scroll} innerViewRef={contentRef} contentContainerStyle={[styles.detailContent,embedded && {paddingHorizontal:0}]}>
     {absent ? <View style={styles.notFound}><Text style={styles.copy}>Exercise library</Text><Text accessibilityRole="header" style={styles.notFoundTitle}>Exercise not found</Text><Text style={styles.copy}>This link is outdated or the exercise has been deleted.</Text><Pressable accessibilityRole="button" onPress={() => embedded ? onBack() : router.dismissTo('/exercises')} style={styles.retry}><Text style={styles.commandText}>Back to library</Text></Pressable></View>
       : loading ? <View style={styles.empty}><Text style={styles.copy}>Loading exercise...</Text></View>
         : history.state.status === 'error' ? <Feedback title="Could not load exercise" copy="History data did not load. Check your connection and try again." retry={history.retry} />
@@ -237,7 +231,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
             {source === 'user' && (metadata.state.status === 'error' || (metadata.state.status === 'ready' && metadata.state.fromCache)) && <Feedback copy="Could not load this exercise name and category. History and records are still available." retry={metadata.retry} />}
             {history.state.status === 'ready' && history.state.fromCache &&
               <Feedback copy="Could not refresh history." retry={history.retry}/>}
-            {row ? <LiftDetail row={row} units={units} range={range} view={view} update={patch => setView(current => ({ ...current,...patch }))}
+            {row ? <LiftDetail row={row} scroll={scroll} contentRef={contentRef} units={units} range={range} view={view} update={patch => setView(current => ({ ...current,...patch }))}
               workout={embedded ? undefined : workoutId => router.push({ pathname:'/workout/[workoutId]', params:{ workoutId, from:'exercise' } })}/>
               : <View style={styles.empty}>
                 <Text accessibilityRole="header" style={c.title}>{name}</Text>
@@ -254,7 +248,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
                   </Pressable>)}
                 </View>}
               </View>}
-            {(allTime > 0 || !!record) && <Text style={[c.note,{marginTop:24}]}>{historyLine}</Text>}
+            {hasHistory && <Text style={[c.note,{marginTop:24}]}>{historyLine}</Text>}
           </>}
     </ScrollView>
     {!embedded && from !== 'progress' && exercise && !loading && history.state.status === 'ready' &&

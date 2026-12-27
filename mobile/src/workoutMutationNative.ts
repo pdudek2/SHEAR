@@ -10,6 +10,7 @@ async function request(uid: string, path: string, body: unknown): Promise<unknow
   const abort = new AbortController(), timeout = setTimeout(() => abort.abort(), 15_000)
   try {
     const response = await fetch(`${apiBaseUrl}/api/${path}`, { method: 'POST', headers: { ...clientHeaders, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: abort.signal })
+      .catch(() => { throw new Error('Could not reach SHEAR. Check your connection and try again.') })
     const result = await response.json().catch(() => null)
     if (!response.ok) throw new WorkoutRequestError(response.status, result?.error ?? 'Could not confirm the workout change.', result?.code)
     await currentIdToken(uid)

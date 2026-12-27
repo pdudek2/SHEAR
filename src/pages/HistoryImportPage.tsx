@@ -1,22 +1,22 @@
-import { useId, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileUp } from 'lucide-react'
 import ExercisePicker from '../components/ExercisePicker'
 import CreateExerciseForm from '../components/CreateExerciseForm'
 import { startExerciseInput } from '../shared/exerciseDraft'
 import { useUserExercises } from '../hooks/useUserExercises'
-import { callAuthedApi } from '../lib/authedApi'
+import { useUnsavedChangesGuard } from '../hooks/useUnsavedChangesGuard'
+import ConfirmDialog from '../components/ConfirmDialog'
 import { pluralize } from '../lib/pluralize'
 import { createUserExercise } from '../lib/userExercisesService'
-import { getWorkoutHistory, materializeWorkout } from '../lib/workoutService'
+import { getExistingWorkoutDays } from '../lib/historyImportDays'
+import { importHistory, undoHistoryImport, type ImportRun } from '../lib/historyImportRun'
 import type { ExerciseRef } from '../shared/exerciseMatch'
 import { historyNames, importRequestWorkouts, localDay, readHistoryCsv, startedAtOf, type ImportWorkout, type ParsedHistory } from '../shared/historyCsv'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import type { UserExerciseInput } from '../lib/userExercisesService'
 
-// A run sends this many workouts per request; the server limit is 10.
-const BATCH = 10
 const SKIP_LABELS = { notDone: 'Not done', unread: 'Could not be read', tooMany: 'More sets or exercises than a workout holds' }
 
 type Choice = { include: boolean; withChecks: boolean }
@@ -27,10 +27,8 @@ type Phase =
   | { kind: 'failed'; message: string }
   | { kind: 'done'; pending: number }
   | { kind: 'undoing'; done: number; total: number }
-  | { kind: 'undoFailed'; left: number }
-  | { kind: 'undone' }
-
-interface ImportResponse { results: { key: string; workoutId: string; status: 'created' | 'exists' | 'projection_pending' }[] }
+  | { kind: 'undoFailed'; left: number; keptEdited: number }
+  | { kind: 'undone'; keptEdited: number }
 
 const dateLabel = (workout: ImportWorkout) => new Date(startedAtOf(workout)).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -46,111 +44,91 @@ async function fileText(picked: File): Promise<string> {
 
 export default function HistoryImportPage() {
   const { user } = useAuthStore()
+  return user ? <ImportReview key={user.uid} uid={user.uid} /> : null
+}
+
+function ImportReview({ uid }: { uid: string }) {
   const units = useProfileStore((store) => store.profile?.units)
-  const { state: userExercisesState, retry: retryUserExercises, updateExercises } = useUserExercises(user?.uid ?? null)
-  const [file, setFile] = useState<{ name: string; history: ParsedHistory; existingDays: Set<string> } | null>(null)
+  const { state: userExercisesState, retry: retryUserExercises, updateExercises } = useUserExercises(uid)
+  const [file, setFile] = useState<{ importId: string; name: string; history: ParsedHistory; existingDays: Set<string> } | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [mapping, setMapping] = useState<Record<string, ExerciseRef | null>>({})
   const [choices, setChoices] = useState<Record<string, Choice>>({})
   const [resolving, setResolving] = useState<{ name: string; mode: 'choose' | 'create' } | null>(null)
   const [phase, setPhase] = useState<Phase>({ kind: 'review' })
-  // One run keeps its id, so Try again after a failure adds nothing twice; a new file starts a new run.
-  const [importId, setImportId] = useState(() => crypto.randomUUID())
-  // Every workout this run created or found, across attempts: Undo removes all of them.
-  const [runIds, setRunIds] = useState<string[]>([])
+  const [run, setRun] = useState<ImportRun>(() => new Map())
   const inputId = useId()
 
   // Own exercises decide which names match, so a failed load stops the page instead of looking like none.
   const ready = userExercisesState.status === 'success' && Boolean(units)
-  const ownExercises = userExercisesState.status === 'success'
+  const ownExercises = useMemo(() => userExercisesState.status === 'success'
     ? userExercisesState.data.map((exercise) => ({ exerciseId: exercise.id, exerciseSource: 'user' as const, name: exercise.name, muscles: exercise.muscles }))
-    : []
-  // Once a batch went out, the choices are what the server already holds; a new file starts over.
-  const locked = runIds.length > 0 || phase.kind === 'importing' || phase.kind === 'undoing'
+    : [], [userExercisesState])
+  const sending = phase.kind === 'importing' || phase.kind === 'undoing'
+  const busy = sending || phase.kind === 'reading'
+  const locked = busy || run.size > 0
+  const canChooseFile = ready && !locked
+  const fileLabel = file && !locked ? `Choose another file · ${file.name}` : file?.name ?? 'Choose a CSV file'
+  const unfinished = (phase.kind === 'failed' || phase.kind === 'undoFailed') && run.size > 0
+  const guard = useUnsavedChangesGuard(sending || unfinished)
 
   async function readFile(picked: File) {
-    if (!user || !units) return
+    if (!units || !canChooseFile) return
+    setFile(null)
+    setFileError(null)
     setPhase({ kind: 'reading' })
     try {
       const result = readHistoryCsv(await fileText(picked), units)
-      if (!result.ok) { setFile(null); setFileError(result.error); setPhase({ kind: 'review' }); return }
+      if (!result.ok) { setFileError(result.error); return }
       // Read now, not on page load, so workouts imported a moment ago count as already in SHEAR.
-      const { workouts } = await getWorkoutHistory(user.uid, 250, 20_000)
-      const existingDays = new Set(workouts.map((workout) => localDay(workout.startedAt)))
+      const existingDays = await getExistingWorkoutDays(uid, result.history.workouts)
       const names = historyNames(result.history, ownExercises)
-      setFileError(null)
-      setFile({ name: picked.name, history: result.history, existingDays })
+      setFile({ importId: crypto.randomUUID(), name: picked.name, history: result.history, existingDays })
       setMapping(Object.fromEntries(names.map((entry) => [entry.name, entry.match.status === 'matched' ? entry.match.exercise : null])))
       setChoices(Object.fromEntries(result.history.workouts.map((workout) => [workout.key, { include: !existingDays.has(localDay(startedAtOf(workout))), withChecks: false }])))
-      setImportId(crypto.randomUUID())
-      setRunIds([])
     } catch {
       setFileError('Could not read your workouts in SHEAR, so days already there cannot be found. Check your connection and choose the file again.')
+    } finally {
+      setPhase({ kind: 'review' })
     }
-    setPhase({ kind: 'review' })
   }
 
   // Names the file left open come first, then the most used; the order does not move as the user chooses.
-  const names = (file ? historyNames(file.history, ownExercises) : []).sort((a, b) => Number(a.match.status === 'matched') - Number(b.match.status === 'matched') || b.sets - a.sets)
+  const names = useMemo(() => (file ? historyNames(file.history, ownExercises) : []).sort((a, b) => Number(a.match.status === 'matched') - Number(b.match.status === 'matched') || b.sets - a.sets), [file, ownExercises])
   const open = names.filter((entry) => !mapping[entry.name]).length
-  const requests = file ? importRequestWorkouts(file.history, (name) => mapping[name] ?? null, (workout) => choices[workout.key] ?? { include: false, withChecks: false }) : []
+  const requests = useMemo(() => file ? importRequestWorkouts(file.history, (name) => mapping[name] ?? null, (workout) => choices[workout.key] ?? { include: false, withChecks: false }) : [], [file, mapping, choices])
   const setCount = requests.reduce((sum, workout) => sum + workout.exercises.reduce((total, exercise) => total + exercise.sets.length, 0), 0)
 
   async function runImport() {
-    if (!user || phase.kind === 'importing') return
-    setPhase({ kind: 'importing', done: 0, total: requests.length })
-    const ids = new Set(runIds)
-    const pending: string[] = []
-    for (let start = 0; start < requests.length; start += BATCH) {
-      try {
-        const response = await callAuthedApi<ImportResponse>('/api/import-workouts', { importId, workouts: requests.slice(start, start + BATCH) }, user.uid)
-        for (const result of response.results) {
-          ids.add(result.workoutId)
-          if (result.status === 'projection_pending') pending.push(result.workoutId)
-        }
-      } catch (error) {
-        setRunIds([...ids])
-        setPhase({ kind: 'failed', message: error instanceof Error ? error.message : 'The import stopped.' })
-        return
-      }
-      setRunIds([...ids])
-      setPhase({ kind: 'importing', done: Math.min(start + BATCH, requests.length), total: requests.length })
-    }
-    // Pending projections of old workouts are not picked up by the retry on recent workouts, so they finish here.
-    let stillPending = 0
-    for (const id of pending) await materializeWorkout(id).catch(() => { stillPending += 1 })
-    setPhase({ kind: 'done', pending: stillPending })
+    if (!file || busy || open || !requests.length) return
+    const result = await importHistory(uid, file.importId, requests, run, (done, total) => setPhase({ kind: 'importing', done, total }))
+    setRun(result.run)
+    setPhase(result.phase)
+    if (result.phase.kind === 'done') window.scrollTo({ top: 0 })
+  }
+
+  async function undo() {
+    if (!file || busy || !run.size) return
+    const { left, keptEdited } = await undoHistoryImport(uid, file.importId, run, (done, total) => setPhase({ kind: 'undoing', done, total }))
+    const totalKept = keptEdited + (phase.kind === 'undoFailed' ? phase.keptEdited : 0)
+    setRun(left)
+    setPhase(left.size ? { kind: 'undoFailed', left: left.size, keptEdited: totalKept } : { kind: 'undone', keptEdited: totalKept })
     window.scrollTo({ top: 0 })
   }
 
-  // Straight to the endpoint: one delete left pending must not block the others, as the editor's recovery would.
-  async function undo() {
-    if (!user) return
-    const left = [...runIds]
-    for (const [index, id] of runIds.entries()) {
-      setPhase({ kind: 'undoing', done: index, total: runIds.length })
-      const status = await callAuthedApi<{ status?: string }>('/api/delete-workout', { workoutId: id }, user.uid)
-        .then((result) => result.status)
-        .catch(() => 'failed')
-      if (status === 'deleted') left.splice(left.indexOf(id), 1)
-    }
-    setRunIds(left)
-    setPhase(left.length ? { kind: 'undoFailed', left: left.length } : { kind: 'undone' })
-  }
-
   async function createForName(input: UserExerciseInput) {
-    if (!user || !resolving) return
-    const operationUid = user.uid
+    if (!resolving) return
     const name = resolving.name
-    const created = await createUserExercise(operationUid, input)
-    if (useAuthStore.getState().user?.uid !== operationUid) return
-    updateExercises(operationUid, (current) => [created, ...current])
+    const created = await createUserExercise(uid, input)
+    if (useAuthStore.getState().user?.uid !== uid) return
+    updateExercises(uid, (current) => [created, ...current])
     setMapping((current) => ({ ...current, [name]: { exerciseId: created.id, exerciseSource: 'user', name: created.name } }))
     setResolving(null)
   }
 
+  const kept = phase.kind === 'undoFailed' || phase.kind === 'undone' ? phase.keptEdited : 0
+  const keptNotice = kept > 0 && <p>We kept {kept} {pluralize(kept, 'workout', 'workouts')} you edited after import.</p>
   const resolvingName = names.find((entry) => entry.name === resolving?.name)
-  const busy = phase.kind === 'importing' || phase.kind === 'undoing' || phase.kind === 'reading'
 
   return (
     <div className="workbench-page history-import-page">
@@ -161,7 +139,7 @@ export default function HistoryImportPage() {
       {(phase.kind === 'done' || phase.kind === 'undone' || phase.kind === 'undoing' || phase.kind === 'undoFailed') ? (
         <section className="history-import-result" aria-live="polite">
           {phase.kind === 'done' && <>
-            <h2>{runIds.length} {pluralize(runIds.length, 'workout', 'workouts')} imported</h2>
+            <h2>{run.size} {pluralize(run.size, 'workout', 'workouts')} imported</h2>
             <p>{phase.pending
               ? `History has them all. ${phase.pending} ${pluralize(phase.pending, 'is', 'are')} not in Progress and records yet: open ${pluralize(phase.pending, 'it', 'them')} in History to sync.`
               : 'History, Progress and your records now include them.'}</p>
@@ -172,7 +150,8 @@ export default function HistoryImportPage() {
           </>}
           {phase.kind === 'undoFailed' && <>
             <h2>Undo stopped</h2>
-            <p>{phase.left} imported {pluralize(phase.left, 'workout was', 'workouts were')} not fully removed.</p>
+            {keptNotice}
+            <p>Could not confirm removal of {phase.left} {pluralize(phase.left, 'workout', 'workouts')}.</p>
             <div className="history-import-actions">
               <button type="button" className="planner-primary-action" onClick={() => { void undo() }}>Try undo again</button>
               <Link to="/history" className="planner-secondary-action">View history</Link>
@@ -180,8 +159,8 @@ export default function HistoryImportPage() {
           </>}
           {phase.kind === 'undoing' && <p>Removing imported workouts… {phase.done} of {phase.total}</p>}
           {phase.kind === 'undone' && <>
-            <h2>Import undone</h2>
-            <p>The imported workouts were removed.</p>
+            <h2>{kept ? 'Undo complete' : 'Import undone'}</h2>
+            {keptNotice || <p>The imported workouts were removed.</p>}
             <div className="history-import-actions"><Link to="/history" className="planner-primary-action">View history</Link></div>
           </>}
         </section>
@@ -195,10 +174,10 @@ export default function HistoryImportPage() {
                 <button type="button" className="planner-secondary-action" onClick={retryUserExercises}>Try again</button>
               </div>
             ) : (
-              <label htmlFor={inputId} className={`${file ? 'planner-secondary-action' : 'planner-primary-action'} history-import-file`} aria-disabled={!ready || busy || undefined}>
+              <label htmlFor={inputId} className={`${file ? 'planner-secondary-action' : 'planner-primary-action'} history-import-file`} aria-disabled={!canChooseFile || undefined}>
                 <FileUp size={16} aria-hidden="true" />
-                {!ready ? 'Loading your exercises…' : phase.kind === 'reading' ? 'Reading the file…' : file ? `Choose another file · ${file.name}` : 'Choose a CSV file'}
-                <input id={inputId} type="file" accept=".csv,text/csv,text/plain" className="sr-only" disabled={!ready || busy}
+                {!ready ? 'Loading your exercises…' : phase.kind === 'reading' ? 'Reading the file…' : fileLabel}
+                <input id={inputId} type="file" accept=".csv,text/csv,text/plain" className="sr-only" disabled={!canChooseFile}
                   onChange={(event) => { const picked = event.target.files?.[0]; event.target.value = ''; if (picked) void readFile(picked) }} />
               </label>
             )}
@@ -282,8 +261,7 @@ export default function HistoryImportPage() {
                       : `${requests.length} ${pluralize(requests.length, 'workout', 'workouts')} · ${setCount} ${pluralize(setCount, 'set', 'sets')}`}
               </p>
               <div className="history-import-actions">
-                {/* Choices are locked once a batch went out, so a batch that keeps failing needs a way back. */}
-                {phase.kind === 'failed' && runIds.length > 0 && <button type="button" className="planner-secondary-action" onClick={() => { void undo() }}>Undo import</button>}
+                {phase.kind === 'failed' && run.size > 0 && <button type="button" className="planner-secondary-action" onClick={() => { void undo() }}>Undo import</button>}
                 <button type="button" className="planner-primary-action" disabled={busy || open > 0 || requests.length === 0} onClick={() => { void runImport() }}>
                   {phase.kind === 'failed' ? 'Try again' : `Import ${requests.length} ${pluralize(requests.length, 'workout', 'workouts')}`}
                 </button>
@@ -291,6 +269,23 @@ export default function HistoryImportPage() {
             </div>
           </>}
         </>
+      )}
+
+      {guard.blocked && (
+        <ConfirmDialog
+          title={phase.kind === 'undoing' ? 'Removing workouts' : sending ? 'Importing workouts' : 'Leave import?'}
+          message={sending
+            ? 'Wait until SHEAR finishes this step before leaving.'
+            : unfinished
+              ? 'Some workouts may already be in your history. Stay to retry or finish undoing this import.'
+              : phase.kind === 'done' ? 'You can only undo this import from here.' : 'You can now leave this page.'}
+          cancelLabel="Stay"
+          confirmLabel="Leave"
+          confirmDisabled={sending}
+          danger={unfinished}
+          onCancel={guard.reset}
+          onConfirm={guard.proceed}
+        />
       )}
 
       <ExercisePicker

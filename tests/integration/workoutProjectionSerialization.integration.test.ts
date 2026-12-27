@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { Firestore } from 'firebase-admin/firestore'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +16,7 @@ vi.mock('../../api/_lib/firebaseAdmin.js', async () => {
 import {
   deleteFinishedWorkoutForUser,
   materializeWorkoutForUser,
+  readWorkoutMutationState,
   updateFinishedWorkoutForUser,
 } from '../../api/_lib/workoutProjection'
 import { projectionSuperseded } from '../../api/_lib/workoutProjectionFence'
@@ -623,8 +625,10 @@ describe('workout projection serialization', () => {
     })
 
     await updateCommitted.promise
+    const { baseline } = await readWorkoutMutationState(USER_ID, workoutId, undefined, { db })
     await deleteFinishedWorkoutForUser(USER_ID, workoutId, {
       db,
+      guard: { baseline: baseline!, operationId: randomUUID() },
       now: () => 999,
     })
     releaseUpdate.resolve()
