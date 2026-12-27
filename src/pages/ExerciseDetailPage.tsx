@@ -160,22 +160,24 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
     if (metadataError) userCatalog.retry()
   }
 
-  if ((!skipHistoryLoad && initialLoading) || (userCatalogLoading && !hasHistory)) {
-    return <ExerciseDetailLoadingSkeleton />
-  }
-
-  if (!skipHistoryLoad && !hasHistory && historyIssue) {
+  const back = <button aria-label="Back" onClick={goBack}><ArrowLeft size={20}/> {today ? 'Today' : 'Library'}</button>
+  const detailClass = embedded ? 'lib-detail lib-embedded' : 'lib-detail'
+  const pending = (!skipHistoryLoad && initialLoading) || (userCatalogLoading && !hasHistory)
+  if (pending || (!skipHistoryLoad && !hasHistory && historyIssue)) {
     return (
-      <div className="mx-auto max-w-lg">
-        <div className="surface-panel rounded-[var(--radius-xl)] p-6 text-center">
-          <p className="text-lg font-semibold text-white">Could not load exercise</p>
-          <p className="mt-2 text-sm leading-6" style={{ color: 'var(--muted)' }}>
-            History data did not load. Check your connection and try again.
-          </p>
-          <Button type="button" className="mt-5 min-w-[12rem]" onClick={retry}>
-            Try again
-          </Button>
-        </div>
+      <div className={detailClass}>
+        {!embedded && <header className="pe-line">{back}</header>}
+        {pending ? <ExerciseDetailLoadingSkeleton /> : (
+          <div className="surface-panel mx-auto max-w-lg rounded-[var(--radius-xl)] p-6 text-center">
+            <p className="text-lg font-semibold text-white">Could not load exercise</p>
+            <p className="mt-2 text-sm leading-6" style={{ color: 'var(--muted)' }}>
+              History data did not load. Check your connection and try again.
+            </p>
+            <Button type="button" className="mt-5 min-w-[12rem]" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        )}
       </div>
     )
   }
@@ -237,9 +239,9 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
     setRange(Number(value)); setView(current => ({ ...current,open:null }))
   }}/>
   return (
-    <div className={embedded ? 'lib-detail lib-embedded' : 'lib-detail'}>
+    <div className={detailClass}>
       {!embedded && <header className="pe-line">
-        <button aria-label="Back" onClick={goBack}><ArrowLeft size={20}/> {today ? 'Today' : 'Library'}</button>
+        {back}
         {userExercise && <button aria-label="Edit exercise" onClick={() => setEditing(true)}><Pencil size={16}/> Edit</button>}
       </header>}
       {issues.length > 0 && <ActionFeedback className={embedded ? undefined : 'mx-5'}

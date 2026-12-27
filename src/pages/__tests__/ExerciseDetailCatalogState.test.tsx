@@ -484,6 +484,7 @@ it('only shows an empty exercise after the server confirms the missing history',
 
   expect(await screen.findByText('Could not load exercise')).toBeInTheDocument()
   expect(screen.queryByText(/No history|Similar exercises/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Back' })).toBeVisible()
   mocks.cachedSessions = false
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   expect(await screen.findByText(/No history/)).toBeInTheDocument()
