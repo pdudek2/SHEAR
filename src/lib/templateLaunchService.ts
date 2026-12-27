@@ -182,8 +182,10 @@ export function beginTemplateLaunch(uid: string, replaces: ClaimedActiveSession 
   }
 
   async function persist(candidate: ActiveWorkout): Promise<ActiveWorkout> {
-    assertCurrent(replaces ? null : undefined)
-    if (replaces) await discardForReplacement(uid, replaces)
+    assertCurrent(replaces ? candidate.sessionId : undefined)
+    if (replaces && useWorkoutStore.getState().active?.sessionId !== candidate.sessionId) {
+      await discardForReplacement(uid, replaces)
+    }
     if (pendingClosure(uid)) throw new TemplateRecoveryError()
     const before = launchBackup(uid, candidate.sessionId)
 

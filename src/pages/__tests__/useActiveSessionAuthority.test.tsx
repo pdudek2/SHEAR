@@ -1007,9 +1007,12 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-server')
   })
 
-  it('edits a cached copy right away when its backup carries the revision of the same session', () => {
+  it.each(['same', 'newer'])('edits exactly the cached contents paired with the %s backup revision', async version => {
+    vi.useFakeTimers()
+    const confirmed = structuredClone(editableRemoteSession)
+    if (version === 'newer') confirmed.exercises[0].sets[0].weight = '125'
     useWorkoutStore.getState().hydrateFromDoc(editableRemoteSession)
-    writeActiveSessionBackup('user-1', editableRemoteSession, { baseRevision: 'revision-launch', unsynced: false })
+    writeActiveSessionBackup('user-1', confirmed, { baseRevision: 'revision-launch', unsynced: false })
     const { result } = renderHook(() => useActiveSession('user-1'))
 
     act(() => listener.current?.({
@@ -1017,6 +1020,12 @@ describe('useActiveSession snapshot authority', () => {
     }))
 
     expect(result.current.ready).toBe(true)
+    act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '7'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    expect(saveActiveSession.mock.calls[0]?.[2]).toBe('revision-launch')
+    expect(saveActiveSession.mock.calls[0]?.[1].exercises[0].sets[0]).toMatchObject({
+      weight: confirmed.exercises[0].sets[0].weight, reps: '7',
+    })
   })
 
   it('does not let a late old-session acknowledgement rewind the replacement revision', async () => {

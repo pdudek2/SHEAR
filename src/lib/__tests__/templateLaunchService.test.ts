@@ -405,12 +405,15 @@ describe('template workout launch', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
-  it('resumes later edits to its own launch after a lost response', async () => {
+  it.each(['first launch', 'replacement'])('resumes later edits after a lost response to a %s', async mode => {
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     const edited = { ...candidate, label: 'Edited remotely' }
     active = { ...edited, sessionRevision: 'new-revision' }
 
-    await expect(createPersistedTemplateWorkout('user-1', candidate, null)).resolves.toEqual(edited)
+    const replaces = mode === 'replacement' ? { session: unanswered.session, sessionRevision: 'discarded' } : null
+    if (replaces) useWorkoutStore.getState().hydrateFromDoc(candidate)
+    await expect(createPersistedTemplateWorkout('user-1', candidate, replaces)).resolves.toEqual(edited)
+    expect(discardWorkoutSession).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
     expect(writeActiveSessionBackup).toHaveBeenCalledWith('user-1', edited, {
       baseRevision: 'new-revision', unsynced: false,

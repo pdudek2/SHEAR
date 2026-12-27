@@ -695,7 +695,11 @@ export function useActiveSession(uid: string | null) {
     setStaleSession(null)
     remoteSessionRef.current = null
 
-    if (!intentAtMount && !useWorkoutStore.getState().displaced && !pendingEdit && matchingBackup?.unsynced) {
+    // A launch retry or another tab can confirm a newer revision before this tab's listener.
+    const useBackupRevision = !queuedRevision && currentAtMount && matchingBackup?.baseRevision
+      && !backupMatchesSession(matchingBackup, currentAtMount)
+    if (!intentAtMount && !useWorkoutStore.getState().displaced && !pendingEdit && matchingBackup
+      && (matchingBackup.unsynced || useBackupRevision)) {
       if (matchingBackup.displaced) keepDisplacedWorkout(currentUid, matchingBackup.session, matchingBackup.displaced)
       else hydrateFromDoc(matchingBackup.session)
       activeRef.current = useWorkoutStore.getState().active
