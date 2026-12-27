@@ -65,7 +65,20 @@ export interface WorkoutDeleteResult {
   status: 'deleted' | 'cleanup_pending' | 'unknown'
 }
 
+function firstWorkoutDate(doc: QueryDocumentSnapshot<DocumentData> | undefined, field: 'startedAt' | 'finishedAt') {
+  if (!doc) return null
+  const startedAt = doc.get('startedAt')
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt) || startedAt < 0) return null
+  if (field === 'startedAt') return startedAt
+  const finishedAt = doc.get('finishedAt')
+  return typeof finishedAt === 'number' && Number.isFinite(finishedAt) && finishedAt >= startedAt ? finishedAt : null
+}
+
 export async function getRecentWorkouts(uid: string, count = 20): Promise<WorkoutSummary[]> {
+  return (await getRecentWorkoutPage(uid, count)).workouts
+}
+
+export async function getRecentWorkoutPage(uid: string, count: number) {
   const q = query(
     collection(db, 'workouts'),
     where('userId', '==', uid),
@@ -73,14 +86,19 @@ export async function getRecentWorkouts(uid: string, count = 20): Promise<Workou
     limit(count)
   )
   const snap = confirmedQuery(await getDocs(q))
-  return snap.docs.map((docSnap) => normalizeWorkoutSummary(docSnap.id, docSnap.data()))
+  const confirmed = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites
+  return {
+    workouts: snap.docs.map((docSnap) => normalizeWorkoutSummary(docSnap.id, docSnap.data())),
+    confirmed,
+    firstWorkoutAt: confirmed && snap.docs.length < count ? firstWorkoutDate(snap.docs.at(-1), 'finishedAt') : undefined,
+  }
 }
 
 export async function getFirstWorkoutAt(uid: string, field: 'startedAt' | 'finishedAt'): Promise<number | null> {
   const snap = confirmedQuery(await getDocs(query(collection(db, 'workouts'), where('userId', '==', uid), orderBy('startedAt', 'asc'), limit(1))))
   // Offline, the earliest cached workout need not be the first one.
-  if (snap.metadata?.fromCache) throw new Error('The first workout could not be confirmed.')
-  return snap.docs[0] ? normalizeWorkoutSummary(snap.docs[0].id, snap.docs[0].data())[field] : null
+  if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) throw new Error('The first workout could not be confirmed.')
+  return firstWorkoutDate(snap.docs[0], field)
 }
 
 export async function getWorkoutHistory(

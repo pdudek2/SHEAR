@@ -19,6 +19,8 @@ import {
   deleteWorkout,
   getWorkout,
   getWorkoutHistory,
+  getFirstWorkoutAt,
+  getRecentWorkoutPage,
   getHistoryForCsv,
   retryPendingMaterializations,
   retryWorkoutMaterialization,
@@ -104,6 +106,41 @@ describe('workout reads', () => {
       return page('2025-03-30T12:00')
     })
     await expect(getExistingWorkoutDays('owner', rows)).rejects.toThrow()
+  })
+
+  it('can confirm the first finish only from a complete recent page from the server', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    const row = (id: string, finishedAt: number) => {
+      const data = { startedAt: finishedAt - 10, finishedAt }
+      return { id, data: () => data, get: (field: keyof typeof data) => data[field] }
+    }
+    const docs = [row('late', 310), row('early', 110)]
+    const page = (fromCache = false, hasPendingWrites = false) => ({ docs, metadata: { fromCache, hasPendingWrites } }) as never
+    const read = vi.mocked(getDocs)
+    read.mockResolvedValueOnce(page()).mockResolvedValueOnce(page())
+    expect(await getRecentWorkoutPage('owner', 3)).toMatchObject({ confirmed: true, firstWorkoutAt: 110 })
+    expect((await getRecentWorkoutPage('owner', 2)).firstWorkoutAt).toBeUndefined()
+    for (const local of [page(true), page(false, true)]) {
+      read.mockResolvedValueOnce(local)
+      expect(await getRecentWorkoutPage('owner', 3)).toMatchObject({ confirmed: false, firstWorkoutAt: undefined })
+    }
+    read.mockResolvedValueOnce({ docs: [], empty: true, metadata: { fromCache: false } } as never)
+    expect(await getRecentWorkoutPage('owner', 3)).toMatchObject({ confirmed: true, firstWorkoutAt: null })
+  })
+
+  it('never counts an unconfirmed or invalid first date as complete history', async () => {
+    const { getDocs } = await import('firebase/firestore')
+    const page = (finishedAt: number, hasPendingWrites: boolean) => ({
+      docs: [{ id: 'first', get: (field: string) => field === 'startedAt' ? 100 : finishedAt }],
+      metadata: { fromCache: false, hasPendingWrites },
+    }) as never
+    const read = vi.mocked(getDocs)
+    read.mockResolvedValueOnce(page(99, false))
+    await expect(getFirstWorkoutAt('owner', 'finishedAt')).resolves.toBeNull()
+    read.mockResolvedValueOnce(page(110, true))
+    await expect(getFirstWorkoutAt('owner', 'finishedAt')).rejects.toThrow()
+    read.mockResolvedValueOnce(page(110, false))
+    await expect(getFirstWorkoutAt('owner', 'finishedAt')).resolves.toBe(110)
   })
 
   it('only reports an absent workout after confirmation from the server', async () => {
