@@ -33,7 +33,6 @@ export class PlanEditorJournal {
     const key = this.key(uid, null)
     return this.exclusive(key, async () => {
       const current = await this.read(uid, null)
-      if (current.corrupt) throw new Error('The saved plan draft needs recovery before import.')
       if (draftHasWork(current.draft) || !isCurrent()) return false
       await this.write(key, uid, null, current.generation + 1, draft, ownerId)
       return true
@@ -63,11 +62,10 @@ export class PlanEditorJournal {
     return this.storage.write(key, (generation % 2) as 0 | 1,
       JSON.stringify({ version: 1, uid, targetId, generation, draft, ownerId }))
   }
-  private async read(uid: string, targetId: string | null): Promise<{ generation: number; draft: PlanDraft | null; ownerId: string | null; corrupt: boolean }> {
+  private async read(uid: string, targetId: string | null): Promise<{ generation: number; draft: PlanDraft | null; ownerId: string | null }> {
     const key = this.key(uid, targetId)
     const slots = await Promise.all([this.storage.read(key, 0), this.storage.read(key, 1)])
     const records: { generation: number; draft: PlanDraft | null; ownerId: string | null }[] = []
-    let corrupt = false
     for (const raw of slots) {
       if (raw === null) continue
       try {
@@ -81,12 +79,18 @@ export class PlanEditorJournal {
           || (draft.units !== 'kg' && draft.units !== 'lbs')
           || (draft.resolvedId !== undefined && draft.resolvedId !== null && typeof draft.resolvedId !== 'string')
           || (draft.dirty !== undefined && typeof draft.dirty !== 'boolean'))) throw new Error('Invalid draft data.')
+        if (draft && draft.pending !== null) {
+          const pending = draft.pending
+          if (typeof pending?.operationId !== 'string' || !pending.operationId.trim() || (pending.id ?? null) !== targetId
+            || (targetId !== null && (typeof pending.baseline !== 'string' || pending.baseline !== draft.baseline))) throw new Error('Invalid pending save.')
+        }
         records.push({ generation: Number(value.generation), draft: draft ? { ...draft, resolvedId: draft.resolvedId ?? null, dirty: draft.dirty ?? draft.revision > 0 } : null, ownerId: typeof value.ownerId === 'string' ? value.ownerId : null })
-      } catch { corrupt = true }
+      } catch {
+        // Even a readable draft can predate an unconfirmed save in the other slot.
+        throw new Error('The saved plan draft is damaged and needs recovery. Its files were preserved.')
+      }
     }
-    const latest = records.sort((a, b) => b.generation - a.generation)[0]
-    if (!latest && corrupt) throw new Error('The saved plan draft is damaged. Its files were preserved.')
-    return latest ? { ...latest, corrupt } : { generation: 0, draft: null, ownerId: null, corrupt: false }
+    return records.sort((a, b) => b.generation - a.generation)[0] ?? { generation: 0, draft: null, ownerId: null }
   }
   private exclusive<T>(key: string, task: () => Promise<T>): Promise<T> {
     const prior = this.queues.get(key) ?? Promise.resolve()

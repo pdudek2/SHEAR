@@ -51,6 +51,15 @@ test('restores owner-scoped pending save and cannot clear a newer revision', asy
   draft.pending = { operationId: 'operation-a', name: 'Stable plan', days: [{ name: 'Day 1', exercises: [exercise('global')] }] }
   await journal.open('alice', null, 'editor-a')
   assert.equal(await journal.saveIfOwned('alice', draft, 'editor-a', null), true)
+  const key = `${journal.key('alice', null)}:0`
+  const original = slots.get(key)!
+  for (const pending of [undefined, { ...draft.pending, operationId: undefined }, { ...draft.pending, id: 'foreign-target' }]) {
+    const malformed = JSON.stringify({ ...JSON.parse(original), draft: { ...draft, pending } })
+    slots.set(key, malformed)
+    await assert.rejects(journal.open('alice', null, 'next-editor'), /recovery/)
+    assert.equal(slots.get(key), malformed)
+  }
+  slots.set(key, original)
   assert.deepEqual(await new PlanEditorJournal(storage).load('alice', null), draft)
   assert.equal(await journal.load('bob', null), null)
   const newer = { ...draft, revision: 2, name: 'Newer plan' }

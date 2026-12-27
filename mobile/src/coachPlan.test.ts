@@ -117,12 +117,13 @@ test('late token after plan cancellation cannot send a paid request',async()=>{
   const run=c.generatePlan(brief());c.setActive(false);token.resolve('demo-token');await run;await tick();assert.equal(calls,0);assert.equal(c.state.plan,null);c.dispose()
 })
 
-test('import does not mistake a corrupt second slot for an empty draft',async()=>{
+test('neither import nor the plan editor mistakes a corrupt second slot for an empty draft',async()=>{
   const store=slots(),journal=new PlanEditorJournal(store),draft=generatedPlanDraft(result().plan,'kg',ids(),false)
   await journal.open('u',null,'editor')
   store.data.set(`${journal.key('u',null)}:0`,'corrupt newer slot')
   const before=new Map(store.data)
   await assert.rejects(journal.installIfEmpty('u',draft,'import'),/recovery/)
+  await assert.rejects(journal.open('u',null,'next-editor'),/recovery/)
   assert.deepEqual(store.data,before)
 })
 
