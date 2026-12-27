@@ -347,8 +347,11 @@ function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | 
       shell.style.setProperty('--session-bottom', `${bottom}px`)
       stack.style.setProperty('--block-offset', `${offset}px`)
 
+      const focused = document.activeElement
+      const readingAlert = focused?.closest('.session > [role="alert"]')
       const last = previous.current
-      previous.current = { blockKey, top, offset, rowKey, rowY, rowHeight, viewport }
+      // Showing a closure alert moves the list away from the set without a user scroll.
+      previous.current = readingAlert ? null : { blockKey, top, offset, rowKey, rowY, rowHeight, viewport }
       // Scroll anchoring can leave the block at the old header edge while the keyboard closes.
       const alignBlock = last?.blockKey !== blockKey
         ? last !== null || offset > 0
@@ -358,10 +361,9 @@ function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | 
       const target = rowHeight && follow
         ? workoutScrollTarget(scroll, viewport, rowY, rowHeight, alignBlock ? blockY : undefined)
         : alignBlock ? blockY : null
-      const focused = document.activeElement
       if (focused?.matches('.workout-session-list button:focus-visible')) {
         focused.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-      } else if (target !== null && Math.abs(scroll - target) > 0.5 && !focused?.closest('.session > [role="alert"]')) {
+      } else if (!readingAlert && target !== null && Math.abs(scroll - target) > 0.5) {
         window.scrollTo({ top: target, behavior: 'instant' })
       }
 

@@ -82,9 +82,8 @@ test('finish without a network says so in view and finishes once it is back', as
     await page.setViewportSize({ width: 360, height: 640 })
     await withRejectedSave(page, expectedBrowserDiagnostics, async () => {
       const addSet = page.getByRole('button', { name: 'Add set' })
-      await addSet.click()
-      await addSet.click()
-      await selectSet(page, 3)
+      for (let set = 2; set <= 6; set++) await addSet.click()
+      await selectSet(page, 6)
       await expect(page.getByRole('button', { name: 'Retry sync' })).toBeVisible()
     })
   }
@@ -103,6 +102,14 @@ test('finish without a network says so in view and finishes once it is back', as
       await expect(warning).toBeInViewport({ ratio: 1 })
       await page.screenshot({ path: testInfo.outputPath('finish-offline.png'), scale: 'css' })
       expect(await readLifecycleActiveSession()).not.toBeNull()
+      if (mobile) {
+        const reps = page.getByLabel('Reps, Phase 1 Bench Press, set 6')
+        await reps.focus()
+        await setVisualViewportBottomInset(page, 310)
+        await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Editing after a failed Finish')
+        await reps.blur()
+        await restoreVisualViewportHeight(page)
+      }
     } finally {
       await context.setOffline(false)
     }
