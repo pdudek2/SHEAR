@@ -1006,6 +1006,7 @@ export function useActiveSession(uid: string | null) {
         applyingRemoteRef.current = false
         return
       }
+      deferredReturn = null
       if (!state.active) {
         hasUnsyncedLocalChangesRef.current = false
         return

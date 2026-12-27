@@ -947,7 +947,7 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
-  it.each(['closure removed', 'next snapshot', 'another start'] as const)('remembers a return while another tab is closing the workout (%s)', async event => {
+  it.each(['closure removed', 'next snapshot', 'another start', 'local edit'] as const)('remembers a return while another tab is closing the workout (%s)', async event => {
     vi.useFakeTimers()
     const { result } = openEditableSession()
     const other = { action: 'finish' as const, session: editableRemoteSession, createdAt: Date.now(), sessionRevision: 'revision-initial' }
@@ -961,11 +961,23 @@ describe('useActiveSession snapshot authority', () => {
     if (event === 'another start') {
       act(() => listener.current?.({ ...initialSnapshot, session: { ...editableRemoteSession, startedAt: Date.now() }, sessionRevision: 'newer' }))
     }
+    if (event === 'local edit') {
+      act(() => useWorkoutStore.getState().updateSet(0, 0, 'reps', '8'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    }
     clearWorkoutClosureIntent('user-1', other)
     if (event === 'next snapshot') act(() => listener.current?.(initialSnapshot))
     else act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'ironlog:workout-closure:user-1', newValue: null })))
-    expect(!!result.current.staleSession).toBe(event !== 'another start')
-    expect(saveActiveSession).not.toHaveBeenCalled()
+    if (event === 'local edit') {
+      expect(result.current.staleSession).toBeNull()
+      expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('8')
+      await changeVisibility('hidden')
+      await changeVisibility('visible')
+      expect(result.current.staleSession).not.toBeNull()
+    } else {
+      expect(!!result.current.staleSession).toBe(event !== 'another start')
+      expect(saveActiveSession).not.toHaveBeenCalled()
+    }
   })
 
   it('keeps the reviewed revision and the matching sets if discarding an old session is refused', async () => {
