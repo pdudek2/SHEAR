@@ -212,12 +212,13 @@ export function useActiveSession(uid: string | null) {
 
   function reviewSession(session: ActiveWorkout | null, returning = false) {
     const visit = sessionVisit(returning ? null : visitRef.current, session)
-    staleSessionRef.current = visit?.stale ? session : null
-    if (visitRef.current !== visit) {
-      visitRef.current = visit
-      setStaleSession(visit?.stale ? { ageLabel: getStaleSessionAgeLabel(visit.startedAt) } : null)
+    const review = visit?.stale && session?.sessionId !== closureIntentRef.current?.session.sessionId ? session : null
+    if (visitRef.current !== visit || !!staleSessionRef.current !== !!review) {
+      setStaleSession(review ? { ageLabel: getStaleSessionAgeLabel(review.startedAt) } : null)
     }
-    return !!visit?.stale
+    visitRef.current = visit
+    staleSessionRef.current = review
+    return !!review
   }
 
   function writeSessionBackup(
@@ -406,7 +407,7 @@ export function useActiveSession(uid: string | null) {
     cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
-    if (staleSessionRef.current) reviewSession(null)
+    reviewSession(intent.session)
     if (activeRef.current?.sessionId !== intent.session.sessionId) {
       applyingRemoteRef.current = true
       activeRef.current = intent.session
@@ -421,10 +422,11 @@ export function useActiveSession(uid: string | null) {
     setClosureState('closure_unconfirmed')
   }
 
-  function unlockUnsent(currentUid: string, intent: WorkoutClosureIntent) {
-    clearWorkoutClosureIntent(currentUid, intent)
+  function resumeEditing(state: 'idle' | 'closure_rejected' = 'idle') {
+    if (uid && closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
     setPendingIntent(null)
-    setClosureState('idle')
+    setClosureState(state)
+    reviewSession(useWorkoutStore.getState().active)
   }
 
   async function beginDiscardClosure(session: ActiveWorkout, afterDiscard: DiscardDestination = 'train') {
@@ -441,7 +443,7 @@ export function useActiveSession(uid: string | null) {
     if (!revision || revision === intent.discardRevision) return intent
     const prepared = { ...intent, discardRevision: revision }
     if (!storeClosureIntent(uid, prepared, intent)) {
-      unlockUnsent(uid, intent)
+      resumeEditing()
       return null
     }
     setPendingIntent(prepared)
@@ -457,7 +459,7 @@ export function useActiveSession(uid: string | null) {
 
     // The SDK keeps retrying an offline transaction for about 20 s before it fails.
     if (!navigator.onLine) {
-      unlockUnsent(uid, intent)
+      resumeEditing()
       setActiveSessionSyncStatus('failed')
       return { status: 'failed' }
     }
@@ -482,7 +484,7 @@ export function useActiveSession(uid: string | null) {
       hasUnsyncedLocalChangesRef.current = false
       setActiveSessionSyncStatus('idle')
       if (!storeClosureIntent(uid, preparedIntent, intent)) {
-        unlockUnsent(uid, intent)
+        resumeEditing()
         return { status: 'failed' }
       }
       setPendingIntent(preparedIntent)
@@ -497,7 +499,7 @@ export function useActiveSession(uid: string | null) {
           confirmedClosedSessionIdsRef.current,
         )
       ) return { status: 'failed' }
-      unlockUnsent(uid, intent)
+      resumeEditing()
       reportSessionSaveFailure(error, '[prepare workout closure error]')
       return { status: 'failed' }
     }
@@ -511,12 +513,11 @@ export function useActiveSession(uid: string | null) {
   async function markClosureError(error: WorkoutClosureError): Promise<ClosureFailureState | null> {
     cancelPendingPersistence()
     const failure = classifyClosureFailure(error)
-    setClosureState(failure)
     if (failure === 'closure_rejected') {
-      // The server would reject the same session again, so it goes back to editing instead of waiting on a retry.
-      if (uid && closureIntentRef.current) clearWorkoutClosureIntent(uid, closureIntentRef.current)
-      setPendingIntent(null)
+      resumeEditing(failure)
+      return failure
     }
+    setClosureState(failure)
     if (
       failure === 'session_mismatch'
       || failure === 'closure_conflict'
@@ -708,7 +709,7 @@ export function useActiveSession(uid: string | null) {
       backup: backupAtMount,
     }
     setReady(false)
-    reviewSession(null)
+    reviewSession(intentAtMount?.session ?? null, true)
     remoteSessionRef.current = null
 
     // A launch retry or another tab can confirm a newer revision before this tab's listener.
@@ -1023,8 +1024,12 @@ export function useActiveSession(uid: string | null) {
     function handleVisibilityChange() {
       if (document.visibilityState === 'hidden') return flushPendingSession()
       const { active, displaced } = useWorkoutStore.getState()
-      if (!active || displaced || !isActiveSessionStale(active) || staleSessionRef.current
-        || startingSessionRef.current || closureIntentRef.current || useAuthStore.getState().user?.uid !== currentUid
+      if (displaced || startingSessionRef.current || useAuthStore.getState().user?.uid !== currentUid) return
+      if (closureIntentRef.current) {
+        reviewSession(closureIntentRef.current.session, true)
+        return
+      }
+      if (!active || !isActiveSessionStale(active) || staleSessionRef.current
         || isConfirmedClosedSessionId(active.sessionId, confirmedClosedSessionIdsRef.current) || hasStoredClosure(currentUid)) return
       reviewSession(active, true)
     }

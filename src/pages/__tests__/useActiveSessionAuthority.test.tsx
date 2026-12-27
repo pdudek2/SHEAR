@@ -808,12 +808,36 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-initial')
   })
 
-  it.each(['offline finish', 'rejected finish', 'conflict reload'])('keeps the same visit after a failed %s', async reason => {
+  it.each([
+    ['offline finish', 'same visit', 1, false],
+    ['rejected finish', 'same visit', 1, false],
+    ['conflict reload', 'same visit', 1, false],
+    ['offline finish', 'return', 1, true],
+    ['rejected finish', 'return', 1, true],
+    ['conflict reload', 'return', 1, true],
+    ['rejected finish', 'reload', 1, true],
+    ['rejected finish', 'return', 0, false],
+    ['rejected finish', 'reload', 0, false],
+  ] as const)('checks age before editing after %s (%s at 12h + %i ms)', async (reason, entry, elapsed, needsReview) => {
     vi.useFakeTimers()
-    const { result } = openEditableSession()
-    vi.setSystemTime(editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
-    let intent!: WorkoutClosureIntent
-    act(() => { intent = result.current.beginClosure('finish')! })
+    const boundary = editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS
+    let hook = openEditableSession()
+    if (entry === 'same visit') vi.setSystemTime(boundary + 1)
+    act(() => { hook.result.current.beginClosure('finish') })
+    if (entry !== 'same visit') {
+      act(() => hook.result.current.markClosureUnconfirmed())
+      const reload = entry === 'reload'
+      if (reload) hook.unmount()
+      else await changeVisibility('hidden')
+      vi.setSystemTime(boundary + elapsed)
+      if (reload) hook = openEditableSession()
+      else await changeVisibility('visible')
+      expect(hook.result.current.staleSession).toBeNull()
+      expect(hook.result.current.closureState).toBe('closure_unconfirmed')
+      vi.setSystemTime(boundary + 1)
+    }
+    const { result } = hook
+    const intent = result.current.closureIntent!
     act(() => listener.current?.(initialSnapshot))
     if (reason === 'offline finish') {
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
@@ -825,8 +849,9 @@ describe('useActiveSession snapshot authority', () => {
       await act(async () => { await result.current.reloadCurrentSession() })
     }
     expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    expect(!!result.current.staleSession).toBe(needsReview)
     act(() => listener.current?.(initialSnapshot))
-    expect(result.current.staleSession).toBeNull()
+    expect(!!result.current.staleSession).toBe(needsReview)
     await changeVisibility('hidden')
     await changeVisibility('visible')
     expect(result.current.staleSession).not.toBeNull()
