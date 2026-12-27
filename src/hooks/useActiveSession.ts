@@ -592,7 +592,7 @@ export function useActiveSession(uid: string | null) {
     setReady(false)
     setActiveSessionSyncStatus('retrying')
     try {
-      const claimed = await claimActiveSession(uid, candidate)
+      const claimed = await claimActiveSession(uid, candidate, ownsClaim)
       if (!ownsClaim()) return
       activeSessionRevisionRef.current.value = claimed.sessionRevision
       remoteSessionRef.current = claimed.session

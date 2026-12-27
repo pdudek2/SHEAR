@@ -97,10 +97,19 @@ export async function saveActiveSession(
   return { sessionRevision }
 }
 
-export async function claimActiveSession(uid: string, candidate: ActiveWorkout): Promise<ClaimedActiveSession> {
+export async function claimActiveSession(
+  uid: string,
+  candidate: ActiveWorkout,
+  isCurrent?: () => boolean,
+): Promise<ClaimedActiveSession> {
   const ref = activeSessionRef(uid)
+  const checkClaim = () => {
+    if (isCurrent && !isCurrent()) throw new Error('Active session start superseded.')
+  }
   return runTransaction(db, async (transaction) => {
+    checkClaim()
     const snapshot = await transaction.get(ref)
+    checkClaim()
     if (snapshot.exists()) {
       const data = snapshot.data()
       return {

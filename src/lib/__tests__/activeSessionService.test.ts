@@ -219,6 +219,23 @@ describe('claimActiveSession', () => {
     expect(claimed.session.sessionId).toBe(workout.sessionId)
   })
 
+  it.each(['before replay', 'during read'])('abandons a superseded launch %s even if the session was then closed', async when => {
+    let current = true
+    transactionGet.mockResolvedValueOnce(sessionSnapshot()).mockImplementationOnce(async () => {
+      current = false
+      return sessionSnapshot()
+    })
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      await update({ get: transactionGet, set: transactionSet } as never)
+      if (when === 'before replay') current = false
+      return update({ get: transactionGet, set: transactionSet } as never)
+    })
+
+    await expect(claimActiveSession('user-1', workout, () => current)).rejects.toThrow()
+    expect(transactionSet).toHaveBeenCalledOnce()
+    expect(transactionGet).toHaveBeenCalledTimes(when === 'before replay' ? 1 : 2)
+  })
+
   it('propagates transaction read failures without writing', async () => {
     const offlineError = new Error('client is offline')
     transactionGet.mockRejectedValue(offlineError)
