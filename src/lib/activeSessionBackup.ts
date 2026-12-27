@@ -42,7 +42,7 @@ export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupR
       savedAt: parsed.savedAt,
       baseRevision: typeof parsed.baseRevision === 'string' ? parsed.baseRevision : null,
       unsynced: parsed.unsynced === true,
-      ...(parsed.unsynced && (parsed.displaced === 'closed' || parsed.displaced === 'replaced' || parsed.displaced === 'pending') ? { displaced: parsed.displaced } : {}),
+      ...(parsed.unsynced && (parsed.displaced === 'closed' || parsed.displaced === 'replaced' || parsed.displaced === 'pending' || parsed.displaced === 'changed') ? { displaced: parsed.displaced } : {}),
       ...(Array.isArray(parsed.unanswered) && parsed.unanswered.every((item) => typeof item === 'string') && parsed.unanswered.length
         ? { unanswered: parsed.unanswered }
         : {}),

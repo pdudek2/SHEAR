@@ -52,7 +52,7 @@ export default function DisplacedWorkoutReview({ draft, units, onReload }: Props
     <section className="mx-auto max-w-lg py-6" aria-labelledby="local-workout">
       <p className="eyebrow mb-2">Local copy</p>
       <h1 className="page-title" id="local-workout">
-        {pending ? 'Workout changes need review' : draft.reason === 'closed' ? 'Workout closed elsewhere' : 'A different workout is active'}
+        {pending || draft.reason === 'changed' ? 'Workout changes need review' : draft.reason === 'closed' ? 'Workout closed elsewhere' : 'A different workout is active'}
       </h1>
       <p className="my-4" role="alert">
         {pending

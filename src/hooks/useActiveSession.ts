@@ -229,7 +229,8 @@ export function useActiveSession(uid: string | null) {
   ) {
     const { value, unanswered, backup } = activeSessionRevisionRef.current
     const current = readActiveSessionBackupRecord(currentUid)
-    const otherDraft = current?.unsynced && !sameBackup(backup, current)
+    const otherDraft = current && ((current.unsynced && !sameBackup(backup, current))
+      || (current.session.sessionId !== snapshot.sessionId && closureIntentRef.current?.session.sessionId === snapshot.sessionId))
     const stored = !otherDraft && writeActiveSessionBackup(currentUid, snapshot, {
       baseRevision: value, unsynced, ...(unanswered?.length ? { unanswered } : {}),
     }, mode)
@@ -389,6 +390,7 @@ export function useActiveSession(uid: string | null) {
     action: WorkoutClosureIntent['action'],
     session = activeRef.current,
     afterDiscard: DiscardDestination = 'train',
+    waitingForSave = false,
   ): WorkoutClosureIntent | null {
     if (!uid || !session || useWorkoutStore.getState().displaced) return null
     const existing = closureIntentRef.current
@@ -406,7 +408,8 @@ export function useActiveSession(uid: string | null) {
             baseRevision: activeSessionRevisionRef.current.value,
             unsynced: hasUnsyncedLocalChangesRef.current,
           }
-    if (!storeClosureIntent(uid, intent, existing)) return null
+    // Another screen must never retry a Discard whose revision we are still waiting for.
+    if (!waitingForSave && !storeClosureIntent(uid, intent, existing)) return null
     cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
@@ -438,16 +441,15 @@ export function useActiveSession(uid: string | null) {
     if (!uid || useAuthStore.getState().user?.uid !== uid) return null
     const generation = sessionWriteGenerationRef.current
     const pending = !closureIntentRef.current && pendingSaveRevision(uid, session.sessionId, activeSessionRevisionRef.current)
-    const intent = beginClosure('discard', session, afterDiscard)
+    const intent = beginClosure('discard', session, afterDiscard, !!pending)
     if (intent?.action !== 'discard') return null
     if (!pending) return intent
 
     const revision = await pending
     if (closureIntentRef.current !== intent || useAuthStore.getState().user?.uid !== uid
       || generation !== sessionWriteGenerationRef.current) return null
-    if (!revision || revision === intent.discardRevision) return intent
-    const prepared = { ...intent, discardRevision: revision, unsynced: hasUnsyncedLocalChangesRef.current }
-    if (!storeClosureIntent(uid, prepared, intent)) {
+    const prepared = { ...intent, discardRevision: revision ?? intent.discardRevision, unsynced: hasUnsyncedLocalChangesRef.current }
+    if (!storeClosureIntent(uid, prepared, null)) {
       resumeEditing()
       return null
     }
@@ -553,6 +555,18 @@ export function useActiveSession(uid: string | null) {
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
         || useAuthStore.getState().user?.uid !== uid || displaced !== useWorkoutStore.getState().displaced) return false
       const authoritativeSession = authoritative.session
+      const current = useWorkoutStore.getState().active
+      const intent = closureIntentRef.current
+      if (intent?.action === 'discard' && current?.sessionId === intent.session.sessionId
+        && hasUnsyncedLocalChangesRef.current && serializeActiveWorkout(current) !== serializeActiveWorkout(authoritativeSession)) {
+        writeSessionBackup(uid, current)
+        resumeEditing()
+        keepDisplacedWorkout(uid, current, !authoritativeSession ? 'closed'
+          : authoritativeSession.sessionId === current.sessionId ? 'changed' : 'replaced')
+        setActiveSessionSyncStatus('conflict')
+        setReady(true)
+        return true
+      }
       const backup = readActiveSessionBackupRecord(uid)
       const known = displaced
         ? volatileSessionEdit(displaced.session)?.revision.backup
