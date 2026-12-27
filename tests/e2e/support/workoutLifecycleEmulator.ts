@@ -189,14 +189,11 @@ export async function deleteLifecycleWorkout(sessionId: string): Promise<void> {
   await database().doc(`workouts/${sessionId}`).delete()
 }
 
-export async function commitPendingLifecycleFinalization(options: SeedWorkoutOptions): Promise<void> {
+export async function commitLifecycleFinalization(options: SeedWorkoutOptions): Promise<void> {
   const uid = await getLifecycleUid()
   const db = database()
   const batch = db.batch()
-  batch.set(db.doc(`workouts/${options.sessionId}`), workoutDocument(uid, {
-    ...options,
-    materialized: false,
-  }))
+  batch.set(db.doc(`workouts/${options.sessionId}`), workoutDocument(uid, options))
   batch.set(db.doc(`closedSessions/${options.sessionId}`), {
     userId: uid,
     sessionId: options.sessionId,
