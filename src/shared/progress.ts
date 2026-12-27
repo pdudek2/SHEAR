@@ -94,13 +94,14 @@ export function progressView(input: {
 }): { content: 'results' | 'unknown' | 'earlier' | 'empty'; retryableIssues: string[] } {
   const { sessions, records, recent } = input
   const start = input.fetchedAt - input.rangeDays * DAY_MS
+  const workoutReadFailed = input.sessionsError || (!records && sessions?.length === 0)
   const retryableIssues: string[] = []
   if (input.freshness === 'missing-start') retryableIssues.push('Could not load the first workout. Some comparisons are unavailable.')
   if (input.freshness === 'uncertain') retryableIssues.push('Could not confirm data freshness. Recent workouts may not be visible yet.')
-  if (input.sessionsError || (!records && sessions?.length === 0)) retryableIssues.push('Could not refresh workout data.')
+  if (workoutReadFailed) retryableIssues.push('Could not refresh workout data.')
 
   if (sessions?.some(s => s.finishedAt >= start)) return { content: 'results', retryableIssues }
-  if (!sessions || !recent || retryableIssues.length) return { content: 'unknown', retryableIssues }
+  if (!sessions || !recent || workoutReadFailed || input.freshness === 'uncertain') return { content: 'unknown', retryableIssues }
 
   // A workout can be saved before its exercise sessions are available.
   if (recent.workouts.some(w => w.finishedAt >= start) || (recent.firstWorkoutAt !== null && recent.firstWorkoutAt >= start)
@@ -108,7 +109,8 @@ export function progressView(input: {
     return { content: 'unknown', retryableIssues: ['Workout results are not available yet.'] }
   }
   const earlier = sessions.length || records?.length || recent.workouts.length || recent.firstWorkoutAt !== null
-  return { content: earlier ? 'earlier' : 'empty', retryableIssues }
+  if (earlier) return { content: 'earlier', retryableIssues }
+  return { content: input.freshness === 'fresh' ? 'empty' : 'unknown', retryableIssues }
 }
 
 // The weight of an assisted exercise is help, not load, so it never counts as volume.

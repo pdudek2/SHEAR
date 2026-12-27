@@ -182,7 +182,13 @@ test('empty projections need verified history and cannot hide a saved workout aw
   const cutoff = now - 30 * 86_400_000
   const earlier = { workouts: [{ finishedAt: cutoff - 1 }], firstWorkoutAt: null }
   assert.equal(progressView({ ...empty, recent: earlier }).content, 'earlier')
+  const missingStart = { ...empty, freshness: 'missing-start' as const }
+  assert.equal(progressView(missingStart).content, 'unknown')
+  const knownHistory = progressView({ ...missingStart, recent: earlier })
+  assert.equal(knownHistory.content, 'earlier')
+  assert.equal(knownHistory.retryableIssues.length, 1)
   const pending = { workouts: [{ finishedAt: cutoff }], firstWorkoutAt: null }
+  assert.equal(progressView({ ...missingStart, recent: pending }).content, 'unknown')
   for (const change of [
     { records: null }, { sessionsError: true }, { freshness: 'uncertain' as const, recent: null },
     { recent: pending }, { records: [record] }, { recent: { workouts: [], firstWorkoutAt: now } },
