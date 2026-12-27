@@ -1,6 +1,7 @@
 import { deleteApp, getApps, initializeApp, type App } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
 import { getFirestore } from 'firebase-admin/firestore'
+import type { CleanupRegistry } from '../fixtures'
 
 const APP_NAME = 'phase-7-playwright-progress'
 const PROJECT_ID = 'demo-ironlog'
@@ -95,6 +96,33 @@ export async function seedProgressEmulatorState(dateOffsetMs = 0): Promise<void>
   })
 
   await batch.commit()
+}
+
+// Seven newer entries put the page boundary inside the oldest of these workouts.
+export async function seedEarlierProgressSessions(cleanup: CleanupRegistry): Promise<void> {
+  const uid = await progressUid()
+  const database = getFirestore(progressApp())
+  for (const start of [0, 500]) {
+    const write = database.batch()
+    const remove = database.batch()
+    for (let i = start; i < start + 500; i++) {
+      const workout = Math.floor(i / 20)
+      const exercise = i % 20
+      const ref = database.doc(`exerciseSessions/${PREFIX}older-${String(i).padStart(4, '0')}`)
+      write.set(ref, {
+        userId: uid,
+        workoutId: `${PREFIX}older-workout-${workout}`,
+        exerciseId: `${PREFIX}lift-${exercise}`,
+        exerciseName: exercise === 0 ? 'Earlier press' : `Exercise ${exercise}`,
+        exerciseSource: 'user',
+        finishedAt: Date.UTC(2025, 8, 1 + 2 * workout, 12),
+        totalVolume: 400, totalSets: 1, bestSetWeight: 80, bestSetReps: 5, muscleGroups: ['chest'],
+      })
+      remove.delete(ref)
+    }
+    cleanup.add(`remove earlier exercises starting with ${start}`, async () => { await remove.commit() })
+    await write.commit()
+  }
 }
 
 export async function cleanupProgressEmulatorState(): Promise<void> {
