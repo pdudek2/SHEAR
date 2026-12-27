@@ -17,7 +17,7 @@ import {
 import {
   cleanupWorkoutLifecycleState,
   closeWorkoutLifecycleEmulator,
-  commitPendingLifecycleFinalization,
+  commitLifecycleFinalization,
   readLifecycleActiveSession,
   readLifecycleClosedSession,
   readLifecycleExerciseSessions,
@@ -205,7 +205,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
 
     await page.getByRole('button', { name: 'Back to Train' }).click()
     await expect(returnBar).toBeVisible()
-    await commitPendingLifecycleFinalization({
+    await commitLifecycleFinalization({
       sessionId,
       materialized: true,
       label: 'Phase 1 browse and return with a deliberately long label',
@@ -574,7 +574,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     const { page } = await openWorkoutClient(observedContextFactory, await context.storageState())
 
     await page.route('**/api/finalize-workout', async (route) => {
-      await commitPendingLifecycleFinalization({
+      await commitLifecycleFinalization({
         sessionId,
         materialized: false,
         label: 'Phase 1 projection pending',
@@ -741,7 +741,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
           exerciseNames: ['Phase 1 Bench Press'],
           reps: '6',
         })
-        await commitPendingLifecycleFinalization({
+        await commitLifecycleFinalization({
           sessionId,
           materialized: true,
           label: 'Phase 1 offline closed',
@@ -809,7 +809,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
           exerciseNames: ['Phase 1 Bench Press'],
           reps: '6',
         })
-        await commitPendingLifecycleFinalization({
+        await commitLifecycleFinalization({
           sessionId: oldSessionId,
           materialized: true,
           label: 'Phase 1 offline old',
