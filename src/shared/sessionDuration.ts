@@ -8,6 +8,17 @@ export function isActiveSessionStale(
   return now - session.startedAt > MAX_ACTIVE_SESSION_AGE_MS
 }
 
+type SessionStart = { sessionId: string; startedAt: number }
+export type SessionVisit = SessionStart & { stale: boolean }
+
+// Keep the decision through edits and acknowledgements. A new visit starts without a previous one.
+export function sessionVisit(previous: SessionVisit | null, session: SessionStart | null, now = Date.now()): SessionVisit | null {
+  if (!session) return null
+  const { sessionId, startedAt } = session
+  if (previous?.sessionId === sessionId && Object.is(previous.startedAt, startedAt)) return previous
+  return { sessionId, startedAt, stale: isActiveSessionStale(session, now) }
+}
+
 export function refreshStaleActiveSession<T extends { startedAt: number }>(
   session: T,
   now = Date.now(),
