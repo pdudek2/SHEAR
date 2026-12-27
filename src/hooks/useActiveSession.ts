@@ -193,7 +193,7 @@ export function useActiveSession(uid: string | null) {
   const visitRef = useRef<SessionVisit | null>(null)
   const staleSessionRef = useRef<ActiveWorkout | null>(null)
   const closureIntentRef = useRef<WorkoutClosureIntent | null>(null)
-  const remoteSessionRef = useRef<LoadedActiveSession | null>(null)
+  const remoteSessionRef = useRef<(LoadedActiveSession & { deferredFor?: WorkoutClosureIntent }) | null>(null)
   const applyingRemoteRef = useRef(false)
   const hasUnsyncedLocalChangesRef = useRef(false)
   const confirmedClosedSessionIdsRef = useRef<Set<string>>(new Set())
@@ -443,14 +443,19 @@ export function useActiveSession(uid: string | null) {
     reviewSession(useWorkoutStore.getState().active)
   }
 
-  function reviewDiscardConflict(latest: LoadedActiveSession | null, source: 'listener' | 'reload') {
+  function deferredDiscardUpdate() {
+    const latest = remoteSessionRef.current
+    return latest?.deferredFor === closureIntentRef.current ? latest : null
+  }
+
+  function reviewDiscardConflict(latest: LoadedActiveSession | null) {
     const intent = closureIntentRef.current
     const current = useWorkoutStore.getState().active
     if (!uid || !latest || intent?.action !== 'discard' || current?.sessionId !== intent.session.sessionId
       || !hasUnsyncedLocalChangesRef.current) return false
     const { session } = latest
     const reason = !session ? 'closed' : session.sessionId !== current.sessionId ? 'replaced' : 'changed'
-    if (reason === 'changed' && (source === 'listener' || serializeActiveWorkout(current) === serializeActiveWorkout(session))) return false
+    if (reason === 'changed' && serializeActiveWorkout(current) === serializeActiveWorkout(session)) return false
     writeSessionBackup(uid, current)
     resumeEditing()
     keepDisplacedWorkout(uid, current, reason)
@@ -470,9 +475,9 @@ export function useActiveSession(uid: string | null) {
     const revision = await pending
     if (closureIntentRef.current !== intent || useAuthStore.getState().user?.uid !== uid
       || generation !== sessionWriteGenerationRef.current) return null
-    const latest = remoteSessionRef.current
-    if (latest && latest.session?.sessionId !== session.sessionId) {
-      if (!reviewDiscardConflict(latest, 'listener')) adoptServerSession(uid, latest)
+    const latest = deferredDiscardUpdate()
+    if (latest) {
+      if (!reviewDiscardConflict(latest)) adoptServerSession(uid, latest)
       return null
     }
     const prepared = { ...intent, discardRevision: revision ?? intent.discardRevision, unsynced: hasUnsyncedLocalChangesRef.current }
@@ -548,7 +553,7 @@ export function useActiveSession(uid: string | null) {
     cancelPendingPersistence()
     const failure = classifyClosureFailure(error)
     if (failure === 'closure_rejected') {
-      if (!reviewDiscardConflict(remoteSessionRef.current, 'listener')) resumeEditing(failure)
+      if (!reviewDiscardConflict(deferredDiscardUpdate())) resumeEditing(failure)
       return failure
     }
     setClosureState(failure)
@@ -612,7 +617,7 @@ export function useActiveSession(uid: string | null) {
       const authoritative = await loadActiveSessionFromServer(uid)
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
         || useAuthStore.getState().user?.uid !== uid || displaced !== useWorkoutStore.getState().displaced) return false
-      if (!reviewDiscardConflict(authoritative, 'reload')) adoptServerSession(uid, authoritative)
+      if (!reviewDiscardConflict(authoritative)) adoptServerSession(uid, authoritative)
       return true
     } catch (error) {
       if (!isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)) return false
@@ -876,6 +881,7 @@ export function useActiveSession(uid: string | null) {
           && hasUnsyncedLocalChangesRef.current && !preparedFinish) {
           // A deletion or replacement can precede either a successful Discard or a rejection.
           if (intent?.action === 'discard') {
+            remoteSessionRef.current = { session, sessionRevision, deferredFor: intent }
             setReady(true)
             return
           }

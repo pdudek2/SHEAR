@@ -2577,7 +2577,8 @@ describe('useActiveSession snapshot authority', () => {
     expect(useWorkoutStore.getState().active).toBeNull()
   })
 
-  it('keeps the acknowledged replacement revision when the confirmed deletion snapshot arrives late', async () => {
+  it.each(['before', 'during', 'not yet'])('keeps the new revision when the old deletion is reported at different times around Discard (%s)', async timing => {
+    const deleted = { ...initialSnapshot, session: null, sessionRevision: null }
     let replacement: ActiveWorkout | null = null
     saveActiveSession.mockResolvedValueOnce({ sessionRevision: 'revision-replacement' })
     discardStaleSessionLifecycle.mockImplementationOnce(async (dependencies: {
@@ -2588,12 +2589,7 @@ describe('useActiveSession snapshot authority', () => {
       dependencies.clearConfirmed()
       replacement = dependencies.startReplacement()
       if (replacement) await dependencies.persistReplacement(replacement)
-      listener.current?.({
-        session: null,
-        sessionRevision: null,
-        fromCache: false,
-        hasPendingWrites: false,
-      })
+      if (timing === 'before') listener.current?.(deleted)
       return { status: 'discarded' as const, replacement }
     })
     const { result } = renderHook(() => useActiveSession('user-1'))
@@ -2607,6 +2603,8 @@ describe('useActiveSession snapshot authority', () => {
     await act(async () => {
       await result.current.discardStaleSession()
     })
+    const update = createDeferred<{ sessionRevision: string }>()
+    saveActiveSession.mockReturnValueOnce(update.promise)
     act(() => useWorkoutStore.getState().setLabel('Replacement'))
     await act(async () => {
       window.dispatchEvent(new Event('pagehide'))
@@ -2621,6 +2619,16 @@ describe('useActiveSession snapshot authority', () => {
       expect.objectContaining({ label: 'Replacement' }),
       'revision-replacement',
     )
+
+    let prepared!: ReturnType<typeof result.current.beginDiscardClosure>
+    act(() => { prepared = result.current.beginDiscardClosure(useWorkoutStore.getState().active!) })
+    if (timing === 'during') act(() => listener.current?.(deleted))
+    await act(async () => {
+      update.resolve({ sessionRevision: 'updated' })
+      expect(await prepared).toMatchObject({ action: 'discard', discardRevision: 'updated' })
+    })
+    expect(useWorkoutStore.getState().active?.label).toBe('Replacement')
+    expect(useWorkoutStore.getState().displaced).toBeNull()
   })
 
   it('ignores a late failed write for the first of two confirmed closed sessions', async () => {
