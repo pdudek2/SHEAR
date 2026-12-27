@@ -1,5 +1,7 @@
 import type { ActiveWorkout } from '../store/workoutStore'
 
+export type DiscardDestination = 'train' | 'restart'
+
 export type WorkoutClosureIntent =
   | {
       action: 'finish'
@@ -10,7 +12,7 @@ export type WorkoutClosureIntent =
       sessionRevision?: string
     }
   // Older readers reject a discard intent containing the finish-only sessionRevision field.
-  | { action: 'discard'; session: ActiveWorkout; createdAt: number; discardRevision?: string | null }
+  | { action: 'discard'; session: ActiveWorkout; createdAt: number; discardRevision?: string | null; afterDiscard?: DiscardDestination }
 
 interface StoredWorkoutClosureIntent {
   uid: string
@@ -118,6 +120,7 @@ function isWorkoutClosureIntent(value: unknown): value is WorkoutClosureIntent {
       && (typeof value.sessionRevision !== 'string' || !value.sessionRevision)) return false
   } else {
     if ('sessionRevision' in value) return false
+    if (value.afterDiscard !== undefined && value.afterDiscard !== 'train' && value.afterDiscard !== 'restart') return false
     if (value.discardRevision != null
       && (typeof value.discardRevision !== 'string' || !value.discardRevision.trim())) return false
   }

@@ -119,7 +119,9 @@ async function discardForReplacement(uid: string, replaces: ClaimedActiveSession
     throw new ActiveSessionConflictError()
   }
   const previous = pendingClosure(uid)
-  const intent = previous ?? { action: 'discard' as const, session, discardRevision: sessionRevision, createdAt: Date.now() }
+  const intent = previous ?? {
+    action: 'discard' as const, session, discardRevision: sessionRevision, createdAt: Date.now(), afterDiscard: 'train' as const,
+  }
   if (intent.action !== 'discard' || intent.session.sessionId !== session.sessionId
     || (intent.discardRevision ?? null) !== sessionRevision) {
     throw new TemplateRecoveryError()

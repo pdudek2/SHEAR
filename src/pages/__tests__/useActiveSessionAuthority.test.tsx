@@ -808,6 +808,30 @@ describe('useActiveSession snapshot authority', () => {
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-initial')
   })
 
+  it.each(['offline finish', 'rejected finish', 'conflict reload'])('keeps the same visit after a failed %s', async reason => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    vi.setSystemTime(editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    let intent!: WorkoutClosureIntent
+    act(() => { intent = result.current.beginClosure('finish')! })
+    act(() => listener.current?.(initialSnapshot))
+    if (reason === 'offline finish') {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      await act(async () => { await result.current.prepareFinishClosure(intent) })
+    } else if (reason === 'rejected finish') {
+      await act(async () => { await result.current.markClosureError(Object.assign(new Error('rejected'), { kind: 'definitive' as const, status: 400 })) })
+    } else {
+      loadActiveSessionFromServer.mockResolvedValueOnce(initialSnapshot)
+      await act(async () => { await result.current.reloadCurrentSession() })
+    }
+    expect(readWorkoutClosureIntent('user-1')).toBeNull()
+    act(() => listener.current?.(initialSnapshot))
+    expect(result.current.staleSession).toBeNull()
+    await changeVisibility('hidden')
+    await changeVisibility('visible')
+    expect(result.current.staleSession).not.toBeNull()
+  })
+
   it('does not interrupt a set on the first save acknowledgement after twelve hours', async () => {
     vi.useFakeTimers()
     const { result } = openEditableSession()

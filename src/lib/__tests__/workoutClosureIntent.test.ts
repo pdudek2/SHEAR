@@ -77,6 +77,10 @@ describe('workout closure intent', () => {
     ['malformed JSON', '{'],
     ['wrong UID', JSON.stringify({ uid: 'user-2', intent: intent('finish') })],
     ['invalid action', JSON.stringify({ uid: 'user-1', intent: { ...intent('finish'), action: 'archive' } })],
+    ['invalid discard destination', JSON.stringify({
+      uid: 'user-1',
+      intent: { ...intent('discard'), afterDiscard: 'unknown' },
+    })],
     ['invalid finish revision', JSON.stringify({
       uid: 'user-1',
       intent: { ...intent('finish'), sessionRevision: 42 },

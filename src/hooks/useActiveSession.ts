@@ -48,6 +48,7 @@ import {
   hasStoredClosure,
   readWorkoutClosureIntent,
   writeWorkoutClosureIntent,
+  type DiscardDestination,
   type WorkoutClosureIntent,
 } from '../lib/workoutClosureIntent'
 import {
@@ -386,6 +387,7 @@ export function useActiveSession(uid: string | null) {
   function beginClosure(
     action: WorkoutClosureIntent['action'],
     session = activeRef.current,
+    afterDiscard: DiscardDestination = 'train',
   ): WorkoutClosureIntent | null {
     if (!uid || !session || useWorkoutStore.getState().displaced) return null
     const existing = closureIntentRef.current
@@ -394,7 +396,7 @@ export function useActiveSession(uid: string | null) {
       && existing.session.sessionId === session.sessionId
       ? existing
       : action === 'discard'
-        ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value }
+        ? { action, session, createdAt: Date.now(), discardRevision: activeSessionRevisionRef.current.value, afterDiscard }
         : {
             action, session, createdAt: Date.now(),
             baseRevision: activeSessionRevisionRef.current.value,
@@ -404,7 +406,7 @@ export function useActiveSession(uid: string | null) {
     cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
-    reviewSession(null)
+    if (staleSessionRef.current) reviewSession(null)
     if (activeRef.current?.sessionId !== intent.session.sessionId) {
       applyingRemoteRef.current = true
       activeRef.current = intent.session
@@ -425,11 +427,11 @@ export function useActiveSession(uid: string | null) {
     setClosureState('idle')
   }
 
-  async function beginDiscardClosure(session: ActiveWorkout) {
+  async function beginDiscardClosure(session: ActiveWorkout, afterDiscard: DiscardDestination = 'train') {
     if (!uid || useAuthStore.getState().user?.uid !== uid) return null
     const generation = sessionWriteGenerationRef.current
     const pending = !closureIntentRef.current && pendingSaveRevision(uid, session.sessionId, activeSessionRevisionRef.current)
-    const intent = beginClosure('discard', session)
+    const intent = beginClosure('discard', session, afterDiscard)
     if (intent?.action !== 'discard') return null
     if (!pending) return intent
 
@@ -556,7 +558,7 @@ export function useActiveSession(uid: string | null) {
       if (previousSession && (!backup?.unsynced || owned)) clearActiveSessionBackup(uid, previousSession.sessionId)
       setPendingIntent(null)
       setClosureState('idle')
-      reviewSession(authoritativeSession, true)
+      reviewSession(authoritativeSession)
       remoteSessionRef.current = authoritativeSession
       hasUnsyncedLocalChangesRef.current = false
       setMemoryOnly(false)
@@ -896,7 +898,7 @@ export function useActiveSession(uid: string | null) {
         } else if (session) {
           const matchingIntent = intent?.session.sessionId === session.sessionId
           const retained = current && hasUnsyncedLocalChangesRef.current ? current : session
-          if (reviewSession(matchingIntent ? null : retained)) {
+          if (!matchingIntent && reviewSession(retained)) {
             writeSessionBackup(currentUid, retained, hasUnsyncedLocalChangesRef.current)
             setReady(true)
             return
@@ -927,7 +929,6 @@ export function useActiveSession(uid: string | null) {
           hasUnsyncedLocalChangesRef.current = false
           const pendingSnapshot = closureIntentRef.current?.session
           if (pendingSnapshot) {
-            reviewSession(null)
             applyingRemoteRef.current = true
             activeRef.current = pendingSnapshot
             hydrateFromDoc(pendingSnapshot)
@@ -1102,7 +1103,7 @@ export function useActiveSession(uid: string | null) {
     const session = staleSessionRef.current ?? pendingStaleDiscard
     if (!uid || !session) return IGNORED_STALE_SESSION_OPERATION
     const sessionWriteGeneration = sessionWriteGenerationRef.current
-    const intent = await beginDiscardClosure(session)
+    const intent = await beginDiscardClosure(session, 'restart')
     if (!intent || useAuthStore.getState().user?.uid !== uid
       || sessionWriteGeneration !== sessionWriteGenerationRef.current) return IGNORED_STALE_SESSION_OPERATION
     try {

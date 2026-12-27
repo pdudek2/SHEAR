@@ -991,7 +991,10 @@ export default function WorkoutPage() {
       if (intent) await submitFinish(intent)
       return
     }
-    if (isActiveSessionStale(closureIntent.session, closureIntent.createdAt)) {
+    const restart = closureIntent.afterDiscard === undefined
+      ? isActiveSessionStale(closureIntent.session, closureIntent.createdAt)
+      : closureIntent.afterDiscard === 'restart'
+    if (restart) {
       await handleDiscardStaleSession()
       return
     }

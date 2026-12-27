@@ -233,6 +233,45 @@ it('does not carry a raise into a new session on a low-readiness day', async () 
   expect(screen.queryByRole('button', { name: 'Apply' })).not.toBeInTheDocument()
 })
 
+it.each(['ordinary', 'restart', 'legacy restart'])('retries the original discard choice after a reload at twelve hours (%s)', async choice => {
+  const startedAt = session.startedAt
+  const createdAt = startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1
+  const press = async (name: string) => {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name })) })
+  }
+  if (choice === 'ordinary') await receive(session)
+  vi.setSystemTime(createdAt)
+  if (choice === 'legacy restart') {
+    writeWorkoutClosureIntent('user-1', { action: 'discard', createdAt, session })
+  } else {
+    vi.mocked(discardWorkoutSession).mockRejectedValueOnce(new WorkoutClosureError('ambiguous', 'Interrupted'))
+    if (choice === 'ordinary') {
+      await press('Finish')
+      await press('Discard session')
+    } else {
+      await receive(session)
+      await press('Discard and start again')
+    }
+    expect(readWorkoutClosureIntent('user-1')?.action).toBe('discard')
+  }
+  cleanup()
+  useWorkoutStore.getState().clearWorkout()
+  await openWorkout()
+  await receive(session)
+  await press('Try again')
+
+  expect(readWorkoutClosureIntent('user-1')).toBeNull()
+  if (choice === 'ordinary') {
+    expect(useWorkoutStore.getState().active).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Train' })).toBeVisible()
+    expect(saveActiveSession).not.toHaveBeenCalled()
+  } else {
+    expect(useWorkoutStore.getState().active?.sessionId).not.toBe(session.sessionId)
+    expect(useWorkoutStore.getState().active?.exercises).toEqual([])
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
+  }
+})
+
 describe('when the browser refuses the closure request storage', () => {
   const logged = { ...session, exercises: [{ ...bench, sets: [{ weight: '100', reps: '8', done: true }] }] }
   const pendingFinish: WorkoutClosureIntent = { action: 'finish', session: logged, createdAt: 1, sessionRevision: 'sent-revision' }
