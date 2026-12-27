@@ -1,9 +1,11 @@
+import { Profiler } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { User } from 'firebase/auth'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useNavigate } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MobileInteractionProvider from '../../components/MobileInteractionProvider'
+import { usePassiveActiveSessionSync } from '../../hooks/usePassiveActiveSessionSync'
 import { saveActiveSession, subscribeToActiveSession } from '../../lib/activeSessionService'
 import { getReadiness } from '../../lib/readinessService'
 import { MAX_ACTIVE_SESSION_AGE_MS } from '../../lib/sessionDuration'
@@ -40,9 +42,9 @@ const bench = {
 const unweighted = { ...bench, sets: [{ weight: '', reps: '8', done: false }] }
 const session: ActiveWorkout = { sessionId: 'original', startedAt: Date.now(), exercises: [bench] }
 
-async function receive(workout: ActiveWorkout, fromCache = false) {
+async function receive(workout: ActiveWorkout | null, fromCache = false) {
   const [, onChange] = vi.mocked(subscribeToActiveSession).mock.lastCall!
-  await act(async () => onChange({ session: workout, sessionRevision: crypto.randomUUID(), fromCache, hasPendingWrites: false }))
+  await act(async () => onChange({ session: workout, sessionRevision: workout && crypto.randomUUID(), fromCache, hasPendingWrites: false }))
 }
 
 beforeEach(async () => {
@@ -270,6 +272,52 @@ it.each(['ordinary', 'restart', 'legacy restart'])('retries the original discard
     expect(useWorkoutStore.getState().active?.exercises).toEqual([])
     expect(saveActiveSession).toHaveBeenCalledTimes(1)
   }
+})
+
+it('opens the recovered summary without a new workout frame after starting from Today', async () => {
+  cleanup()
+  function Today() {
+    const navigate = useNavigate()
+    const active = useWorkoutStore(state => state.active)
+    usePassiveActiveSessionSync('user-1')
+    return <button onClick={() => navigate('/workout/new', active ? undefined : { state: { startNew: 'user-1' } })}>{active ? 'Resume' : 'Start workout'}</button>
+  }
+  const router = createMemoryRouter([
+    { path: '/dashboard', element: <Today /> },
+    { path: '/workout/new', element: <WorkoutPage /> },
+    { path: '/workout/:id', element: <h1>Saved workout</h1> },
+  ], { initialEntries: ['/dashboard', '/workout/new'] })
+  const frames: string[] = []
+  await act(async () => {
+    render(
+      <MobileInteractionProvider>
+        <Profiler id="app" onRender={() => { frames.push(document.querySelector('h1')?.textContent ?? '') }}>
+          <RouterProvider router={router} />
+        </Profiler>
+      </MobileInteractionProvider>,
+    )
+  })
+  await receive({ ...session, exercises: [{ ...bench, sets: [{ ...bench.sets[0], done: true }] }] })
+  vi.mocked(finalizeWorkout).mockRejectedValueOnce(new WorkoutClosureError('ambiguous', 'No answer'))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Finish' })) })
+  await receive(null)
+  expect(screen.getByText('Could not confirm session closure.')).toBeVisible()
+
+  await act(() => router.navigate(-1))
+  await receive(null)
+  let answer!: (result: Awaited<ReturnType<typeof finalizeWorkout>>) => void
+  vi.mocked(finalizeWorkout).mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start workout' })) })
+  await receive(null)
+  expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'saved'], ['original', 'saved']])
+  expect(router.state.location.state).toBeNull()
+
+  frames.length = 0
+  await act(async () => answer({ workoutId: 'original', status: 'materialized' }))
+  expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
+  expect(frames).not.toContain('New workout')
+  expect(saveActiveSession).toHaveBeenCalledOnce()
+  expect(useWorkoutStore.getState().active).toBeNull()
 })
 
 describe('when the browser refuses the closure request storage', () => {

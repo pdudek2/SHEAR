@@ -408,6 +408,7 @@ export default function WorkoutPage() {
   const cutFromRoute = typeof routeState?.cut === 'string' ? routeState.cut : null
   // A plan just started on Train is already in the store, so it shows (locked) while the session is confirmed.
   const justLaunched = routeState?.launched === true
+  const hasRouteRequest = Boolean(startFromRoute || justLaunched || cutFromRoute)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
   const { compactFixedUi, visualViewportHeight } = useMobileInteraction()
   const mobileRestVariant = compactFixedUi ? 'compact' : 'full'
@@ -451,8 +452,9 @@ export default function WorkoutPage() {
     void retryClosure()
   })
   useEffect(() => {
-    if (ready && recoveryPending) retryRecoveredFinish()
-  }, [ready, recoveryPending])
+    // Clearing the route request gives the entry a new key, and the summary frame belongs to one key.
+    if (ready && recoveryPending && !hasRouteRequest) retryRecoveredFinish()
+  }, [hasRouteRequest, ready, recoveryPending])
   // A closure answer that arrives after the user left this page must not pull them back; a layout cleanup runs
   // in the commit that removes the page, before an answer can land.
   const mountedRef = useRef(false)
@@ -531,10 +533,10 @@ export default function WorkoutPage() {
   const [dismissedHints, setDismissedHints] = useState<Set<string>>(new Set())
 
   useEffect(() => {
-    if (!ready || (!startFromRoute && !justLaunched && !cutFromRoute)) return
+    if (!ready || !hasRouteRequest) return
     navigate(location.pathname, { replace: true, state: null })
     if (uid && startFromRoute === uid && !active && closureState === 'idle') void startNewSession()
-  }, [active, closureState, cutFromRoute, justLaunched, location.pathname, navigate, ready, startFromRoute, startNewSession, uid])
+  }, [active, closureState, hasRouteRequest, location.pathname, navigate, ready, startFromRoute, startNewSession, uid])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
     flushSync(() => {
