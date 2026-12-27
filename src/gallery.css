@@ -232,16 +232,25 @@
   transform: rotate(-38deg);
 }
 @media (prefers-reduced-motion: no-preference) {
+  .today-page .today-previous-sets { animation: move-set-count .15s ease-in-out both; }
   .today-previous-sets::after { animation: strike-set-count .26s cubic-bezier(.22,.74,.18,1) both; }
+  .today-page .today-previous-sets::after { animation-duration: .16s; animation-delay: .02s; }
+  .today-page .today-previous-sets + b { display: inline-block; animation: show-set-count .12s .08s ease-out both; }
 }
+@keyframes move-set-count { from { transform: translateX(calc(100% + 9px)); } }
+@keyframes show-set-count { from { transform: translateY(6px); opacity: 0; } }
 @keyframes strike-set-count { from { transform: rotate(-38deg) scaleX(0); } }
-.today-page .train-fill-row[data-state=cut] { min-height: 44px; }
+.today-page .train-fill-row[data-state=cut] { min-height: 44px; pointer-events: none; }
 .today-page .train-strip { margin: 1rem 0; }
 .today-page .train-dock { border: 0; background: var(--bg); }
 .today-page .train-dock .workout-set-panel-action { height: 54px; }
 .today-page .train-dock .workout-set-panel-action[data-quiet] { background: none; flex: .6; color: var(--dim); }
 @media (max-width: 1023px) {
   .today-page { margin-inline: calc(-1 * var(--page-gutter)); }
+  .today-page:has(.train-fill[data-long-day]) {
+    --head-space: clamp(18px, 50dvh - 400px, 48px);
+    --time-gap: clamp(0px, 50dvh - 426px, 26px);
+  }
   .today-page .train-hero { grid-template-columns: minmax(0, 1fr); }
   .today-page .train-dock { padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); }
   .today-page .train-plan, .today-page .train-dock-actions { width: min(100%, 42rem); margin-inline: auto; }

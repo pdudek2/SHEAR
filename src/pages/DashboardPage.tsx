@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { FADE } from '../shared/motion'
 import { Check, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import { buildNextSessionRecommendation, mergesSupersets, type TodayOptions } fr
 import { planDayId as planDayIdOf, planDayName } from '../shared/planDay'
 import { pickBudget, type CutPick } from '../shared/sessionCut'
 import { useUserExercises } from '../hooks/useUserExercises'
+import { useTodayReflow } from '../hooks/useTodayReflow'
 import { useDayHistory } from '../hooks/useDayHistory'
 import { recordPlanSkip } from '../lib/planSkipService'
 import TemplateLaunchConfirmDialog from '../components/TemplateLaunchConfirmDialog'
@@ -157,11 +158,12 @@ export default function DashboardPage() {
     const saved = useDashboardStore.getState().timeChoice
     return saved?.uid === user?.uid && saved?.visit === visit ? saved.choice : emptyChoice
   })
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const { planRef, captureRows } = useTodayReflow(todayChoice, reduced)
   function setTodayChoice(choice: TodayChoice) {
     setChoice(choice)
     if (user) useDashboardStore.setState({ timeChoice: { uid: user.uid, visit, choice } })
   }
-  const reduced = useReducedMotion()
   const [clock, setClock] = useState(() => Date.now())
   const [clockPicked, setClockPicked] = useState(false)
   useEffect(() => {
@@ -515,6 +517,7 @@ export default function DashboardPage() {
     const straight = keepSeparate || !merges(pick, fullSets, now)
     const budget = pickBudget(pick, now)
     setClock(now)
+    captureRows()
     setTodayChoice({ key: dayKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
   }
   function startToday(action: 'start' | 'retry' | 'confirm' = 'start') {
@@ -767,7 +770,7 @@ export default function DashboardPage() {
                 )}
               </header>
 
-              <div className="train-plan">
+              <div ref={planRef} className="train-plan">
                 {record && !active && (
                   <p className="train-record">
                     {recordLine(record, today, (kg) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`)}

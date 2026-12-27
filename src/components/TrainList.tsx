@@ -1,8 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { Check, ChevronRight } from 'lucide-react'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
-import { EASE, FADE, SPRING } from '../shared/motion'
+import { EASE, FADE, SPRING, TODAY_MOTION } from '../shared/motion'
 import type { CutPlan } from '../shared/sessionCut'
 import type { weekMeasure } from '../shared/week'
 import { focusExerciseIndex, focusSetIndex, sessionBlocks, templateStartWeight } from '../shared/workoutDisplay'
@@ -29,8 +30,33 @@ interface Group { key: string; members: Row[] }
 
 const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${kgStringToDisplayWeight(String(kg), units)} ${units}` : null)
 
+function CutLine({ cut, today, preview }: { cut: Row[]; today?: boolean; preview?: boolean }) {
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  if (reduced) return cut.length > 0 ? <i className="train-fill-seam" aria-hidden="true" /> : null
+  const transition = today
+    ? { duration: TODAY_MOTION.line / 1000, delay: TODAY_MOTION.enter / 1000, ease: TODAY_MOTION.ease }
+    : { type: 'spring' as const, ...SPRING.layout, delay: FADE.out }
+  return (
+    <AnimatePresence initial={!!preview} mode="popLayout">
+      {cut.length > 0 && (
+        <motion.i
+          key={cut.map((item) => item.key).join('|')}
+          className="train-fill-seam"
+          aria-hidden="true"
+          style={{ originX: 0 }}
+          initial={{ scaleX: 0 }}
+          animate={{ scaleX: 1, transition }}
+          exit={today
+            ? { scaleX: 0, transition: { duration: TODAY_MOTION.shift / 1000 } }
+            : { opacity: 0, transition: { duration: FADE.out, ease: EASE.out } }}
+        />
+      )}
+    </AnimatePresence>
+  )
+}
+
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
-function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean }) {
+function Rows({ kept, cut, quiet, preview, today }: { today?: boolean; kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean }) {
   const row = (item: Row, letter?: string) => {
     const cells = (
       <>
@@ -43,11 +69,11 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
       </>
     )
     return item.onOpen ? (
-      <button key={item.key} type="button" aria-label={item.countLabel ? [letter, item.name, item.countLabel, item.kg].filter(Boolean).join(' ') : undefined} className="train-fill-row" data-state={item.state} onClick={item.onOpen}>
+      <button key={item.key} type="button" aria-label={item.countLabel ? [letter, item.name, item.countLabel, item.kg].filter(Boolean).join(' ') : undefined} className="train-fill-row" data-today-row={today ? item.key : undefined} data-state={item.state} onClick={item.onOpen}>
         {cells}
       </button>
     ) : (
-      <div key={item.key} className="train-fill-row" data-state={item.state}>
+      <div key={item.key} className="train-fill-row" data-today-row={today ? item.key : undefined} data-state={item.state}>
         {cells}
       </div>
     )
@@ -57,7 +83,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
   const counts = { '--rows': rows, '--cut': cut.length, '--heads': kept.filter((item) => 'members' in item).length } as CSSProperties
   return (
     <MotionConfig reducedMotion="user">
-      <div className="train-fill" data-quiet={quiet || undefined} data-preview={preview || undefined} style={counts}>
+      <div className="train-fill" data-long-day={today && !quiet && rows >= 8 ? true : undefined} data-quiet={quiet || undefined} data-preview={preview || undefined} style={counts}>
         {[...kept.map((item) => {
           if (!('members' in item)) return row(item)
           // The session's marking of a pair or circuit: its kind and a letter per member.
@@ -69,19 +95,7 @@ function Rows({ kept, cut, quiet, preview }: { kept: (Row | Group)[]; cut: Row[]
             </div>
           )
         }),
-        <AnimatePresence key="seam" initial={!!preview} mode="popLayout">
-          {cut.length > 0 && (
-            <motion.i
-              key={cut.map((item) => item.key).join('|')}
-              className="train-fill-seam"
-              aria-hidden="true"
-              style={{ originX: 0 }}
-              initial={{ scaleX: 0 }}
-              animate={{ scaleX: 1, transition: { type: 'spring', ...SPRING.layout, delay: FADE.out } }}
-              exit={{ opacity: 0, transition: { duration: FADE.out, ease: EASE.out } }}
-            />
-          )}
-        </AnimatePresence>,
+        <CutLine key="seam" cut={cut} today={today} preview={preview} />,
         ...cut.map((item) => row(item))]}
       </div>
     </MotionConfig>
@@ -111,7 +125,7 @@ export function TodayList({ template, dayIndex, today, best, units, quiet, onOpe
       name: exercise.name,
       countLabel: changed ? `${sets} of ${exercise.sets} sets, ${exercise.targetReps} reps` : undefined,
       sets: changed ? (
-        <span aria-hidden="true"><span className="today-previous-sets">{exercise.sets}</span><b>{sets}</b> × {exercise.targetReps}</span>
+        <span aria-hidden="true"><span className="today-previous-sets">{exercise.sets}</span><b key={sets}>{sets}</b> × {exercise.targetReps}</span>
       ) : `${exercise.sets} × ${exercise.targetReps}`,
       kg: best ? weightLabel(templateStartWeight(exercise, best.get(templateExerciseKey(exercise.exerciseId, exercise.exerciseSource))), units) : null,
       state: sets === 0 ? 'cut' : undefined,
@@ -126,7 +140,7 @@ export function TodayList({ template, dayIndex, today, best, units, quiet, onOpe
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
-  return <Rows kept={kept} cut={cut} quiet={quiet} preview={!onOpen} />
+  return <Rows today={!!onOpen} kept={kept} cut={cut} quiet={quiet} preview={!onOpen} />
 }
 
 // The running workout: a thin bar of logged sets, then its exercises in session order with the current one on its next set.
