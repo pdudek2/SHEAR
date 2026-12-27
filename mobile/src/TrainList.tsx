@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactElement } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
-import Animated, { Easing, ReduceMotion, StretchInX } from 'react-native-reanimated'
+import Animated, { Easing, FadeInDown, FadeInRight, FadeInUp, FadeOut, LayoutAnimationConfig, LinearTransition, ReduceMotion, StretchInX } from 'react-native-reanimated'
+import { TODAY_MOTION } from '../../src/shared/motion'
 import type { NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CutPlan } from '../../src/shared/sessionCut'
 import type { weekMeasure } from '../../src/shared/week'
@@ -32,7 +33,15 @@ interface Row {
 }
 interface Group { key: string; members: Row[] }
 
-const strike = StretchInX.duration(260).easing(Easing.bezier(0.22, 0.74, 0.18, 1)).reduceMotion(ReduceMotion.System)
+const ease = Easing.bezier(...TODAY_MOTION.ease)
+const strike = StretchInX.delay(20).duration(160).easing(ease).reduceMotion(ReduceMotion.System)
+const previous = FadeInRight.withInitialValues({ opacity: 1, transform: [{ translateX: 18 }] }).duration(150).reduceMotion(ReduceMotion.System)
+const count = FadeInDown.withInitialValues({ transform: [{ translateY: 6 }] }).delay(80).duration(120).reduceMotion(ReduceMotion.System)
+const move = LinearTransition.delay(TODAY_MOTION.shift).duration(TODAY_MOTION.travel).easing(ease).reduceMotion(ReduceMotion.System)
+const leave = FadeOut.duration(TODAY_MOTION.leave).reduceMotion(ReduceMotion.System)
+const restore = FadeInUp.withInitialValues({ transform: [{ translateY: -4 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.System)
+const below = FadeInDown.withInitialValues({ transform: [{ translateY: 5 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.System)
+const draw = StretchInX.delay(TODAY_MOTION.enter).duration(TODAY_MOTION.line).easing(ease).reduceMotion(ReduceMotion.System)
 const CUT_ROW = 44
 const GROUP_TITLE = 36
 const SEAM = 10
@@ -40,7 +49,7 @@ const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 // `space` is the height the screen leaves for the list; without it only the number of rows sets their height.
-function Rows({ kept, cut, quiet, preview, compact = false, space = null }: { compact?: boolean; kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean; space?: number | null }) {
+function Rows({ kept, cut, quiet, preview, animate, compact = false, space = null }: { animate?: boolean; compact?: boolean; kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean; space?: number | null }) {
   // No shared grid tracks here: each column takes the width of its widest cell once the cells are measured.
   const [widths, setWidths] = useState({ sets: 0, kg: 0 })
   const grow = (column: 'sets' | 'kg') => (event: LayoutChangeEvent) => {
@@ -66,11 +75,12 @@ function Rows({ kept, cut, quiet, preview, compact = false, space = null }: { co
         {item.note && <Text numberOfLines={1} style={[styles.note, letter && styles.noteIndent]}>{item.note}</Text>}
       </View>
       <View onLayout={grow('sets')} accessible={!!countLabel && !item.onOpen} accessibilityLabel={countLabel} style={[styles.setColumn, { minWidth: widths.sets }]}>
-        {item.previousSets !== undefined && <View style={styles.previous}>
+        {item.previousSets !== undefined && <Animated.View entering={animate ? previous : undefined} style={styles.previous}>
           <Text style={[styles.sets, styles.previousCount]}>{item.previousSets}</Text>
           <View style={styles.diagonal}><Animated.View entering={strike} style={styles.strike} /></View>
-        </View>}
-        <Text style={[styles.sets, quiet && styles.quiet, tone]}>{item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
+        </Animated.View>}
+        {animate && item.strong && <Animated.Text key={item.strong} entering={count} style={[styles.sets, styles.strong]}>{item.strong}</Animated.Text>}
+        <Text style={[styles.sets, quiet && styles.quiet, tone]}>{!animate && item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
       </View>
       <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
       {!preview && <View style={styles.icon}>{item.state === 'done' ? <Icon name="check" size={16} color={colors.text} /> : item.onOpen && <View style={styles.chevron}><Icon name="chevron-right" size={16} /></View>}</View>}
@@ -81,19 +91,25 @@ function Rows({ kept, cut, quiet, preview, compact = false, space = null }: { co
       : <View key={item.key} style={[styles.row, compact && styles.compactRow, { minHeight: item.state === 'cut' ? cutHeight : height }]}>{cells}</View>
   }
 
-  return <View>
+  const place = (key: string, content: ReactElement, entering = restore) => animate
+    ? <Animated.View key={key} layout={move} entering={entering} exiting={leave}>{content}</Animated.View>
+    : content
+  const list = <View>
     {kept.map((item) => {
-      if (!('members' in item)) return row(item)
+      if (!('members' in item)) return place(item.key, row(item))
       // The session's marking of a pair or circuit: its kind and a letter per member.
       const kind = item.members.length === 2 ? 'Superset' : 'Circuit'
-      return <View key={item.key} accessibilityLabel={kind}>
+      return place(item.key, <View key={item.key} accessibilityLabel={kind}>
         <Text style={[styles.groupTitle, styles.groupKind]}>{kind}</Text>
         {item.members.map((member, position) => row(member, String.fromCharCode(65 + position)))}
-      </View>
+      </View>)
     })}
-    {cut.length > 0 && <View style={styles.seam} />}
-    {cut.map((item) => row(item))}
+    {cut.length > 0 && (animate
+      ? <Animated.View key={cut.map(item => item.key).join('|')} entering={draw} style={[styles.seam, { transformOrigin: 'left center' }]} />
+      : <View style={styles.seam} />)}
+    {cut.map((item) => place(item.key, row(item), below))}
   </View>
+  return animate ? <LayoutAnimationConfig skipEntering skipExiting>{list}</LayoutAnimationConfig> : list
 }
 
 export function TodayList({ exercises, today, saved, weightOf, units, quiet, space, onOpen }: {
@@ -136,7 +152,7 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
-  return <Rows kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
+  return <Rows animate={!!onOpen && !!today && !saved} kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
 }
 
 // The running workout: a thin bar of logged sets, then its exercises in session order with the current one on its next set.
