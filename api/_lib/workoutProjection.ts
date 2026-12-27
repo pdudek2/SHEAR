@@ -536,9 +536,10 @@ export async function deleteFinishedWorkoutForUser(
       workout = parseStoredWorkout(raw)
       assertOwnership(userId, workout.userId)
       assertFinishedWorkout(workout)
-      if (undoImportId) {
+      // The previous web client sent only workoutId for Undo, but a guard for explicit deletion.
+      if (undoImportId || (!guard && raw.imported?.source === 'csv')) {
         if (raw.sessionId !== workoutDocumentId || raw.imported?.source !== 'csv'
-          || raw.imported.importId !== undoImportId || !storedFence || storedFence.projectionState === 'deleted') {
+          || (undoImportId && raw.imported.importId !== undoImportId) || !storedFence || storedFence.projectionState === 'deleted') {
           throw closureConflict()
         }
         if (storedFence.projectionRevision !== INITIAL_PROJECTION_REVISION) return 'kept_edited'

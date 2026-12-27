@@ -106,15 +106,22 @@ describe('importWorkoutsForUser', () => {
     const edit = { baseline, operationId, label: 'Updated', exercises: [bench([[80, 5]])] }
     await updateFinishedWorkoutForUser(USER, workoutId, edit, { db })
 
+    const legacy = await deleteFinishedWorkoutForUser(USER, workoutId, { db })
     const first = await undo(changed.key)
     expect(await undo(untouched.key)).toEqual({ status: 'deleted' })
     expect(await readWorkoutMutationState(USER, workoutId, operationId, { db })).toMatchObject({
       status: 'available', operation: { status: 'complete' }, workout: { label: 'Updated', exercises: edit.exercises },
     })
-    expect(first).toEqual({ status: 'kept_edited' })
+    expect(legacy).toEqual({ status: 'kept_edited' })
+    expect(first).toEqual(legacy)
     expect(await undo(changed.key)).toEqual(first)
     expect([await count('workouts'), await count('exerciseSessions'), await count('records')]).toEqual([1, 1, 1])
     expect((await db.collection('records').doc(`${USER}_global_bench-press`).get()).data()).toMatchObject({ maxWeight: 80, maxReps: 5 })
+
+    const latest = await readWorkoutMutationState(USER, workoutId, undefined, { db })
+    const guard = { baseline: latest.baseline!, operationId: 'explicit-delete' }
+    expect(await deleteFinishedWorkoutForUser(USER, workoutId, { db, guard })).toEqual({ status: 'deleted' })
+    expect(await count('records')).toBe(0)
   })
 
   it('never undoes an ordinary workout, a different import or another owner at the derived id', async () => {
