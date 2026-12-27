@@ -21,12 +21,20 @@ test('native progress parser preserves source identity and rejects other owners 
   const rawSession = { userId: 'alice', workoutId: 'workout', exerciseId: 'bench', exerciseSource: 'user', finishedAt: now,
     totalVolume: 240, totalSets: 3, bestSetWeight: 80, exerciseName: 'Bench Press', muscleGroups: ['chest'] }
   assert.equal(parseProgressSession('entry', 'alice', rawSession).exerciseSource, 'user')
+  for (const exerciseName of [undefined, '  ']) {
+    const saved = parseProgressSession('entry', 'alice', { ...rawSession, exerciseName })
+    assert.deepEqual(saved, { ...parseProgressSession('entry', 'alice', rawSession), exerciseName: '' })
+  }
+  assert.throws(() => parseProgressSession('entry', 'alice', { ...rawSession, exerciseId: '' }), /text/)
+  assert.throws(() => parseProgressSession('entry', 'alice', { ...rawSession, workoutId: '' }), /text/)
   assert.throws(() => parseProgressSession('entry', 'bob', rawSession), /another account/)
   assert.throws(() => parseProgressSession('entry', 'alice', { ...rawSession, exerciseSource: 'unknown' }), /source/)
   assert.throws(() => parseProgressSession('entry', 'alice', { ...rawSession, totalVolume: -1 }), /number/)
   const rawRecord = { userId: 'alice', exerciseId: 'bench', exerciseSource: 'global', exerciseName: 'Bench Press',
     maxWeight: 80, maxReps: 3, bestVolume: 240, totalSessions: 1, lastPerformedAt: now }
   assert.equal(parseProgressRecord('record', 'alice', rawRecord).maxWeight, 80)
+  assert.equal(parseProgressRecord('record', 'alice', { ...rawRecord, exerciseName: '  ' }).exerciseName, '')
+  assert.throws(() => parseProgressRecord('record', 'alice', { ...rawRecord, exerciseId: '' }), /text/)
   assert.throws(() => parseProgressRecord('record', 'bob', rawRecord), /another account/)
 })
 

@@ -149,6 +149,23 @@ describe('summarizeAllExercises', () => {
     expect(formatSetChange(row.change, 'kg')).toBe('+5 kg · −2 reps')
     expect(summarizeAllExercises(log, 3, anchor).exercises[0]?.change).toBeNull()
 
+    const renamed = summarizeAllExercises([
+      { ...lift('last', 0, 85, 6), exerciseSource: 'user', exerciseName: '  ' },
+      { ...lift('middle', 4, 90, 8), exerciseSource: 'user', exerciseName: '' },
+      { ...lift('middle', 4, 80, 8), exerciseSource: 'user', exerciseName: ' My press ' },
+      { ...lift('first', 10, 70, 10), exerciseSource: 'user', exerciseName: 'Original press' },
+      { ...lift('last', 0, 40, 4), exerciseName: '' },
+    ], 30, anchor)
+    expect(renamed.exercises.find(item => item.exerciseSource === 'user')).toMatchObject({
+      exerciseName: 'My press', sessions: 3, best: { weight: 85, reps: 6 },
+    })
+    expect(renamed.exercises.find(item => item.exerciseSource === 'global')?.exerciseName).toBe('Bench Press')
+    const unknown = summarizeAllExercises([
+      { ...lift('last', 0, 85, 6), exerciseSource: 'user', exerciseName: '' },
+    ], 30, anchor)
+    expect(unknown.exercises[0]?.exerciseName).toBeTruthy()
+    expect(unknown.exercises[0]?.exerciseName).not.toBe('Bench Press')
+
     const anniversary = summarizeAllExercises([
       { ...lift('earlier', 365, 65, 6), finishedAt: at('2025-11-18') },
       lift('latest', 0, 85, 6),

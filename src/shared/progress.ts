@@ -280,6 +280,14 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   }
 }
 
+function latestLiftName(history: LiftSession[]) {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const name = history[i]!.exerciseName.trim()
+    if (name) return name
+  }
+  return null
+}
+
 export function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummaryRow[] {
   const lifts = new Map<string, Map<string, LiftSession>>()
   for (const session of sessions.sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0))) {
@@ -289,6 +297,7 @@ export function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummary
     const best = bestOf(session, assisted)
     const existing = workouts.get(session.workoutId)
     if (existing) {
+      if (!existing.exerciseName.trim()) existing.exerciseName = session.exerciseName
       if (better(best, existing.best, assisted)) existing.best = best
       existing.totalSets += session.totalSets
       if (!assisted) existing.totalVolume += session.totalVolume
@@ -300,7 +309,8 @@ export function summarizeLifts(sessions: ProgressSessionLite[]): ExerciseSummary
   }
   return Array.from(lifts, ([key, workouts]) => {
     const history = [...workouts.values()].sort((a, b) => a.finishedAt - b.finishedAt || a.workoutId.localeCompare(b.workoutId))
-    const { exerciseId, exerciseSource, exerciseName, best } = history.at(-1)!
+    const { exerciseId, exerciseSource, best } = history.at(-1)!
+    const exerciseName = latestLiftName(history) || (exerciseSource === 'global' && catalogue.get(exerciseId)?.name) || 'Unnamed exercise'
     return {
       key, exerciseId, exerciseSource, exerciseName, best, history, sessions: history.length,
       assisted: isAssistedExercise(exerciseId, exerciseSource),

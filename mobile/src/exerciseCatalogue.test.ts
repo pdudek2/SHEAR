@@ -44,6 +44,9 @@ test('source-qualified catalogue and detail do not collapse source collisions', 
   assert.throws(() => parseExerciseSession('s', 'b', 'same', 'user', session))
   assert.throws(() => parseExerciseSession('s', 'a', 'same', 'global', session))
   const record = { ...session, exerciseName: input.name, maxWeight: 10, maxReps: 5, bestVolume: 50, totalSessions: 1, lastPerformedAt: 10 }
+  const untitled = parseExerciseRecord('a_user_same', 'a', 'same', 'user', { ...record, exerciseName: undefined })
+  assert.equal(untitled.exerciseName, '')
+  assert.equal(untitled.maxWeight, 10)
   assert.throws(() => parseExerciseRecord('a_user_same', 'a', 'same', 'global', record))
 })
 test('native transactions reject client create, move owned claims, upgrade and delete legacy exercises', async () => {

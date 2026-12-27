@@ -11,6 +11,10 @@ function text(value: unknown): string {
   return value
 }
 
+function exerciseName(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
 function source(value: unknown): 'global' | 'user' {
   if (value !== 'global' && value !== 'user') throw new Error('Invalid progress exercise source.')
   return value
@@ -30,7 +34,7 @@ export function parseProgressSession(id: string, uid: string, raw: unknown): Pro
   return {
     id, workoutId: text(data.workoutId), exerciseId, exerciseSource,
     finishedAt: number(data.finishedAt), totalVolume: number(data.totalVolume), totalSets: number(data.totalSets),
-    bestSetWeight: number(data.bestSetWeight), exerciseName: text(data.exerciseName), muscleGroups: data.muscleGroups,
+    bestSetWeight: number(data.bestSetWeight), exerciseName: exerciseName(data.exerciseName), muscleGroups: data.muscleGroups,
     ...sessionDetails(data),
     ...progressExtras(data, exerciseId, exerciseSource),
   }
@@ -40,7 +44,7 @@ export function parseProgressRecord(id: string, uid: string, raw: unknown): Reco
   const data = object(raw)
   if (data.userId !== uid) throw new Error('Progress record belongs to another account.')
   return {
-    id, exerciseId: text(data.exerciseId), exerciseSource: source(data.exerciseSource), exerciseName: text(data.exerciseName),
+    id, exerciseId: text(data.exerciseId), exerciseSource: source(data.exerciseSource), exerciseName: exerciseName(data.exerciseName),
     maxWeight: number(data.maxWeight), maxReps: number(data.maxReps), bestVolume: number(data.bestVolume),
     totalSessions: number(data.totalSessions), lastPerformedAt: number(data.lastPerformedAt),
   }
