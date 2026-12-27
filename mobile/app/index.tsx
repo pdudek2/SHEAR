@@ -39,7 +39,7 @@ import {
 } from '../../src/shared/weightUnits'
 import { login, logout, readExerciseHistory, register, sendPasswordReset, readExerciseMetadata, readReadiness, readRecentWorkouts, readTemplateBestSet, readTemplates, type AuthUser } from '../src/firebase'
 import { recentExercisePicks } from '../../src/shared/recentExercises'
-import { getStaleSessionAgeLabel, sessionVisit, type SessionVisit } from '../../src/shared/sessionDuration'
+import { getStaleSessionAgeLabel, type SessionVisit } from '../../src/shared/sessionDuration'
 import {
   formatSessionLength,
   type ActiveWorkout,
@@ -49,7 +49,7 @@ import {
 } from '../src/session'
 import { workoutScrollTarget } from '../../src/shared/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
-import { entryDestination } from '../src/trainFit'
+import { entryDestination, workoutVisit, type WorkoutPicker } from '../src/trainFit'
 import { hasRejectedSetValue, type EditTarget } from '../src/activeSessionController'
 import { emptySessionView, type ClosureChoice, type ClosureState } from '../src/workoutClosure'
 import { groupHistory, historyAction, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
@@ -604,12 +604,12 @@ function PlanDay({ uid, exercises, units }: { uid: string; exercises: TemplateEx
 
 const panelBottom = 14
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, bodyHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplacing, onReplaced, drawnSetId, targets }: {
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, bodyHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplaced, drawnSetId, targets }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
   onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: () => void
   bodyHeight: number; blockRef: React.Ref<View>; rowRef: React.Ref<View>
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
-  replacing: WorkoutExercise | null; onReplacing: (exercise: WorkoutExercise | null) => void; onReplaced: (exerciseId: string, replacementId: string) => void
+  replacing: WorkoutExercise | null; onReplaced: (exerciseId: string, replacementId: string) => void
   targets: (TemplateExercise | undefined)[]
 }) {
   // Android clamps the offset before onLayout, including each frame of keyboard dismissal.
@@ -648,9 +648,9 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
   const replacingCategory = replacing && (replacing.exerciseSource === 'global' ? exerciseCatalog.find(({ id }) => id === replacing.exerciseId)
     : catalog.state.status === 'ready' ? catalog.state.data.find(({ id }) => id === replacing.exerciseId) : undefined)?.category
   const replacePicker = replacing && <ExercisePicker key={replacing.clientId} title={`Replace ${replacing.name}`} initialCategory={replacingCategory ?? undefined}
-    userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => onReplacing(null)} createFor={uid}
+    userExercises={catalog.state} onRetryUserExercises={catalog.retry} onClose={() => onPicking(false)} createFor={uid}
     onSelect={(id, name, source) => {
-      onReplacing(null)
+      onPicking(false)
       replaceAndPrefill(replacing, id, name, source)
     }} />
   if (session.exercises.length === 0) return <View style={styles.exerciseStack}>
@@ -903,9 +903,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const [finishPrompt, setFinishPrompt] = useState<ActiveWorkout | null>(null)
   const [loggingAll, setLoggingAll] = useState<string | null>(null)
   const finishGate = useRef<() => boolean>(() => false)
-  const [picking, setPicking] = useState(false)
+  const [picker, setPicker] = useState<WorkoutPicker | null>(null)
   const [exerciseMenu, setExerciseMenu] = useState<string | null>(null)
-  const [replacing, setReplacing] = useState<string | null>(null)
   const [logoutError, setLogoutError] = useState<string | null>(null)
   const [manualExercise, setManualExercise] = useState<{ sessionId: string; id: string } | null>(null)
   const rest = useRest()
@@ -921,8 +920,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const { closure, completed, consumeDiscardNavigation, locked: closureLocked, handingOff, canEdit: canEditClosure, dismiss: dismissClosure } = closureRuntime
   const startClosure = (choice: ClosureChoice, expected: ActiveWorkout) => void closureRuntime.start(choice, expected).then(reportClosureRefusal)
   const retryClosure = () => void closureRuntime.retry().then(reportClosureRefusal)
-  // Log all and finish holds the session like a finish while its sets reach the server.
-  const loggingAllNow = loggingAll !== null && state.status === 'ready' && state.session.sessionId === loggingAll
+  const [visit, setVisit] = useState<SessionVisit | null>(null)
+  const { visit: currentVisit, loggingAllNow, picking, replacing, resume } = workoutVisit(visit, state, loggingAll, picker)
   const locked = closureLocked || loggingAllNow
   const sessionClosed = state.status === 'ready' && completed?.action === 'finish'
     && completed.workoutId === state.session.sessionId
@@ -950,15 +949,19 @@ function SessionScreen({ user }: { user: AuthUser }) {
   }
   // Decided when the session or the screen comes into view, so a long workout is not interrupted mid-set.
   const sessionId = session?.sessionId
-  const [visit, setVisit] = useState<SessionVisit | null>(null)
-  const currentVisit = sessionVisit(visit, session)
   const focusedVisit = isFocused ? currentVisit : null
   if (visit !== focusedVisit) setVisit(focusedVisit)
   useFocusEffect(useCallback(() => {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') setVisit(null) })
     return () => subscription.remove()
   }, []))
-  const resumePrompt = !!currentVisit?.stale && !sessionClosed
+  const resumePrompt = resume && !sessionClosed
+  if (picker && (sessionClosed || (!picking && !replacing))) setPicker(null)
+  if (resumePrompt) {
+    if (sheet) setSheet(null)
+    if (cutFor) setCutFor(null)
+    if (exerciseMenu) setExerciseMenu(null)
+  }
   if (finishPrompt && (resumePrompt || finishPrompt.sessionId !== sessionId)) setFinishPrompt(null)
   // App start (cold, or after Android Back destroyed the activity) opens a fresh `/`; web sends `/` to `/dashboard`.
   // Every later entry to `/` arrives with a session or an unfinished closure, so only this instance's first settled state decides.
@@ -1406,8 +1409,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
       {state.status === 'ready' && liveSession && (
         <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
           <WorkoutLedger key={liveSession.sessionId} uid={user.uid} session={liveSession} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
-            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} bodyHeight={bodyHeight} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking} onPicking={setPicking}
-            targets={targets} replacing={liveSession.exercises.find((exercise) => exercise.clientId === replacing) ?? null} onReplacing={(exercise) => setReplacing(exercise?.clientId ?? null)}
+            onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} bodyHeight={bodyHeight} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking}
+            onPicking={open => setPicker(open ? { sessionId: liveSession.sessionId } : null)} targets={targets} replacing={replacing}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
       )}
@@ -1442,7 +1445,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
           <Text style={styles.sheetRowText}>{label}</Text>{liveSession.label === label && <Icon name="check" size={16} color={colors.textStrong} />}
         </Pressable>) : <>
-          <SheetAddExercise session={liveSession} onPress={() => close(() => setPicking(true))} />
+          <SheetAddExercise session={liveSession} onPress={() => close(() => setPicker({ sessionId: liveSession.sessionId }))} />
           <Pressable accessibilityRole="button" onPress={() => setSheet('type')} style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
             <Text style={[styles.sheetRowText, styles.flex]}>Session type</Text><Text style={styles.sheetRowMeta}>{liveSession.label || 'None'}</Text><Icon name="chevron-right" size={16} />
           </Pressable>
@@ -1455,9 +1458,9 @@ function SessionScreen({ user }: { user: AuthUser }) {
       {cutOpen && liveSession && <BottomSheet title="Shorten" onClose={() => setCutFor(null)}>
         {(close) => <SessionCut uid={user.uid} session={liveSession} disabled={locked} onCut={cutRest} onFinish={finish} close={close} />}
       </BottomSheet>}
-      {menuExercise && <BottomSheet title={menuExercise.name} onClose={() => setExerciseMenu(null)}>
+      {menuExercise && liveSession && <BottomSheet title={menuExercise.name} onClose={() => setExerciseMenu(null)}>
         {(close) => <>
-          <Pressable accessibilityRole="button" onPress={() => close(() => setReplacing(menuExercise.clientId))} style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
+          <Pressable accessibilityRole="button" onPress={() => close(() => setPicker({ sessionId: liveSession.sessionId, replaceId: menuExercise.clientId }))} style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>
             <Text style={[styles.sheetRowText, styles.flex]}>Replace</Text><Icon name="arrow-left-right" size={16} />
           </Pressable>
           <Pressable accessibilityRole="button" onPress={() => close(() => removePanelExercise(menuExercise))} style={({ pressed }) => [styles.sheetRow, pressed && styles.headingPressed]}>

@@ -1,6 +1,26 @@
 import type { ActiveSessionState } from './activeSessionController'
 import type { ClosureState } from './workoutClosure'
 import { sessionBlocks } from '../../src/shared/compression'
+import { sessionVisit, type SessionVisit } from '../../src/shared/sessionDuration'
+
+export type WorkoutPicker = { sessionId: string; replaceId?: string }
+
+export function workoutVisit(
+  previous: SessionVisit | null,
+  state: Pick<ActiveSessionState, 'status' | 'session'>,
+  loggingAll: string | null,
+  picker: WorkoutPicker | null,
+  now = Date.now(),
+) {
+  const { session } = state
+  const visit = session || state.status === 'empty' ? sessionVisit(previous, session, now) : previous
+  const loggingAllNow = loggingAll === session?.sessionId
+  const target = picker?.sessionId === session?.sessionId ? picker : null
+  const picking = !!target && !target.replaceId
+  const replacing = target?.replaceId ? session?.exercises.find(row => row.clientId === target.replaceId) ?? null : null
+  const resume = !!session && !!visit?.stale && !loggingAllNow && !picking && !replacing
+  return { visit, loggingAllNow, picking, replacing, resume }
+}
 
 export function entryDestination(active: ActiveSessionState['status'], closure: ClosureState['status'], completed: boolean) {
   if (active === 'loading' || active === 'cache-miss' || active === 'error' || closure === 'loading') return null
