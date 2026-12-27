@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ActiveSessionConflictError, type ClaimedActiveSession } from '../lib/activeSessionService'
 import {
-  createPersistedTemplateWorkout,
+  beginTemplateLaunch,
   prepareTemplateWorkout,
   templateReplacementTarget,
   TemplateLaunchConflictError,
@@ -109,6 +109,7 @@ export function useTemplateWorkoutLaunch(
       if (useWorkoutStore.getState().displaced?.uid === uid) throw new ActiveSessionConflictError()
     }
 
+    let attempt: ReturnType<typeof beginTemplateLaunch> | undefined
     try {
       checkForLocalDraft()
       if (active && !replaces && !candidate) {
@@ -122,10 +123,12 @@ export function useTemplateWorkoutLaunch(
         return
       }
 
+      attempt = beginTemplateLaunch(uid, replaces)
       // The session page loads with the request, so Train goes straight to it with no step between.
       const pageReady = preloadRouteByPath('/workout/new').catch(() => undefined)
       const currentTemplate = await getTemplate(target.template.id, true)
       if (!isCurrentLaunch(generation)) return
+      attempt.assertCurrent()
       const selectedDay = target.template.days[target.dayIndex]
       const currentDay = currentTemplate?.days[target.dayIndex]
       if (
@@ -148,10 +151,10 @@ export function useTemplateWorkoutLaunch(
       candidate = await prepareTemplateWorkout(uid, currentTemplate, target.dayIndex, target.launch, candidate)
       if (!isCurrentLaunch(generation)) return
       checkForLocalDraft()
-      const workout = await createPersistedTemplateWorkout(uid, candidate.workout, replaces)
+      const workout = await attempt.persist(candidate.workout)
       await pageReady
       if (!isCurrentLaunch(generation)) return
-      checkForLocalDraft()
+      attempt.assertCurrent(workout.sessionId)
       // The operation stays pending until this screen goes, so it keeps showing Starting… instead of the running workout.
       hydrateFromDoc(workout)
       navigate('/workout/new', { state: { launched: true } })
@@ -180,6 +183,7 @@ export function useTemplateWorkoutLaunch(
         errorMessage: error instanceof TemplateRecoveryError ? error.message : 'Could not start the plan.',
       })
     } finally {
+      attempt?.release()
       if (launchGenerationRef.current === generation) {
         launchLockRef.current = false
       }

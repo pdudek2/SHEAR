@@ -15,12 +15,21 @@ import { getDocFromServer, runTransaction } from 'firebase/firestore'
 import { useWorkoutStore, type ActiveWorkout } from '../../store/workoutStore'
 import { useAuthStore } from '../../store/authStore'
 import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from '../activeSessionBackup'
-import { ActiveSessionConflictError } from '../activeSessionService'
+import { ActiveSessionConflictError, type ClaimedActiveSession } from '../activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from '../workoutClosureService'
 import { readWorkoutClosureIntent } from '../workoutClosureIntent'
 import { getExerciseSessions } from '../exerciseDetailService'
-import { createPersistedTemplateWorkout, prepareTemplateWorkout, templateReplacementTarget } from '../templateLaunchService'
+import { beginTemplateLaunch, prepareTemplateWorkout, templateReplacementTarget } from '../templateLaunchService'
 import type { WorkoutTemplate } from '../templateService'
+
+async function createPersistedTemplateWorkout(uid: string, candidate: ActiveWorkout, replaces: ClaimedActiveSession | null) {
+  const attempt = beginTemplateLaunch(uid, replaces)
+  try {
+    return await attempt.persist(candidate)
+  } finally {
+    attempt.release()
+  }
+}
 
 const unanswered = {
   uid: 'user-1', savedAt: 1, unsynced: true, baseRevision: 'revision-1', unanswered: ['landed', 'lost'],
@@ -310,20 +319,46 @@ describe('template workout launch', () => {
     if (timing !== 'during a claim') expect(set).not.toHaveBeenCalled()
   })
 
-  it('retires an earlier plan when a second launch finishes before the first read', async () => {
+  it.each(['preparing', 'saved'])('retires an earlier plan while the next plan is %s', async (phase) => {
     const { workout: first } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     const second = { ...first, sessionId: 'second-plan', label: 'Second plan' }
+    let next: ReturnType<typeof beginTemplateLaunch> | undefined
     vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => update({
       get: async () => {
-        await createPersistedTemplateWorkout('user-1', second, null)
+        next = beginTemplateLaunch('user-1', null)
+        if (phase === 'saved') {
+          await next.persist(second)
+          next.release()
+        }
         return get()
       }, set,
     } as never))
 
-    await expect(createPersistedTemplateWorkout('user-1', first, null)).rejects.toBeInstanceOf(ActiveSessionConflictError)
-    expect(set.mock.calls.map(([, data]) => data.sessionId)).toEqual([second.sessionId])
-    expect(writeActiveSessionBackup).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(writeActiveSessionBackup).mock.calls[0]?.[1]).toEqual(second)
+    try {
+      await expect(createPersistedTemplateWorkout('user-1', first, null)).rejects.toBeInstanceOf(ActiveSessionConflictError)
+      if (phase === 'preparing') {
+        expect(set).not.toHaveBeenCalled()
+        await next!.persist(second)
+      }
+      expect(set.mock.calls.map(([, data]) => data.sessionId)).toEqual([second.sessionId])
+      expect(writeActiveSessionBackup).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(writeActiveSessionBackup).mock.calls[0]?.[1]).toEqual(second)
+    } finally {
+      next?.release()
+    }
+  })
+
+  it('does not revive a plan after a workout started and closed during preparation', async () => {
+    const attempt = beginTemplateLaunch('user-1', null)
+    try {
+      useWorkoutStore.getState().startWorkout()
+      useWorkoutStore.getState().clearWorkout()
+      const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+      await expect(attempt.persist(workout)).rejects.toBeInstanceOf(ActiveSessionConflictError)
+      expect(set).not.toHaveBeenCalled()
+    } finally {
+      attempt.release()
+    }
   })
 
   it('does not start after a workout visible before the claim was dismissed', async () => {
@@ -338,22 +373,36 @@ describe('template workout launch', () => {
     expect(set).not.toHaveBeenCalled()
   })
 
-  it('offers the same concurrent session the listener and transaction both observed', async () => {
+  it.each(['before the read', 'during the read', 'before replay'])('offers a concurrent session observed %s', async (when) => {
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     const other = { sessionId: 'other', startedAt: 123, exercises: [] }
-    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => update({
-      get: async () => {
-        useWorkoutStore.getState().hydrateFromDoc(other)
-        active = { ...other, sessionRevision: 'confirmed' }
-        return get()
-      }, set,
-    } as never))
+    const show = () => {
+      useWorkoutStore.getState().hydrateFromDoc(other)
+      active = { ...other, sessionRevision: 'confirmed' }
+    }
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      if (when === 'before replay') await update({ get, set: () => undefined } as never)
+      if (when !== 'during the read') show()
+      return update({
+        get: async () => {
+          if (when === 'during the read') show()
+          return get()
+        }, set,
+      } as never)
+    })
 
     await expect(createPersistedTemplateWorkout('user-1', candidate, null)).rejects.toMatchObject({
       current: { session: other, sessionRevision: 'confirmed' },
     })
     expect(set).not.toHaveBeenCalled()
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()
+  })
+
+  it('does not create a plan from an empty read while another session is open locally', async () => {
+    const { workout } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    useWorkoutStore.getState().startWorkout()
+    await expect(createPersistedTemplateWorkout('user-1', workout, null)).rejects.toBeInstanceOf(ActiveSessionConflictError)
+    expect(set).not.toHaveBeenCalled()
   })
 
   it('resumes later edits to its own launch after a lost response', async () => {

@@ -38,7 +38,11 @@ vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDocFromServer: mocks.get
 vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [] }))
 vi.mock('../../lib/templateLaunchService', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/templateLaunchService')>(),
-  createPersistedTemplateWorkout: mocks.createPersistedTemplateWorkout,
+  beginTemplateLaunch: (uid: string, replaces: unknown) => ({
+    persist: (workout: ActiveWorkout) => mocks.createPersistedTemplateWorkout(uid, workout, replaces),
+    release: () => undefined,
+    assertCurrent: () => undefined,
+  }),
 }))
 
 vi.mock('../../lib/templateService', async () => ({

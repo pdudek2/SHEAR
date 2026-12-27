@@ -100,10 +100,11 @@ export async function saveActiveSession(
 export async function claimActiveSession(
   uid: string,
   candidate: ActiveWorkout,
-  isCurrent?: (observedSessionId?: string) => boolean,
+  // Undefined starts a read on every retry. Null means the read found no session.
+  isCurrent?: (observedSessionId?: string | null) => boolean,
 ): Promise<ClaimedActiveSession> {
   const ref = activeSessionRef(uid)
-  const checkClaim = (observedSessionId?: string) => {
+  const checkClaim = (observedSessionId?: string | null) => {
     if (isCurrent && !isCurrent(observedSessionId)) throw new ActiveSessionConflictError()
   }
   return runTransaction(db, async (transaction) => {
@@ -115,7 +116,7 @@ export async function claimActiveSession(
       checkClaim(session.sessionId)
       return { session, sessionRevision: readSessionRevision(data) }
     }
-    checkClaim()
+    checkClaim(null)
     const sessionRevision = crypto.randomUUID()
     transaction.set(ref, activeSessionDocument(uid, candidate, sessionRevision))
     return { session: candidate, sessionRevision }

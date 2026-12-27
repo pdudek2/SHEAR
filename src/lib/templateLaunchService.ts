@@ -150,42 +150,45 @@ function launchBackup(uid: string, sessionId: string) {
   return backup
 }
 
-const pendingPlans = new Map<string, symbol>()
+const pendingPlans = new Map<string, () => void>()
 
-export async function createPersistedTemplateWorkout(
-  uid: string,
-  candidate: ActiveWorkout,
-  replaces: ClaimedActiveSession | null,
-): Promise<ActiveWorkout> {
-  const claim = Symbol()
-  pendingPlans.set(uid, claim)
+export function beginTemplateLaunch(uid: string, replaces: ClaimedActiveSession | null) {
+  pendingPlans.get(uid)?.()
   const release = () => {
-    if (pendingPlans.get(uid) === claim) pendingPlans.delete(uid)
+    if (pendingPlans.get(uid) !== release) return
+    pendingPlans.delete(uid)
+    stopWatchingSession()
+    stopWatchingAccount()
   }
-  const isCurrent = (observedSessionId?: string) => {
-    if (pendingPlans.get(uid) !== claim || auth.currentUser?.uid !== uid) return false
-    const { active, displaced } = useWorkoutStore.getState()
-    return !displaced && (!active || active.sessionId === candidate.sessionId
-      || active.sessionId === replaces?.session.sessionId || active.sessionId === observedSessionId)
-  }
+  pendingPlans.set(uid, release)
   const stopWatchingAccount = useAuthStore.subscribe(({ user }) => {
     if (user?.uid !== uid) release()
   })
-  // Another workout can come and go between two attempts of the same transaction.
+  // Another workout can come and go during preparation or between transaction attempts.
   const stopWatchingSession = useWorkoutStore.subscribe(({ active, displaced }, previous) => {
     const prior = previous.active?.sessionId
     if (displaced || (prior && prior !== active?.sessionId && prior !== replaces?.session.sessionId)) release()
   })
-  try {
-    if (replaces) {
-      if (!isCurrent()) throw new ActiveSessionConflictError()
-      await discardForReplacement(uid, replaces)
-    }
+
+  function isCurrent(observedSessionId?: string | null) {
+    if (pendingPlans.get(uid) !== release || auth.currentUser?.uid !== uid) return false
+    const { active, displaced } = useWorkoutStore.getState()
+    return !displaced && (observedSessionId === undefined || !active
+      || active.sessionId === replaces?.session.sessionId || active.sessionId === observedSessionId)
+  }
+
+  function assertCurrent(observedSessionId?: string | null) {
+    if (!isCurrent(observedSessionId)) throw new ActiveSessionConflictError()
+  }
+
+  async function persist(candidate: ActiveWorkout): Promise<ActiveWorkout> {
+    assertCurrent(replaces ? null : undefined)
+    if (replaces) await discardForReplacement(uid, replaces)
     if (pendingClosure(uid)) throw new TemplateRecoveryError()
     launchBackup(uid, candidate.sessionId)
 
     const { session, sessionRevision } = await claimActiveSession(uid, candidate, isCurrent)
-    if (!isCurrent(session.sessionId)) throw new ActiveSessionConflictError()
+    assertCurrent(session.sessionId)
     if (session.sessionId !== candidate.sessionId) {
       throw new TemplateLaunchConflictError({ session, sessionRevision })
     }
@@ -194,9 +197,7 @@ export async function createPersistedTemplateWorkout(
     if (backup?.unsynced) return backup.session
     writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
     return session
-  } finally {
-    release()
-    stopWatchingSession()
-    stopWatchingAccount()
   }
+
+  return { persist, release, assertCurrent }
 }
