@@ -212,7 +212,6 @@ function mondayOf(ms: number): number {
   return startOfWeek(new Date(ms)).getTime()
 }
 
-// firstWorkoutAt is the account's first workout, if known; without it every comparison and full week counts as before.
 export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null, omittedAt: number | null = null): AllExercisesSummary {
   const rangeStart = anchorMs - rangeDays * DAY_MS
   const previousStart = rangeStart - rangeDays * DAY_MS
@@ -244,11 +243,11 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   const full = weeks.filter(({ current }) => !current)
   const trained = new Set(sessions.filter(({ category }) => category !== 'cardio').map(({ finishedAt }) => mondayOf(finishedAt)))
   const trainedFull = full.filter(({ weekStart }) => trained.has(weekStart))
-  // The week of the first workout is usually partial, so it never counts as a training week; this week stands in meanwhile.
-  const partialWeek = firstWorkoutAt === null ? null : mondayOf(firstWorkoutAt)
+  // When the account start is unknown, the earliest week we can see might be partial.
+  const partialWeek = firstWorkoutAt === null ? firstMonday : mondayOf(firstWorkoutAt)
   const training = trainedFull.filter(({ weekStart }) => weekStart !== partialWeek)
   // Workout counts are sums, so they compare only once the history covers the whole period before.
-  const covered = cutAt < previousStart && (firstWorkoutAt === null || firstWorkoutAt <= previousStart)
+  const covered = cutAt < previousStart && firstWorkoutAt !== null && firstWorkoutAt <= previousStart
   // The period before has its own full weeks: they start inside it and end by the range start.
   const previousMonday = mondayOf(previousStart)
   const previousFullWeek = previousMonday >= previousStart ? previousMonday : addLocalDays(new Date(previousMonday), 7).getTime()

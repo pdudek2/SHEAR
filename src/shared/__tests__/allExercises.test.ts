@@ -8,6 +8,7 @@ const report = (summary: ReturnType<typeof summarizeAllExercises>) => muscleRepo
 const at = (date: string) => new Date(`${date}T18:00:00`).getTime()
 // Wednesday; with 30 days the full weeks are those starting Oct 26, Nov 2 and Nov 9.
 const anchor = new Date('2026-11-18T12:00:00').getTime()
+const established = at('2026-01-01')
 
 function session(fields: Partial<ProgressSessionLite> & Pick<ProgressSessionLite, 'workoutId' | 'exerciseId' | 'finishedAt'>): ProgressSessionLite {
   return {
@@ -30,7 +31,7 @@ const sessions = [
 ]
 
 describe('summarizeAllExercises', () => {
-  const summary = summarizeAllExercises(sessions, 30, anchor)
+  const summary = summarizeAllExercises(sessions, 30, anchor, established)
 
   it('averages full weeks without assisted volume and draws the current week apart', () => {
     expect(summary.weeks.map(({ volume, current }) => [volume, current])).toEqual([[600, false], [2000, false], [2400, false], [1500, true]])
@@ -53,7 +54,7 @@ describe('summarizeAllExercises', () => {
   it('still compares workouts when there is no volume to compare', () => {
     const bodyweight = ['2026-09-22', '2026-09-29', '2026-10-06', '2026-10-13', '2026-10-27', '2026-11-03']
       .map((date, index) => session({ workoutId: `b${index}`, exerciseId: 'pull-up', finishedAt: at(date), bestSetReps: 8 }))
-    const summary = summarizeAllExercises(bodyweight, 30, anchor)
+    const summary = summarizeAllExercises(bodyweight, 30, anchor, established)
     expect([summary.comparable, summary.averageDelta, summary.workouts, summary.previousWorkouts]).toEqual([true, null, 2, 4])
   })
 
@@ -167,7 +168,7 @@ describe('averages over the weeks with training', () => {
   const before = ['05-26', '06-02', '06-09', '06-16', '06-23', '06-30', '07-07', '07-14', '07-21', '07-28', '08-04', '08-11'].map((date) => squat(`2026-${date}`))
 
   it('does not spread the return from a break over the weeks away', () => {
-    const back = summarizeAllExercises([...before, squat('2026-11-10')], 90, anchor)
+    const back = summarizeAllExercises([...before, squat('2026-11-10')], 90, anchor, established)
     expect([back.averageVolume, back.headlineVolume, back.trainingWeeks, back.averageDelta]).toEqual([9000, 9000, 1, null])
     expect(back.weeks).toHaveLength(13)
     expect(report(back).rows[0]).toMatchObject({ muscle: 'quads', sets: 12 })
@@ -175,12 +176,12 @@ describe('averages over the weeks with training', () => {
     // The workout count still compares calendar periods.
     expect([back.comparable, back.workouts, back.previousWorkouts]).toEqual([true, 1, 12])
 
-    const later = summarizeAllExercises([...before, squat('2026-11-03'), squat('2026-11-10')], 90, anchor)
+    const later = summarizeAllExercises([...before, squat('2026-11-03'), squat('2026-11-10')], 90, anchor, established)
     expect([later.trainingWeeks, later.averageDelta, formatAverageBasis(later)]).toEqual([2, 0, 'avg of 2 training\u00a0weeks'])
   })
 
   it('shows this week on the week of the return', () => {
-    const back = summarizeAllExercises([...before, squat('2026-11-17', 6000)], 90, anchor)
+    const back = summarizeAllExercises([...before, squat('2026-11-17', 6000)], 90, anchor, established)
     expect([back.averageVolume, back.headlineVolume, back.averageDelta, back.comparable, report(back).average]).toEqual([null, 6000, null, true, false])
     expect(formatAverageBasis(back)).toBe('this week so far')
   })
@@ -194,9 +195,9 @@ describe('averages over the weeks with training', () => {
 
   it('leaves cardio-only weeks out and keeps bodyweight weeks', () => {
     const lifts = [squat('2026-10-27'), squat('2026-11-10')]
-    expect(summarizeAllExercises([...lifts, run('2026-11-03')], 30, anchor)).toMatchObject({ trainingWeeks: 2, averageVolume: 9000 })
+    expect(summarizeAllExercises([...lifts, run('2026-11-03')], 30, anchor, established)).toMatchObject({ trainingWeeks: 2, averageVolume: 9000 })
     const bodyweight = session({ workoutId: 'body', exerciseId: 'pull-up', finishedAt: at('2026-11-03'), category: 'back' })
-    expect(summarizeAllExercises([...lifts, bodyweight], 30, anchor)).toMatchObject({ trainingWeeks: 3, averageVolume: 6000 })
+    expect(summarizeAllExercises([...lifts, bodyweight], 30, anchor, established)).toMatchObject({ trainingWeeks: 3, averageVolume: 6000 })
   })
 
   it('reads the same from a longer load as from twice the range', () => {
@@ -263,6 +264,9 @@ describe('summarizeAllExercises on a young account', () => {
     const summary = summarizeAllExercises(young, 30, anchor, young[0]!.finishedAt)
     expect([summary.averageVolume, summary.trainingWeeks]).toEqual([18000, 1])
     expect(report(summary).rows[0]).toMatchObject({ muscle: 'quads', sets: 12 })
+    const unknown = summarizeAllExercises([...young].reverse(), 30, anchor, null)
+    expect([unknown.averageVolume, unknown.trainingWeeks]).toEqual([18000, 1])
+    expect(report(unknown).rows).toEqual(report(summary).rows)
     // With only that week behind it, the headline is this week so far rather than a partial week's average.
     const first = steady('2026-11-13', 5)
     const only = summarizeAllExercises(first, 30, anchor, first[0]!.finishedAt)
@@ -274,6 +278,9 @@ describe('summarizeAllExercises on a young account', () => {
     const young = steady('2026-10-05', 44)
     const summary = summarizeAllExercises(young, 30, anchor, young[0]!.finishedAt)
     expect([summary.comparable, summary.averageDelta, summary.exercisesCompared]).toEqual([false, null, true])
+    const unknown = summarizeAllExercises(young, 30, anchor, null)
+    expect([unknown.comparable, unknown.averageDelta, unknown.exercisesCompared]).toEqual([false, null, true])
+    expect(unknown.workouts).toBe(summary.workouts)
     expect(summary.exercises.map(({ change }) => change)).toEqual([{ unit: 'reps', value: 0 }])
     // About 8 weeks: three training weeks before the range, so the average compares, the workout count still does not.
     const older = steady('2026-09-25', 60)

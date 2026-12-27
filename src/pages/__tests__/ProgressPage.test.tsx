@@ -181,11 +181,12 @@ describe('ProgressPage', () => {
     const sessions = Array.from({ length: hasPreviousPeriod ? 26 : 12 }, (_, index) => session(`week-${index}`, 1 + 7 * index, {
       totalVolume: index < 13 ? 12_000 : 10_000,
     }))
-    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions }))
+    const firstWorkoutAt = hasPreviousPeriod ? NOW - 200 * DAY_MS : sessions.at(-1)!.finishedAt
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, firstWorkoutAt }))
     render(<ProgressPage />)
 
     await screen.findByRole('region', { name: 'All exercises' })
-    const expected = summarizeAllExercises(sessions, 90, NOW)
+    const expected = summarizeAllExercises(sessions, 90, NOW, firstWorkoutAt)
     expect(expected.averageVolume).not.toBeNull()
     expect(heroText()).toContain('Avg. weekly volume')
     expect(heroText()).toContain(Math.round(expected.averageVolume!).toLocaleString('en-US') + 'kg')
@@ -259,7 +260,7 @@ describe('ProgressPage', () => {
 
   it('averages the training week after a break and says so to a screen reader', async () => {
     const sessions = [session('back', 10, { totalVolume: 9_000 }), ...Array.from({ length: 10 }, (_, index) => session(`before-${index}`, 101 + 7 * index, { totalVolume: 9_000 }))]
-    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions }))
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, firstWorkoutAt: NOW - 200 * DAY_MS }))
     render(<ProgressPage />)
 
     await screen.findByRole('region', { name: 'All exercises' })
@@ -272,7 +273,7 @@ describe('ProgressPage', () => {
 
   it('keeps the workout change when there is no volume to compare', async () => {
     const sessions = Array.from({ length: 20 }, (_, index) => session(`body-${index}`, 1 + 7 * index, { totalVolume: 0 }))
-    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions }))
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, firstWorkoutAt: NOW - 200 * DAY_MS }))
     render(<ProgressPage />)
 
     await screen.findByRole('region', { name: 'All exercises' })
@@ -316,11 +317,17 @@ describe('ProgressPage', () => {
     // Every third day for 120 days: the 90 days before the range hold only its first 30.
     const sessions = Array.from({ length: 40 }, (_, index) => session(`s${index}`, index * 3))
     const countChange = () => document.querySelector('.progress-hero-delta.progress-hero-end')
-    mockLoadProgressData.mockResolvedValueOnce(successfulLoad({ sessions }))
-    const unknown = render(<ProgressPage />)
-    await screen.findByRole('region', { name: 'All exercises' })
+    mockLoadProgressData
+      .mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: NOW - 200 * DAY_MS, freshness: 'uncertain' }))
+      .mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: null }))
+    const view = render(<ProgressPage />)
+    const retry = await screen.findByRole('button', { name: 'Try again' })
     expect(countChange()).not.toBeNull()
-    unknown.unmount()
+    fireEvent.click(retry)
+    await waitFor(() => expect(screen.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'false'))
+    expect(countChange()).toBeNull()
+    expect(screen.getByRole('region', { name: 'All exercises' })).toBeVisible()
+    view.unmount()
 
     mockLoadProgressData.mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: NOW - 117 * DAY_MS }))
     render(<ProgressPage />)

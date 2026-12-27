@@ -154,7 +154,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
               rangeDays: request.days,
               sessions: result.sessions.value.sessions,
               omittedAt: result.sessions.value.omittedAt,
-              firstWorkoutAt: result.firstWorkoutAt ?? previous?.firstWorkoutAt ?? null,
+              firstWorkoutAt: result.firstWorkoutAt,
               records: next?.records ?? [],
               fetchedAt: result.fetchedAt,
             }
