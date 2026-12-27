@@ -244,6 +244,7 @@ export default function WorkoutDetailPage() {
   }, [isEditing])
   if (!ownsWorkoutResource) {
     setWorkoutResource({ uid: user?.uid ?? null, workoutId: id, status: 'loading', workout: null })
+    setSaving(false)
     setIsEditing(false)
     setShowPicker(false)
     setConfirmDeleteOpen(false)

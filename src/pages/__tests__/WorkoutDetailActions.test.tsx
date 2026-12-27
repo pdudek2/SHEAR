@@ -407,16 +407,29 @@ describe('WorkoutDetailPage delete action', () => {
     expect(mocks.deleteGuards).toEqual([{ baseline: 'a'.repeat(64), operationId: expect.any(String) }])
   })
 
-  it('ends recovery when the confirmed workout changed and offers a new review', async () => {
+  it.each(['reload', 'another pending edit'])('ends recovery after %s and offers a new review if the workout changed', async entry => {
     const guard = { baseline: 'a'.repeat(64), operationId: 'delete-operation-1' }
     writeWorkoutDeleteRecovery('user-1', { workoutId: workout.id, status: 'unknown', guard })
     const fresh = { ...workout, label: 'Newer name' }
+    const earlier = { ...workout, id: 'other', label: 'Earlier attempt' }
+    const pending = deferred<{ workout: WorkoutSummary; baseline: string }>()
+    if (entry === 'another pending edit') {
+      mocks.getWorkout.mockResolvedValueOnce(earlier)
+      mocks.readWorkoutMutationState.mockReturnValueOnce(pending.promise)
+    }
     mocks.getWorkout.mockResolvedValueOnce(workout).mockResolvedValueOnce(fresh)
     mocks.deleteWorkout.mockImplementationOnce(async () => {
       clearWorkoutDeleteRecovery('user-1', workout.id)
       throw new ApiRejectedError('Review the workout again.')
     })
-    renderPage()
+    if (entry === 'reload') renderPage()
+    else {
+      renderPage(['/workout/other'])
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit workout' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Go to recovery' }))
+      await screen.findByRole('heading', { name: 'Push day' })
+      await act(async () => pending.resolve({ workout: earlier, baseline: 'c'.repeat(64) }))
+    }
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Review the workout again.'))
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
