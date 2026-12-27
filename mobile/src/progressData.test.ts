@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { aggregateStrengthProgression, progressView, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../src/shared/progress'
 import { forgetReads, readGeneration } from './scopedRead'
-import { canReuseProgress, rememberProgress, loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, startProgressRead, type ProgressLoadResult } from './progressData'
+import { canReuseProgress, rememberProgress, loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, recentProgressRead, startProgressRead, type ProgressLoadResult } from './progressData'
 
 const now = new Date('2026-09-28T12:00:00Z').getTime()
 const session = (overrides: Partial<ProgressSessionLite> = {}): ProgressSessionLite => ({
@@ -58,6 +58,37 @@ test('recent pending projection recovery precedes independent period and record 
   assert.equal(goalFailed.freshness, 'uncertain')
 })
 
+test('only a complete server page supplies the first finish or confirms an empty account without another query', async () => {
+  const workouts = [
+    { id: 'later', startedAt: now - 20, finishedAt: now - 10, materialized: true },
+    { id: 'first', startedAt: now - 30, finishedAt: now, materialized: true },
+  ]
+  const server = { fromCache: false, hasPendingWrites: false }
+  let queries = 0
+  const load = (data: typeof workouts, rawCount = data.length, metadata = server) => loadProgressData('alice', 30, {
+    recent: async () => recentProgressRead({ data, rawCount, metadata }),
+    retryMaterialization: async () => {},
+    sessions: async () => ({ data: { sessions: [], omittedAt: null }, fromCache: false }),
+    records: async () => ({ data: { records: [], truncated: false }, fromCache: false }),
+    firstWorkout: async () => { queries++; return now - 100 },
+    weeklyGoal: async () => 3,
+  }, now)
+  const short = await load(workouts)
+  assert.equal(short.firstWorkoutAt, now)
+  const empty = await load([])
+  assert.equal(empty.firstWorkoutAt, null)
+  assert.deepEqual(empty.recentWorkouts, [])
+  assert.equal(empty.freshness, 'fresh')
+  const full = Array.from({ length: 50 }, (_, i) => ({ ...workouts[0]!, id: String(i) }))
+  assert.equal((await load(full.slice(1))).firstWorkoutAt, now - 10)
+  assert.equal(queries, 0)
+  assert.equal((await load(full)).firstWorkoutAt, now - 100)
+  assert.equal((await load(workouts, 3)).firstWorkoutAt, now - 100)
+  assert.equal((await load([], 1)).firstWorkoutAt, now - 100)
+  assert.equal((await load(workouts, 2, { ...server, fromCache: true })).firstWorkoutAt, now - 100)
+  assert.equal((await load(workouts, 2, { ...server, hasPendingWrites: true })).firstWorkoutAt, now - 100)
+})
+
 test('cached reads and failed materialization stay uncertain without replacing verified datasets', async () => {
   const result = await loadProgressData('alice', 30, {
     recent: async () => ({ data: [{ id: 'pending', materialized: false }], fromCache: false }),
@@ -73,7 +104,11 @@ test('cached reads and failed materialization stay uncertain without replacing v
   const cached = await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [], fromCache: true }) }, now)
   assert.equal(cached.recentWorkouts, null)
   assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => ({ data: [{ id: 'kept', materialized: true }], fromCache: true }) }, now)).recentWorkouts?.length, 1)
-  assert.equal((await loadProgressData('alice', 30, { ...offline, recent: async () => { throw new Error('offline') } }, now)).recentWorkouts, null)
+  const failedRecent = await loadProgressData('alice', 30, {
+    ...offline, recent: async () => { throw new Error('offline') }, firstWorkout: async () => now,
+  }, now)
+  assert.equal(failedRecent.recentWorkouts, null)
+  assert.equal(failedRecent.firstWorkoutAt, now)
   assert.equal(result.firstWorkoutAt, null)
   assert.equal(result.freshness, 'uncertain')
   assert.equal(result.sessions.status, 'error')
@@ -92,8 +127,7 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal(merged.sessions?.rangeDays, 90)
   assert.equal(merged.sessions?.sessions.length, 1)
   assert.equal(merged.sessions?.firstWorkoutAt, now - 400 * 86_400_000)
-  // A later load that could not read the first workout keeps the one already known.
-  assert.equal(mergeProgressSnapshot(previous, { ...successful(), firstWorkoutAt: null }, 90).sessions?.firstWorkoutAt, now - 400 * 86_400_000)
+  assert.equal(mergeProgressSnapshot(previous, failedRecent, 30).sessions, previous.sessions)
   for (const snapshot of [unconfirmed, merged, { ...previous, freshnessUncertain: true }, { ...previous, recordsError: true }]) {
     rememberProgress('alice', snapshot, readGeneration())
     assert.equal(canReuseProgress('alice', snapshot, 30, now), false)
@@ -109,6 +143,25 @@ test('cached reads and failed materialization stay uncertain without replacing v
   })
   assert.equal(view.content, 'results')
   assert.ok(view.retryableIssues.length > 0)
+})
+
+test('fresh sessions discard a deleted first workout even if its replacement cannot be read', async () => {
+  const previous = mergeProgressSnapshot(null, successful(), 90)
+  const recent = [{ id: 'kept', finishedAt: now, materialized: true }]
+  const refreshed = await loadProgressData('alice', 30, {
+    recent: async () => recentProgressRead({ data: recent, rawCount: 2, metadata: { fromCache: false, hasPendingWrites: false } }),
+    retryMaterialization: async () => {},
+    sessions: async () => ({ data: { sessions: [session({ workoutId: 'kept' })], omittedAt: null }, fromCache: false }),
+    records: async () => ({ data: { records: [record], truncated: false }, fromCache: false }),
+    firstWorkout: async () => { throw new Error('offline') },
+    weeklyGoal: async () => 3,
+  }, now)
+  assert.equal(refreshed.firstWorkoutAt, null)
+  assert.equal(refreshed.freshness, 'fresh')
+  assert.deepEqual(refreshed.recentWorkouts, recent)
+  const merged = mergeProgressSnapshot(previous, refreshed, 30)
+  assert.equal(merged.sessions?.sessions[0]?.workoutId, 'kept')
+  assert.equal(merged.sessions?.firstWorkoutAt, null)
 })
 
 test('empty projections need verified history and cannot hide a saved workout awaiting results', () => {

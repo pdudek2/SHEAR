@@ -54,10 +54,21 @@ export function compareProgressRecords(a: RecordSummary, b: RecordSummary): numb
 export type Dataset<T> = { status: 'success'; value: T } | { status: 'error'; error: unknown }
 export type ProgressRead<T> = { data: T; fromCache: boolean }
 type RecentWorkout = { id: string; materialized: boolean }
+export const RECENT_PROGRESS_LIMIT = 50
+
+export function recentProgressRead<W extends { finishedAt: number }>(page: {
+  data: W[]; rawCount: number; metadata: { fromCache: boolean; hasPendingWrites: boolean }
+}) {
+  const { data, rawCount, metadata } = page
+  const fromCache = metadata.fromCache || metadata.hasPendingWrites
+  const complete = !fromCache && rawCount < RECENT_PROGRESS_LIMIT && rawCount === data.length
+  // The first-workout query uses the same startedAt order in reverse.
+  return { data, fromCache, firstWorkoutAt: complete ? data.at(-1)?.finishedAt ?? null : undefined }
+}
+
 export interface ProgressLoadResult<W extends RecentWorkout = RecentWorkout> {
   sessions: Dataset<ProgressSessionsResult>
   records: Dataset<ProgressRecordsResult>
-  // Null when unknown; Progress then compares as if the history were complete.
   firstWorkoutAt: number | null
   // This week's tiles need both; null when the read failed or the device's copy holds no workouts to show.
   recentWorkouts: W[] | null
@@ -67,7 +78,7 @@ export interface ProgressLoadResult<W extends RecentWorkout = RecentWorkout> {
 }
 
 export async function loadProgressData<W extends RecentWorkout>(uid: string, rangeDays: number, dependencies: {
-  recent: (uid: string) => Promise<ProgressRead<W[]>>
+  recent: (uid: string) => Promise<ProgressRead<W[]> & { firstWorkoutAt?: number | null }>
   retryMaterialization: (uid: string, workoutId: string) => Promise<void>
   sessions: (uid: string, fromMs: number) => Promise<ProgressRead<ProgressSessionsResult>>
   records: (uid: string) => Promise<ProgressRead<ProgressRecordsResult>>
@@ -76,18 +87,21 @@ export async function loadProgressData<W extends RecentWorkout>(uid: string, ran
 }, now = Date.now()): Promise<ProgressLoadResult<W>> {
   let freshness: ProgressLoadResult['freshness'] = 'fresh'
   let recentWorkouts: W[] | null = null
+  let firstWorkoutAt: number | null | undefined
   try {
     const recent = await dependencies.recent(uid)
     if (!recent.fromCache || recent.data.length > 0) recentWorkouts = recent.data
     if (recent.fromCache) freshness = 'uncertain'
     else {
+      firstWorkoutAt = recent.firstWorkoutAt
       const attempts = await Promise.allSettled(recent.data.filter((workout) => !workout.materialized)
         .map((workout) => dependencies.retryMaterialization(uid, workout.id)))
       if (attempts.some((attempt) => attempt.status === 'rejected')) freshness = 'uncertain'
     }
   } catch { freshness = 'uncertain' }
   const [sessionResult, recordResult, firstResult, goalResult] = await Promise.allSettled([
-    dependencies.sessions(uid, now - 2 * rangeDays * 86_400_000), dependencies.records(uid), dependencies.firstWorkout(uid), dependencies.weeklyGoal(uid),
+    dependencies.sessions(uid, now - 2 * rangeDays * 86_400_000), dependencies.records(uid),
+    firstWorkoutAt === undefined ? dependencies.firstWorkout(uid) : firstWorkoutAt, dependencies.weeklyGoal(uid),
   ])
   const dataset = <T>(result: PromiseSettledResult<ProgressRead<T>>): Dataset<T> => result.status === 'rejected'
     ? { status: 'error', error: result.reason }
@@ -111,7 +125,7 @@ export interface ProgressSnapshot {
 
 export function mergeProgressSnapshot(previous: ProgressSnapshot | null, result: ProgressLoadResult, rangeDays: number): ProgressSnapshot {
   return {
-    sessions: result.sessions.status === 'success' ? { ...result.sessions.value, rangeDays, fetchedAt: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt ?? previous?.sessions?.firstWorkoutAt ?? null } : previous?.sessions ?? null,
+    sessions: result.sessions.status === 'success' ? { ...result.sessions.value, rangeDays, fetchedAt: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt } : previous?.sessions ?? null,
     records: result.records.status === 'success' ? result.records.value : previous?.records ?? null,
     sessionsError: result.sessions.status === 'error', recordsError: result.records.status === 'error',
     freshnessUncertain: result.freshness === 'uncertain',
