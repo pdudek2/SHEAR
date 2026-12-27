@@ -1,4 +1,4 @@
-import { sessionDetails, progressExtras, type ProgressFreshness, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../../src/shared/progress'
+import { sessionDetails, progressDay, progressExtras, type ProgressFreshness, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../../src/shared/progress'
 import { recallRead, rememberRead } from './scopedRead'
 
 function object(value: unknown): Record<string, unknown> {
@@ -143,7 +143,7 @@ export const rememberProgress = (uid: string, snapshot: ProgressSnapshot, since:
 
 export function canReuseProgress(uid: string, snapshot: ProgressSnapshot | null, days: number, now = Date.now()) {
   if (!snapshot?.sessions || snapshot.sessions.rangeDays < days || snapshot.sessionsError || snapshot.recordsError || snapshot.freshness !== 'fresh') return false
-  return recallProgress(uid) === snapshot && new Date(snapshot.sessions.fetchedAt).toDateString() === new Date(now).toDateString()
+  return recallProgress(uid) === snapshot && progressDay(snapshot.sessions.fetchedAt) === progressDay(now)
 }
 
 export function startProgressRead<R extends ProgressLoadResult>(load: () => Promise<R>, publish: (result: R) => void,

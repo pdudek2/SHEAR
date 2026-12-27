@@ -81,6 +81,10 @@ function calcDelta(current: number, previous: number): number {
 const DAY_MS = 86_400_000
 const catalogue = new Map(exercises.map((exercise) => [exercise.id, exercise]))
 
+export function progressDay(timestamp = Date.now()) {
+  return new Date(timestamp).toDateString()
+}
+
 export type ProgressFreshness = 'fresh' | 'uncertain' | 'missing-start'
 
 export function progressView(input: {

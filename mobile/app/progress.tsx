@@ -1,7 +1,7 @@
 import { FlatTabs } from '../src/TrainSubNav'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, AppState, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from '../src/HeaderScreen'
@@ -11,7 +11,7 @@ import { pluralize } from '../../src/lib/pluralize'
 import { formatCompactVolume } from '../../src/shared/weightUnits'
 import { weekCountLabel } from '../../src/lib/workoutCopy'
 import { weekMeasure } from '../../src/shared/week'
-import { formatCountChange, progressView, summarizeAllExercises, workoutVolume, type ExerciseSummaryRow, type ProgressSessionLite } from '../../src/shared/progress'
+import { formatCountChange, progressDay, progressView, summarizeAllExercises, workoutVolume, type ExerciseSummaryRow, type ProgressSessionLite } from '../../src/shared/progress'
 import { initialView, sections, type ResultsView } from '../../src/shared/results'
 import { periods } from '../../src/shared/workoutHistory'
 import stairs from '../../src/assets/session/stairs.png'
@@ -63,7 +63,7 @@ function ProgressContent({ uid }: { uid: string }) {
   }, [back]))
   const [rangeDays, setRangeDays] = useState(90)
   const selectedDays = useRef(90)
-  const request = useRef<{ days: number; generation: number; cancel: () => void } | null>(null)
+  const request = useRef<{ days: number; day: string; generation: number; cancel: () => void } | null>(null)
   const [loading, setLoading] = useState(true)
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => recallProgress(uid))
   // Null until the latest workouts and the goal are read, and again when either read fails: no tiles then, not an empty week.
@@ -93,12 +93,16 @@ function ProgressContent({ uid }: { uid: string }) {
       setSnapshot((previous) => ({ sessions: previous?.sessions ?? null, records: previous?.records ?? null,
         sessionsError: true, recordsError: true, freshness: 'uncertain' }))
     }, () => setLoading(false))
-    request.current = { days, generation: since, cancel }
+    request.current = { days, day: progressDay(), generation: since, cancel }
   }, [uid])
 
   useFocusEffect(useCallback(() => {
     refresh()
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' && request.current && request.current.day !== progressDay()) refresh()
+    })
     return () => {
+      subscription.remove()
       request.current?.cancel()
       request.current = null
     }
@@ -111,7 +115,9 @@ function ProgressContent({ uid }: { uid: string }) {
     update({ filter: null, week: null, open: null })
     const active = request.current
     if (!active) return
-    const covered = loading ? active.days >= days && active.generation === readGeneration() : canReuseProgress(uid, snapshot, days)
+    const covered = loading
+      ? active.days >= days && active.generation === readGeneration() && active.day === progressDay()
+      : canReuseProgress(uid, snapshot, days)
     if (!covered) refresh()
   }
 
