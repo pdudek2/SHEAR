@@ -93,7 +93,7 @@ function record(id: string, overrides: Partial<RecordSummary> = {}): RecordSumma
 function successfulLoad(options: {
   sessions?: ProgressSessionLite[]
   records?: RecordSummary[]
-  sessionsTruncated?: boolean
+  omittedAt?: number
   freshness?: ProgressLoadResult['freshness']
   fetchedAt?: number
   firstWorkoutAt?: number | null
@@ -104,7 +104,7 @@ function successfulLoad(options: {
       status: 'success',
       value: {
         sessions: options.sessions ?? [],
-        truncated: options.sessionsTruncated ?? false,
+        omittedAt: options.omittedAt ?? null,
       },
     },
     records: {
@@ -205,7 +205,7 @@ describe('ProgressPage', () => {
     // Weekly for 52 weeks: the year before is missing, the 90 days before are not.
     const sessions = Array.from({ length: 52 }, (_, index) => session(`week-${index}`, 1 + 7 * index, { totalVolume: index < 13 ? 12_000 : 10_000 }))
     sessions.push(session('cut', 400), session('cut-2', 407), session('cut-3', 414))
-    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, sessionsTruncated: true, firstWorkoutAt: NOW - 1000 * DAY_MS }))
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, omittedAt: NOW - 415 * DAY_MS, firstWorkoutAt: NOW - 1000 * DAY_MS }))
     render(<ProgressPage />)
 
     await screen.findByRole('region', { name: 'All exercises' })
@@ -217,6 +217,7 @@ describe('ProgressPage', () => {
     choosePeriod('90 days')
     expect(heroText()).toMatch(/\+20% vs previous 90 days/)
     expect(heroText()).toMatch(/Workouts13same$/)
+    expect(screen.queryByText('Data range has been limited')).not.toBeInTheDocument()
   })
 
   it('shows this week in Train\'s measure, leaves out tiles without a value and shows none when the latest workouts did not load', async () => {
@@ -540,7 +541,7 @@ describe('ProgressPage', () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [session('recent', 2)],
       records: [record('record-1')],
-      sessionsTruncated: true,
+      omittedAt: NOW - 3 * DAY_MS,
       freshness: 'uncertain',
     }))
 
@@ -559,7 +560,7 @@ describe('ProgressPage', () => {
     mockLoadProgressData.mockResolvedValue(successfulLoad({
       sessions: [session('recent', 2)],
       records: [record('record-1')],
-      sessionsTruncated: true,
+      omittedAt: NOW - 3 * DAY_MS,
     }))
 
     render(<ProgressPage />)
@@ -572,6 +573,7 @@ describe('ProgressPage', () => {
     expect(notice).toHaveTextContent('Data range has been limited')
     expect(notice).toHaveTextContent('Workout analytics include the 5,000 most recent entries.')
     expect(within(notice).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(workoutCount()).toBe('1+')
   })
 
   it('retains successful previous data while retrying and merges settled partial results', async () => {

@@ -289,10 +289,19 @@ describe('comparisons over a load cut at its limit', () => {
   const log = ['11-10', '11-03', '10-27', '10-13', '10-06', '09-29', '09-22', '09-20', '09-15'].flatMap((date) => ['squat', 'bench-press']
     .map((exerciseId) => session({ workoutId: date, exerciseId, finishedAt: at(`2026-${date}`), totalVolume: date === '09-22' ? 4000 : 1000 })))
   const read = (kept: number, truncated: boolean) => {
-    const { comparable, averageDelta, workouts, averageVolume } = summarizeAllExercises(log.slice(0, kept), 30, anchor, at('2026-01-01'), truncated)
+    const { comparable, averageDelta, workouts, averageVolume } = summarizeAllExercises(log.slice(0, kept), 30, anchor, at('2026-01-01'), truncated ? log[kept].finishedAt : null)
     return { count: comparable, percent: averageDelta && Math.round(averageDelta), workouts, averageVolume }
   }
   const current = { workouts: 3, averageVolume: 2000 }
+
+  it('keeps visible sessions but leaves a week cut mid-workout out of the volume and muscle averages', () => {
+    const summary = summarizeAllExercises(log.slice(0, 5), 30, anchor, at('2026-01-01'), log[5].finishedAt)
+    expect(summary.workouts).toBe(3)
+    expect(summary.weeks.map(week => week.volume)).toEqual([2000, 2000, 0])
+    expect(summary.averageVolume).toBe(2000)
+    expect(summary.trainingWeeks).toBe(2)
+    expect(muscleReport(summary, 'chest', null).count.primary).toBe(3)
+  })
 
   it.each([
     ['nothing cut', 18, false, { count: true, percent: -43 }],
@@ -300,6 +309,8 @@ describe('comparisons over a load cut at its limit', () => {
     ['inside a workout before the first compared full week', 15, true, { count: false, percent: -43 }],
     ['inside a workout of a compared week', 13, true, { count: false, percent: null }],
     ['between two workouts', 12, true, { count: false, percent: null }],
+    ['after the last missing day of the previous period', 16, true, { count: true, percent: -43 }],
+    ['after the last missing day before the full weeks', 14, true, { count: false, percent: -43 }],
     ['at the start of the range', 6, true, { count: false, percent: null }],
   ])('compares only what was read in full: %s', (_, kept, truncated, compared) => {
     expect(read(kept, truncated)).toEqual({ ...current, ...compared })

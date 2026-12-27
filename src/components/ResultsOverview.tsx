@@ -34,7 +34,7 @@ export function ResultsOverview({ summary, units, days, week, goal, exercises, o
         <strong>{volume === null ? '—' : <>{Math.round(kgToDisplayWeight(volume, units)).toLocaleString('en-US')}<small>{units}</small></>}</strong>
         {!selected && averageDelta !== null && <small>{formatPercentChange(averageDelta)} vs {previousPeriodLabel(days)}</small>}
       </div>
-      <div>Workouts<strong className="progress-hero-count">{summary.workouts}</strong>
+      <div>Workouts<strong className="progress-hero-count">{summary.workouts}{summary.limited === 'current' && '+'}</strong>
         {summary.comparable && <small className="progress-hero-delta progress-hero-end">{formatCountChange(summary.workouts - summary.previousWorkouts)}</small>}
       </div>
     </div>

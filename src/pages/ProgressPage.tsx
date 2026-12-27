@@ -21,7 +21,7 @@ const EMPTY_SESSIONS: ProgressSessionLite[] = []
 interface ProgressSnapshot {
   rangeDays: number
   sessions: ProgressSessionLite[]
-  sessionsTruncated: boolean
+  omittedAt: number | null
   firstWorkoutAt: number | null
   // Read only to tell an account without workouts from a range without them.
   records: RecordSummary[]
@@ -157,7 +157,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             next = {
               rangeDays: requestedRangeDays,
               sessions: result.sessions.value.sessions,
-              sessionsTruncated: result.sessions.value.truncated,
+              omittedAt: result.sessions.value.omittedAt,
               firstWorkoutAt: result.firstWorkoutAt ?? previous?.firstWorkoutAt ?? null,
               records: next?.records ?? [],
               fetchedAt: result.fetchedAt,
@@ -168,7 +168,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
             next = {
               rangeDays: next?.rangeDays ?? 0,
               sessions: next?.sessions ?? [],
-              sessionsTruncated: next?.sessionsTruncated ?? false,
+              omittedAt: next?.omittedAt ?? null,
               firstWorkoutAt: next?.firstWorkoutAt ?? null,
               records: result.records.value.records,
               fetchedAt: next?.fetchedAt ?? 0,
@@ -206,8 +206,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const fetchedAt = snapshot?.fetchedAt ?? 0
 
   const summary = useMemo(
-    () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null, snapshot?.sessionsTruncated),
-    [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt, snapshot?.sessionsTruncated],
+    () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null, snapshot?.omittedAt),
+    [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt, snapshot?.omittedAt],
   )
   const selected = summary.exercises.find(row => row.key === view.exercise)
   const range = <div role="group" aria-label="Date range"><ResultPicker title="Date range" options={periods} value={String(rangeDays)}
@@ -221,7 +221,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     recent, rangeDays, fetchedAt, sessionsError, freshnessUncertain,
   })
   const limitNotices: string[] = []
-  if (hasRangeCoverage && snapshot?.sessionsTruncated) {
+  if (hasRangeCoverage && summary.limited) {
     limitNotices.push('Workout analytics include the 5,000 most recent entries.')
   }
   const issues = [...retryableIssues, ...limitNotices]

@@ -42,7 +42,7 @@ import { parseSessionDocument, type ActiveWorkout, type Units, type ExerciseSour
 import { forgetReads, parseExerciseHistory, type ExerciseMetadata, type ReadResult } from './scopedRead'
 import type { SavedWorkout } from './history'
 import { workoutReader } from './workoutRead'
-import { sessionBestSet } from '../../src/shared/progress'
+import { PROGRESS_SESSION_LIMIT, progressSessionWindow, sessionBestSet, type ProgressRecordsResult, type ProgressSessionsResult } from '../../src/shared/progress'
 import { parseHomeProfile, type HomeProfile } from './home'
 import { parseCatalogueExercise } from './exerciseCatalogue'
 import { NativeActiveSessionConflictError, updateExistingActiveSession } from './activeSessionTransaction'
@@ -50,7 +50,6 @@ import { claimAbsentSession, parseTemplate, type BestSet, type LaunchResult, typ
 import { templateFingerprint } from '../../src/shared/templateFingerprint'
 import type { PlanSaveRequest } from './planEditor'
 import { compareProgressRecords, parseProgressRecord, parseProgressSession } from './progressData'
-import type { ProgressRecordsResult, ProgressSessionsResult } from '../../src/shared/progress'
 
 const backend = Constants.expoConfig?.extra?.firebaseBackend
 const emulatorHost = Constants.expoConfig?.extra?.firebaseEmulatorHost
@@ -585,8 +584,8 @@ export async function readProgressSessions(uid: string, fromMs: number): Promise
   const sessions: ProgressSessionsResult['sessions'] = []
   let cursor: QuerySnapshot['docs'][number] | null = null
   let fromCache = false
-  while (sessions.length < 5_001) {
-    const currentLimit = Math.min(1_000, 5_001 - sessions.length)
+  while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
+    const currentLimit = Math.min(1_000, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
     const base = [where('userId', '==', uid), where('finishedAt', '>=', fromMs), orderBy('finishedAt', 'desc')]
     const snapshot: QuerySnapshot = await getDocs(query(collection(firestore, 'exerciseSessions'), ...base,
       ...(cursor ? [startAfter(cursor)] : []), limit(currentLimit)))
@@ -596,7 +595,7 @@ export async function readProgressSessions(uid: string, fromMs: number): Promise
     cursor = snapshot.docs.at(-1) ?? null
     if (!cursor) break
   }
-  return { data: { sessions: sessions.slice(0, 5_000), truncated: sessions.length > 5_000 }, fromCache }
+  return { data: progressSessionWindow(sessions), fromCache }
 }
 
 export async function readLatestProgressRecord(uid: string): Promise<ReadResult<ProgressRecordsResult>> {

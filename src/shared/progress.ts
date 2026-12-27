@@ -52,9 +52,17 @@ export interface RecordSummary {
   lastPerformedAt: number
 }
 
+export const PROGRESS_SESSION_LIMIT = 5_000
+
 export interface ProgressSessionsResult {
   sessions: ProgressSessionLite[]
-  truncated: boolean
+  omittedAt: number | null
+}
+
+// The extra row can share the last visible workout, or belong to an entirely different week.
+export function progressSessionWindow(rows: ProgressSessionLite[]): ProgressSessionsResult {
+  const omittedAt = rows[PROGRESS_SESSION_LIMIT]?.finishedAt ?? null
+  return { sessions: omittedAt === null ? rows : rows.slice(0, PROGRESS_SESSION_LIMIT), omittedAt }
 }
 
 export interface ProgressRecordsResult {
@@ -183,6 +191,7 @@ export interface AllExercisesSummary {
   averageDelta: number | null
   exercisesCompared: boolean
   workouts: number
+  limited: 'current' | 'previous' | null
   previousWorkouts: number
   trainingStarts: number[]
   exercises: ExerciseSummaryRow[]
@@ -204,13 +213,12 @@ function mondayOf(ms: number): number {
 }
 
 // firstWorkoutAt is the account's first workout, if known; without it every comparison and full week counts as before.
-// truncated means the load stopped at its limit, newest first, so its oldest moment may be missing entries.
-export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null, truncated = false): AllExercisesSummary {
+export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null, omittedAt: number | null = null): AllExercisesSummary {
   const rangeStart = anchorMs - rangeDays * DAY_MS
   const previousStart = rangeStart - rangeDays * DAY_MS
   // A longer load, left from a wider range, must read the same as twice this range.
   const sessions = loaded.filter(({ finishedAt }) => finishedAt >= previousStart)
-  const cutAt = truncated ? Math.min(...loaded.map(({ finishedAt }) => finishedAt)) : -Infinity
+  const cutAt = omittedAt ?? -Infinity
   const currentMonday = mondayOf(anchorMs)
   const firstMonday = sessions.length ? mondayOf(Math.min(...sessions.map(({ finishedAt }) => finishedAt))) : currentMonday
   const rangeMonday = mondayOf(rangeStart)
@@ -224,7 +232,9 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
     weekVolume.set(monday, (weekVolume.get(monday) ?? 0) + session.totalVolume)
   }
   const mondays: number[] = []
-  for (let monday = firstFullWeek; monday <= currentMonday; monday = addLocalDays(new Date(monday), 7).getTime()) mondays.push(monday)
+  for (let monday = firstFullWeek; monday <= currentMonday; monday = addLocalDays(new Date(monday), 7).getTime()) {
+    if (monday > cutAt || monday === currentMonday) mondays.push(monday)
+  }
   const weeks = mondays.map((monday) => ({
     weekStart: monday,
     weekLabel: new Date(monday).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }),
@@ -259,6 +269,7 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   return {
     weeks, trainingWeeks: training.length, averageVolume, headlineVolume, comparable, averageDelta,
     workouts: workoutsIn(rangeStart, Infinity), previousWorkouts: workoutsIn(previousStart, rangeStart),
+    limited: cutAt >= rangeStart ? 'current' : cutAt >= previousStart ? 'previous' : null,
     trainingStarts: training.map(w => w.weekStart), exercises: exercisesInRange, exercisesCompared,
   }
 }

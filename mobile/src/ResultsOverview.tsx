@@ -35,7 +35,7 @@ export function ResultsOverview({ summary, units, days, week, exercises, open }:
         {!selected && averageDelta !== null && <Text style={s.small}>{formatPercentChange(averageDelta)} vs {previousPeriodLabel(days)}</Text>}
       </View>
       <View style={{ alignItems: 'flex-end' }}>
-        <Text style={s.dim}>Workouts</Text><Text style={[s.number, { fontSize: 28 }]}>{summary.workouts}</Text>
+        <Text style={s.dim}>Workouts</Text><Text style={[s.number, { fontSize: 28 }]}>{summary.workouts}{summary.limited === 'current' && '+'}</Text>
         {summary.comparable && <Text style={s.small}>{formatCountChange(summary.workouts - summary.previousWorkouts)}</Text>}
       </View>
     </View>

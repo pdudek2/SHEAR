@@ -26,7 +26,7 @@ vi.mock('../progressService', () => ({
 }))
 
 const NOW = new Date('2026-07-10T12:00:00Z').getTime()
-const sessions = { sessions: [], truncated: false }
+const sessions = { sessions: [], omittedAt: null }
 const records = { records: [], truncated: false }
 
 async function loadProgressData(uid = 'user-1', rangeDays = 90, now = NOW) {

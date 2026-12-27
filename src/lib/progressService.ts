@@ -1,7 +1,7 @@
 import { type DocumentData, type QueryDocumentSnapshot, type QuerySnapshot, collection, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore'
 import { db } from './firebase'
 
-import { sessionDetails, progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../shared/progress'
+import { PROGRESS_SESSION_LIMIT, progressSessionWindow, sessionDetails, progressExtras, type ProgressRecordsResult, type ProgressSessionLite, type ProgressSessionsResult, type RecordSummary } from '../shared/progress'
 import { confirmedQuery } from './confirmedQuery'
 export * from '../shared/progress'
 
@@ -10,7 +10,6 @@ function toNum(v: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
-const SESSION_LIMIT = 5_000
 const RECORD_LIMIT = 1_000
 const PAGE_SIZE = 1_000
 
@@ -66,8 +65,8 @@ export async function getProgressSessions(
   const sessions: ProgressSessionLite[] = []
   let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null
 
-  while (sessions.length < SESSION_LIMIT + 1) {
-    const remaining = SESSION_LIMIT + 1 - sessions.length
+  while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
+    const remaining = PROGRESS_SESSION_LIMIT + 1 - sessions.length
     const currentLimit = Math.min(PAGE_SIZE, remaining)
     let snap: QuerySnapshot<DocumentData>
     if (lastDoc) {
@@ -102,10 +101,7 @@ export async function getProgressSessions(
     if (!lastDoc) break
   }
 
-  return {
-    sessions: sessions.slice(0, SESSION_LIMIT),
-    truncated: sessions.length > SESSION_LIMIT,
-  }
+  return progressSessionWindow(sessions)
 }
 
 export async function getLatestProgressRecord(uid: string): Promise<ProgressRecordsResult> {

@@ -95,8 +95,8 @@ function ProgressContent({ uid }: { uid: string }) {
   const sessions = coverage ? snapshot?.sessions?.sessions ?? noSessions : noSessions
   const fetchedAt = coverage ? snapshot?.sessions?.fetchedAt ?? 0 : 0
   const firstWorkoutAt = coverage ? snapshot?.sessions?.firstWorkoutAt ?? null : null
-  const truncated = coverage && !!snapshot?.sessions?.truncated
-  const summary = useMemo(() => summarizeAllExercises(sessions, rangeDays, fetchedAt, firstWorkoutAt, truncated), [sessions, rangeDays, fetchedAt, firstWorkoutAt, truncated])
+  const omittedAt = coverage ? snapshot?.sessions?.omittedAt ?? null : null
+  const summary = useMemo(() => summarizeAllExercises(sessions, rangeDays, fetchedAt, firstWorkoutAt, omittedAt), [sessions, rangeDays, fetchedAt, firstWorkoutAt, omittedAt])
   const selected = summary.exercises.find(row => row.key === view.exercise)
   const { content, retryableIssues } = progressView({
     sessions: coverage ? sessions : null,
@@ -108,7 +108,7 @@ function ProgressContent({ uid }: { uid: string }) {
   // With nothing loaded one connection message says it all; partial data lists what is stale.
   const notices = retryable && nothingLoaded ? ['Check your connection and try again.'] : [
     ...retryableIssues,
-    ...(truncated ? ['Workout analytics include the 5,000 most recent entries.'] : []),
+    ...(summary.limited ? ['Workout analytics include the 5,000 most recent entries.'] : []),
   ]
   const detail = !!(view.exercise || view.muscle)
   const workout = (workoutId: string) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId, from: 'progress' } })

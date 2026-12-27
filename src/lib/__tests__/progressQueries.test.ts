@@ -84,7 +84,7 @@ describe('progress queries', () => {
 
     const result = await getProgressSessions('user-1', 123)
 
-    expect(result.truncated).toBe(count > 5_000)
+    expect(result.omittedAt).toBe(docs[5_000]?.data().finishedAt ?? null)
     expect(result.sessions).toHaveLength(Math.min(count, 5_000))
     expect(result.sessions.map((session) => session.finishedAt)).toEqual(
       Array.from({ length: Math.min(count, 5_000) }, (_, index) => count - index),
