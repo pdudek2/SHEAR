@@ -100,23 +100,22 @@ export async function saveActiveSession(
 export async function claimActiveSession(
   uid: string,
   candidate: ActiveWorkout,
-  isCurrent?: () => boolean,
+  isCurrent?: (observedSessionId?: string) => boolean,
 ): Promise<ClaimedActiveSession> {
   const ref = activeSessionRef(uid)
-  const checkClaim = () => {
-    if (isCurrent && !isCurrent()) throw new ActiveSessionConflictError()
+  const checkClaim = (observedSessionId?: string) => {
+    if (isCurrent && !isCurrent(observedSessionId)) throw new ActiveSessionConflictError()
   }
   return runTransaction(db, async (transaction) => {
     checkClaim()
     const snapshot = await transaction.get(ref)
-    checkClaim()
     if (snapshot.exists()) {
       const data = snapshot.data()
-      return {
-        session: parseSessionDoc(uid, data),
-        sessionRevision: readSessionRevision(data),
-      }
+      const session = parseSessionDoc(uid, data)
+      checkClaim(session.sessionId)
+      return { session, sessionRevision: readSessionRevision(data) }
     }
+    checkClaim()
     const sessionRevision = crypto.randomUUID()
     transaction.set(ref, activeSessionDocument(uid, candidate, sessionRevision))
     return { session: candidate, sessionRevision }

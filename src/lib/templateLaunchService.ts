@@ -113,7 +113,6 @@ function pendingClosure(uid: string) {
 
 async function discardForReplacement(uid: string, replaces: ClaimedActiveSession) {
   const { session, sessionRevision } = replaces
-  if (auth.currentUser?.uid !== uid) throw new TemplateRecoveryError('Your account changed. Reload before starting the plan.')
   const backup = readActiveSessionBackupRecord(uid)
   // Another tab can log a set during the dialog before the server revision changes.
   if (backup?.displaced || (backup?.unsynced && JSON.stringify(backup.session) !== JSON.stringify(session))) {
@@ -151,28 +150,42 @@ function launchBackup(uid: string, sessionId: string) {
   return backup
 }
 
+const pendingPlans = new Map<string, symbol>()
+
 export async function createPersistedTemplateWorkout(
   uid: string,
   candidate: ActiveWorkout,
   replaces: ClaimedActiveSession | null,
 ): Promise<ActiveWorkout> {
-  let superseded = false
-  const isCurrent = () => !superseded && auth.currentUser?.uid === uid
+  const claim = Symbol()
+  pendingPlans.set(uid, claim)
+  const release = () => {
+    if (pendingPlans.get(uid) === claim) pendingPlans.delete(uid)
+  }
+  const isCurrent = (observedSessionId?: string) => {
+    if (pendingPlans.get(uid) !== claim || auth.currentUser?.uid !== uid) return false
+    const { active, displaced } = useWorkoutStore.getState()
+    return !displaced && (!active || active.sessionId === candidate.sessionId
+      || active.sessionId === replaces?.session.sessionId || active.sessionId === observedSessionId)
+  }
   const stopWatchingAccount = useAuthStore.subscribe(({ user }) => {
-    if (user?.uid !== uid) superseded = true
+    if (user?.uid !== uid) release()
   })
   // Another workout can come and go between two attempts of the same transaction.
   const stopWatchingSession = useWorkoutStore.subscribe(({ active, displaced }, previous) => {
-    const other = active && active.sessionId !== candidate.sessionId && active.sessionId !== replaces?.session.sessionId
-    if (other || displaced || (!active && previous.active?.sessionId === candidate.sessionId)) superseded = true
+    const prior = previous.active?.sessionId
+    if (displaced || (prior && prior !== active?.sessionId && prior !== replaces?.session.sessionId)) release()
   })
   try {
-    if (replaces) await discardForReplacement(uid, replaces)
+    if (replaces) {
+      if (!isCurrent()) throw new ActiveSessionConflictError()
+      await discardForReplacement(uid, replaces)
+    }
     if (pendingClosure(uid)) throw new TemplateRecoveryError()
     launchBackup(uid, candidate.sessionId)
 
     const { session, sessionRevision } = await claimActiveSession(uid, candidate, isCurrent)
-    if (!isCurrent()) throw new ActiveSessionConflictError()
+    if (!isCurrent(session.sessionId)) throw new ActiveSessionConflictError()
     if (session.sessionId !== candidate.sessionId) {
       throw new TemplateLaunchConflictError({ session, sessionRevision })
     }
@@ -182,6 +195,7 @@ export async function createPersistedTemplateWorkout(
     writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
     return session
   } finally {
+    release()
     stopWatchingSession()
     stopWatchingAccount()
   }
