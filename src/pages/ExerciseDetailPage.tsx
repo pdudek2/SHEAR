@@ -7,6 +7,7 @@ import { LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
 import { periods } from '../shared/workoutHistory'
 import { catalogueHistory, catalogueLift, initialView, measureSet } from '../shared/results'
+import { CATALOGUE_SESSION_LIMIT } from '../shared/progress'
 import { isAssistedExercise } from '../shared/assistance'
 import { pluralize } from '../lib/pluralize'
 import '../plans.css'
@@ -31,8 +32,6 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import { ActionFeedback } from '../components/ActionFeedback'
 import { Bone, Button, PageSkeleton } from '../components/ui'
 import { useProfileStore } from '../store/profileStore'
-
-const SESSION_LIMIT = 300
 
 type HistoryPart<T> = { data: T | undefined; issue: 'cached' | 'failed' | null }
 
@@ -107,7 +106,7 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
 
     let cancelled = false
     void Promise.allSettled([
-      readExerciseSessions(uid, id, exerciseSource, SESSION_LIMIT),
+      readExerciseSessions(uid, id, exerciseSource, CATALOGUE_SESSION_LIMIT),
       readExerciseRecord(uid, id, exerciseSource),
     ]).then(([sessions, record]) => {
       if (cancelled) return
@@ -229,11 +228,11 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
     if (!isAssistedExercise(id, exerciseSource)) {
       historyLine += ' · best ' + measureSet({ weight: record.maxWeight, reps: record.maxReps }, units, false)
     }
-  } else if (record || (!historyIssue && sessions.length > 0 && sessions.length < SESSION_LIMIT)) {
+  } else if (record || (!historyIssue && sessions.length > 0)) {
     historyLine = catalogueHistory(id!, exerciseSource!, sessionsIssue ? [] : sessions, record, units)
   }
   const name = exercise?.name ?? record?.exerciseName ?? id!
-  const row = catalogueLift(id!, exerciseSource!, name, exercise, sessions, rangeDays)
+  const row = catalogueLift(id!, exerciseSource!, name, exercise, sessions, rangeDays, historyIssue ? null : record)
   const related = !embedded && !hasHistory && exercise ? similarExercises(exercise, exerciseSource!) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
     setRange(Number(value)); setView(current => ({ ...current,open:null }))

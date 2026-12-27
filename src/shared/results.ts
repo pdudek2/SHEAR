@@ -3,7 +3,7 @@ import { isAssistedExercise, leastAssistedSet } from './assistance'
 import { estimatedOneRepMax } from './workoutDisplay'
 import { exercises } from '../../data/exercises'
 import { getEquipmentLabel, getMuscleLabel } from '../lib/exerciseLabels'
-import { progressExtras, summarizeLifts, formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
+import { CATALOGUE_SESSION_LIMIT, progressExtras, summarizeLifts, formatSetChange, setChange, strengthChartScale, type BestSet, type ExerciseSummaryRow, type LiftSession } from './progress'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { createLiftMatcher } from './workoutHistory'
 
@@ -94,10 +94,13 @@ export function liftDetail(row: ExerciseSummaryRow, metric: ResultsView['metric'
     : setChange(first.best, latest.best), units)
   const trend = row.history.map(s => volume ? kgToDisplayWeight(s.totalVolume, units) : reps ? s.best.reps : kgToDisplayWeight(s.best.weight, units))
   const first = row.history[0]!
-  const difference = row.sessions > 1 ? delta(first, last) : ''
+  const change = row.sessions > 1 && !row.historyLimited ? delta(first, last) : ''
+  const difference = row.historyLimited
+    ? `Latest ${row.sessions} ${pluralize(row.sessions, 'session', 'sessions')}`
+    : change && `${change} since ${shortDate(first.finishedAt)}`
   return {
     subtitle, name, volume, hasVolume: !row.assisted && !reps, value: value(last),
-    difference: difference ? `${difference} since ${shortDate(first.finishedAt)}` : '',
+    difference,
     trend: trend.length > 1 && trend.every(v => v !== null) ? trend as number[] : [],
     start: shortDate(first.finishedAt), end: shortDate(last.finishedAt),
     sessions: row.history.map((session, index) => ({
@@ -127,6 +130,9 @@ type CatalogueSession = {
 
 export function catalogueHistory(exerciseId: string, source: string, sessions: CatalogueSession[],
   record: { totalSessions: number; maxWeight: number; maxReps: number } | null | undefined, units: WeightUnits) {
+  if (sessions.length >= CATALOGUE_SESSION_LIMIT && (!record || record.totalSessions < sessions.length)) {
+    return `${sessions.length}+ sessions overall`
+  }
   const count = Math.max(record?.totalSessions ?? 0, sessions.length)
   const total = `${count} ${pluralize(count, 'session', 'sessions')} total`
   if (!record) return total
@@ -142,11 +148,17 @@ export function catalogueHistory(exerciseId: string, source: string, sessions: C
 }
 
 export function catalogueLift(exerciseId: string, exerciseSource: 'global' | 'user', exerciseName: string,
-  meta: { equipment?: string; muscles?: readonly string[] } | null | undefined, sessions: CatalogueSession[], days: number, now = Date.now()) {
+  meta: { equipment?: string; muscles?: readonly string[] } | null | undefined, sessions: CatalogueSession[], days: number,
+  record?: { totalSessions: number } | null, now = Date.now()) {
   const cutoff = now - days * 86_400_000
-  return summarizeLifts(sessions.filter(s => (s.finishedAt ?? s.startedAt) >= cutoff).map(s => ({
+  const visible = sessions.filter(s => (s.finishedAt ?? s.startedAt) >= cutoff)
+  const row = summarizeLifts(visible.map(s => ({
     ...s, ...progressExtras({ ...s, bestSetReps: s.bestSetReps || undefined },exerciseId,exerciseSource),
     exerciseId, exerciseSource, exerciseName, finishedAt: s.finishedAt ?? s.startedAt, label: s.label ?? undefined,
     muscleGroups: [...meta?.muscles ?? []], equipment: meta?.equipment,
   })))[0]
+  if (row && visible.length >= CATALOGUE_SESSION_LIMIT && sessions.length !== record?.totalSessions) {
+    return { ...row, historyLimited: true, change: null }
+  }
+  return row
 }

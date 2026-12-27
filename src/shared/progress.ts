@@ -53,6 +53,7 @@ export interface RecordSummary {
 }
 
 export const PROGRESS_SESSION_LIMIT = 5_000
+export const CATALOGUE_SESSION_LIMIT = 300
 
 export interface ProgressSessionsResult {
   sessions: ProgressSessionLite[]
@@ -166,6 +167,7 @@ export interface ExerciseSummaryRow {
   best: BestSet
   assisted: boolean
   history: LiftSession[]
+  historyLimited?: boolean
   change: { unit: 'kg' | 'reps'; value: number; reps?: number } | null
 }
 

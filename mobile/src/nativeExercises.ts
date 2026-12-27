@@ -1,3 +1,4 @@
+import { CATALOGUE_SESSION_LIMIT } from '../../src/shared/progress'
 import { clientHeaders } from './clientHeader'
 import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, where } from '@react-native-firebase/firestore'
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto'
@@ -87,7 +88,7 @@ export async function readExerciseDetail(uid: string, id: string, source: Exerci
   const { firestore } = await getServices()
   const filters = [where('userId', '==', uid), where('exerciseId', '==', id), where('exerciseSource', '==', source)]
   const [sessions, records, units] = await Promise.all([
-    getDocsFromServer(query(collection(firestore, 'exerciseSessions'), ...filters, orderBy('startedAt', 'desc'), limit(300))),
+    getDocsFromServer(query(collection(firestore, 'exerciseSessions'), ...filters, orderBy('startedAt', 'desc'), limit(CATALOGUE_SESSION_LIMIT))),
     getDocsFromServer(query(collection(firestore, 'records'), ...filters, limit(1))), readUnits(uid),
   ])
   return { data: { sessions: sessions.docs.map(document => parseExerciseSession(document.id, uid, id, source, document.data())),

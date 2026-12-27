@@ -1,7 +1,7 @@
 import { counted, muscleReport } from '../muscles'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatAverageBasis, formatBestSet, formatCountChange, formatPercentChange, formatSetChange, progressExtras, summarizeAllExercises, workoutVolume, type ProgressSessionLite } from '../progress'
-import { changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
+import { catalogueHistory, catalogueLift, changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
 import { getWeekDates } from '../week'
 
 const report = (summary: ReturnType<typeof summarizeAllExercises>) => muscleReport(summary, null, null)
@@ -140,6 +140,37 @@ describe('summarizeAllExercises', () => {
     expect(row.best).toEqual({ weight: 85, reps: 6 })
     expect(formatSetChange(row.change, 'kg')).toBe('+5 kg · −2 reps')
     expect(summarizeAllExercises(log, 3, anchor).exercises[0]?.change).toBeNull()
+  })
+
+  it('distinguishes a capped catalogue result from a complete workout history', () => {
+    const rows = Array.from({ length: 300 }, (_, index) => {
+      const weight = index < 299 ? 100 : 75
+      const id = String(index)
+      return {
+        id, workoutId: id, startedAt: anchor - (index + 0.5) * 86_400_000, label: null,
+        bestSetWeight: weight, bestSetReps: 5, totalSets: 1, totalVolume: weight * 5, sets: [{ weight, reps: 5 }],
+      }
+    })
+    const lifetime = (totalSessions?: number) => catalogueHistory('bench-press', 'global', rows,
+      totalSessions === undefined ? null : { totalSessions, maxWeight: 100, maxReps: 5 }, 'kg')
+    const range = (days: number, totalSessions?: number) =>
+      catalogueLift('bench-press', 'global', 'Bench Press', null, rows, days, totalSessions === undefined ? null : { totalSessions }, anchor)!
+
+    expect(lifetime()).toContain('300+')
+    expect(lifetime(299)).toContain('300+')
+    expect(lifetime(305)).toMatch(/^305 sessions total/)
+    for (const count of [undefined, 299, 305]) {
+      const year = range(365, count)
+      expect(year.change).toBeNull()
+      for (const metric of ['load', 'volume'] as const) {
+        const detail = liftDetail(year, metric, 'kg')
+        expect(detail.difference).toMatch(/latest 300 sessions/i)
+        expect(detail.trend).toHaveLength(300)
+        expect(detail.sessions[298]?.difference).toContain('+')
+      }
+      expect(range(90, count).change).toEqual({ unit: 'reps', value: 0 })
+    }
+    expect(range(365, 300).change).toEqual({ unit: 'kg', value: 25 })
   })
 
   it('does not invent reps for old documents without them', () => {

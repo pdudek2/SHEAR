@@ -205,11 +205,11 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
   const units = data?.units ?? 'kg'
   const taxonomy = [exercise?.category ? EXERCISE_CATEGORY_LABELS[exercise.category] : null, exercise?.equipment ? getEquipmentLabel(exercise.equipment) : null, source === 'user' ? 'Custom' : null].filter(Boolean)
   const muscles = [...new Set((exercise?.muscles ?? []).map(getMuscleLabel).filter(label => label !== EXERCISE_CATEGORY_LABELS[exercise?.category ?? '']))]
-  const allTime = Math.max(record?.totalSessions ?? 0, sessions.length)
+  const hasHistory = sessions.length > 0 || !!record
   const historyLine = catalogueHistory(id, source, sessions, record, units)
   const name = exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id
-  const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays)
-  const related = !embedded && !allTime && !record && exercise ? similarExercises(exercise,source as ExerciseSource) : []
+  const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays, record)
+  const related = !embedded && !hasHistory && exercise ? similarExercises(exercise,source as ExerciseSource) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {
     setRange(Number(value))
     setView(current => ({ ...current,open:null }))
@@ -246,7 +246,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
                   </Pressable>)}
                 </View>}
               </View>}
-            {(allTime > 0 || !!record) && <Text style={[c.note,{marginTop:24}]}>{historyLine}</Text>}
+            {hasHistory && <Text style={[c.note,{marginTop:24}]}>{historyLine}</Text>}
           </>}
     </ScrollView>
     {!embedded && from !== 'progress' && exercise && !loading && history.state.status === 'ready' &&
