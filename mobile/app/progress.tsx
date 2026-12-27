@@ -42,6 +42,7 @@ function ProgressContent({ uid }: { uid: string }) {
   const units = active.state.units
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollView>(null)
+  const contentRef = useRef<View>(null!)
   const position = useRef({ y: 0, parent: 0, list: 0, target: null as number | null })
   const [view, setView] = useState<ResultsView>(initialView)
   function update(patch: Partial<ResultsView>) { setView(current => ({ ...current, ...patch })) }
@@ -153,7 +154,7 @@ function ProgressContent({ uid }: { uid: string }) {
             onPress={section => { scroll.current?.scrollTo({ y: 0, animated: false }); update({ section }) }} />
         </View>}
     </HistoryHeader>
-    <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
+    <ScrollView ref={scroll} innerViewRef={contentRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
       onScroll={event => { position.current.y = event.nativeEvent.contentOffset.y }} scrollEventThrottle={32}>
       {!selected && !(view.muscle && !view.exercise && content === 'results') && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
         {overview && <Image source={stairs} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height }]} />}
@@ -168,7 +169,7 @@ function ProgressContent({ uid }: { uid: string }) {
 
 
       {content === 'results' && <View key={view.exercise ?? view.muscle ?? view.section} onLayout={restore}>
-        {selected ? <LiftDetail row={selected} units={units} range={range} view={view} update={update}
+        {selected ? <LiftDetail row={selected} scroll={scroll} contentRef={contentRef} units={units} range={range} view={view} update={update}
           workout={workout} />
           : view.exercise ? <Text style={styles.muted}>No workouts in this date range</Text>
           : overview ? <ResultsOverview summary={summary} units={units} days={rangeDays} open={open}

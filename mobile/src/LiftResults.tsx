@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { Pressable, type ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg'
 import type { ExerciseSummaryRow } from '../../src/shared/progress'
 import { chartPoints, describeChange, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../../src/shared/results'
@@ -14,14 +14,20 @@ type Props = { view: ResultsView; update: (next: Partial<ResultsView>) => void; 
 function Trend({ values, large, onSelect, whole }: {
   values: number[]; large?: boolean; onSelect?: (index: number) => void; whole?: boolean
 }) {
-  const { points, line, ticks } = chartPoints(values, 280, 106, whole)
-  return <Svg width={large ? '100%' : 54} height={large ? 136 : 28} viewBox={large ? '-60 -15 360 136' : '-12 -14 305 134'}>
+  const { markers, viewBox, select, line, ticks } = chartPoints(values, large, whole)
+  const size = useRef({ width: 0, height: 0 })
+  const graph = <Svg width={large ? '100%' : 54} height={large ? 136 : 28} viewBox={viewBox} pointerEvents="none">
     {large && ticks.map(({ value, y }) => <Line key={value} x1={-12} y1={y} x2={298} y2={y} stroke={colors.line} />)}
     {large && ticks.map(({ value, y }) => <SvgText key={value} x={-23} y={y + 4} textAnchor="end" fill={colors.muted} fontSize={13}>{value.toLocaleString('en-US')}</SvgText>)}
     <Polyline points={line} fill="none" stroke={colors.accent} strokeWidth={large ? 2.2 : 8} />
-    {points.map(({ x, y }, i) => (large || i === values.length - 1) && <Circle key={i} cx={x} cy={y} r={large ? 4 : 11} fill={colors.accent} stroke={colors.background} />)}
-    {large && points.map(({ x, y }, i) => <Circle key={i} cx={x} cy={y} r={16} fill="transparent" onPress={() => onSelect?.(i)} />)}
+    {markers.map(({ x, y }, i) => <Circle key={i} cx={x} cy={y} r={large ? 4 : 11} fill={colors.accent} stroke={colors.background} />)}
   </Svg>
+  if (!onSelect) return graph
+  return <Pressable accessible={false} onLayout={event => { size.current = event.nativeEvent.layout }}
+    onPress={({ nativeEvent }) => {
+      const index = select(nativeEvent.locationX, nativeEvent.locationY, size.current.width, size.current.height)
+      if (index !== null) onSelect(index)
+    }}>{graph}</Pressable>
 }
 
 export function LiftRow({ row, units, onPress, simple }: {
@@ -68,10 +74,22 @@ export function LiftList({ rows, view, update, units, open }: Props & { rows: Ex
   </View>
 }
 
-export function LiftDetail({ row, units, view, update, range, workout }: Props & {
+export function LiftDetail({ row, units, view, update, range, workout, scroll, contentRef }: Props & {
+  scroll: RefObject<ScrollView | null>; contentRef: RefObject<View>
   row: ExerciseSummaryRow; range: ReactNode; workout?: (id: string) => void
 }) {
   const detail = liftDetail(row, view.metric, units)
+  const selected = useRef<View>(null)
+  const fromChart = useRef(false)
+  useLayoutEffect(() => {
+    if (!fromChart.current) return
+    fromChart.current = false
+    const node = selected.current
+    if (!node || !contentRef.current) return
+    node.measureLayout(contentRef.current, (_x, y) => {
+      if (node === selected.current) scroll.current?.scrollTo({ y: Math.max(0, y - 16), animated: false })
+    })
+  }, [contentRef, scroll, view.open])
   const expanded = view.open ?? (row.sessions === 1 ? [row.history[0]!.workoutId] : [])
   const toggle = (id: string) => update({ open: expanded.includes(id) ? expanded.filter(item => item !== id) : [...expanded, id] })
   return <View>
@@ -91,13 +109,16 @@ export function LiftDetail({ row, units, view, update, range, workout }: Props &
       <Text style={[s.caption, { flexShrink: 1, textAlign: 'right' }]}>{detail.difference}</Text>
     </View>
     {!!detail.trend.length && <View style={{ paddingBottom: 25 }}>
-      <Trend values={detail.trend} whole={detail.name === 'Reps'} large onSelect={index => update({ open: [row.history[index]!.workoutId] })} />
+      <Trend values={detail.trend} whole={detail.name === 'Reps'} large onSelect={index => {
+        fromChart.current = true
+        update({ open: [row.history[index]!.workoutId] })
+      }} />
       <View style={[s.row, { paddingLeft: 44 }]}><Text style={s.caption}>{detail.start}</Text>{detail.start !== detail.end && <Text style={s.caption}>{detail.end}</Text>}</View>
     </View>}
     <View style={[s.row, s.sessionHead]}><Text style={s.heading}>Sessions</Text><Text style={s.legend}>{detail.volume ? 'Volume' : 'Best set'}{row.sessions > 1 && ' · vs last time'}</Text></View>
     {detail.sessions.map(session => {
       const open = expanded.includes(session.workoutId)
-      return <View key={session.workoutId} style={s.rule}>
+      return <View key={session.workoutId} ref={open && expanded.length === 1 ? selected : undefined} style={s.rule}>
         <Pressable style={s.session} accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => toggle(session.workoutId)}>
           <View style={s.grow}><Text style={s.name}>{session.date}</Text><Text style={s.caption}>{session.label && session.label + ' · '}{session.totalSets} {pluralize(session.totalSets, 'set', 'sets')}</Text></View>
           <View style={s.end}><Text style={s.amount}>{session.value}</Text>{!!session.difference && <Text style={s.caption}>{session.difference}</Text>}</View>

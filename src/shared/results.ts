@@ -110,11 +110,37 @@ export function liftDetail(row: ExerciseSummaryRow, metric: ResultsView['metric'
   }
 }
 
-export function chartPoints(values: number[], width: number, height: number, whole = false) {
+export function chartPoints(values: number[], large = false, whole = false) {
+  const width = 280
+  const height = 106
   const { lo, hi, ticks } = strengthChartScale(values, 3, whole)
   const y = (value: number) => height - (value - lo) / (hi - lo || 1) * height
   const points = values.map((value, i) => ({ x: i * width / (values.length - 1 || 1), y: y(value) }))
-  return { points, line: points.map(p => `${p.x},${p.y}`).join(' '), ticks: ticks.map(value => ({ value, y: y(value) })) }
+  const markers = !large ? points.slice(-1) : (points.length - 1) * 10 > width ? [points[0]!, points.at(-1)!] : points
+  const frame = large ? [-60, -15, 360, 136] as const : [-12, -14, 305, 134] as const
+
+  function select(x: number, y: number, boxWidth: number, boxHeight: number) {
+    const [left, top, w, h] = frame
+    const scale = Math.min(boxWidth / w, boxHeight / h)
+    if (scale <= 0) return null
+    const px = (x - boxWidth / 2) / scale + left + w / 2
+    const py = (y - boxHeight / 2) / scale + top + h / 2
+    let best = 16 ** 2
+    let index: number | null = null
+    for (const [i, point] of points.entries()) {
+      const distance = (point.x - px) ** 2 + (point.y - py) ** 2
+      if (distance <= best) {
+        best = distance
+        index = i
+      }
+    }
+    return index
+  }
+
+  return {
+    markers, viewBox: frame.join(' '), select,
+    line: points.map(p => `${p.x},${p.y}`).join(' '), ticks: ticks.map(value => ({ value, y: y(value) })),
+  }
 }
 
 export function barCeiling(values: number[]) {

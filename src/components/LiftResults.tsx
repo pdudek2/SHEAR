@@ -14,18 +14,20 @@ type Props = {
 function Line({ values, large, onSelect, whole }: {
   values: number[]; large?: boolean; onSelect?: (index: number) => void; whole?: boolean
 }) {
-  const { points, line, ticks } = chartPoints(values, 280, 106, whole)
-  return <svg className={large ? 'lift-line' : 'mini-line'} viewBox={large ? '-60 -15 360 136' : '-12 -14 305 134'}
-    aria-hidden={!large} aria-label={large ? values.join(', ') : undefined}>
+  const { markers, viewBox, select, line, ticks } = chartPoints(values, large, whole)
+  return <svg className={large ? 'lift-line' : 'mini-line'} viewBox={viewBox}
+    aria-hidden={!large} aria-label={large ? values.join(', ') : undefined}
+    onClick={onSelect && (event => {
+      const box = event.currentTarget.getBoundingClientRect()
+      const index = select(event.clientX - box.left, event.clientY - box.top, box.width, box.height)
+      if (index !== null) onSelect(index)
+    })}>
     {large && ticks.map(({ value, y }) => <g key={value}>
       <text x={-23} y={y + 4} textAnchor="end" fill="currentColor" fontSize="13">{value.toLocaleString('en-US')}</text>
       <path d={`M-12 ${y}h310`} stroke="var(--border)" />
     </g>)}
     <polyline points={line} fill="none" stroke="var(--puls-bone)" strokeWidth={large ? 2.2 : 8} />
-    {points.map(({ x, y }, i) => <g key={i}>
-      {(large || i === values.length - 1) && <circle cx={x} cy={y} r={large ? 4 : 11} fill="var(--puls-bone)" stroke="var(--bg)" />}
-      {large && <circle cx={x} cy={y} r={15} fill="transparent" onClick={() => onSelect?.(i)} />}
-    </g>)}
+    {markers.map(({ x, y }, i) => <circle key={i} cx={x} cy={y} r={large ? 4 : 11} fill="var(--puls-bone)" stroke="var(--bg)" />)}
   </svg>
 }
 

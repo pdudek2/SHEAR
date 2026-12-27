@@ -27,13 +27,20 @@ test('ten exercise sessions chart and list readably', async ({ page, cleanup }, 
     const chart = page.locator('.lift-graph .lift-line')
     await chart.scrollIntoViewIfNeeded()
     await expect(chart).toHaveAttribute('aria-label', /^([0-9.]+, ){9}[0-9.]+$/)
-    await expect(chart.locator('circle[fill="transparent"]')).toHaveCount(10)
     const box = await chart.boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1)
     await expect(page.locator('.lift-session')).toHaveCount(10)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
     await page.screenshot({ path: info.outputPath(`volume-${width}.png`), fullPage: true })
+    const first = await chart.locator('polyline').evaluate((line: SVGPolylineElement) => {
+      const point = line.points.getItem(0).matrixTransform(line.getScreenCTM()!)
+      return { x: point.x, y: point.y }
+    })
+    await page.touchscreen.tap(first.x, first.y)
+    const oldest = page.locator('.lift-session').last().locator('.lift-row')
+    await expect(oldest).toHaveAttribute('aria-expanded', 'true')
+    await oldest.click()
   }
 })
 

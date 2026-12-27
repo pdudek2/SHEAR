@@ -183,6 +183,8 @@ function Detail({ uid, source, id, from }: { uid: string; source: string; id: st
 // The plan editor's picker shows it inside its sheet (`embedded`): no Back of its own, no edit and no Add to plan.
 export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false }: { from?: string; uid: string; source: string; id: string; onBack: () => void; embedded?: boolean }) {
   const router = useRouter()
+  const scroll = useRef<ScrollView>(null)
+  const contentRef = useRef<View>(null!)
   const [rangeDays, setRange] = useState(90)
   const [view, setView] = useState(initialView)
   const [form, setForm] = useState(false)
@@ -221,7 +223,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
       </Pressable>
       {own && <Action label="Edit exercise" onPress={() => setForm(true)}>Edit</Action>}
     </View>}
-    <ScrollView contentContainerStyle={[styles.detailContent,embedded && {paddingHorizontal:0}]}>
+    <ScrollView ref={scroll} innerViewRef={contentRef} contentContainerStyle={[styles.detailContent,embedded && {paddingHorizontal:0}]}>
     {absent ? <View style={styles.notFound}><Text style={styles.copy}>Exercise library</Text><Text accessibilityRole="header" style={styles.notFoundTitle}>Exercise not found</Text><Text style={styles.copy}>This link is outdated or the exercise has been deleted.</Text><Pressable accessibilityRole="button" onPress={() => embedded ? onBack() : router.dismissTo('/exercises')} style={styles.retry}><Text style={styles.commandText}>Back to library</Text></Pressable></View>
       : loading ? <View style={styles.empty}><Text style={styles.copy}>Loading exercise...</Text></View>
         : history.state.status === 'error' ? <Feedback title="Could not load exercise" copy="History data did not load. Check your connection and try again." retry={history.retry} />
@@ -229,7 +231,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
             {source === 'user' && (metadata.state.status === 'error' || (metadata.state.status === 'ready' && metadata.state.fromCache)) && <Feedback copy="Could not load this exercise name and category. History and records are still available." retry={metadata.retry} />}
             {history.state.status === 'ready' && history.state.fromCache &&
               <Feedback copy="Could not refresh history." retry={history.retry}/>}
-            {row ? <LiftDetail row={row} units={units} range={range} view={view} update={patch => setView(current => ({ ...current,...patch }))}
+            {row ? <LiftDetail row={row} scroll={scroll} contentRef={contentRef} units={units} range={range} view={view} update={patch => setView(current => ({ ...current,...patch }))}
               workout={embedded ? undefined : workoutId => router.push({ pathname:'/workout/[workoutId]', params:{ workoutId, from:'exercise' } })}/>
               : <View style={styles.empty}>
                 <Text accessibilityRole="header" style={c.title}>{name}</Text>

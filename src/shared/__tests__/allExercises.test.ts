@@ -1,7 +1,7 @@
 import { counted, muscleReport } from '../muscles'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatAverageBasis, formatBestSet, formatCountChange, formatPercentChange, formatSetChange, progressExtras, summarizeAllExercises, workoutVolume, type ProgressSessionLite } from '../progress'
-import { catalogueHistory, catalogueLift, changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
+import { catalogueHistory, catalogueLift, chartPoints, changeCounts, classify, initialView, liftDetail, visibleLifts } from '../results'
 import { getWeekDates } from '../week'
 
 const report = (summary: ReturnType<typeof summarizeAllExercises>) => muscleReport(summary, null, null)
@@ -140,6 +140,22 @@ describe('summarizeAllExercises', () => {
     expect(row.best).toEqual({ weight: 85, reps: 6 })
     expect(formatSetChange(row.change, 'kg')).toBe('+5 kg · −2 reps')
     expect(summarizeAllExercises(log, 3, anchor).exercises[0]?.change).toBeNull()
+  })
+
+  it('picks the nearest session inside a scaled chart, even when adjacent points share a touch target', () => {
+    const flat = chartPoints(Array(300).fill(100), true)
+    for (const [width, height] of [[360, 136], [280, 136], [768, 210]] as const) {
+      const scale = Math.min(width / 360, height / 136)
+      for (const index of [0, 1, 150, 298, 299]) {
+        const x = width / 2 + (280 * index / 299 - 120) * scale
+        expect(flat.select(x, height / 2, width, height)).toBe(index)
+      }
+      expect(flat.select(width / 2, 0, width, height)).toBeNull()
+    }
+    const alternating = chartPoints(Array.from({ length: 60 }, (_, i) => i % 2 ? 110 : 90), true)
+    expect(alternating.select(64, 121, 360, 136)).toBe(0)
+    expect(alternating.select(64, 15, 360, 136)).toBe(1)
+    expect(alternating.select(0, 0, 0, 0)).toBeNull()
   })
 
   it('distinguishes a capped catalogue result from a complete workout history', () => {
