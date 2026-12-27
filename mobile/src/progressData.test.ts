@@ -128,7 +128,7 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal(merged.sessions?.sessions.length, 1)
   assert.equal(merged.sessions?.firstWorkoutAt, now - 400 * 86_400_000)
   assert.equal(mergeProgressSnapshot(previous, failedRecent, 30).sessions, previous.sessions)
-  for (const snapshot of [unconfirmed, merged, { ...previous, freshnessUncertain: true }, { ...previous, recordsError: true }]) {
+  for (const snapshot of [unconfirmed, merged, { ...previous, freshness: 'uncertain' as const }, { ...previous, recordsError: true }]) {
     rememberProgress('alice', snapshot, readGeneration())
     assert.equal(canReuseProgress('alice', snapshot, 30, now), false)
   }
@@ -139,7 +139,7 @@ test('cached reads and failed materialization stay uncertain without replacing v
   assert.equal((merged.sessions?.rangeDays ?? 0) >= 365, false, 'shorter coverage cannot represent a requested year')
   const view = progressView({
     sessions: merged.sessions.sessions, records: merged.records.records, recent: null, rangeDays: 30,
-    fetchedAt: merged.sessions.fetchedAt, sessionsError: merged.sessionsError, freshnessUncertain: merged.freshnessUncertain,
+    fetchedAt: merged.sessions.fetchedAt, sessionsError: merged.sessionsError, freshness: merged.freshness,
   })
   assert.equal(view.content, 'results')
   assert.ok(view.retryableIssues.length > 0)
@@ -157,17 +157,26 @@ test('fresh sessions discard a deleted first workout even if its replacement can
     weeklyGoal: async () => 3,
   }, now)
   assert.equal(refreshed.firstWorkoutAt, null)
-  assert.equal(refreshed.freshness, 'fresh')
+  assert.equal(refreshed.freshness, 'missing-start')
   assert.deepEqual(refreshed.recentWorkouts, recent)
   const merged = mergeProgressSnapshot(previous, refreshed, 30)
   assert.equal(merged.sessions?.sessions[0]?.workoutId, 'kept')
   assert.equal(merged.sessions?.firstWorkoutAt, null)
+  const view = progressView({
+    sessions: merged.sessions.sessions, records: merged.records?.records ?? null, recent: { workouts: recent, firstWorkoutAt: null },
+    rangeDays: 30, fetchedAt: now, sessionsError: merged.sessionsError, freshness: merged.freshness,
+  })
+  assert.equal(view.content, 'results')
+  assert.equal(view.retryableIssues.length, 1)
+  rememberProgress('alice', merged, readGeneration())
+  assert.equal(canReuseProgress('alice', merged, 30, now), false)
+  forgetReads()
 })
 
 test('empty projections need verified history and cannot hide a saved workout awaiting results', () => {
   const empty = {
     sessions: [], records: [], recent: { workouts: [], firstWorkoutAt: null },
-    rangeDays: 30, fetchedAt: now, sessionsError: false, freshnessUncertain: false,
+    rangeDays: 30, fetchedAt: now, sessionsError: false, freshness: 'fresh' as const,
   }
   assert.equal(progressView(empty).content, 'empty')
   const cutoff = now - 30 * 86_400_000
@@ -175,7 +184,7 @@ test('empty projections need verified history and cannot hide a saved workout aw
   assert.equal(progressView({ ...empty, recent: earlier }).content, 'earlier')
   const pending = { workouts: [{ finishedAt: cutoff }], firstWorkoutAt: null }
   for (const change of [
-    { records: null }, { sessionsError: true }, { freshnessUncertain: true, recent: null },
+    { records: null }, { sessionsError: true }, { freshness: 'uncertain' as const, recent: null },
     { recent: pending }, { records: [record] }, { recent: { workouts: [], firstWorkoutAt: now } },
   ]) {
     const view = progressView({ ...empty, ...change })

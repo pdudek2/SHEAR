@@ -105,7 +105,7 @@ describe('loadProgressData', () => {
 
     const result = await loadProgressData()
 
-    expect(result).toMatchObject({ sessions: { status: 'success' }, firstWorkoutAt: null })
+    expect(result).toMatchObject({ sessions: { status: 'success' }, firstWorkoutAt: null, freshness: 'missing-start' })
     expect(getFirstWorkoutAt).toHaveBeenCalledTimes(1)
   })
 

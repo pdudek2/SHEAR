@@ -9,7 +9,7 @@ import { LiftList, LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
 import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
-import { progressView, summarizeAllExercises, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
+import { progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
 import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
@@ -70,7 +70,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const coveredDays = snapshot?.rangeDays ?? 0
   const [sessionsError, setSessionsError] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
-  const [freshnessUncertain, setFreshnessUncertain] = useState(false)
+  const [freshness, setFreshness] = useState<ProgressFreshness>('fresh')
   const navigate = useNavigate()
   const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
   const scroll = useRef<number | null>(returning?.top ?? null)
@@ -99,8 +99,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const selectRange = useCallback((days: number) => {
     if (days === rangeDays) return
     setRangeDays(days)
-    setRequest(days > coveredDays ? { days } : null)
-  }, [rangeDays, coveredDays])
+    setRequest(days > coveredDays || freshness !== 'fresh' ? { days } : null)
+  }, [rangeDays, coveredDays, freshness])
 
   useEffect(() => {
     function restore(event: PopStateEvent) {
@@ -175,7 +175,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         })
         setSessionsError(result.sessions.status === 'error')
         setRecordsError(result.records.status === 'error')
-        setFreshnessUncertain(result.freshness === 'uncertain')
+        setFreshness(result.freshness)
         setRecent(result.recentWorkouts && { workouts: result.recentWorkouts, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt })
       })
       .catch((error) => {
@@ -183,7 +183,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         console.error('[ProgressPage] load failed', error)
         setSessionsError(true)
         setRecordsError(true)
-        setFreshnessUncertain(true)
+        setFreshness('uncertain')
       })
       .finally(() => {
         if (signal.aborted) return
@@ -211,7 +211,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const { content, retryableIssues } = progressView({
     sessions: hasSessionSnapshot ? sessions : null,
     records: recordsError ? null : snapshot?.records ?? null,
-    recent, rangeDays, fetchedAt, sessionsError, freshnessUncertain,
+    recent, rangeDays, fetchedAt, sessionsError, freshness,
   })
   const limitNotices: string[] = []
   if (hasRangeCoverage && summary.limited) {

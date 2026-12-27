@@ -81,6 +81,8 @@ function calcDelta(current: number, previous: number): number {
 const DAY_MS = 86_400_000
 const catalogue = new Map(exercises.map((exercise) => [exercise.id, exercise]))
 
+export type ProgressFreshness = 'fresh' | 'uncertain' | 'missing-start'
+
 export function progressView(input: {
   sessions: ProgressSessionLite[] | null
   records: RecordSummary[] | null
@@ -88,12 +90,13 @@ export function progressView(input: {
   rangeDays: number
   fetchedAt: number
   sessionsError: boolean
-  freshnessUncertain: boolean
+  freshness: ProgressFreshness
 }): { content: 'results' | 'unknown' | 'earlier' | 'empty'; retryableIssues: string[] } {
   const { sessions, records, recent } = input
   const start = input.fetchedAt - input.rangeDays * DAY_MS
   const retryableIssues: string[] = []
-  if (input.freshnessUncertain) retryableIssues.push('Could not confirm data freshness. Recent workouts may not be visible yet.')
+  if (input.freshness === 'missing-start') retryableIssues.push('Could not load the first workout. Some comparisons are unavailable.')
+  if (input.freshness === 'uncertain') retryableIssues.push('Could not confirm data freshness. Recent workouts may not be visible yet.')
   if (input.sessionsError || (!records && sessions?.length === 0)) retryableIssues.push('Could not refresh workout data.')
 
   if (sessions?.some(s => s.finishedAt >= start)) return { content: 'results', retryableIssues }

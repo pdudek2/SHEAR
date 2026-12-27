@@ -91,7 +91,7 @@ function ProgressContent({ uid }: { uid: string }) {
     () => {
       setRecent(null)
       setSnapshot((previous) => ({ sessions: previous?.sessions ?? null, records: previous?.records ?? null,
-        sessionsError: true, recordsError: true, freshnessUncertain: true }))
+        sessionsError: true, recordsError: true, freshness: 'uncertain' }))
     }, () => setLoading(false))
     request.current = { days, generation: since, cancel }
   }, [uid])
@@ -125,7 +125,7 @@ function ProgressContent({ uid }: { uid: string }) {
   const { content, retryableIssues } = progressView({
     sessions: coverage ? sessions : null,
     records: snapshot?.recordsError ? null : snapshot?.records?.records ?? null,
-    recent, rangeDays, fetchedAt, sessionsError: !!snapshot?.sessionsError, freshnessUncertain: !!snapshot?.freshnessUncertain,
+    recent, rangeDays, fetchedAt, sessionsError: !!snapshot?.sessionsError, freshness: snapshot?.freshness ?? 'fresh',
   })
   const retryable = retryableIssues.length > 0
   const nothingLoaded = !snapshot?.sessions && !snapshot?.records

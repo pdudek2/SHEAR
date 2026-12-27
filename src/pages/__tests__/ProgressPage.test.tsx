@@ -319,7 +319,8 @@ describe('ProgressPage', () => {
     const countChange = () => document.querySelector('.progress-hero-delta.progress-hero-end')
     mockLoadProgressData
       .mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: NOW - 200 * DAY_MS, freshness: 'uncertain' }))
-      .mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: null }))
+      .mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: null, freshness: 'missing-start' }))
+      .mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: NOW - 200 * DAY_MS }))
     const view = render(<ProgressPage />)
     const retry = await screen.findByRole('button', { name: 'Try again' })
     expect(countChange()).not.toBeNull()
@@ -327,6 +328,9 @@ describe('ProgressPage', () => {
     await waitFor(() => expect(screen.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'false'))
     expect(countChange()).toBeNull()
     expect(screen.getByRole('region', { name: 'All exercises' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(countChange()).not.toBeNull())
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     view.unmount()
 
     mockLoadProgressData.mockResolvedValueOnce(successfulLoad({ sessions, firstWorkoutAt: NOW - 117 * DAY_MS }))
@@ -584,6 +588,13 @@ describe('ProgressPage', () => {
     })
     expect(notice).toHaveTextContent('Workout analytics include the 5,000 most recent entries.')
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1)
+
+    const refreshed = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockReturnValueOnce(refreshed.promise)
+    choosePeriod('30 days')
+    await act(async () => refreshed.resolve(successfulLoad({ sessions: [session('recent', 2), session('earlier', 8)] })))
+    expect(workoutCount()).toBe('2')
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
   it('presents truncation as a stable limit without a retry action', async () => {

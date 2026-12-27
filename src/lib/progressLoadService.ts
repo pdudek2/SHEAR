@@ -1,3 +1,4 @@
+import type { ProgressFreshness } from '../shared/progress'
 import {
   getProgressSessions,
   getLatestProgressRecord,
@@ -16,7 +17,7 @@ export interface ProgressLoadResult {
   firstWorkoutAt: number | null
   // The latest workouts, the list Train counts its week from; null when the read failed.
   recentWorkouts: WorkoutSummary[] | null
-  freshness: 'fresh' | 'uncertain'
+  freshness: ProgressFreshness
   fetchedAt: number
 }
 
@@ -33,7 +34,7 @@ export async function loadProgressData(
   now = Date.now(),
 ): Promise<ProgressLoadResult> {
   signal.throwIfAborted()
-  let freshness: ProgressLoadResult['freshness'] = 'fresh'
+  let freshness: ProgressFreshness = 'fresh'
   let recentWorkouts: WorkoutSummary[] | null = null
   let firstWorkoutAt: number | null | undefined
 
@@ -58,6 +59,7 @@ export async function loadProgressData(
   ])
 
   signal.throwIfAborted()
+  if (freshness === 'fresh' && firstResult.status === 'rejected') freshness = 'missing-start'
   return {
     sessions: toDatasetResult(sessionsResult),
     records: toDatasetResult(recordsResult),
