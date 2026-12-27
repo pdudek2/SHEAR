@@ -31,7 +31,7 @@ const records = { records: [], truncated: false }
 
 async function loadProgressData(uid = 'user-1', rangeDays = 90, now = NOW) {
   const service = await import('../progressLoadService')
-  return service.loadProgressData(uid, rangeDays, now)
+  return service.loadProgressData(uid, rangeDays, new AbortController().signal, now)
 }
 
 beforeEach(() => {
@@ -48,7 +48,7 @@ describe('loadProgressData', () => {
     const result = await loadProgressData('user-1', rangeDays)
 
     expect(getRecentWorkouts).toHaveBeenCalledWith('user-1', 50)
-    expect(getProgressSessions).toHaveBeenCalledWith('user-1', NOW - 2 * rangeDays * 86_400_000)
+    expect(getProgressSessions).toHaveBeenCalledWith('user-1', NOW - 2 * rangeDays * 86_400_000, expect.any(AbortSignal))
     expect(result).toMatchObject({
       sessions: { status: 'success', value: sessions },
       records: { status: 'success', value: records },
@@ -57,6 +57,22 @@ describe('loadProgressData', () => {
       freshness: 'fresh',
       fetchedAt: NOW,
     })
+  })
+
+  it('does not retry or load the projections after leaving during the recent read', async () => {
+    const controller = new AbortController()
+    getRecentWorkouts.mockImplementationOnce(async () => {
+      controller.abort()
+      return [{ id: 'pending', materialized: false }]
+    })
+    const service = await import('../progressLoadService')
+
+    await expect(service.loadProgressData('user-1', 90, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+
+    expect(retryPendingMaterializations).not.toHaveBeenCalled()
+    expect(getProgressSessions).not.toHaveBeenCalled()
+    expect(getLatestProgressRecord).not.toHaveBeenCalled()
+    expect(getFirstWorkoutAt).not.toHaveBeenCalled()
   })
 
   it('treats an unreadable first workout as unknown and keeps the periods', async () => {

@@ -62,12 +62,14 @@ function compareRecords(a: RecordSummary, b: RecordSummary): number {
 export async function getProgressSessions(
   uid: string,
   fromMs: number,
+  signal?: AbortSignal,
 ): Promise<ProgressSessionsResult> {
-  function checkAccount() {
+  function checkCurrent() {
+    signal?.throwIfAborted()
     if (auth.currentUser?.uid !== uid) throw new Error('The user account has changed.')
   }
 
-  checkAccount()
+  checkCurrent()
   // Keep the latest sets available offline to Train and the exercise library.
   const first = confirmedQuery(await getDocs(query(
     collection(db, 'exerciseSessions'),
@@ -76,17 +78,17 @@ export async function getProgressSessions(
     orderBy('finishedAt', 'desc'),
     limit(PAGE_SIZE),
   )))
-  checkAccount()
+  checkCurrent()
   if (first.metadata.fromCache) throw new Error('Only cached sessions were available.')
   const sessions = first.docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data()))
 
   if (sessions.length === PAGE_SIZE) {
     const { readOlderProgressSessions } = await import('./olderProgressSessions')
-    checkAccount()
+    checkCurrent()
     while (sessions.length < PROGRESS_SESSION_LIMIT + 1) {
       const count = Math.min(PAGE_SIZE, PROGRESS_SESSION_LIMIT + 1 - sessions.length)
       const docs = await readOlderProgressSessions(uid, fromMs, sessions[sessions.length - 1], count)
-      checkAccount()
+      checkCurrent()
       sessions.push(...docs.map(doc => normalizeProgressSession(uid, doc.id, doc.data())))
       if (docs.length < count) break
     }

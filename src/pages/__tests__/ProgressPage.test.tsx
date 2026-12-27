@@ -336,10 +336,10 @@ describe('ProgressPage', () => {
       .mockReturnValueOnce(annual.promise)
     render(<ProgressPage />)
     await screen.findByRole('region', { name: 'All exercises' })
-    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 90)
+    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 90, expect.any(AbortSignal))
 
     choosePeriod('Year')
-    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365)
+    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365, expect.any(AbortSignal))
     expect(screen.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'true')
     expect(screen.getByText('Loading progress')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'All exercises' })).not.toBeInTheDocument()
@@ -354,6 +354,28 @@ describe('ProgressPage', () => {
     choosePeriod('90 days')
     expect(workoutCount()).toBe('1')
     expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the confirmed period usable when a wider pending range is abandoned', async () => {
+    const annual = deferred<ProgressLoadResult>()
+    mockLoadProgressData
+      .mockResolvedValueOnce(successfulLoad({ sessions: [session('recent', 10)] }))
+      .mockReturnValueOnce(annual.promise)
+    render(<ProgressPage />)
+    await screen.findByRole('region', { name: 'All exercises' })
+    choosePeriod('Year')
+    choosePeriod('90 days')
+
+    expect(screen.getByTestId('progress-page')).toHaveAttribute('aria-busy', 'false')
+    expect(workoutCount()).toBe('1')
+    expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
+    expect(mockLoadProgressData.mock.calls[1][2]?.aborted).toBe(true)
+    await act(async () => annual.resolve({
+      ...successfulLoad(),
+      sessions: { status: 'error', error: new Error('late response failure') },
+    }))
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(workoutCount()).toBe('1')
   })
 
   it('does not promote a shorter snapshot after annual sessions fail and retries the selected range', async () => {
@@ -376,7 +398,7 @@ describe('ProgressPage', () => {
     mockLoadProgressData.mockResolvedValueOnce(successfulLoad({ sessions: [session('older', 200)] }))
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await screen.findByRole('region', { name: 'All exercises' })
-    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365)
+    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365, expect.any(AbortSignal))
   })
 
   it('discards the previous account snapshot and its in-flight range result', async () => {
@@ -391,7 +413,8 @@ describe('ProgressPage', () => {
     choosePeriod('Year')
     authUser.uid = 'user-2'
     view.rerender(<ProgressPage />)
-    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-2', 90)
+    expect(mockLoadProgressData.mock.calls[1][2]?.aborted).toBe(true)
+    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-2', 90, expect.any(AbortSignal))
     expect(screen.queryByText('Account A record')).not.toBeInTheDocument()
     await act(async () => annual.resolve(successfulLoad({ sessions: [session('stale-account', 200)], records: [record('stale-record')] })))
     expect(screen.queryByRole('region', { name: 'All exercises' })).not.toBeInTheDocument()
@@ -519,7 +542,7 @@ describe('ProgressPage', () => {
     expect(screen.getByRole('group', { name: 'Date range' })).toHaveTextContent('Year')
     expect(await screen.findByRole('region', { name: 'All exercises' })).toBeInTheDocument()
     expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
-    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365)
+    expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 365, expect.any(AbortSignal))
   })
 
   it.each([

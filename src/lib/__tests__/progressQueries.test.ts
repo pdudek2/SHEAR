@@ -126,14 +126,16 @@ describe('progress queries', () => {
     await expect(getProgressSessions('user-1', 0)).rejects.toThrow('offline')
   })
 
-  it('does not continue the window after a switch during an older read', async () => {
+  it.each(['account switch', 'navigation'])('stops pagination on %s during an older read', async (reason) => {
+    const controller = new AbortController()
     const page = snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(2_001 - i)))
     firestore.getDocs.mockResolvedValueOnce(page).mockImplementationOnce(async () => {
-      auth.currentUser.uid = 'user-2'
+      if (reason === 'navigation') controller.abort()
+      else auth.currentUser.uid = 'user-2'
       return snapshot(Array.from({ length: 1_000 }, (_, i) => progressSessionDocument(1_001 - i)))
-    })
+    }).mockResolvedValueOnce(snapshot([]))
 
-    await expect(getProgressSessions('user-1', 0)).rejects.toThrow()
+    await expect(getProgressSessions('user-1', 0, controller.signal)).rejects.toThrow()
     expect(firestore.getDocs).toHaveBeenCalledTimes(2)
   })
 

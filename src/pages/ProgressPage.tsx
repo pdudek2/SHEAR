@@ -1,6 +1,6 @@
 import { MuscleResults } from '../components/MuscleResults'
 import { getMuscleLabel } from '../lib/exerciseLabels'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowLeft } from 'lucide-react'
 import { Button } from '../components/ui'
@@ -63,14 +63,14 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const saved = window.history.state?.usr?.results
   const returning = saved?.uid === userId ? saved : null
   const [rangeDays, setRangeDays] = useState<number>(returning?.rangeDays ?? 90)
-  const [requestedRangeDays, setRequestedRangeDays] = useState(rangeDays)
+  const [request, setRequest] = useState<{ days: number } | null>({ days: rangeDays })
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const refreshing = request !== null
+  const coveredDays = snapshot?.rangeDays ?? 0
   const [sessionsError, setSessionsError] = useState(false)
   const [recordsError, setRecordsError] = useState(false)
   const [freshnessUncertain, setFreshnessUncertain] = useState(false)
-  const [loadAttempt, setLoadAttempt] = useState(0)
   const navigate = useNavigate()
   const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
   const scroll = useRef<number | null>(returning?.top ?? null)
@@ -96,21 +96,23 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     remember()
     navigate('/workout/' + id, { state: { from: 'progress' } })
   }
+  const selectRange = useCallback((days: number) => {
+    if (days === rangeDays) return
+    setRangeDays(days)
+    setRequest(days > coveredDays ? { days } : null)
+  }, [rangeDays, coveredDays])
+
   useEffect(() => {
     function restore(event: PopStateEvent) {
       const entry = event.state?.usr?.results
       if (!entry || entry.uid !== userId) return
       scroll.current = entry.top
       setView(entry.view)
-      setRangeDays(entry.rangeDays)
-      if (entry.rangeDays > requestedRangeDays) {
-        setRequestedRangeDays(entry.rangeDays)
-        setRefreshing(true)
-      }
+      selectRange(entry.rangeDays)
     }
     window.addEventListener('popstate', restore)
     return () => window.removeEventListener('popstate', restore)
-  }, [userId, requestedRangeDays])
+  }, [userId, selectRange])
   useEffect(() => {
     if (loading || refreshing || scroll.current === null) return
     window.scrollTo(0, scroll.current)
@@ -120,28 +122,22 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
 
   function handleRangeChange(days: number) {
     if (days === rangeDays) return
-    setRangeDays(days)
+    selectRange(days)
     update({ filter: null, week: null, open: null })
-    if (days > (snapshot?.rangeDays ?? 0)) {
-      setRequestedRangeDays(days)
-      setRefreshing(true)
-      setLoadAttempt((current) => current + 1)
-    }
   }
 
   function handleRetry() {
-    setRequestedRangeDays(rangeDays)
-    setRefreshing(true)
-    setLoadAttempt((current) => current + 1)
+    setRequest({ days: rangeDays })
   }
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || !request) return
 
-    let cancelled = false
-    loadProgressData(userId, requestedRangeDays)
+    const controller = new AbortController()
+    const { signal } = controller
+    loadProgressData(userId, request.days, signal)
       .then((result) => {
-        if (cancelled) return
+        if (signal.aborted) return
 
         if (result.sessions.status === 'error') {
           console.error('[ProgressPage] sessions load failed', result.sessions.error)
@@ -155,7 +151,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
 
           if (result.sessions.status === 'success') {
             next = {
-              rangeDays: requestedRangeDays,
+              rangeDays: request.days,
               sessions: result.sessions.value.sessions,
               omittedAt: result.sessions.value.omittedAt,
               firstWorkoutAt: result.firstWorkoutAt ?? previous?.firstWorkoutAt ?? null,
@@ -183,25 +179,22 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
         setRecent(result.recentWorkouts && { workouts: result.recentWorkouts, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt })
       })
       .catch((error) => {
-        if (cancelled) return
+        if (signal.aborted) return
         console.error('[ProgressPage] load failed', error)
         setSessionsError(true)
         setRecordsError(true)
         setFreshnessUncertain(true)
       })
       .finally(() => {
-        if (cancelled) return
+        if (signal.aborted) return
         setLoading(false)
-        setRefreshing(false)
+        setRequest(current => current === request ? null : current)
       })
 
-    return () => {
-      cancelled = true
-    }
-  }, [userId, requestedRangeDays, loadAttempt])
+    return () => controller.abort()
+  }, [userId, request])
 
-
-  const hasRangeCoverage = (snapshot?.rangeDays ?? 0) >= rangeDays
+  const hasRangeCoverage = coveredDays >= rangeDays
   const sessions = hasRangeCoverage ? snapshot?.sessions ?? EMPTY_SESSIONS : EMPTY_SESSIONS
   const fetchedAt = snapshot?.fetchedAt ?? 0
 

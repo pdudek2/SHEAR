@@ -30,25 +30,31 @@ function toDatasetResult<T>(result: PromiseSettledResult<T>): ProgressDatasetRes
 export async function loadProgressData(
   uid: string,
   rangeDays: number,
+  signal: AbortSignal,
   now = Date.now(),
 ): Promise<ProgressLoadResult> {
+  signal.throwIfAborted()
   let freshness: ProgressLoadResult['freshness'] = 'fresh'
   let recentWorkouts: WorkoutSummary[] | null = null
 
   try {
     recentWorkouts = await getRecentWorkouts(uid, 50)
-    const retry = await retryPendingMaterializations(recentWorkouts)
-    if (retry.failed > 0) freshness = 'uncertain'
+    if (!signal.aborted) {
+      const retry = await retryPendingMaterializations(recentWorkouts)
+      if (retry.failed > 0) freshness = 'uncertain'
+    }
   } catch {
     freshness = 'uncertain'
   }
 
+  signal.throwIfAborted()
   const [sessionsResult, recordsResult, firstResult] = await Promise.allSettled([
-    getProgressSessions(uid, now - 2 * rangeDays * 86_400_000),
+    getProgressSessions(uid, now - 2 * rangeDays * 86_400_000, signal),
     getLatestProgressRecord(uid),
     getFirstWorkoutAt(uid, 'finishedAt'),
   ])
 
+  signal.throwIfAborted()
   return {
     sessions: toDatasetResult(sessionsResult),
     records: toDatasetResult(recordsResult),
