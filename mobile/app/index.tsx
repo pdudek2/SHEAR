@@ -955,7 +955,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') setVisit(null) })
     return () => subscription.remove()
   }, []))
-  const resumePrompt = resume && !sessionClosed
+  const finishing = closure.status === 'submitting' && closure.intent.action === 'finish' && closure.intent.sessionId === sessionId
+  const resumePrompt = resume && !sessionClosed && !finishing
   if (picker && (sessionClosed || (!picking && !replacing))) setPicker(null)
   if (resumePrompt) {
     if (sheet) setSheet(null)
@@ -1256,7 +1257,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
   // The saved workout replaces this screen; it stays blank under the summary's entering animation too.
   const hideSaved = handingOff || (!isFocused && completed?.action === 'finish')
   const emptyView = state.status === 'empty' ? emptySessionView(closure) : null
-  const closureNotice = closure && <ClosureNotice closure={closure} savingInButton={state.status === 'ready' || emptyView === 'saving'} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />
+  const closureNotice = closure && <ClosureNotice closure={closure} savingInButton={!!liveSession || emptyView === 'saving'} onRetry={retryClosure} onDismiss={dismissClosure} onSignIn={() => void doLogout()} />
   const syncNotice = state.status === 'ready' && syncProblem && <View pointerEvents={sessionLocked ? 'none' : 'auto'} accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.syncNotice, styles.syncRow]}>
     <View style={styles.flex}>
       <Text style={styles.syncTitle}>{state.syncStatus === 'conflict'
