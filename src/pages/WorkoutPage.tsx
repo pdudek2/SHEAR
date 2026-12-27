@@ -454,7 +454,7 @@ export default function WorkoutPage() {
     return discardPrompt?.uid === useAuthStore.getState().user?.uid
       && discardPrompt?.session === useWorkoutStore.getState().active
   }
-  if (discardPrompt && !discardStillApplies()) setDiscardPrompt(null)
+  if (discardPrompt && (staleSession || !discardStillApplies())) setDiscardPrompt(null)
   const keepTrainingRef = useRef<HTMLButtonElement>(null)
   const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
@@ -470,9 +470,11 @@ export default function WorkoutPage() {
   const pendingFinishMatches = pendingFinish !== null
     && pendingFinish.uid === user?.uid
     && pendingFinish.sessionId === active?.sessionId
-  if (pendingFinish && !pendingFinishMatches) setPendingFinish(null)
   const [pendingExerciseRemoval, setPendingExerciseRemoval] = useState<{ sessionId: string; exerciseClientId: string; sets: string } | null>(null)
   const [pendingSetRemoval, setPendingSetRemoval] = useState<PendingSetRemoval | null>(null)
+  if (pendingFinish && (!pendingFinishMatches || staleSession)) setPendingFinish(null)
+  if (pendingExerciseRemoval && staleSession) setPendingExerciseRemoval(null)
+  if (pendingSetRemoval && staleSession) setPendingSetRemoval(null)
   const {
     state: userExercisesState,
     exercises: userExercises,

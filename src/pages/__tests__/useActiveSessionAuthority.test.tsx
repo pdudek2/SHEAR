@@ -45,6 +45,7 @@ vi.mock('../../lib/workoutLifecycle', () => ({
   discardStaleSessionLifecycle,
 }))
 
+import { MAX_ACTIVE_SESSION_AGE_MS } from '../../lib/sessionDuration'
 import { useActiveSession } from '../../hooks/useActiveSession'
 import { usePassiveActiveSessionSync } from '../../hooks/usePassiveActiveSessionSync'
 import {
@@ -97,6 +98,11 @@ function openEditableSession() {
   const hook = renderHook(() => useActiveSession('user-1'))
   act(() => listener.current?.(initialSnapshot))
   return hook
+}
+
+async function changeVisibility(state: DocumentVisibilityState) {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
 }
 
 function logSet() {
@@ -800,6 +806,110 @@ describe('useActiveSession snapshot authority', () => {
     writeActiveSessionBackup('user-1', editableRemoteSession, { baseRevision: 'other-tab-revision', unsynced: false })
     await act(async () => { await vi.advanceTimersByTimeAsync(400) })
     expect(saveActiveSession.mock.calls[0][2]).toBe('revision-initial')
+  })
+
+  it('does not interrupt a set on the first save acknowledgement after twelve hours', async () => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    vi.setSystemTime(editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    const logged = logSet()
+    await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+    act(() => listener.current?.({ ...initialSnapshot, session: logged, sessionRevision: 'revision-saved' }))
+    expect(result.current.staleSession).toBeNull()
+    await changeVisibility('hidden')
+    await changeVisibility('visible')
+    expect(result.current.staleSession).not.toBeNull()
+    expect(useWorkoutStore.getState().active).toEqual(logged)
+  })
+
+  it('checks a restored offline edit before allowing another set without a server answer', async () => {
+    const local = { ...editableRemoteSession, startedAt: staleRemoteSession.startedAt }
+    writeActiveSessionBackup('user-1', local, { baseRevision: 'revision-initial', unsynced: true })
+    const { result } = renderHook(() => useActiveSession('user-1'))
+    act(() => listener.current?.({ ...initialSnapshot, session: null, fromCache: true }))
+    expect(result.current.ready).toBe(true)
+    expect(result.current.staleSession).not.toBeNull()
+    expect(useWorkoutStore.getState().active).toMatchObject(local)
+    expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it('checks age on return without writing over a newer tab or interrupting an open set', async () => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    const boundary = editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS
+    await changeVisibility('hidden')
+    vi.setSystemTime(boundary)
+    await changeVisibility('visible')
+    expect(result.current.staleSession).toBeNull()
+    vi.setSystemTime(boundary + 1)
+    expect(result.current.staleSession).toBeNull()
+    await changeVisibility('hidden')
+    writeActiveSessionBackup('user-1', editableRemoteSession, { baseRevision: 'newer', unsynced: false })
+    const saved = readActiveSessionBackupRecord('user-1')
+    await changeVisibility('visible')
+
+    expect(result.current.staleSession).not.toBeNull()
+    expect(readActiveSessionBackupRecord('user-1')).toEqual(saved)
+    expect(saveActiveSession).not.toHaveBeenCalled()
+    const renewed = { ...editableRemoteSession, startedAt: Date.now() }
+    act(() => listener.current?.({ ...initialSnapshot, session: renewed, sessionRevision: 'newer' }))
+    expect(result.current.staleSession).toBeNull()
+    expect(useWorkoutStore.getState().active).toMatchObject(renewed)
+  })
+
+  it('continues the latest unsent set on return, even if the old snapshot arrives while saving', async () => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    saveActiveSession.mockRejectedValueOnce(new Error('offline'))
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const logged = logSet()
+    await changeVisibility('hidden')
+    vi.setSystemTime(logged.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    await changeVisibility('visible')
+    expect(result.current.staleSession).not.toBeNull()
+    expect(saveActiveSession).toHaveBeenCalledTimes(1)
+    const reply = createDeferred<{ sessionRevision: string }>()
+    saveActiveSession.mockReturnValueOnce(reply.promise)
+    await act(async () => { void result.current.continueStaleSession() })
+    await act(async () => listener.current?.(initialSnapshot))
+    const duringSave = result.current.staleSession
+    await act(async () => reply.resolve({ sessionRevision: 'resumed' }))
+    expect(duringSave).toBeNull()
+    expect(result.current.staleSession).toBeNull()
+    expect(saveActiveSession).toHaveBeenCalledTimes(2)
+    expect(saveActiveSession.mock.lastCall?.[1]).toMatchObject({ ...logged, startedAt: Date.now() })
+    expect(saveActiveSession.mock.lastCall?.[2]).toBe('revision-initial')
+    expect(readActiveSessionBackupRecord('user-1')).toMatchObject({ baseRevision: 'resumed', unsynced: false })
+  })
+
+  it.each(['finish', 'discard'] as const)('leaves a pending %s intact when the tab returns', async action => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    act(() => { result.current.beginClosure(action) })
+    const intent = readWorkoutClosureIntent('user-1')
+    expect(intent?.action).toBe(action)
+    await changeVisibility('hidden')
+    vi.setSystemTime(editableRemoteSession.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    await changeVisibility('visible')
+    expect(result.current.staleSession).toBeNull()
+    expect(readWorkoutClosureIntent('user-1')).toEqual(intent)
+    expect(saveActiveSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps unsent entries for review if the workout closes while the return question is open', async () => {
+    vi.useFakeTimers()
+    const { result } = openEditableSession()
+    saveActiveSession.mockRejectedValueOnce(new ActiveSessionConflictError())
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const logged = logSet()
+    await changeVisibility('hidden')
+    vi.setSystemTime(logged.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+    await changeVisibility('visible')
+    expect(result.current.staleSession).not.toBeNull()
+    act(() => listener.current?.({ ...initialSnapshot, session: null, sessionRevision: null }))
+    expect(result.current.staleSession).toBeNull()
+    expect(useWorkoutStore.getState().displaced?.session).toEqual(logged)
+    expect(useWorkoutStore.getState().active).toBeNull()
   })
 
   it('does not rotate a saved revision when the tab is hidden or unloaded', async () => {

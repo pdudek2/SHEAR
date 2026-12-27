@@ -143,7 +143,27 @@ it.each(['original', 'replacement'])('only logs and finishes the session that as
   else expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
 })
 
-it.each(['minimizing', 'reviewing an old session'])('cannot log through a stale question after %s', async (action) => {
+it.each([
+  ['Finish', 'Save 1 set and finish'],
+  ['Remove set 1', 'Remove set'],
+  ['More for Bench Press', 'Remove exercise'],
+])('dismisses the pending %s question on return to an old workout', async (trigger, confirm) => {
+  const logged = { ...bench, sets: [{ ...bench.sets[0], done: true }, bench.sets[1]] }
+  await receive({ ...session, exercises: [logged] })
+  fireEvent.click(screen.getAllByRole('button', { name: trigger })[0])
+  expect(screen.getByRole('button', { name: confirm })).toBeEnabled()
+
+  vi.setSystemTime(session.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  expect(screen.queryByRole('button', { name: confirm })).toBeNull()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })) })
+
+  expect(screen.queryByRole('button', { name: confirm })).toBeNull()
+  expect(useWorkoutStore.getState().active?.exercises).toMatchObject([logged])
+  expect(finalizeWorkout).not.toHaveBeenCalled()
+})
+
+it.each(['minimizing', 'reviewing an old session', 'returning from the background'])('cannot log through a stale question after %s', async (action) => {
   await receive(session)
   askToLog()
   const log = screen.getByRole('button', { name: 'Log anyway' })
@@ -152,7 +172,8 @@ it.each(['minimizing', 'reviewing an old session'])('cannot log through a stale 
     expect(screen.getByRole('heading', { name: 'Train' })).toBeVisible()
   } else {
     vi.setSystemTime(session.startedAt + MAX_ACTIVE_SESSION_AGE_MS + 1)
-    await receive(session)
+    if (action === 'reviewing an old session') await receive({ ...session, startedAt: session.startedAt - 1000 })
+    else await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
   }
   fireEvent.click(log)

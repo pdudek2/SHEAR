@@ -37,6 +37,8 @@ import {
   getStaleSessionAgeLabel,
   isActiveSessionStale,
   refreshStaleActiveSession,
+  sessionVisit,
+  type SessionVisit,
 } from '../lib/sessionDuration'
 import { discardStaleSessionLifecycle } from '../lib/workoutLifecycle'
 import {
@@ -186,6 +188,7 @@ export function useActiveSession(uid: string | null) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeSessionRevisionRef = useRef<RevisionLineage>({ value: null })
   const activeRef = useRef(useWorkoutStore.getState().active)
+  const visitRef = useRef<SessionVisit | null>(null)
   const staleSessionRef = useRef<ActiveWorkout | null>(null)
   const closureIntentRef = useRef<WorkoutClosureIntent | null>(null)
   const remoteSessionRef = useRef<ActiveWorkout | null>(null)
@@ -205,6 +208,16 @@ export function useActiveSession(uid: string | null) {
   useEffect(() => { closureStateRef.current = closureState }, [closureState])
   const [activeSessionSyncStatus, setActiveSessionSyncStatus] = useState<ActiveSessionSyncStatusValue>('idle')
   const [memoryOnly, setMemoryOnly] = useState(false)
+
+  function reviewSession(session: ActiveWorkout | null, returning = false) {
+    const visit = sessionVisit(returning ? null : visitRef.current, session)
+    staleSessionRef.current = visit?.stale ? session : null
+    if (visitRef.current !== visit) {
+      visitRef.current = visit
+      setStaleSession(visit?.stale ? { ageLabel: getStaleSessionAgeLabel(visit.startedAt) } : null)
+    }
+    return !!visit?.stale
+  }
 
   function writeSessionBackup(
     currentUid: string,
@@ -354,13 +367,7 @@ export function useActiveSession(uid: string | null) {
         ? remoteSessionRef.current
         : currentSession
       if (authoritative) {
-        if (isActiveSessionStale(authoritative)) {
-          staleSessionRef.current = authoritative
-          setStaleSession({ ageLabel: getStaleSessionAgeLabel(authoritative.startedAt) })
-        } else {
-          staleSessionRef.current = null
-          setStaleSession(null)
-        }
+        reviewSession(authoritative, true)
         applyingRemoteRef.current = true
         activeRef.current = authoritative
         useWorkoutStore.getState().hydrateFromDoc(authoritative)
@@ -369,8 +376,7 @@ export function useActiveSession(uid: string | null) {
       return
     }
     confirmedClosedSessionIdsRef.current.add(confirmedSessionId)
-    staleSessionRef.current = null
-    setStaleSession(null)
+    reviewSession(null)
     applyingRemoteRef.current = true
     activeRef.current = null
     clearClosedSessionBackup(uid, confirmed.session)
@@ -398,8 +404,7 @@ export function useActiveSession(uid: string | null) {
     cancelPendingPersistence()
     setPendingIntent(intent)
     setClosureState('submitting')
-    staleSessionRef.current = null
-    setStaleSession(null)
+    reviewSession(null)
     if (activeRef.current?.sessionId !== intent.session.sessionId) {
       applyingRemoteRef.current = true
       activeRef.current = intent.session
@@ -551,8 +556,7 @@ export function useActiveSession(uid: string | null) {
       if (previousSession && (!backup?.unsynced || owned)) clearActiveSessionBackup(uid, previousSession.sessionId)
       setPendingIntent(null)
       setClosureState('idle')
-      staleSessionRef.current = null
-      setStaleSession(null)
+      reviewSession(authoritativeSession, true)
       remoteSessionRef.current = authoritativeSession
       hasUnsyncedLocalChangesRef.current = false
       setMemoryOnly(false)
@@ -618,6 +622,7 @@ export function useActiveSession(uid: string | null) {
       const claimed = await claimActiveSession(uid, candidate, isPending)
       if (!ownsClaim()) return
       activeSessionRevisionRef.current.value = claimed.sessionRevision
+      reviewSession(claimed.session, true)
       remoteSessionRef.current = claimed.session
       hasUnsyncedLocalChangesRef.current = false
       applyingRemoteRef.current = true
@@ -701,8 +706,7 @@ export function useActiveSession(uid: string | null) {
       backup: backupAtMount,
     }
     setReady(false)
-    staleSessionRef.current = null
-    setStaleSession(null)
+    reviewSession(null)
     remoteSessionRef.current = null
 
     // A launch retry or another tab can confirm a newer revision before this tab's listener.
@@ -818,8 +822,7 @@ export function useActiveSession(uid: string | null) {
           }
           cancelPendingPersistence()
           sessionWriteOperationRef.current += 1
-          staleSessionRef.current = null
-          setStaleSession(null)
+          reviewSession(null)
           keepDisplacedWorkout(currentUid, current, session ? 'replaced' : 'closed')
           setActiveSessionSyncStatus('conflict')
           setReady(true)
@@ -866,19 +869,20 @@ export function useActiveSession(uid: string | null) {
           // A cached copy becomes editable only with a known base revision. Otherwise its first edit would be saved
           // against a revision the server never had and report a false conflict.
           const revisionKnown = activeSessionRevisionRef.current.value !== null
-          if (!startingSessionRef.current && (closureIntentRef.current || (current && revisionKnown))) setReady(true)
+          if (!startingSessionRef.current && (closureIntentRef.current || (current && revisionKnown))) {
+            if (!closureIntentRef.current && !staleSessionRef.current) reviewSession(current)
+            setReady(true)
+          }
           return
         }
 
         if (session && decision === 'review_stale_remote') {
-          staleSessionRef.current = session
+          reviewSession(session)
           writeSessionBackup(currentUid, session, false)
-          setStaleSession({ ageLabel: getStaleSessionAgeLabel(session.startedAt) })
           setReady(true)
           return
         } else if (session && decision === 'accept_remote') {
-          staleSessionRef.current = null
-          setStaleSession(null)
+          reviewSession(session)
           applyingRemoteRef.current = true
           hasUnsyncedLocalChangesRef.current = false
           activeRef.current = session
@@ -891,21 +895,19 @@ export function useActiveSession(uid: string | null) {
           }
         } else if (session) {
           const matchingIntent = intent?.session.sessionId === session.sessionId
-          if (!matchingIntent && isActiveSessionStale(session)) {
-            const retained = current && hasUnsyncedLocalChangesRef.current ? current : session
-            staleSessionRef.current = retained
+          const retained = current && hasUnsyncedLocalChangesRef.current ? current : session
+          if (reviewSession(matchingIntent ? null : retained)) {
             writeSessionBackup(currentUid, retained, hasUnsyncedLocalChangesRef.current)
-            setStaleSession({ ageLabel: getStaleSessionAgeLabel(session.startedAt) })
             setReady(true)
             return
           }
 
-          staleSessionRef.current = null
-          setStaleSession(null)
           if (!matchingIntent && current && hasUnsyncedLocalChangesRef.current && currentSerialized !== nextSerialized) {
             writeSessionBackup(currentUid, current)
             // Metadata updates can repeat the same snapshot after a failed transaction.
-            if (!timerRef.current && retriedEdit !== current) {
+            const refreshingStart = current.startedAt !== session.startedAt
+              && pendingSaveRevision(currentUid, current.sessionId, activeSessionRevisionRef.current)
+            if (!timerRef.current && !refreshingStart && retriedEdit !== current) {
               retriedEdit = current
               persistSession(current)
             }
@@ -925,8 +927,7 @@ export function useActiveSession(uid: string | null) {
           hasUnsyncedLocalChangesRef.current = false
           const pendingSnapshot = closureIntentRef.current?.session
           if (pendingSnapshot) {
-            staleSessionRef.current = null
-            setStaleSession(null)
+            reviewSession(null)
             applyingRemoteRef.current = true
             activeRef.current = pendingSnapshot
             hydrateFromDoc(pendingSnapshot)
@@ -937,8 +938,7 @@ export function useActiveSession(uid: string | null) {
           }
         } else if (decision === 'clear_local') {
           hasUnsyncedLocalChangesRef.current = false
-          staleSessionRef.current = null
-          setStaleSession(null)
+          reviewSession(null)
           if (current) {
             clearClosedSessionBackup(currentUid, current)
             applyingRemoteRef.current = true
@@ -975,6 +975,7 @@ export function useActiveSession(uid: string | null) {
           activeRef.current = backup
           hydrateFromDoc(backup)
         }
+        if (!staleSessionRef.current) reviewSession(useWorkoutStore.getState().active)
         setReady(true)
       },
     )
@@ -1019,7 +1020,12 @@ export function useActiveSession(uid: string | null) {
     }
 
     function handleVisibilityChange() {
-      if (document.visibilityState === 'hidden') flushPendingSession()
+      if (document.visibilityState === 'hidden') return flushPendingSession()
+      const { active, displaced } = useWorkoutStore.getState()
+      if (!active || displaced || !isActiveSessionStale(active) || staleSessionRef.current
+        || startingSessionRef.current || closureIntentRef.current || useAuthStore.getState().user?.uid !== currentUid
+        || isConfirmedClosedSessionId(active.sessionId, confirmedClosedSessionIdsRef.current) || hasStoredClosure(currentUid)) return
+      reviewSession(active, true)
     }
 
     const handlePageHide = () => flushPendingSession()
@@ -1050,8 +1056,7 @@ export function useActiveSession(uid: string | null) {
       return IGNORED_STALE_SESSION_OPERATION
     }
     const refreshed = refreshStaleActiveSession(staleSessionRef.current)
-    staleSessionRef.current = null
-    setStaleSession(null)
+    reviewSession(refreshed)
     applyingRemoteRef.current = true
     hasUnsyncedLocalChangesRef.current = true
     useWorkoutStore.getState().hydrateFromDoc(refreshed)
