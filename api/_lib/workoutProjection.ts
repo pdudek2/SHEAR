@@ -544,6 +544,8 @@ export async function deleteFinishedWorkoutForUser(
         }
         if (storedFence.projectionRevision !== INITIAL_PROJECTION_REVISION) return 'kept_edited'
       }
+      // A stale tab can lose the guard on a second retry after a version conflict.
+      if (!guard && storedFence && storedFence.projectionRevision !== INITIAL_PROJECTION_REVISION) throw workoutConflict()
     }
 
     if (operationSnap?.exists) {

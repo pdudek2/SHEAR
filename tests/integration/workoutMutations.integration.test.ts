@@ -55,6 +55,8 @@ describe('guarded workout mutations on real Firestore transactions', () => {
     const edit = { label: 'Edited', exercises, baseline, operationId: randomUUID() }
     await updateFinishedWorkoutForUser(uid, id, edit, { db })
     const current = await readWorkoutMutationState(uid, id, undefined, { db })
+    await expect(deleteFinishedWorkoutForUser(uid, id, { db })).rejects.toMatchObject({ status: 409, code: 'workout_conflict' })
+    expect((await readWorkoutMutationState(uid, id, undefined, { db })).workout?.label).toBe('Edited')
     const guard = { baseline: current.baseline!, operationId: randomUUID() }
     expect(await deleteFinishedWorkoutForUser(uid, id, { db, guard, checkpoints: { afterDeleteClaim: failProjection } })).toEqual({ status: 'cleanup_pending' })
     expect((await readWorkoutMutationState(uid, id, guard.operationId, { db })).operation?.status).toBe('committed')
