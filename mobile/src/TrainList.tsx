@@ -1,6 +1,6 @@
 import { useState, type ReactElement } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
-import Animated, { Easing, FadeInDown, FadeInRight, FadeInUp, FadeOut, LayoutAnimationConfig, LinearTransition, ReduceMotion, StretchInX } from 'react-native-reanimated'
+import Animated, { Easing, FadeInDown, FadeInRight, FadeInUp, FadeOut, LayoutAnimationConfig, LinearTransition, ReduceMotion, StretchInX, StretchOutX } from 'react-native-reanimated'
 import { TODAY_MOTION } from '../../src/shared/motion'
 import type { NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CutPlan } from '../../src/shared/sessionCut'
@@ -42,6 +42,7 @@ const leave = FadeOut.duration(TODAY_MOTION.leave).reduceMotion(ReduceMotion.Sys
 const restore = FadeInUp.withInitialValues({ transform: [{ translateY: -4 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.System)
 const below = FadeInDown.withInitialValues({ transform: [{ translateY: 5 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.System)
 const draw = StretchInX.delay(TODAY_MOTION.enter).duration(TODAY_MOTION.line).easing(ease).reduceMotion(ReduceMotion.System)
+const retract = StretchOutX.duration(TODAY_MOTION.shift).reduceMotion(ReduceMotion.System)
 const CUT_ROW = 44
 const GROUP_TITLE = 36
 const SEAM = 10
@@ -105,7 +106,7 @@ function Rows({ kept, cut, quiet, preview, animate, compact = false, space = nul
       </View>)
     })}
     {cut.length > 0 && (animate
-      ? <Animated.View key={cut.map(item => item.key).join('|')} entering={draw} style={[styles.seam, { transformOrigin: 'left center' }]} />
+      ? <Animated.View key={cut.map(item => item.key).join('|')} entering={draw} exiting={retract} style={[styles.seam, { transformOrigin: 'left center' }]} />
       : <View style={styles.seam} />)}
     {cut.map((item) => place(item.key, row(item), below))}
   </View>
