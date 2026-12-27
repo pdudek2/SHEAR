@@ -185,16 +185,19 @@ export function beginTemplateLaunch(uid: string, replaces: ClaimedActiveSession 
     assertCurrent(replaces ? null : undefined)
     if (replaces) await discardForReplacement(uid, replaces)
     if (pendingClosure(uid)) throw new TemplateRecoveryError()
-    launchBackup(uid, candidate.sessionId)
+    const before = launchBackup(uid, candidate.sessionId)
 
     const { session, sessionRevision } = await claimActiveSession(uid, candidate, isCurrent)
     assertCurrent(session.sessionId)
     if (session.sessionId !== candidate.sessionId) {
       throw new TemplateLaunchConflictError({ session, sessionRevision })
     }
-    // A retry can find the original launch with later edits from another tab or device.
+    // The listener can confirm a later edit before the original transaction answers.
     const backup = launchBackup(uid, session.sessionId)
-    if (backup?.unsynced) return backup.session
+    if (backup && (backup.unsynced || !sameBackup(before, backup))) {
+      if (backup.session.sessionId !== session.sessionId) throw new ActiveSessionConflictError()
+      return backup.session
+    }
     writeActiveSessionBackup(uid, session, { baseRevision: sessionRevision, unsynced: false })
     return session
   }

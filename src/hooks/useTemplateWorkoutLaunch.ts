@@ -159,7 +159,7 @@ export function useTemplateWorkoutLaunch(
       if (!isCurrentLaunch(generation)) return
       attempt.assertCurrent(workout.sessionId)
       // The operation stays pending until this screen goes, so it keeps showing Starting… instead of the running workout.
-      hydrateFromDoc(workout)
+      if (useWorkoutStore.getState().active?.sessionId !== workout.sessionId) hydrateFromDoc(workout)
       navigate('/workout/new', { state: { launched: true } })
     } catch (error) {
       if (!isCurrentLaunch(generation)) return

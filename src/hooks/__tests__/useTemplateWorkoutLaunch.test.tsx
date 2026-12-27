@@ -168,6 +168,26 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(result.current.launchOperation?.status).toBe('pending')
   })
 
+  it('opens the running plan without hydrating over edits already seen by the listener', async () => {
+    const started = deferred<ActiveWorkout>()
+    const waiting = deferred<void>()
+    mocks.createPersistedTemplateWorkout.mockImplementationOnce(() => {
+      waiting.resolve()
+      return started.promise
+    })
+    const { result } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+    await act(async () => {
+      const pending = result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
+      await waiting.promise
+      mocks.active = logged
+      started.resolve(workout)
+      await pending
+    })
+
+    expect(mocks.hydrateFromDoc).not.toHaveBeenCalled()
+    expect(mocks.navigate).toHaveBeenCalledWith('/workout/new', { state: { launched: true } })
+  })
+
   it.each([
     ['deleted', null],
     ['emptied', { ...template, days: [{ ...template.days[0], exercises: [] }] }],

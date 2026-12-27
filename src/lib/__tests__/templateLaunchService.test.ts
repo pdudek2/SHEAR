@@ -446,6 +446,24 @@ describe('template workout launch', () => {
     expect(writeActiveSessionBackup).not.toHaveBeenCalled()
   })
 
+  it.each(['the same plan', 'another workout'])('leaves a newer confirmation of %s intact when the start responds last', async (source) => {
+    const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
+    const edited = { ...candidate, label: 'Edited remotely' }
+    if (source === 'another workout') edited.sessionId = 'new-workout'
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      const confirmed = await update({ get, set } as never)
+      vi.mocked(readActiveSessionBackupRecord).mockReturnValue({
+        uid: 'user-1', savedAt: 1, unsynced: false, baseRevision: 'confirmed-edit', session: edited,
+      })
+      return confirmed
+    })
+
+    const start = createPersistedTemplateWorkout('user-1', candidate, null)
+    if (source === 'the same plan') await expect(start).resolves.toEqual(edited)
+    else await expect(start).rejects.toBeInstanceOf(ActiveSessionConflictError)
+    expect(writeActiveSessionBackup).not.toHaveBeenCalled()
+  })
+
   it('keeps unsynced edits to the launched session while recovering a lost response', async () => {
     const { workout: candidate } = await prepareTemplateWorkout('user-1', templateWithTargets(), 0)
     const edited = { ...candidate, label: 'Edited locally' }
