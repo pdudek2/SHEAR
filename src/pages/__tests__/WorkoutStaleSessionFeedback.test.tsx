@@ -147,7 +147,7 @@ vi.mock('../../lib/templateService', () => ({
 
 vi.mock('../../hooks/useMediaQuery', () => ({ useMediaQuery: () => mocks.desktop }))
 vi.mock('../../components/MobileInteractionProvider', () => ({
-  useMobileInteraction: () => ({ compactFixedUi: false, visualViewportHeight: null }),
+  useMobileInteraction: () => ({ compactFixedUi: false, visualViewportHeight: 844 }),
 }))
 vi.mock('../../router/pageLoaders', () => ({
   preloadRouteByPath: vi.fn(),

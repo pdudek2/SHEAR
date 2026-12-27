@@ -290,7 +290,7 @@ async function withRejectedSave(
   await page.unroute('**/documents:commit*')
 }
 
-test('the tab keeps the last set through a failed write with full storage', async ({ page, expectedBrowserDiagnostics }, testInfo) => {
+test('the tab keeps the last set through a failed write with full storage', async ({ page, browserName, expectedBrowserDiagnostics }, testInfo) => {
   await refuseSessionBackup(page)
   await page.goto('/workout/new')
   await expectAppReady(page, '/workout/new')
@@ -315,10 +315,20 @@ test('the tab keeps the last set through a failed write with full storage', asyn
     if (testInfo.project.name === 'mobile') {
       const warning = page.getByRole('alert').filter({ has: retry })
       const spoken = await warning.ariaSnapshot()
-      await page.setViewportSize({ width: 568, height: 320 })
-      await setVisualViewportBottomInset(page, 0)
       const row = page.locator('.workout-set-row[data-current]')
-      await expectFullyInViewport(page, row, 'Local edit in landscape')
+      const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
+      const bottom = cdp ? 21 : 0
+      for (const [width, height, side] of [[568, 320, 0], [844, 390, cdp ? 47 : 0]]) {
+        await cdp?.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom, left: side, right: side } })
+        await page.setViewportSize({ width, height })
+        await setVisualViewportBottomInset(page, 0)
+        await expectFullyInViewport(page, row, 'Local edit in landscape')
+        const action = await page.locator('.workout-set-panel-action').boundingBox()
+        expect(action!.y + action!.height).toBeLessThanOrEqual(height - bottom)
+        expect(action!.x).toBeGreaterThanOrEqual(side)
+        expect(action!.x + action!.width).toBeLessThanOrEqual(width - side)
+      }
+      await cdp?.detach()
       await page.setViewportSize({ width: 360, height: 640 })
       await page.getByLabel(repsLabel).focus()
       await setVisualViewportBottomInset(page, 340)

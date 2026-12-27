@@ -48,7 +48,7 @@
 @media (max-width: 1023px) {
   .session {
     overflow-anchor: none;
-    --edge: clamp(14px, 5.1vw, 22px);
+    --edge: calc(clamp(14px, 5.1vw, 22px) + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
     --reference: color-mix(in srgb, var(--muted) 76%, var(--text));
     --row: 48px;
     --session-top: calc(184px + env(safe-area-inset-top));
@@ -348,7 +348,11 @@
   .session[data-compact] .session-focus h1 { font-size: 24px; -webkit-line-clamp: 1; }
   .session[data-compact] .rest-timer-value { font-size: 22px; }
   .session[data-compact] .workout-set-num { min-height: 56px; }
-  .session[data-compact] .workout-set-panel { padding-block: 4px; max-height: var(--mobile-visual-viewport-height); overflow-y: auto; }
+  .session[data-compact] .workout-set-panel {
+    padding-block: 4px max(4px, env(safe-area-inset-bottom, 0px) - var(--mobile-viewport-bottom-inset, 0px));
+    max-height: var(--mobile-visual-viewport-height);
+    overflow-y: auto;
+  }
   .session[data-compact] .workout-set-panel-nums { margin-bottom: 6px; }
   .session[data-compact="short"] .workout-set-panel:has(.workout-set-panel-nums) {
     display: flex;
