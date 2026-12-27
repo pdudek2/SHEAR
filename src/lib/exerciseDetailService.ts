@@ -43,6 +43,15 @@ export async function getExerciseSessions(
   source: 'global' | 'user',
   count = 10,
 ): Promise<ExerciseSession[]> {
+  return (await readExerciseSessions(uid, exerciseId, source, count)).data
+}
+
+export async function readExerciseSessions(
+  uid: string,
+  exerciseId: string,
+  source: 'global' | 'user',
+  count: number,
+) {
   const q = query(
     collection(db, 'exerciseSessions'),
     where('userId', '==', uid),
@@ -52,7 +61,7 @@ export async function getExerciseSessions(
     limit(count),
   )
   const snap = confirmedQuery(await getDocs(q))
-  return snap.docs.map((docSnap) => {
+  const sessions = snap.docs.map((docSnap) => {
     const d = asRecord(docSnap.data())
     return {
       id: docSnap.id,
@@ -72,13 +81,14 @@ export async function getExerciseSessions(
         : [],
     }
   })
+  return { data: sessions, fromCache: snap.metadata.fromCache }
 }
 
-export async function getExerciseRecord(
+export async function readExerciseRecord(
   uid: string,
   exerciseId: string,
   source: 'global' | 'user',
-): Promise<ExerciseRecord | null> {
+) {
   const q = query(
     collection(db, 'records'),
     where('userId', '==', uid),
@@ -87,9 +97,9 @@ export async function getExerciseRecord(
     limit(1),
   )
   const snap = confirmedQuery(await getDocs(q))
-  if (snap.empty) return null
+  if (snap.empty) return { data: null, fromCache: false }
   const d = asRecord(snap.docs[0].data())
-  return {
+  const record: ExerciseRecord = {
     exerciseId: typeof d.exerciseId === 'string' ? d.exerciseId : exerciseId,
     exerciseName: typeof d.exerciseName === 'string' ? d.exerciseName : '',
     maxWeight: toNum(d.maxWeight),
@@ -98,4 +108,5 @@ export async function getExerciseRecord(
     bestVolume: toNum(d.bestVolume),
     lastPerformedAt: toNum(d.lastPerformedAt),
   }
+  return { data: record, fromCache: snap.metadata.fromCache }
 }
