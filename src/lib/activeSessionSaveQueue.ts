@@ -1,6 +1,7 @@
 import { stripWorkoutClientIds, useWorkoutStore, type ActiveWorkout, type DisplacedWorkout } from '../store/workoutStore'
 import { clearActiveSessionBackup, markDisplacedBackup, readActiveSessionBackupRecord, type ActiveSessionBackupRecord } from './activeSessionBackup'
 import type { SavedActiveSession } from './activeSessionService'
+import { hasStoredClosure } from './workoutClosureIntent'
 
 export function serializeActiveWorkout(value: ActiveWorkout | null): string {
   return JSON.stringify(value ? {
@@ -75,15 +76,46 @@ export function volatileSessionEdit(session: ActiveWorkout | null) {
   return session && volatileEdits.get(session)
 }
 
+let stopWatchingWorkout: (() => void) | undefined
+
+function currentTabEdit() {
+  const { active, displaced } = useWorkoutStore.getState()
+  const session = active ?? displaced?.session
+  const held = session && volatileEdits.get(session)
+  return session && held ? { session, uid: held.uid } : null
+}
+
+function warnBeforeUnload(event: BeforeUnloadEvent) {
+  const edit = currentTabEdit()
+  if (!edit || hasStoredClosure(edit.uid, intent => serializeActiveWorkout(intent.session) === serializeActiveWorkout(edit.session))) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+function syncUnloadWarning() {
+  if (typeof window === 'undefined') return
+  if (currentTabEdit()) {
+    if (stopWatchingWorkout) return
+    window.addEventListener('beforeunload', warnBeforeUnload)
+    stopWatchingWorkout = useWorkoutStore.subscribe(syncUnloadWarning)
+  } else if (stopWatchingWorkout) {
+    window.removeEventListener('beforeunload', warnBeforeUnload)
+    stopWatchingWorkout()
+    stopWatchingWorkout = undefined
+  }
+}
+
 export function setVolatileSessionRevision(uid: string, session: ActiveWorkout, revision: RevisionLineage | null) {
   if (revision) volatileEdits.set(session, { uid, revision })
   else if (volatileEdits.get(session)?.uid === uid) volatileEdits.delete(session)
+  else return
+  syncUnloadWarning()
 }
 
 export function confirmVolatileSessionEdit(uid: string, session: ActiveWorkout) {
   const held = volatileEdits.get(session)
   if (held?.uid !== uid) return
-  volatileEdits.delete(session)
+  setVolatileSessionRevision(uid, session, null)
   const backup = readActiveSessionBackupRecord(uid)
   if (backup?.unsynced && sameBackup(held.revision.backup, backup)) clearActiveSessionBackup(uid, session.sessionId)
 }

@@ -112,6 +112,10 @@ function logSet() {
   return useWorkoutStore.getState().active!
 }
 
+function warnsBeforeUnload() {
+  return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+}
+
 function refuseBackupWrites() {
   const setItem = window.localStorage.setItem
   return vi.spyOn(window.localStorage, 'setItem').mockImplementation((key, value) => {
@@ -300,9 +304,11 @@ describe('useActiveSession snapshot authority', () => {
     const { unmount } = openEditableSession()
     const full = empty ?? refuseBackupWrites()
     logSet()
+    expect.soft(warnsBeforeUnload()).toBe(true)
     full.mockRestore()
     saveActiveSession.mockRejectedValueOnce(new Error('offline'))
     await act(async () => unmount())
+    expect(warnsBeforeUnload()).toBe(false)
     expect(readActiveSessionBackupRecord('user-1')).toMatchObject({
       session: useWorkoutStore.getState().active, unsynced: true, baseRevision: 'revision-initial',
       unanswered: ['revision-lost-answer'],
@@ -314,6 +320,7 @@ describe('useActiveSession snapshot authority', () => {
     const today = renderHook(() => usePassiveActiveSessionSync('user-1'))
     act(() => listener.current?.(initialSnapshot))
     expect(useWorkoutStore.getState().active).toEqual(logged)
+    expect.soft(warnsBeforeUnload()).toBe(true)
     today.unmount()
 
     saveActiveSession.mockRejectedValueOnce(new Error('unavailable'))
@@ -325,9 +332,11 @@ describe('useActiveSession snapshot authority', () => {
     expect(resumed.result.current.activeSessionSyncStatus).toBe('unsaved')
     await act(async () => listener.current?.(initialSnapshot))
     expect(saveActiveSession).toHaveBeenCalledTimes(2)
+    expect.soft(warnsBeforeUnload()).toBe(true)
     await act(async () => { window.dispatchEvent(new Event('online')) })
     expect(saveActiveSession).toHaveBeenNthCalledWith(3, 'user-1', logged, 'revision-initial', ['revision-lost-answer'])
     expect(resumed.result.current.activeSessionSyncStatus).toBe('idle')
+    expect(warnsBeforeUnload()).toBe(false)
 
     await act(async () => resumed.unmount())
     renderHook(() => usePassiveActiveSessionSync('user-1'))
@@ -402,6 +411,7 @@ describe('useActiveSession snapshot authority', () => {
     await act(async () => retry.resolve({ sessionRevision: 'first' }))
     act(() => listener.current?.({ ...initialSnapshot, session: first, sessionRevision: 'first' }))
     expect(result.current.activeSessionSyncStatus).toBe('unsaved')
+    expect.soft(warnsBeforeUnload()).toBe(true)
     expect(useWorkoutStore.getState().active?.exercises[0].sets[0].reps).toBe('8')
     await act(async () => unmount())
     expect(saveActiveSession).toHaveBeenNthCalledWith(2, 'user-1', useWorkoutStore.getState().active, 'first')
@@ -443,6 +453,7 @@ describe('useActiveSession snapshot authority', () => {
       act(() => listener.current?.(snapshot))
       expect(useWorkoutStore.getState().active).toBeNull()
       expect(useWorkoutStore.getState().displaced?.session).toBe(logged)
+      expect.soft(warnsBeforeUnload()).toBe(true)
       today.unmount()
       const { result } = renderHook(() => useActiveSession('user-1'))
       await act(async () => listener.current?.(snapshot))
@@ -453,6 +464,7 @@ describe('useActiveSession snapshot authority', () => {
       await act(async () => { expect(await result.current.reloadCurrentSession()).toBe(true) })
       expect(useWorkoutStore.getState().active?.sessionId ?? null).toBe(session?.sessionId ?? null)
       expect(useWorkoutStore.getState().displaced).toBeNull()
+      expect(warnsBeforeUnload()).toBe(false)
       expect(saveActiveSession).toHaveBeenCalledTimes(1)
     },
   )
@@ -508,14 +520,17 @@ describe('useActiveSession snapshot authority', () => {
     refuseBackupWrites()
     const { result, unmount } = openEditableSession()
     logSet()
+    expect.soft(warnsBeforeUnload()).toBe(true)
     act(() => {
       result.current.beginClosure(action)
       result.current.markClosureUnconfirmed()
     })
+    expect.soft(warnsBeforeUnload()).toBe(false)
     vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new DOMException('Denied', 'SecurityError') })
     await act(async () => window.dispatchEvent(new Event('pagehide')))
     expect(saveActiveSession).not.toHaveBeenCalled()
     act(() => result.current.confirmClosure())
+    expect(warnsBeforeUnload()).toBe(false)
     await act(async () => unmount())
     expect(useWorkoutStore.getState().active).toBeNull()
     expect(saveActiveSession).not.toHaveBeenCalled()
@@ -620,6 +635,7 @@ describe('useActiveSession snapshot authority', () => {
     const { unmount } = openEditableSession()
     if (storage === 'full') refuseBackupWrites()
     logSet()
+    expect.soft(warnsBeforeUnload()).toBe(storage === 'full')
     await act(async () => unmount())
     const backup = readActiveSessionBackupRecord('user-1')
     useAuthStore.getState().setUser({ uid: 'user-2' } as User)
@@ -628,6 +644,7 @@ describe('useActiveSession snapshot authority', () => {
       renderHook(() => useActiveSession('user-2'))
       await act(async () => { window.dispatchEvent(new Event('pagehide')) })
       expect(useWorkoutStore.getState().active).toBeNull()
+      expect(warnsBeforeUnload()).toBe(false)
       expect(saveActiveSession).toHaveBeenCalledTimes(1)
     }
     expect(readActiveSessionBackupRecord('user-1')).toEqual(backup)
