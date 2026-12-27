@@ -77,18 +77,37 @@ test('offline edit survives a full reload through Dashboard and can finish', asy
 test('finish without a network says so in view and finishes once it is back', async ({ page, context, expectedBrowserDiagnostics }, testInfo) => {
   await page.goto('/workout/new')
   await expectAppReady(page, '/workout/new')
+  const mobile = testInfo.project.name === 'mobile'
+  if (mobile) {
+    await page.setViewportSize({ width: 360, height: 640 })
+    await withRejectedSave(page, expectedBrowserDiagnostics, async () => {
+      const addSet = page.getByRole('button', { name: 'Add set' })
+      await addSet.click()
+      await addSet.click()
+      await selectSet(page, 3)
+      await expect(page.getByRole('button', { name: 'Retry sync' })).toBeVisible()
+    })
+  }
+  async function finish() {
+    await page.getByRole('button', { name: 'Finish', exact: true }).click()
+    if (mobile) await page.getByRole('button', { name: 'Save 1 set and finish' }).click()
+  }
+
   await expectedBrowserDiagnostics.during('intentional offline finish', isExpectedFirestoreOfflineDiagnostic, async () => {
     await context.setOffline(true)
     try {
-      await page.getByRole('button', { name: 'Finish', exact: true }).click()
-      await expect(page.getByRole('alert').filter({ hasText: 'Could not finish the workout.' })).toBeInViewport()
-      await page.screenshot({ path: testInfo.outputPath('finish-offline.png') })
+      await finish()
+      const warning = page.getByRole('alert').filter({ hasText: 'Could not finish the workout.' })
+      await expect(warning).toBeFocused()
+      await expect(page.locator('.finish-sheet-actions')).toHaveCount(0)
+      await expect(warning).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: testInfo.outputPath('finish-offline.png'), scale: 'css' })
       expect(await readLifecycleActiveSession()).not.toBeNull()
     } finally {
       await context.setOffline(false)
     }
   })
-  await page.getByRole('button', { name: 'Finish', exact: true }).click()
+  await finish()
   await expect(page).toHaveURL(/\/workout\/phase-1-recovery$/, { timeout: 30_000 })
   expect(await readLifecycleActiveSession()).toBeNull()
 })
@@ -294,11 +313,18 @@ test('the tab keeps the last set through a failed write with full storage', asyn
     await expect(page.getByText(/Keep this tab open and return/)).toBeHidden()
     await page.screenshot({ path: testInfo.outputPath('unsaved-warning.png'), scale: 'css' })
     if (testInfo.project.name === 'mobile') {
+      const warning = page.getByRole('alert').filter({ has: retry })
+      const spoken = await warning.ariaSnapshot()
+      await page.setViewportSize({ width: 568, height: 320 })
+      await setVisualViewportBottomInset(page, 0)
+      const row = page.locator('.workout-set-row[data-current]')
+      await expectFullyInViewport(page, row, 'Local edit in landscape')
       await page.setViewportSize({ width: 360, height: 640 })
       await page.getByLabel(repsLabel).focus()
       await setVisualViewportBottomInset(page, 340)
       await expect(retry).toBeInViewport({ ratio: 1 })
-      await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), 'Local edit during a failed write')
+      await expectFullyInViewport(page, row, 'Local edit during a failed write')
+      expect(await warning.ariaSnapshot()).toBe(spoken)
       await restoreVisualViewportHeight(page)
     }
   })

@@ -361,7 +361,7 @@ function MobileSessionLayout({ rowKey, blockKey, onHidden }: { rowKey: string | 
       const focused = document.activeElement
       if (focused?.matches('.workout-session-list button:focus-visible')) {
         focused.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-      } else if (target !== null && Math.abs(scroll - target) > 0.5) {
+      } else if (target !== null && Math.abs(scroll - target) > 0.5 && !focused?.closest('.session > [role="alert"]')) {
         window.scrollTo({ top: target, behavior: 'instant' })
       }
 
@@ -411,7 +411,9 @@ export default function WorkoutPage() {
   const hasRouteRequest = Boolean(startFromRoute || justLaunched || cutFromRoute)
   const isDesktop = useMediaQuery('(min-width: 1024px)')
   const { compactFixedUi, visualViewportHeight } = useMobileInteraction()
-  const mobileRestVariant = compactFixedUi ? 'compact' : 'full'
+  const lowViewport = !isDesktop && visualViewportHeight < 420
+  const compact = compactFixedUi || lowViewport
+  const mobileRestVariant = compact ? 'compact' : 'full'
 
   const {
     activeSessionSyncStatus,
@@ -1427,7 +1429,7 @@ export default function WorkoutPage() {
   const position = currentBlock?.kind === 'group'
     ? `${currentBlock.indices.length === 2 ? 'Superset' : 'Circuit'} · Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
     : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
-  const compactExercise = !isDesktop && compactFixedUi && visualViewportHeight < 420 ? panelExercise : null
+  const compactExercise = lowViewport ? panelExercise : null
   const compactLayout = visualViewportHeight < 340 ? 'short' : 'regular'
   const exerciseOptions = panelExercise && (
     <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
@@ -1483,7 +1485,7 @@ export default function WorkoutPage() {
       className="workout-focus-shell session"
       data-first={firstTime && panelTarget ? true : undefined}
       data-rest={rest !== null || undefined}
-      data-compact={compactFixedUi ? compactLayout : undefined}
+      data-compact={compact ? compactLayout : undefined}
       role="region"
       aria-label={`Active session: ${activeLabel}`}
       data-panel={setPanel && !isDesktop ? true : undefined}

@@ -35,14 +35,14 @@ export function ActiveSessionSyncStatus({
       tabIndex={-1}
       style={{ borderColor: 'var(--danger)' }}
     >
-      <p className="text-sm font-semibold text-white">
-        {compact ? compactMessage[status]
-          : conflict ? 'The session changed on another device.'
+      {compact && <p aria-hidden="true" className="text-sm font-semibold text-white">{compactMessage[status]}</p>}
+      <p className={compact ? 'sr-only' : 'text-sm font-semibold text-white'}>
+        {conflict ? 'The session changed on another device.'
           : finishFailed ? 'Could not finish the workout.'
           : status === 'unsaved' ? 'Your latest changes aren’t saved yet.'
           : 'Could not sync the active session.'}
       </p>
-      {!compact && <p className="mt-1 text-sm" style={{ color: 'var(--muted)' }}>
+      <p className={compact ? 'sr-only' : 'mt-1 text-sm'} style={{ color: 'var(--muted)' }}>
         {conflict
           ? 'A newer version is available on the server. Loading it will replace unsaved changes on this device.'
           : retrying ? 'Keep this tab open while your workout syncs.'
@@ -50,7 +50,7 @@ export function ActiveSessionSyncStatus({
           : finishFailed
             ? 'Your sets are saved on this device. Check your connection and try again.'
             : 'Your data is saved on this device. Retry saving or wait for the server to sync.'}
-      </p>}
+      </p>
       <button
         type="button"
         onClick={conflict ? onReload : onRetry}
