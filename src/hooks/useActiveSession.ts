@@ -81,6 +81,9 @@ const IGNORED_STALE_SESSION_OPERATION = { status: 'ignored' } as const
 const FAILED_STALE_SESSION_SYNC_OPERATION = { status: 'sync_failed' } as const
 const ACTIVE_SESSION_READY_TIMEOUT_MS = 8_000
 
+// A remounted workout can confirm the start without replacing the identical workout in the store.
+const pendingStarts = new Map<string, () => void>()
+
 function canFlushEdit(edit: ActiveWorkout, revision: RevisionLineage, backup: ActiveSessionBackupRecord | null) {
   if (!backup || sameBackup(revision.backup, backup)) return true
   // Another tab can cache our first commit before the queued edit gets its turn.
@@ -590,14 +593,17 @@ export function useActiveSession(uid: string | null) {
     const ownsClaim = () => isPending() && isSessionWriteGenerationCurrent(generation, sessionWriteGenerationRef.current)
     const releaseClaim = () => {
       if (isPending()) startingSessionRef.current = null
+      if (pendingStarts.get(uid) === releaseClaim) pendingStarts.delete(uid)
+      stopWatchingSession()
+      stopWatchingAccount()
     }
-    // Navigation leaves the start pending. Another screen can confirm and close it before the transaction resumes.
     const stopWatchingSession = useWorkoutStore.subscribe(({ active }) => {
       if (active && active !== candidate) releaseClaim()
     })
     const stopWatchingAccount = useAuthStore.subscribe(({ user }) => {
       if (user?.uid !== uid) releaseClaim()
     })
+    pendingStarts.set(uid, releaseClaim)
 
     setReady(false)
     setActiveSessionSyncStatus('retrying')
@@ -623,8 +629,6 @@ export function useActiveSession(uid: string | null) {
       setReady(true)
       console.error('[active session claim error]', error)
     } finally {
-      stopWatchingSession()
-      stopWatchingAccount()
       releaseClaim()
     }
   }, [uid])
@@ -778,7 +782,7 @@ export function useActiveSession(uid: string | null) {
         if (authoritative) {
           // Listen can confirm a start before its transaction answers. Edits from then on belong to the listener.
           if (startingSessionRef.current && !session) return
-          startingSessionRef.current = null
+          if (session) pendingStarts.get(currentUid)?.()
           remoteSessionRef.current = session
         }
         const current = useWorkoutStore.getState().active

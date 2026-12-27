@@ -1532,7 +1532,7 @@ describe('useActiveSession snapshot authority', () => {
     expect(useWorkoutStore.getState().active?.sessionId).toBe('server-session')
   })
 
-  it.each(['still empty', 'confirmed then closed', 'account changed'])(
+  it.each(['still empty', 'confirmed then closed', 'confirmed after return', 'account changed'])(
     'continues a pending start after leaving for Today only while still applicable (%s)', async scenario => {
       const read = createDeferred<void>()
       let created: ActiveWorkout | null = null
@@ -1549,10 +1549,17 @@ describe('useActiveSession snapshot authority', () => {
       act(() => { started = result.current.startNewSession() })
       const candidate = useWorkoutStore.getState().active!
       unmount()
-      renderHook(() => usePassiveActiveSessionSync('user-1'))
-      act(() => listener.current?.(empty))
-      if (scenario === 'confirmed then closed') {
-        act(() => listener.current?.({ ...empty, session: candidate, sessionRevision: 'confirmed' }))
+      const today = renderHook(() => usePassiveActiveSessionSync('user-1'))
+      if (scenario === 'confirmed after return') {
+        today.unmount()
+        renderHook(() => useActiveSession('user-1'))
+      } else {
+        act(() => listener.current?.({ ...empty, session: candidate, fromCache: true }))
+        act(() => listener.current?.({ ...empty, session: candidate, hasPendingWrites: true }))
+        act(() => listener.current?.(empty))
+      }
+      if (scenario === 'confirmed then closed' || scenario === 'confirmed after return') {
+        act(() => listener.current?.({ ...empty, session: structuredClone(candidate), sessionRevision: 'confirmed' }))
         act(() => listener.current?.(empty))
       }
       if (scenario === 'account changed') act(() => useAuthStore.getState().setUser({ uid: 'user-2' } as User))
