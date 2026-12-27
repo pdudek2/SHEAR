@@ -209,7 +209,7 @@ export function ExerciseDetail({ uid, source, id, onBack, from, embedded = false
   const muscles = [...new Set((exercise?.muscles ?? []).map(getMuscleLabel).filter(label => label !== EXERCISE_CATEGORY_LABELS[exercise?.category ?? '']))]
   const hasHistory = sessions.length > 0 || !!record
   const historyLine = catalogueHistory(id, source, sessions, record, units)
-  const name = exercise?.name || record?.exerciseName || sessions[0]?.exerciseName || id
+  const name = exercise?.name || record?.exerciseName || sessions.find(session => session.exerciseName)?.exerciseName || id
   const row = catalogueLift(id, source as ExerciseSource, name, exercise, sessions, rangeDays, record)
   const related = !embedded && !hasHistory && exercise ? similarExercises(exercise,source as ExerciseSource) : []
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)} onChange={value => {

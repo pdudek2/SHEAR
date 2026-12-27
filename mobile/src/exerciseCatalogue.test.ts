@@ -32,7 +32,9 @@ test('source-qualified catalogue and detail do not collapse source collisions', 
   assert.deepEqual(filterExercises(list, '', 'chest'), [])
   assert.deepEqual(filterExercises(list, '', 'all', 'barbell'), [])
   const session = { userId: 'a', exerciseId: 'same', exerciseSource: 'user', workoutId: 'w', startedAt: 10, sets: [{ weight: 10, reps: 5 }], totalSets: 1, totalReps: 5, totalVolume: 50, bestSetWeight: 10, bestSetReps: 5 }
-  assert.equal(parseExerciseSession('s', 'a', 'same', 'user', session).totalVolume, 50)
+  const latest = parseExerciseSession('s', 'a', 'same', 'user', { ...session, exerciseName: '  ' })
+  assert.equal(latest.totalVolume, 50)
+  assert.equal(latest.exerciseName, '')
   const older: Record<string, unknown> = { ...session, sets: [{ weight: 10, reps: 5 }, { weight: 8, reps: 9 }] }
   delete older.bestSetReps
   assert.equal(parseExerciseSession('s', 'a', 'same', 'user', older).bestSetReps, 5, 'history saved before best-set reps takes them from the heaviest set')
