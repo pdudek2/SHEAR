@@ -76,6 +76,18 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const navigate = useNavigate()
   const [view, setView] = useState<ResultsView>(returning?.view ?? initialView)
   const scroll = useRef<number | null>(returning?.top ?? null)
+
+  const hasRangeCoverage = coveredDays >= rangeDays
+  const sessions = hasRangeCoverage ? snapshot?.sessions ?? EMPTY_SESSIONS : EMPTY_SESSIONS
+  const hasUsableData = snapshot !== null
+  const hasSessionSnapshot = hasRangeCoverage && fetchedAt > 0
+  const { content, retryableIssues } = progressView({
+    sessions: hasSessionSnapshot ? sessions : null,
+    records: recordsError ? null : snapshot?.records ?? null,
+    recent, rangeDays, fetchedAt, sessionsError, freshness,
+  })
+  const needsRetry = retryableIssues.length > 0
+
   function update(patch: Partial<ResultsView>) {
     setView(current => ({ ...current, ...patch }))
   }
@@ -102,8 +114,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     if (days === rangeDays) return
     setRangeDays(days)
     const sameDay = progressDay(fetchedAt) === progressDay()
-    setRequest(days > coveredDays || freshness !== 'fresh' || !sameDay ? { days } : null)
-  }, [rangeDays, coveredDays, freshness, fetchedAt])
+    setRequest(days > coveredDays || needsRetry || !sameDay ? { days } : null)
+  }, [rangeDays, coveredDays, needsRetry, fetchedAt])
 
   useEffect(() => {
     function refreshDay() {
@@ -208,9 +220,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     return () => controller.abort()
   }, [userId, request])
 
-  const hasRangeCoverage = coveredDays >= rangeDays
-  const sessions = hasRangeCoverage ? snapshot?.sessions ?? EMPTY_SESSIONS : EMPTY_SESSIONS
-
   const summary = useMemo(
     () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null, snapshot?.omittedAt),
     [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt, snapshot?.omittedAt],
@@ -219,13 +228,6 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const range = <div role="group" aria-label="Date range"><ResultPicker title="Date range" options={periods} value={String(rangeDays)}
     onChange={value => handleRangeChange(Number(value))} /></div>
 
-  const hasUsableData = snapshot !== null
-  const hasSessionSnapshot = hasRangeCoverage && fetchedAt > 0
-  const { content, retryableIssues } = progressView({
-    sessions: hasSessionSnapshot ? sessions : null,
-    records: recordsError ? null : snapshot?.records ?? null,
-    recent, rangeDays, fetchedAt, sessionsError, freshness,
-  })
   const limitNotices: string[] = []
   if (hasRangeCoverage && summary.limited) {
     limitNotices.push('Workout analytics include the 5,000 most recent entries.')

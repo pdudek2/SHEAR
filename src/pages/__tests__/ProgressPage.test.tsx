@@ -497,6 +497,9 @@ describe('ProgressPage', () => {
     expect(screen.queryByText('Could not refresh workout data.')).not.toBeInTheDocument()
     expect(consoleError).toHaveBeenCalledTimes(1)
     expect(consoleError).toHaveBeenCalledWith('[ProgressPage] records load failed', recordsError)
+    choosePeriod('30 days')
+    expect(workoutCount()).toBe('1')
+    expect(mockLoadProgressData).toHaveBeenCalledTimes(1)
 
     view.unmount()
     mockLoadProgressData.mockResolvedValue({ ...successfulLoad(), records: { status: 'error', error: recordsError } })
@@ -504,6 +507,17 @@ describe('ProgressPage', () => {
     expect(await screen.findByText('Could not refresh workout data.')).toBeInTheDocument()
     expectUnknownHistory()
 
+    const refreshed = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockReturnValueOnce(refreshed.promise)
+    choosePeriod('30 days')
+    await act(async () => refreshed.resolve(successfulLoad({ sessions: [session('new', 5)] })))
+    expect(workoutCount()).toBe('1')
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+
+    mockLoadProgressData.mockResolvedValueOnce({ ...successfulLoad(), records: { status: 'error', error: recordsError } })
+    choosePeriod('90 days')
+    await screen.findByRole('button', { name: 'Try again' })
+    expectUnknownHistory()
     mockLoadProgressData.mockResolvedValueOnce(successfulLoad())
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('button', { name: 'Go to Today' })).toBeVisible()
@@ -700,6 +714,14 @@ describe('ProgressPage', () => {
     expect(screen.getByRole('region', { name: 'All exercises' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Wyciskanie sztangi/ })).toBeInTheDocument()
     expect(screen.getByText('Could not refresh workout data.').closest('[role="status"]')).toBeInTheDocument()
+
+    const refreshed = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockReturnValueOnce(refreshed.promise)
+    choosePeriod('30 days')
+    expect(workoutCount()).toBe('1')
+    await act(async () => refreshed.resolve(successfulLoad({ sessions: [session('recent', 2), session('new', 1)] })))
+    expect(workoutCount()).toBe('2')
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
   })
 
   it('keeps the previous session fetchedAt anchor when a retry refreshes only records', async () => {
