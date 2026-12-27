@@ -177,9 +177,9 @@ export interface AllExercisesSummary {
   averageVolume: number | null
   // The average, else this week when it has training, else nothing to show.
   headlineVolume: number | null
-  // At least 2 calendar weeks on each side, trained or not, and training from before the period before: enough to compare workout counts.
+  // At least 2 calendar weeks on each side, trained or not, and a period before that is covered and read in full: enough to compare workout counts.
   comparable: boolean
-  // Percent against the same mean in the period before; null under 2 training weeks on either side or over a mean of 0. Shown on its own.
+  // Percent against the same mean in the period before; null under 2 training weeks on either side, over a mean of 0 or when the weeks before were not read in full. Shown on its own.
   averageDelta: number | null
   exercisesCompared: boolean
   workouts: number
@@ -204,11 +204,13 @@ function mondayOf(ms: number): number {
 }
 
 // firstWorkoutAt is the account's first workout, if known; without it every comparison and full week counts as before.
-export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null): AllExercisesSummary {
+// truncated means the load stopped at its limit, newest first, so its oldest moment may be missing entries.
+export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: number, anchorMs = Date.now(), firstWorkoutAt: number | null = null, truncated = false): AllExercisesSummary {
   const rangeStart = anchorMs - rangeDays * DAY_MS
   const previousStart = rangeStart - rangeDays * DAY_MS
   // A longer load, left from a wider range, must read the same as twice this range.
   const sessions = loaded.filter(({ finishedAt }) => finishedAt >= previousStart)
+  const cutAt = truncated ? Math.min(...loaded.map(({ finishedAt }) => finishedAt)) : -Infinity
   const currentMonday = mondayOf(anchorMs)
   const firstMonday = sessions.length ? mondayOf(Math.min(...sessions.map(({ finishedAt }) => finishedAt))) : currentMonday
   const rangeMonday = mondayOf(rangeStart)
@@ -236,18 +238,19 @@ export function summarizeAllExercises(loaded: ProgressSessionLite[], rangeDays: 
   const partialWeek = firstWorkoutAt === null ? null : mondayOf(firstWorkoutAt)
   const training = trainedFull.filter(({ weekStart }) => weekStart !== partialWeek)
   // Workout counts are sums, so they compare only once the history covers the whole period before.
-  const covered = firstWorkoutAt === null || firstWorkoutAt <= previousStart
+  const covered = cutAt < previousStart && (firstWorkoutAt === null || firstWorkoutAt <= previousStart)
   // The period before has its own full weeks: they start inside it and end by the range start.
   const previousMonday = mondayOf(previousStart)
+  const previousFullWeek = previousMonday >= previousStart ? previousMonday : addLocalDays(new Date(previousMonday), 7).getTime()
   const previousMondays: number[] = []
-  for (let monday = Math.max(firstMonday, previousMonday >= previousStart ? previousMonday : addLocalDays(new Date(previousMonday), 7).getTime()); addLocalDays(new Date(monday), 7).getTime() <= rangeStart; monday = addLocalDays(new Date(monday), 7).getTime()) previousMondays.push(monday)
+  for (let monday = Math.max(firstMonday, previousFullWeek); addLocalDays(new Date(monday), 7).getTime() <= rangeStart; monday = addLocalDays(new Date(monday), 7).getTime()) previousMondays.push(monday)
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
   const averageVolume = training.length ? mean(training.map(({ volume }) => volume)) : null
   const headlineVolume = averageVolume ?? (trained.has(currentMonday) ? weekVolume.get(currentMonday) ?? 0 : null)
   const comparable = covered && full.length >= 2 && previousMondays.length >= 2
   const previousTraining = previousMondays.filter((monday) => trained.has(monday) && monday !== partialWeek)
   const previousAverage = previousTraining.length >= 2 ? mean(previousTraining.map((monday) => weekVolume.get(monday) ?? 0)) : 0
-  const averageDelta = training.length >= 2 && averageVolume !== null && previousAverage > 0 ? calcDelta(averageVolume, previousAverage) : null
+  const averageDelta = cutAt < previousFullWeek && training.length >= 2 && averageVolume !== null && previousAverage > 0 ? calcDelta(averageVolume, previousAverage) : null
 
   const workoutsIn = (from: number, to: number) => new Set(sessions.filter(({ finishedAt }) => finishedAt >= from && finishedAt < to).map(({ workoutId }) => workoutId)).size
 

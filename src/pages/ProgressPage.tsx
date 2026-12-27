@@ -206,8 +206,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   const fetchedAt = snapshot?.fetchedAt ?? 0
 
   const summary = useMemo(
-    () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null),
-    [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt],
+    () => summarizeAllExercises(sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt ?? null, snapshot?.sessionsTruncated),
+    [sessions, rangeDays, fetchedAt, snapshot?.firstWorkoutAt, snapshot?.sessionsTruncated],
   )
   const selected = summary.exercises.find(row => row.key === view.exercise)
   const range = <div role="group" aria-label="Date range"><ResultPicker title="Date range" options={periods} value={String(rangeDays)}

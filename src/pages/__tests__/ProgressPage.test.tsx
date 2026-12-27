@@ -201,6 +201,24 @@ describe('ProgressPage', () => {
     }
   })
 
+  it('hides the change over a cut year and shows it again for a shorter period read in full', async () => {
+    // Weekly for 52 weeks: the year before is missing, the 90 days before are not.
+    const sessions = Array.from({ length: 52 }, (_, index) => session(`week-${index}`, 1 + 7 * index, { totalVolume: index < 13 ? 12_000 : 10_000 }))
+    sessions.push(session('cut', 400), session('cut-2', 407), session('cut-3', 414))
+    mockLoadProgressData.mockResolvedValue(successfulLoad({ sessions, sessionsTruncated: true, firstWorkoutAt: NOW - 1000 * DAY_MS }))
+    render(<ProgressPage />)
+
+    await screen.findByRole('region', { name: 'All exercises' })
+    choosePeriod('Year')
+    await waitFor(() => expect(workoutCount()).toBe('52'))
+    expect(heroText()).toMatch(/Workouts52$/)
+    expect(heroText()).not.toContain('vs previous')
+
+    choosePeriod('90 days')
+    expect(heroText()).toMatch(/\+20% vs previous 90 days/)
+    expect(heroText()).toMatch(/Workouts13same$/)
+  })
+
   it('shows this week in Train\'s measure, leaves out tiles without a value and shows none when the latest workouts did not load', async () => {
     const workout = (id: string, daysAgo: number, weight = 100): WorkoutSummary => ({
       id, startedAt: NOW - daysAgo * DAY_MS, finishedAt: NOW - daysAgo * DAY_MS + 45 * 60_000, materialized: true,
