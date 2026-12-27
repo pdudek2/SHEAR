@@ -38,9 +38,10 @@ test('ten exercise sessions chart and list readably', async ({ page, cleanup }, 
       return { x: point.x, y: point.y }
     })
     await page.touchscreen.tap(first.x, first.y)
-    const oldest = page.locator('.lift-session').last().locator('.lift-row')
-    await expect(oldest).toHaveAttribute('aria-expanded', 'true')
-    await oldest.click()
+    const oldest = page.locator('.lift-session').last()
+    await expect(oldest.locator('.lift-row')).toHaveAttribute('aria-expanded', 'true')
+    await expect(oldest.locator('.view-workout')).toBeInViewport({ ratio: 1 })
+    await oldest.locator('.lift-row').click()
   }
 })
 

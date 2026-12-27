@@ -84,11 +84,14 @@ export function LiftDetail({ row, units, view, update, range, workout, scroll, c
   useLayoutEffect(() => {
     if (!fromChart.current) return
     fromChart.current = false
-    const node = selected.current
-    if (!node || !contentRef.current) return
-    node.measureLayout(contentRef.current, (_x, y) => {
-      if (node === selected.current) scroll.current?.scrollTo({ y: Math.max(0, y - 16), animated: false })
+    const frame = requestAnimationFrame(() => {
+      const node = selected.current
+      if (!node || !contentRef.current) return
+      node.measureLayout(contentRef.current, (_x, y) => {
+        if (node === selected.current) scroll.current?.scrollTo({ y: Math.max(0, y - 16), animated: false })
+      })
     })
+    return () => cancelAnimationFrame(frame)
   }, [contentRef, scroll, view.open])
   const expanded = view.open ?? (row.sessions === 1 ? [row.history[0]!.workoutId] : [])
   const toggle = (id: string) => update({ open: expanded.includes(id) ? expanded.filter(item => item !== id) : [...expanded, id] })

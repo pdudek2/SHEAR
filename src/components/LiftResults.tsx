@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import type { ExerciseSummaryRow } from '../shared/progress'
 import { chartPoints, describeChange, liftChart, liftDetail, measureSet, shortDate, sortOptions, visibleLifts, type ResultsView } from '../shared/results'
@@ -88,7 +89,7 @@ export function LiftDetail({ row, units, view, update, range, workout }: Props &
     {!!detail.trend.length && <div className="lift-graph">
       <Line values={detail.trend} whole={detail.name === 'Reps'} large onSelect={index => {
         const id = row.history[index]!.workoutId
-        update({ open: [id] })
+        flushSync(() => update({ open: [id] }))
         document.getElementById('lift-' + id)?.scrollIntoView({ block: 'center' })
       }} />
       <div><span>{detail.start}</span>{detail.start !== detail.end && <span>{detail.end}</span>}</div>
