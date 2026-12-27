@@ -201,6 +201,8 @@ describe('ProgressPage', () => {
 
     dateNow.mockReturnValue(NOW + DAY_MS)
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    let top = 170
+    const scroll = vi.spyOn(window, 'scrollTo').mockImplementation((...args) => { top = args[1] ?? top })
     try {
       visible()
       expect(mockLoadProgressData).toHaveBeenCalledTimes(1)
@@ -210,10 +212,15 @@ describe('ProgressPage', () => {
       expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
       expect(mockLoadProgressData).toHaveBeenLastCalledWith('user-1', 30, expect.any(AbortSignal))
       expect(workoutCount()).toBe('2')
+      fireEvent.click(screen.getByRole('button', { name: 'Exercises' }))
+      expect(top).toBe(0)
+      top = 250
       await act(async () => next.resolve({
         ...successfulLoad({ fetchedAt: NOW + DAY_MS }),
         sessions: { status: 'error', error: new Error('offline') },
       }))
+      expect(top).toBe(250)
+      fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
       expect(workoutCount()).toBe('2')
       mockLoadProgressData.mockResolvedValueOnce(successfulLoad({
         sessions: [session('recent', 10), session('boundary', 30)], fetchedAt: NOW + DAY_MS,
@@ -223,6 +230,7 @@ describe('ProgressPage', () => {
       visible()
       expect(mockLoadProgressData).toHaveBeenCalledTimes(3)
     } finally {
+      scroll.mockRestore()
       visibility.mockRestore()
     }
   })

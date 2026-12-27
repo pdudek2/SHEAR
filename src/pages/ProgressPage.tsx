@@ -139,11 +139,10 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     return () => window.removeEventListener('popstate', restore)
   }, [userId, selectRange])
   useEffect(() => {
-    if (loading || refreshing || scroll.current === null) return
+    if (loading || (refreshing && !hasSessionSnapshot) || scroll.current === null) return
     window.scrollTo(0, scroll.current)
     scroll.current = null
-  }, [loading, refreshing, view])
-
+  }, [loading, refreshing, hasSessionSnapshot, view])
 
   function handleRangeChange(days: number) {
     if (days === rangeDays) return
