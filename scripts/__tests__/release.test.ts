@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertUploadSigned, commonSteps, needsNativeBuild, parseNativeTags, releaseSteps, shellCommand } from '../release'
+import { assertUploadSigned, commonSteps, needsNativeBuild, parseNativeTags, releaseSteps, shellCommand, windowsCommand } from '../release'
 
 const input = { sha: 'abc1234def', versionCode: 900, testers: 'a@example.com', notes: 'Notes', worktree: '/wt', fingerprint: 'fp1' }
 const common = commonSteps(input)
@@ -37,9 +37,13 @@ describe('releaseSteps', () => {
     expect(at(build, 'Deploy the web')).toBeLessThan(at(build, 'Send the APK to testers'))
   })
 
-  it('checks the APK signature right after the build', () => {
-    expect(at(build, 'Check the APK signature')).toBe(at(build, 'Build the release APK') + 1)
-    expect(step(build, 'Check the APK signature').cmd).toContain('/wt/mobile/android/app/build/outputs/apk/release/app-release.apk')
+  it('signs the fetched APK here, checks it and sends that same file to testers', () => {
+    const names = ['Pack the release source', 'Send the source to Windows', 'Send the build script to Windows', 'Build the release APK', 'Fetch the release APK', 'Sign the release APK', 'Check the APK signature', 'Deploy the Firestore rules and indexes']
+    expect(build.slice(common.length, common.length + names.length).map((s) => s.name)).toEqual(names)
+    const apk = step(build, 'Fetch the release APK').cmd.at(-1)
+    expect(step(build, 'Sign the release APK').cmd.at(-1)).toBe(apk)
+    expect(step(build, 'Check the APK signature').cmd.at(-1)).toBe(apk)
+    expect(step(build, 'Send the APK to testers').cmd).toContain(apk)
   })
 
   it('deploys the rules after the APK build and before the web', () => {
@@ -49,9 +53,12 @@ describe('releaseSteps', () => {
   })
 
   it('builds with the shared production environment, version code, runtime version and commit', () => {
-    expect(step(build, 'Android prebuild').env).toMatchObject({ ...production, IRONLOG_MOBILE_VERSION_CODE: '900' })
-    expect(step(build, 'Build the release APK').env).toMatchObject({ ...production, IRONLOG_MOBILE_VERSION_CODE: '900', EXPO_PUBLIC_COMMIT: 'abc1234' })
-    expect(step(build, 'Android prebuild').env).toHaveProperty('IRONLOG_MOBILE_API_URL', undefined)
+    const command = step(build, 'Build the release APK').cmd.at(-1)
+    for (const [key, value] of Object.entries({ ...production, IRONLOG_MOBILE_VERSION_CODE: '900', EXPO_PUBLIC_COMMIT: 'abc1234' })) {
+      expect(command).toContain(`set "${key}=${value}" && `)
+    }
+    expect(command).not.toContain('IRONLOG_MOBILE_API_URL')
+    expect(step(build, 'Pack the release source').cmd.at(-1)).toBe(input.sha)
   })
 
   it('tags the native build last and publishes no update', () => {
@@ -70,7 +77,7 @@ describe('releaseSteps', () => {
     expect(step(update, 'Check the live site').cmd.at(-1)).toBe('abc1234')
     for (const steps of [update, build]) expect(at(steps, 'Check the live site')).toBe(at(steps, 'Deploy the web') + 1)
     expect(at(update, 'Check the live site')).toBeLessThan(update.length - 1)
-    for (const name of ['Android prebuild', 'Build the release APK', 'Send the APK to testers', 'Tag the native build']) expect(at(update, name)).toBe(-1)
+    for (const name of ['Pack the release source', 'Build the release APK', 'Send the APK to testers', 'Tag the native build']) expect(at(update, name)).toBe(-1)
   })
 
   it('names testers only when given', () => {
@@ -111,6 +118,12 @@ describe('shellCommand', () => {
       + " IRONLOG_MOBILE_RUNTIME_VERSION=fp1 EXPO_PUBLIC_COMMIT=abc1234 npx -y eas-cli@27.2.0 update --channel production"
       + " --environment production --platform android --non-interactive --message 'Coach'\\''s fix'",
     )
+  })
+})
+
+describe('windowsCommand', () => {
+  it('sets each value without a trailing space and skips unset ones', () => {
+    expect(windowsCommand({ A: '1', B: undefined, C: 'x' }, 'D:\\build.cmd')).toBe('set "A=1" && set "C=x" && D:\\build.cmd')
   })
 })
 
