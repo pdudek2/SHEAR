@@ -62,6 +62,8 @@ test.describe('Exercises CRUD', () => {
     await expect(page.getByRole('dialog', { name: 'Edit custom exercise' })).toHaveCount(0)
     await page.screenshot({ path: 'test-results/exercises-delete-confirm.png' })
     await confirmDialog.getByRole('button', { name: 'Delete' }).click()
+    // The closing dialog still names the exercise while it fades.
+    await expect(page.getByRole('button', { name: 'Open exercise ' + TEST_EXERCISE_NAME })).toHaveCount(0)
     await expect(page.getByText(TEST_EXERCISE_NAME, { exact: false })).not.toBeVisible({ timeout: 8_000 })
     await page.screenshot({ path: 'test-results/exercises-deleted.png' })
   })
