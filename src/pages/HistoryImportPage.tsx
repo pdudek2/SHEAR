@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
 import { FileUp } from 'lucide-react'
 import ExercisePicker from '../components/ExercisePicker'
@@ -274,22 +275,24 @@ function ImportReview({ uid }: { uid: string }) {
         </>
       )}
 
-      {guard.blocked && (
-        <ConfirmDialog
-          title={phase.kind === 'undoing' ? 'Removing workouts' : sending ? 'Importing workouts' : 'Leave import?'}
-          message={sending
-            ? 'Wait until SHEAR finishes this step before leaving.'
-            : unfinished
-              ? 'Some workouts may already be in your history. Stay to retry or finish undoing this import.'
-              : phase.kind === 'done' ? 'You can only undo this import from here.' : 'You can now leave this page.'}
-          cancelLabel="Stay"
-          confirmLabel="Leave"
-          confirmDisabled={sending}
-          danger={unfinished}
-          onCancel={guard.reset}
-          onConfirm={guard.proceed}
-        />
-      )}
+      <AnimatePresence>
+        {guard.blocked && (
+          <ConfirmDialog
+            title={phase.kind === 'undoing' ? 'Removing workouts' : sending ? 'Importing workouts' : 'Leave import?'}
+            message={sending
+              ? 'Wait until SHEAR finishes this step before leaving.'
+              : unfinished
+                ? 'Some workouts may already be in your history. Stay to retry or finish undoing this import.'
+                : phase.kind === 'done' ? 'You can only undo this import from here.' : 'You can now leave this page.'}
+            cancelLabel="Stay"
+            confirmLabel="Leave"
+            confirmDisabled={sending}
+            danger={unfinished}
+            onCancel={guard.reset}
+            onConfirm={guard.proceed}
+          />
+        )}
+      </AnimatePresence>
 
       <ExercisePicker
         open={resolving?.mode === 'choose' && Boolean(resolvingName)}
@@ -303,14 +306,16 @@ function ImportReview({ uid }: { uid: string }) {
           setResolving(null)
         }}
       />
-      {resolving?.mode === 'create' && (
-        <CreateExerciseForm
-          mode="create"
-          initialValue={startExerciseInput(resolving.name)}
-          onSubmit={createForName}
-          onClose={() => setResolving(null)}
-        />
-      )}
+      <AnimatePresence>
+        {resolving?.mode === 'create' && (
+          <CreateExerciseForm
+            mode="create"
+            initialValue={startExerciseInput(resolving.name)}
+            onSubmit={createForName}
+            onClose={() => setResolving(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }

@@ -18,6 +18,12 @@ export function todayScale(minimum: number, full: number, selected: number, usua
   return values.sort((a, b) => a - b)
 }
 
+// A drag along the scale takes over from a tap or the page's scroll once it is clearly sideways.
+export const isScaleDrag = (dx: number, dy: number, slop: number) => Math.abs(dx) >= slop && Math.abs(dx) > Math.abs(dy)
+
+// The point under the finger, `at` being the part of the scale's width to its left.
+export const scalePoint = (at: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(at * count)))
+
 // Up to the usual length the day is cut from its suggested version, above it from the whole plan.
 export function todayPick(pick: NonNullable<CutPick>, now: number, usual: number, full: number): { pick: CutPick; fullSets: boolean } {
   const min = pickBudget(pick, now)!

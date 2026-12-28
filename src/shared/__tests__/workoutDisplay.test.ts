@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { backLabel, backTarget, focusExerciseIndex, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restLeftMs, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { backLabel, backTarget, focusExerciseIndex, followRest, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restClock, restJustEnded, restLeftMs, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
 import type { Role } from '../compression'
 
 it('dates training from the first workout when imported history is older than the account', () => {
@@ -85,6 +85,79 @@ describe('session flow', () => {
     expect(restLeftMs(rest, 950)).toBe(180_000)
     expect(restLeftMs(rest, 2_000)).toBe(179_000)
     expect(restLeftMs(rest, 181_001)).toBe(0)
+  })
+
+  it('changes the countdown once a second, on the second, up to the moment the rest ends', () => {
+    const rest = { startedAt: 1_000, totalSec: 90 }
+    const shown: string[] = []
+    let now = 1_340
+    for (;;) {
+      const { finished, text, nextMs } = restClock(rest, now)
+      shown.push(text)
+      if (finished) break
+      now += nextMs
+    }
+    expect(now).toBe(91_000)
+    expect(shown).toHaveLength(91)
+    expect(shown.slice(0, 2)).toEqual(['1:30', '1:29'])
+    expect(shown.slice(-3)).toEqual(['0:02', '0:01', '0:00'])
+    expect(restClock({ ...rest, totalSec: 120 }, 61_000).text).toBe('1:00')
+  })
+
+  describe('following the clock', () => {
+    const rest = { startedAt: 1_000, totalSec: 90 }
+    const END = 91_000
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
+    const follow = (at: number, shownAt = at, otherwiseMs: number | null = null) => {
+      vi.setSystemTime(at)
+      const reads: number[] = []
+      return { reads, ...followRest(rest, shownAt, (now) => reads.push(now), otherwiseMs) }
+    }
+
+    it('reads on the second and stops at the end', () => {
+      const { reads } = follow(END - 2_400)
+      vi.advanceTimersByTime(10_000)
+      expect(reads).toEqual([END - 2_000, END - 1_000, END])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('ends when the rest runs out between the screen and the first look at the clock', () => {
+      const { reads } = follow(END, END - 1)
+      vi.advanceTimersByTime(0)
+      expect(reads).toEqual([END])
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['a timer that fires early', 'a return to the app'])('ends after %s just before the end', (how) => {
+      const { reads, readNow } = follow(END - 500)
+      vi.spyOn(Date, 'now').mockReturnValue(END).mockReturnValueOnce(END - 1)
+      if (how === 'a return to the app') readNow()
+      vi.advanceTimersByTime(1_000)
+      expect(reads).toEqual([END - 1, END])
+    })
+
+    it('reads nothing once the screen shows the end, or it is stopped', () => {
+      follow(END + 5_000)
+      expect(vi.getTimerCount()).toBe(0)
+      const { stop } = follow(END - 500)
+      stop()
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('goes on every second after the end for a clock that shows more than the rest', () => {
+      const { reads, stop } = follow(END - 300, END - 300, 1_000)
+      vi.advanceTimersByTime(2_300)
+      expect(reads).toEqual([END, END + 1_000, END + 2_000])
+      stop()
+    })
+  })
+
+  it('buzzes for a rest that ends now, not for one that ended while the app was away', () => {
+    const rest = { startedAt: 1_000, totalSec: 90 }
+    expect(restJustEnded(rest, 90_999)).toBe(false)
+    expect(restJustEnded(rest, 91_004)).toBe(true)
+    expect(restJustEnded(rest, 95_000)).toBe(false)
   })
 
   it('brings back the rest after the latest logged set when the app was killed', () => {

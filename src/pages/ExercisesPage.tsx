@@ -4,6 +4,7 @@ import { getTemplates, type WorkoutTemplate } from '../lib/templateService'
 import BottomSheet from '../components/BottomSheet'
 import '../plans.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
@@ -238,45 +239,51 @@ export default function ExercisesPage() {
           </section>
         </div>
       </div>
-      {filtersExpanded && <BottomSheet title="Filters" onClose={() => setFiltersExpanded(false)}>
-        <div className="lib-options">
-          <h3>Muscle group</h3><ChipRow label="Exercise category" options={CATEGORIES} labels={CATEGORY_LABELS} active={category} onSelect={setCategory}/>
-          <h3>Equipment</h3><ChipRow label="Equipment" options={EQUIPMENT_OPTIONS} labels={EQUIPMENT_LABELS} active={equipment} onSelect={setEquipment}/>
-          <button className="today-primary" onClick={() => setFiltersExpanded(false)}>Show {list.length} {list.length === 1 ? 'exercise' : 'exercises'}</button>
-          <button className="pl-start" onClick={() => { setCategory('all'); setEquipment('all') }}>Reset filters</button>
-        </div>
-      </BottomSheet>}
-      {showForm && (
-        <CreateExerciseForm
-          mode={formExercise ? 'edit' : 'create'}
-          initialValue={formExercise ? {
-            name: formExercise.name,
-            category: formExercise.category,
-            equipment: formExercise.equipment,
-            muscles: formExercise.muscles,
-          } : undefined}
-          onSubmit={formExercise ? handleUpdate : handleCreate}
-          onDelete={formExercise ? () => {
-            setShowForm(false)
-            setConfirmDeleteExercise(formExercise)
-            setFormExercise(null)
-          } : undefined}
-          onClose={() => {
-            setShowForm(false)
-            setFormExercise(null)
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {filtersExpanded && <BottomSheet title="Filters" onClose={() => setFiltersExpanded(false)}>
+          <div className="lib-options">
+            <h3>Muscle group</h3><ChipRow label="Exercise category" options={CATEGORIES} labels={CATEGORY_LABELS} active={category} onSelect={setCategory}/>
+            <h3>Equipment</h3><ChipRow label="Equipment" options={EQUIPMENT_OPTIONS} labels={EQUIPMENT_LABELS} active={equipment} onSelect={setEquipment}/>
+            <button className="today-primary" onClick={() => setFiltersExpanded(false)}>Show {list.length} {list.length === 1 ? 'exercise' : 'exercises'}</button>
+            <button className="pl-start" onClick={() => { setCategory('all'); setEquipment('all') }}>Reset filters</button>
+          </div>
+        </BottomSheet>}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showForm && (
+          <CreateExerciseForm
+            mode={formExercise ? 'edit' : 'create'}
+            initialValue={formExercise ? {
+              name: formExercise.name,
+              category: formExercise.category,
+              equipment: formExercise.equipment,
+              muscles: formExercise.muscles,
+            } : undefined}
+            onSubmit={formExercise ? handleUpdate : handleCreate}
+            onDelete={formExercise ? () => {
+              setShowForm(false)
+              setConfirmDeleteExercise(formExercise)
+              setFormExercise(null)
+            } : undefined}
+            onClose={() => {
+              setShowForm(false)
+              setFormExercise(null)
+            }}
+          />
+        )}
+      </AnimatePresence>
 
-      {confirmDeleteExercise && (
-        <ConfirmDialog
-          message={`Delete exercise "${confirmDeleteExercise.name}"? It will no longer be available in your exercise library.`}
-          confirmLabel="Delete"
-          danger
-          onConfirm={() => { void handleDeleteConfirmed() }}
-          onCancel={() => setConfirmDeleteExercise(null)}
-        />
-      )}
+      <AnimatePresence>
+        {confirmDeleteExercise && (
+          <ConfirmDialog
+            message={`Delete exercise "${confirmDeleteExercise.name}"? It will no longer be available in your exercise library.`}
+            confirmLabel="Delete"
+            danger
+            onConfirm={() => { void handleDeleteConfirmed() }}
+            onCancel={() => setConfirmDeleteExercise(null)}
+          />
+        )}
+      </AnimatePresence>
 
     </>
   )

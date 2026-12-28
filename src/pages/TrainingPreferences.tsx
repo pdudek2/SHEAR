@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { Check, ChevronDown } from 'lucide-react'
 import BottomSheet from '../components/BottomSheet'
 import type { PrimaryGoal, UserProfile } from '../lib/userProfile'
@@ -34,7 +35,9 @@ export function TrainingPreferences({ primaryGoal, weeklyGoal, units, disabled, 
       <button className="entry-goal" type="button" aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}>
         Primary goal <span>{GOALS.find(goal => goal.value === primaryGoal)?.label}<ChevronDown size={17} /></span>
       </button>
-      {open && <BottomSheet title="Primary goal" onClose={() => setOpen(false)}>{choices}</BottomSheet>}
+      <AnimatePresence>
+        {open && <BottomSheet title="Primary goal" onClose={() => setOpen(false)}>{choices}</BottomSheet>}
+      </AnimatePresence>
     </> : <>
       <h2>Primary goal</h2>
       {choices}

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import ResultBrandMark from '../components/ResultBrandMark'
 import SetProgress from '../components/workout/SetProgress'
+import Reveal from '../components/Reveal'
 import BottomSheet from '../components/BottomSheet'
 import {
   getWorkout,
@@ -796,7 +797,7 @@ export default function WorkoutDetailPage() {
                   <WorkoutSteps uid={user.uid} workout={workout} units={units} expanded={exerciseOpen} />
                 )}
                 <div className="workout-exercise-body">
-                  {exerciseOpen && (
+                  <Reveal open={exerciseOpen}>
                     <table className="workout-detail-set-table" aria-label={`Sets: ${exercise.name}`}>
                       <thead>
                         <tr>
@@ -817,7 +818,7 @@ export default function WorkoutDetailPage() {
                         ))}
                       </tbody>
                     </table>
-                  )}
+                  </Reveal>
                 </div>
               </motion.section>
             )
@@ -830,117 +831,119 @@ export default function WorkoutDetailPage() {
           </button>
         )}
       </div>
-      {isEditing && (
-        <BottomSheet title="Edit workout" description={<time>{date}</time>} tall onClose={requestCloseEditor} suspended={showPicker || discardOpen || leaveGuard.blocked}>
-          <div className="saved-workout-edit" ref={editorRef} onFocus={revealSet}>
-            <select
-              aria-label="Session type"
-              value={editedLabel}
-              disabled={saving || !!pendingEdit.current}
-              onChange={(event) => setEditedLabel(event.target.value)}
-            >
-              <option value="">No label</option>
-              {editedLabel && !WORKOUT_LABELS.some((label) => label === editedLabel) && (
-                <option value={editedLabel}>{editedLabel}</option>
-              )}
-              {WORKOUT_LABELS.map((label) => (
-                <option key={label} value={label}>{label}</option>
-              ))}
-            </select>
-            {editedExercises.map((exercise, exerciseIndex) => (
-              <section key={`${exercise.exerciseSource}-${exercise.exerciseId}-${exerciseIndex}`} aria-label={exercise.name}>
-                <header>
-                  <div className="workout-exercise-title-row">
-                    <h3>{exercise.name}</h3>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveExercise(exerciseIndex)}
-                      aria-label={`Remove exercise ${exercise.name}`}
-                    >
-                      <Trash2 size={18} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div className="workout-detail-set-editor-head">
-                    <span>Set</span>
-                    <span>{units}</span>
-                    <span>Reps</span>
-                    <span className="hidden lg:block">Vol.</span>
-                  </div>
-                </header>
-                {exercise.sets.map((set, setIndex) => (
-                  <div
-                    key={setIndex}
-                    className="workout-detail-set-editor-row"
-                  >
-                    <span className="tabular-nums">{setIndex + 1}</span>
-                    <WeightInput
-                      units={units}
-                      value={set.weight === 0 ? '' : String(kgToDisplayWeight(set.weight, units))}
-                      onValueChange={(value) => handleSetChange(
-                        exerciseIndex,
-                        setIndex,
-                        'weight',
-                        displayWeightStringToKg(value, units),
-                      )}
-                      placeholder="0"
-                      onFocus={(event) => event.currentTarget.select()}
-                      aria-label={`Weight, ${exercise.name}, set ${setIndex + 1}, ${units}`}
-                    />
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      step="1"
-                      min="0"
-                      value={set.reps === 0 ? '' : set.reps}
-                      onChange={(event) => { if (acceptSetInput(event.target.value, set.reps === 0 ? '' : String(set.reps), 'reps', units)) handleSetChange(exerciseIndex, setIndex, 'reps', event.target.value) }}
-                      placeholder="0"
-                      onFocus={(event) => event.currentTarget.select()}
-                      {...selectOnRetap}
-                      aria-invalid={showEditErrors && set.reps <= 0 ? true : undefined}
-                      aria-label={`Reps, ${exercise.name}, set ${setIndex + 1}`}
-                    />
-                    <span className="hidden lg:block">
-                      {countsTowardVolume(exercise.exerciseId, exercise.exerciseSource) ? kgToDisplayWeight(set.weight * set.reps, units).toLocaleString('en-US') : '—'}
-                    </span>
-                    {exercise.sets.length > 1 ? (
+      <AnimatePresence>
+        {isEditing && (
+          <BottomSheet title="Edit workout" description={<time>{date}</time>} tall onClose={requestCloseEditor} suspended={showPicker || discardOpen || leaveGuard.blocked}>
+            <div className="saved-workout-edit" ref={editorRef} onFocus={revealSet}>
+              <select
+                aria-label="Session type"
+                value={editedLabel}
+                disabled={saving || !!pendingEdit.current}
+                onChange={(event) => setEditedLabel(event.target.value)}
+              >
+                <option value="">No label</option>
+                {editedLabel && !WORKOUT_LABELS.some((label) => label === editedLabel) && (
+                  <option value={editedLabel}>{editedLabel}</option>
+                )}
+                {WORKOUT_LABELS.map((label) => (
+                  <option key={label} value={label}>{label}</option>
+                ))}
+              </select>
+              {editedExercises.map((exercise, exerciseIndex) => (
+                <section key={`${exercise.exerciseSource}-${exercise.exerciseId}-${exerciseIndex}`} aria-label={exercise.name}>
+                  <header>
+                    <div className="workout-exercise-title-row">
+                      <h3>{exercise.name}</h3>
                       <button
                         type="button"
-                        onClick={() => handleRemoveSet(exerciseIndex, setIndex)}
-                        className="workout-detail-remove-set"
-                        aria-label={`Remove set ${setIndex + 1}`}
+                        onClick={() => handleRemoveExercise(exerciseIndex)}
+                        aria-label={`Remove exercise ${exercise.name}`}
                       >
-                        <X size={16} aria-hidden="true" />
+                        <Trash2 size={18} aria-hidden="true" />
                       </button>
-                    ) : (
-                      <span aria-hidden="true" />
-                    )}
-                  </div>
-                ))}
+                    </div>
+                    <div className="workout-detail-set-editor-head">
+                      <span>Set</span>
+                      <span>{units}</span>
+                      <span>Reps</span>
+                      <span className="hidden lg:block">Vol.</span>
+                    </div>
+                  </header>
+                  {exercise.sets.map((set, setIndex) => (
+                    <div
+                      key={setIndex}
+                      className="workout-detail-set-editor-row"
+                    >
+                      <span className="tabular-nums">{setIndex + 1}</span>
+                      <WeightInput
+                        units={units}
+                        value={set.weight === 0 ? '' : String(kgToDisplayWeight(set.weight, units))}
+                        onValueChange={(value) => handleSetChange(
+                          exerciseIndex,
+                          setIndex,
+                          'weight',
+                          displayWeightStringToKg(value, units),
+                        )}
+                        placeholder="0"
+                        onFocus={(event) => event.currentTarget.select()}
+                        aria-label={`Weight, ${exercise.name}, set ${setIndex + 1}, ${units}`}
+                      />
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        step="1"
+                        min="0"
+                        value={set.reps === 0 ? '' : set.reps}
+                        onChange={(event) => { if (acceptSetInput(event.target.value, set.reps === 0 ? '' : String(set.reps), 'reps', units)) handleSetChange(exerciseIndex, setIndex, 'reps', event.target.value) }}
+                        placeholder="0"
+                        onFocus={(event) => event.currentTarget.select()}
+                        {...selectOnRetap}
+                        aria-invalid={showEditErrors && set.reps <= 0 ? true : undefined}
+                        aria-label={`Reps, ${exercise.name}, set ${setIndex + 1}`}
+                      />
+                      <span className="hidden lg:block">
+                        {countsTowardVolume(exercise.exerciseId, exercise.exerciseSource) ? kgToDisplayWeight(set.weight * set.reps, units).toLocaleString('en-US') : '—'}
+                      </span>
+                      {exercise.sets.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSet(exerciseIndex, setIndex)}
+                          className="workout-detail-remove-set"
+                          aria-label={`Remove set ${setIndex + 1}`}
+                        >
+                          <X size={16} aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <span aria-hidden="true" />
+                      )}
+                    </div>
+                  ))}
 
-                <button
-                  type="button"
-                  onClick={() => handleAddSet(exerciseIndex)}
-                  className="workout-detail-add-set"
-                >
-                  + Set
-                </button>
-              </section>
-            ))}
-            <button type="button" onClick={() => setShowPicker(true)} className="workout-detail-add-exercise">
-              + Add exercise
-            </button>
-            {summary}
-          </div>
-          <div className="saved-workout-actions">
-            <button type="button" onClick={() => void handleSave()} disabled={saving}>
-              {saving ? 'Saving…' : pendingEdit.current ? 'Check and retry' : 'Save changes'}
-            </button>
-            <button type="button" onClick={requestCloseEditor} disabled={saving || !!pendingEdit.current}>
-              Cancel
-            </button>
-          </div>
-        </BottomSheet>
-      )}
+                  <button
+                    type="button"
+                    onClick={() => handleAddSet(exerciseIndex)}
+                    className="workout-detail-add-set"
+                  >
+                    + Set
+                  </button>
+                </section>
+              ))}
+              <button type="button" onClick={() => setShowPicker(true)} className="workout-detail-add-exercise">
+                + Add exercise
+              </button>
+              {summary}
+            </div>
+            <div className="saved-workout-actions">
+              <button type="button" onClick={() => void handleSave()} disabled={saving}>
+                {saving ? 'Saving…' : pendingEdit.current ? 'Check and retry' : 'Save changes'}
+              </button>
+              <button type="button" onClick={requestCloseEditor} disabled={saving || !!pendingEdit.current}>
+                Cancel
+              </button>
+            </div>
+          </BottomSheet>
+        )}
+      </AnimatePresence>
       <ExercisePicker
         open={showPicker}
         onSelect={handleAddExercise}
@@ -966,28 +969,32 @@ export default function WorkoutDetailPage() {
         )}
       </AnimatePresence>
 
-      {confirmDeleteOpen && (
-        <ConfirmDialog
-          title="Delete workout?"
-          message={`“${heroLabel}” · ${formatDate(displayedWorkout.startedAt)}. This cannot be undone.`}
-          confirmLabel="Delete"
-          danger
-          onConfirm={() => { setConfirmDeleteOpen(false); doDelete() }}
-          onCancel={() => { setConfirmDeleteOpen(false); moreButtonRef.current?.focus() }}
-        />
-      )}
+      <AnimatePresence>
+        {confirmDeleteOpen && (
+          <ConfirmDialog
+            title="Delete workout?"
+            message={`“${heroLabel}” · ${formatDate(displayedWorkout.startedAt)}. This cannot be undone.`}
+            confirmLabel="Delete"
+            danger
+            onConfirm={() => { setConfirmDeleteOpen(false); doDelete() }}
+            onCancel={() => { setConfirmDeleteOpen(false); moreButtonRef.current?.focus() }}
+          />
+        )}
+      </AnimatePresence>
 
-      {(leaveGuard.blocked || discardOpen) && (
-        <ConfirmDialog
-          title="Leave this edit?"
-          message="Your changes have not been saved to the workout."
-          confirmLabel="Discard changes"
-          cancelLabel="Keep editing"
-          danger
-          onConfirm={leaveGuard.blocked ? leaveGuard.proceed : handleCancelEditing}
-          onCancel={leaveGuard.blocked ? leaveGuard.reset : () => setDiscardOpen(false)}
-        />
-      )}
+      <AnimatePresence>
+        {(leaveGuard.blocked || discardOpen) && (
+          <ConfirmDialog
+            title="Leave this edit?"
+            message="Your changes have not been saved to the workout."
+            confirmLabel="Discard changes"
+            cancelLabel="Keep editing"
+            danger
+            onConfirm={leaveGuard.blocked ? leaveGuard.proceed : handleCancelEditing}
+            onCancel={leaveGuard.blocked ? leaveGuard.reset : () => setDiscardOpen(false)}
+          />
+        )}
+      </AnimatePresence>
     </>
   )
 }

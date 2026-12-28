@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.pdudek2.shear'
+version = '1.0.0'
+
+android {
+  namespace "com.pdudek2.shear.screenswap"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation project(':react-native-screens')
+  // The screens library exposes Fragment types without exporting the dependency; same version as its own.
+  compileOnly 'androidx.fragment:fragment-ktx:1.8.9'
+}

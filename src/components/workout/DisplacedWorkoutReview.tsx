@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { toast } from 'sonner'
 import { workoutTitle } from '../../lib/workoutCopy'
 import { kgStringToDisplayWeight, type WeightUnits } from '../../shared/weightUnits'
@@ -80,19 +81,21 @@ export default function DisplacedWorkoutReview({ draft, units, onReload }: Props
           </div>
         ))}
       </div>
-      {confirming && (
-        <ConfirmDialog
-          title="Use latest workout?"
-          message={pending
-            ? 'This removes your local edits and resumes the earlier request. A pending Finish may complete.'
-            : 'This removes your local edits. Your workout on the other device will stay as it is.'}
-          confirmLabel="Discard local edits"
-          cancelLabel="Keep local edits"
-          danger
-          onConfirm={() => void loadLatest()}
-          onCancel={() => setConfirming(false)}
-        />
-      )}
+      <AnimatePresence>
+        {confirming && (
+          <ConfirmDialog
+            title="Use latest workout?"
+            message={pending
+              ? 'This removes your local edits and resumes the earlier request. A pending Finish may complete.'
+              : 'This removes your local edits. Your workout on the other device will stay as it is.'}
+            confirmLabel="Discard local edits"
+            cancelLabel="Keep local edits"
+            danger
+            onConfirm={() => void loadLatest()}
+            onCancel={() => setConfirming(false)}
+          />
+        )}
+      </AnimatePresence>
     </section>
   )
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { User } from 'firebase/auth'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -61,6 +61,76 @@ describe('ActiveWorkoutReturnBar', () => {
 
     expect(screen.getByText('Workout route')).toBeInTheDocument()
     expect(useWorkoutStore.getState().active).toMatchObject(activeSession)
+  })
+
+  describe('rest line', () => {
+    const running = new Set<object>()
+    const animate = vi.fn<(frames: Keyframe[], options: KeyframeAnimationOptions) => object>(() => {
+      const animation = { cancel: () => running.delete(animation) }
+      running.add(animation)
+      return animation
+    })
+    let rendered = true
+    let resized = () => {}
+    beforeEach(() => {
+      running.clear()
+      animate.mockClear()
+      rendered = true
+      vi.stubGlobal('DOMMatrixReadOnly', class { a = 1 })
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resized = callback }
+        observe() {}
+        disconnect() {}
+      })
+      Object.assign(HTMLElement.prototype, { animate, getAnimations: () => [...running], checkVisibility: () => rendered })
+      useWorkoutStore.getState().hydrateFromDoc(activeSession)
+      useWorkoutStore.getState().startRestTimer(90)
+    })
+    afterEach(() => {
+      cleanup()
+      vi.unstubAllGlobals()
+      for (const name of ['animate', 'getAnimations', 'checkVisibility']) Reflect.deleteProperty(HTMLElement.prototype, name)
+    })
+    const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms) })
+
+    it('empties in one animation while the text counts whole seconds, and never buzzes', () => {
+      const vibrate = vi.fn()
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate })
+      pass(400)
+      renderBar()
+      const region = screen.getByRole('region', { name: 'Active workout' })
+      pass(599)
+      expect(region).toHaveTextContent('rest 1:30')
+      pass(1)
+      expect(region).toHaveTextContent('rest 1:29')
+      pass(89_000)
+      expect(region).not.toHaveTextContent('rest')
+      expect(animate).toHaveBeenCalledTimes(1)
+      expect(animate.mock.calls[0]![1]).toMatchObject({ duration: 89_600 })
+      expect(vibrate).not.toHaveBeenCalled()
+      Reflect.deleteProperty(navigator, 'vibrate')
+    })
+
+    it('stops while the bar is not displayed and goes on from the time left', () => {
+      rendered = false
+      renderBar()
+      expect(animate).not.toHaveBeenCalled()
+      pass(20_000)
+      rendered = true
+      resized()
+      resized()
+      expect(animate).toHaveBeenCalledTimes(1)
+      expect(animate.mock.calls[0]![1]).toMatchObject({ duration: 70_000 })
+      rendered = false
+      resized()
+      expect(running.size).toBe(0)
+    })
+
+    it.each(['/dashboard', '/workout/new'])('keeps no clock on %s, which has its own way back', (path) => {
+      renderBar(path)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(animate).not.toHaveBeenCalled()
+    })
   })
 
   it('returns to an explicitly started empty session without replacing its identity', () => {

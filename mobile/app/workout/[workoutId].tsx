@@ -27,6 +27,7 @@ import { BottomSheet } from '../../src/BottomSheet'
 import { SetProgress } from '../../src/SetProgress'
 import { WorkoutResultSkeleton } from '../../src/WorkoutResultSkeleton'
 import BottomNavigation from '../../src/BottomNavigation'
+import { Reveal } from '../../src/Reveal'
 import { pluralize } from '../../../src/lib/pluralize'
 
 export default function SavedWorkoutScreen() {
@@ -168,7 +169,7 @@ export default function SavedWorkoutScreen() {
                   <View style={open ? styles.chevronOpen : undefined}><Icon name="chevron-down" size={16} /></View>
                 </Pressable>
                 {!resultIsValid && volumeCounts && exercise === progressExercise && uid && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} archiveExpanded={open} />}
-                {open && <View accessibilityLabel={`Sets: ${exercise.name}`} style={styles.table}>
+                <Reveal open={open}><View accessibilityLabel={`Sets: ${exercise.name}`} style={styles.table}>
                   <View style={styles.tableHeader}>
                     <Text style={[styles.cell, styles.indexCell, styles.headerCell]}>Set</Text>
                     <Text style={[styles.cell, styles.headerCell]}>Weight {active.state.units}</Text>
@@ -181,7 +182,7 @@ export default function SavedWorkoutScreen() {
                     <Text style={styles.cell}>{set.reps}</Text>
                     <Text style={styles.cell}>{volumeCounts ? workoutSetVolumeLabel(set.weight, set.reps, active.state.units) : '—'}</Text>
                   </View>)}
-                </View>}
+                </View></Reveal>
               </View>
             })}
           </View>

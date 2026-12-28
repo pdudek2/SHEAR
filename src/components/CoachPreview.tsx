@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, GripVertical, Info, Minus, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { createTemplate } from '../lib/templateService'
@@ -153,13 +154,15 @@ export default function CoachPreview({ uid, initial, units, context, close, onBu
             <button disabled={busy} className="cp-primary" onClick={() => void save()}>{busy ? 'Saving…' : failure ? 'Try again' : 'Save plan'}</button></>}
       </div>
     </div>
-    {sheet === 'info' && <BottomSheet title={plan.name} onClose={dismiss}><p>{plan.summary}</p></BottomSheet>}
-    {sheet === 'brief' && <BottomSheet title="Return to brief?" onClose={dismiss}>
-      <button className="bottom-sheet-row" onClick={close}>Discard plan</button><button className="bottom-sheet-row" onClick={dismiss}>Keep plan</button></BottomSheet>}
-    {sheet === 'names' && <Names editor={editor} close={dismiss}/>}
-    {sheet === 'shelf' && <Shelf editor={editor} close={dismiss} uid={uid}/>}
-    {typeof sheet === 'number' && <BottomSheet title={'Move ' + rows[sheet]?.name} onClose={dismiss}>
-      {rows.map((r,i) => <button key={i} className="bottom-sheet-row" aria-pressed={i===sheet} onClick={() => { editor.move(sheet,i); dismiss() }}>{i+1}. {r.name}{i===sheet && ' · Current'}</button>)}
-    </BottomSheet>}
+    <AnimatePresence>
+      {sheet === 'info' && <BottomSheet key="info" title={plan.name} onClose={dismiss}><p>{plan.summary}</p></BottomSheet>}
+      {sheet === 'brief' && <BottomSheet key="brief" title="Return to brief?" onClose={dismiss}>
+        <button className="bottom-sheet-row" onClick={close}>Discard plan</button><button className="bottom-sheet-row" onClick={dismiss}>Keep plan</button></BottomSheet>}
+      {sheet === 'names' && <Names key="names" editor={editor} close={dismiss}/>}
+      {sheet === 'shelf' && <Shelf key="shelf" editor={editor} close={dismiss} uid={uid}/>}
+      {typeof sheet === 'number' && <BottomSheet key="move" title={'Move ' + rows[sheet]?.name} onClose={dismiss}>
+        {rows.map((r,i) => <button key={i} className="bottom-sheet-row" aria-pressed={i===sheet} onClick={() => { editor.move(sheet,i); dismiss() }}>{i+1}. {r.name}{i===sheet && ' · Current'}</button>)}
+      </BottomSheet>}
+    </AnimatePresence>
   </section>
 }

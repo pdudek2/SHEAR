@@ -67,6 +67,19 @@ describe('TodayList', () => {
   })
 })
 
+describe('TodayList while the time moves', () => {
+  it('changes a shown set count in place, without fading it in again', () => {
+    const at = (budgetMin: number) => <TodayList template={legs} dayIndex={0} today={today(legs, { budgetMin })} best={null} units="kg" onOpen={vi.fn()} />
+    const view = render(at(45))
+    const count = () => screen.getByRole('button', { name: /^Calf Raise/ }).querySelector('.train-fill-sets b')!
+    const shown = count()
+    const before = shown.textContent
+    view.rerender(at(30))
+    expect(count().textContent).not.toBe(before)
+    expect(count()).toBe(shown)
+  })
+})
+
 describe('TrainLive', () => {
   const exercise = (exerciseId: string, name: string, done: number, total: number, group?: string): WorkoutExercise => ({
     clientId: exerciseId, exerciseId, exerciseSource: 'global', name, ...(group ? { group } : {}),

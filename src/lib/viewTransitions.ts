@@ -13,7 +13,7 @@ export function navigateWithAppTransition(
   navigate: NavigateFunction,
   to: To,
   options?: NavigateOptions,
-) {
+): void | Promise<void> {
   const targetPath =
     typeof to === 'string'
       ? to
@@ -21,11 +21,8 @@ export function navigateWithAppTransition(
         ? to.pathname
         : null
 
-  if (!targetPath) {
-    navigate(to, options)
-    return
-  }
+  if (!targetPath) return navigate(to, options)
 
   void preloadRouteByPath(targetPath).catch(() => undefined)
-  navigate(to, options)
+  return navigate(to, options)
 }

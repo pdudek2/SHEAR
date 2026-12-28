@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { BrandMark } from './icons'
 import { colors } from './theme'
@@ -16,9 +17,7 @@ export function WorkoutResultSkeleton({ padded = false, status }: { padded?: boo
         <BrandMark width={23} />
         <View style={[styles.bar, styles.muted, { width: 84, height: 12 }]} />
       </View>
-      {status
-        ? <Text style={styles.status}>{status}</Text>
-        : <View style={[styles.bar, styles.muted, styles.statusBar]} />}
+      {status ? <LateStatus>{status}</LateStatus> : <StatusPlaceholder />}
       <View style={styles.heading}>
         <View style={[styles.bar, { width: 148, height: 34 }]} />
         <View style={[styles.bar, styles.muted, { width: 56, height: 20 }]} />
@@ -49,6 +48,18 @@ export function WorkoutResultSkeleton({ padded = false, status }: { padded?: boo
       </View>
     ))}
   </View>
+}
+
+const StatusPlaceholder = () => <View style={[styles.bar, styles.muted, styles.statusBar]} />
+
+// The session can be gone moments before the server's answer; a status that short is never drawn.
+function LateStatus({ children }: { children: string }) {
+  const [due, setDue] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setDue(true), 500)
+    return () => clearTimeout(timer)
+  }, [])
+  return due ? <Text style={styles.status}>{children}</Text> : <StatusPlaceholder />
 }
 
 const styles = StyleSheet.create({

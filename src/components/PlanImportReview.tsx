@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { CHECK_HINT, previewPlanText, type ImportedPlan, type ImportedRow } from '../shared/planImport'
 import { displayWeightStringToKg, kgToDisplayWeight, type WeightUnits } from '../shared/weightUnits'
@@ -110,37 +111,39 @@ export function PlanReview({ days, selected, units, name, skipped, onBack, onDay
           {saving ? 'Saving…' : error ? 'Try again' : 'Save plan'}
         </button>}
       </footer>
-      {edit === 'rename' && <BottomSheet title="Rename plan" onClose={() => setEdit(null)}>
-        <form className="review-edit" onSubmit={event => {
-          event.preventDefault()
-          const data = new FormData(event.currentTarget)
-          const value = String(data.get('name')).trim()
-          if (value.length < 2) return
-          onRename(value, String(data.get('day')).trim())
-          setEdit(null)
-        }}>
-          <label>Plan name<input name="name" defaultValue={name} required minLength={2} maxLength={120} /></label>
-          <label>Day name<input name="day" defaultValue={current.name} required maxLength={80} /></label>
-          <button className="today-primary">Apply</button>
-        </form>
-      </BottomSheet>}
-      {row && typeof edit === 'number' && <BottomSheet title={row.name} onClose={() => setEdit(null)}>
-        <form className="review-edit" onSubmit={event => {
-          event.preventDefault()
-          const data = new FormData(event.currentTarget)
-          const weight = String(data.get('weight'))
-          onEdit(edit, { ...row, sets: Number(data.get('sets')), targetReps: Number(data.get('reps')),
-            targetWeight: Number(weight) === kgToDisplayWeight(row.targetWeight, units) ? row.targetWeight : Number(displayWeightStringToKg(weight, units)) })
-          setEdit(null)
-        }}>
-          <label>Sets<input name="sets" type="number" inputMode="numeric" min={1} max={MAX_DONE_SETS_PER_EXERCISE} defaultValue={row.sets} required /></label>
-          <label>Target reps<input name="reps" type="number" inputMode="numeric" min={0} max={MAX_SET_REPS} defaultValue={row.targetReps} /></label>
-          <label>Starting weight ({units})<input name="weight" type="number" inputMode="decimal" min={0} max={kgToDisplayWeight(MAX_SET_WEIGHT_KG, units)} step="any"
-            defaultValue={kgToDisplayWeight(row.targetWeight, units) || ''} /></label>
-          <button type="button" onClick={() => { onRemove(edit); setEdit(null) }}>Remove exercise</button>
-          <button className="today-primary">Apply</button>
-        </form>
-      </BottomSheet>}
+      <AnimatePresence>
+        {edit === 'rename' && <BottomSheet key="rename" title="Rename plan" onClose={() => setEdit(null)}>
+          <form className="review-edit" onSubmit={event => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            const value = String(data.get('name')).trim()
+            if (value.length < 2) return
+            onRename(value, String(data.get('day')).trim())
+            setEdit(null)
+          }}>
+            <label>Plan name<input name="name" defaultValue={name} required minLength={2} maxLength={120} /></label>
+            <label>Day name<input name="day" defaultValue={current.name} required maxLength={80} /></label>
+            <button className="today-primary">Apply</button>
+          </form>
+        </BottomSheet>}
+        {row && typeof edit === 'number' && <BottomSheet key="row" title={row.name} onClose={() => setEdit(null)}>
+          <form className="review-edit" onSubmit={event => {
+            event.preventDefault()
+            const data = new FormData(event.currentTarget)
+            const weight = String(data.get('weight'))
+            onEdit(edit, { ...row, sets: Number(data.get('sets')), targetReps: Number(data.get('reps')),
+              targetWeight: Number(weight) === kgToDisplayWeight(row.targetWeight, units) ? row.targetWeight : Number(displayWeightStringToKg(weight, units)) })
+            setEdit(null)
+          }}>
+            <label>Sets<input name="sets" type="number" inputMode="numeric" min={1} max={MAX_DONE_SETS_PER_EXERCISE} defaultValue={row.sets} required /></label>
+            <label>Target reps<input name="reps" type="number" inputMode="numeric" min={0} max={MAX_SET_REPS} defaultValue={row.targetReps} /></label>
+            <label>Starting weight ({units})<input name="weight" type="number" inputMode="decimal" min={0} max={kgToDisplayWeight(MAX_SET_WEIGHT_KG, units)} step="any"
+              defaultValue={kgToDisplayWeight(row.targetWeight, units) || ''} /></label>
+            <button type="button" onClick={() => { onRemove(edit); setEdit(null) }}>Remove exercise</button>
+            <button className="today-primary">Apply</button>
+          </form>
+        </BottomSheet>}
+      </AnimatePresence>
     </div>
   )
 }

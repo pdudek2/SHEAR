@@ -216,6 +216,37 @@ export const EQUIPMENT_LABELS: Record<string, string> = {
 export function restLeftMs(rest: { startedAt: number; totalSec: number } | null, now: number): number {
   return rest ? Math.min(rest.totalSec * 1000, Math.max(0, rest.startedAt + rest.totalSec * 1000 - now)) : 0
 }
+// The countdown in whole seconds, rounded up, and how long until it shows the next one.
+export function restClock(rest: { startedAt: number; totalSec: number }, now: number) {
+  const leftMs = restLeftMs(rest, now)
+  const seconds = Math.ceil(leftMs / 1000)
+  return { finished: leftMs === 0, text: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`, nextMs: leftMs % 1000 || 1000 }
+}
+// Reads the clock whenever the countdown shows another second, until a reading shows the end; without a rest, or after it,
+// every `otherwiseMs`. `shownAt` is the reading on screen, which may be behind already: the rest can end before this runs.
+export function followRest(rest: { startedAt: number; totalSec: number } | null, shownAt: number, onRead: (now: number) => void, otherwiseMs: number | null = null) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const plan = (shownAt: number, now: number) => {
+    const shown = rest && restClock(rest, shownAt)
+    const real = rest && restClock(rest, now)
+    const waitMs = !real || shown?.finished ? otherwiseMs : real.text === shown?.text ? real.nextMs : 0
+    if (waitMs !== null) timer = setTimeout(readNow, waitMs)
+  }
+  // One reading for what is shown and for what comes next: between two, the rest could end unseen.
+  const readNow = () => {
+    clearTimeout(timer)
+    const now = Date.now()
+    onRead(now)
+    plan(now, now)
+  }
+  plan(shownAt, Date.now())
+  return { readNow, stop: () => clearTimeout(timer) }
+}
+// Only a rest that ends now buzzes, not one that ran out while the app was away or the panel was closed.
+export function restJustEnded(rest: { startedAt: number; totalSec: number }, now: number): boolean {
+  const lateMs = now - rest.startedAt - rest.totalSec * 1000
+  return lateMs >= 0 && lateMs < 1_500
+}
 
 export function formatElapsedTime(startedAt: number, now = Date.now()): string {
   const total = Math.max(0, Math.floor((now - startedAt) / 1000))

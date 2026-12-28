@@ -618,10 +618,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   touch-action: manipulation;
 }
 
-.ui-button:active {
-  transform: scale(0.98);
-}
-
 .ui-button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
@@ -958,10 +954,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   color: var(--text);
   font-size: 0.90625rem;
   text-align: left;
-}
-
-.active-workout-return-bar button:active {
-  opacity: 0.7;
 }
 
 .active-workout-return-bar button:focus-visible {
@@ -1576,6 +1568,11 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 .workout-exercise-row:focus-visible {
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
+}
+
+/* Keeps the margins inside in both states, so nothing jumps when the clipping ends. */
+.reveal {
+  display: flow-root;
 }
 
 .workout-exercise-body {
@@ -3950,11 +3947,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   color: var(--muted);
 }
 
-.overload-hint-apply:active,
-.overload-hint-dismiss:active {
-  transform: scale(0.96);
-}
-
 .overload-hint-apply:focus-visible,
 .overload-hint-dismiss:focus-visible {
   outline: 2px solid var(--text-strong);
@@ -5017,13 +5009,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
   background: var(--seam);
   transform-origin: left;
   will-change: transform;
-  transition: transform 250ms linear;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rest-timer-progress-fill {
-    transition: none;
-  }
 }
 
 .rest-timer-bar[data-finished="true"] .rest-timer-progress-fill {
@@ -5077,11 +5062,6 @@ body:has(.bottom-nav[aria-hidden="true"]) {
 /* Skip sits apart from +30 s, so a tap meant for more rest cannot end it. */
 .rest-timer-skip {
   margin-left: auto;
-}
-
-.rest-timer-action:active {
-  transform: scale(0.95);
-  background: rgba(255, 255, 255, 0.06);
 }
 
 .rest-timer-action:focus-visible {
@@ -6559,11 +6539,6 @@ body:has(.bottom-nav[aria-hidden="true"]) .workout-detail-mobile-actions {
   color: var(--muted);
 }
 
-.workout-focus-shell .workout-add-set:active {
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.06);
-}
-
 .workout-focus-shell .workout-empty-state {
   border-block: 1px solid var(--border-strong);
   padding: clamp(1.4rem, 4vw, 2rem) 0;
@@ -7875,6 +7850,11 @@ button.train-fill-row:focus-visible {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+}
+
+/* A panel on its way out never covers the one that opens. */
+:is(.bottom-sheet-layer, .exercise-form-layer)[aria-hidden='true'] {
+  z-index: 89;
 }
 
 .bottom-sheet-scrim {

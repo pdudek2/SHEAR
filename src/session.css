@@ -195,7 +195,6 @@
   .session .step-symbol { display: inline; }
   .session .workout-set-num { grid-template-columns: 44px minmax(0, 1fr) 44px; min-height: 69px; background: var(--surface-2); border-radius: 12px; gap: 0; }
   .session .workout-set-step { background: none; box-shadow: none; height: 100%; font-size: 27px; font-weight: 400; color: var(--reference); }
-  .session .workout-set-step:active { background: var(--surface-3); }
   .session .workout-set-num label { container-type: inline-size; }
   .session .workout-set-num input { margin-block: -14px; padding-block: 14px; font-size: clamp(16px, 32cqi, 27px); letter-spacing: -.035em; font-weight: 700; }
   .session .workout-set-num input[data-long-value] { font-size: clamp(16px, 26cqi, 27px); }

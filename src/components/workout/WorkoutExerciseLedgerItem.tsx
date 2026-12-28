@@ -1,6 +1,6 @@
 import React from 'react'
-import { motion, useReducedMotion } from 'framer-motion'
-import { Check, Ellipsis, Plus, X } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Ellipsis, Plus, X } from 'lucide-react'
 import OverloadHint from '../OverloadHint'
 import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
 import type { SessionHint } from '../../shared/progression'
@@ -8,7 +8,7 @@ import type { TemplateExercise } from '../../lib/templateService'
 import { setReference } from './sessionHelpers'
 import { usePreviousSessions } from '../../hooks/usePreviousSessions'
 import { HistoryRetry } from './SessionList'
-import { SPRING } from '../../shared/motion'
+import SetTick from './SetTick'
 import type { Units } from '../../lib/userProfile'
 
 import { exerciseMetrics, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
@@ -29,7 +29,7 @@ interface WorkoutExerciseLedgerItemProps {
   onAddSet: (exerciseIndices: number[], button: HTMLButtonElement) => void
   onApplySuggestion: (exerciseIndex: number, hintKey: string, values: { weight?: number; reps?: number }) => void
   onDismissSuggestion: (hintKey: string) => void
-  drawnSetIndex: number | null
+  drawnSetId: string | null
   onRemoveExercise: (exerciseIndex: number) => void
   onRemoveSet: (exerciseIndex: number, setIndex: number) => void
   onSelectSet: (setIndex: number) => void
@@ -42,34 +42,6 @@ function selectExerciseByIdentity(state: ReturnType<typeof useWorkoutStore.getSt
   return state.active?.exercises.find((exercise) => exercise.clientId === exerciseClientId) ?? null
 }
 
-function SetTick({ draw }: { draw: boolean }) {
-  const reduced = useReducedMotion()
-  if (!draw || reduced) return <Check size={16} />
-  return (
-    <motion.svg
-      width={16}
-      height={16}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      initial={{ scale: 0.6, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={{ scale: { type: 'spring', ...SPRING.reward }, opacity: { duration: 0.12 } }}
-    >
-      <motion.path
-        d="M20 6 9 17l-5-5"
-        initial={{ pathLength: 0 }}
-        animate={{ pathLength: 1 }}
-        transition={{ duration: 0.28, ease: [0.65, 0, 0.35, 1] }}
-      />
-    </motion.svg>
-  )
-}
-
 const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem({
   exerciseClientId,
   exerciseIndex,
@@ -78,7 +50,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   target,
   inlinePanel,
   hintDismissed,
-  drawnSetIndex,
+  drawnSetId,
   hintKey,
   suggestion,
   units,
@@ -119,7 +91,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
           ? `Unmark set ${setIndex + 1} for ${exercise.name}`
           : `Mark set ${setIndex + 1} for ${exercise.name}`}
       >
-        {set.done && setIndex !== panelSetIndex ? <SetTick draw={drawnSetIndex === setIndex} /> : setIndex + 1}
+        {set.done && setIndex !== panelSetIndex ? <SetTick draw={drawnSetId !== null && drawnSetId === set.clientId} /> : setIndex + 1}
       </motion.button>
       <button
         type="button"

@@ -1,11 +1,27 @@
 import { useLayoutEffect, useRef } from 'react'
-import { TODAY_MOTION } from '../shared/motion'
+import { rowsStart, springAt, TODAY_MOTION } from '../shared/motion'
 import type { TodayChoice } from '../store/dashboardStore'
 
-const { leave, shift, travel, enter, reveal } = TODAY_MOTION
+const { leave, settle, enter, reveal } = TODAY_MOTION
 const easing = `cubic-bezier(${TODAY_MOTION.ease.join(',')})`
 // The least room between two names on the move: the padding of one row.
 const GAP = 4
+const STEP = 15
+
+interface Glide { animation: Animation; x: number; v: number; delay: number }
+
+// Keyframes of one spring from `x` px away at `v` px/s, so the browser can run it off the main thread.
+function glide(row: HTMLElement, x: number, v: number, delay: number): Glide {
+  const frames = Array.from({ length: settle / STEP + 1 }, (_, index) => ({
+    transform: `translateY(${index * STEP === settle ? 0 : Math.round(springAt(x, v, TODAY_MOTION.rows, index * STEP / 1000).x * 100) / 100}px)`,
+  }))
+  return { animation: row.animate(frames, { delay, duration: settle, fill: 'backwards' }), x, v, delay }
+}
+
+function speedOf(moving: Glide | undefined) {
+  const t = moving ? Number(moving.animation.currentTime ?? 0) - moving.delay : 0
+  return moving && t > 0 && t < settle ? springAt(moving.x, moving.v, TODAY_MOTION.rows, t / 1000).v : 0
+}
 
 // The day's rows and the week that stands under them.
 function rowsOf(plan: HTMLElement) {
@@ -24,24 +40,29 @@ function rowsOf(plan: HTMLElement) {
 
 export function useTodayReflow(choice: TodayChoice, reduced: boolean) {
   const planRef = useRef<HTMLDivElement>(null)
-  const before = useRef<ReturnType<typeof rowsOf> | null>(null)
+  const before = useRef<Map<string, { center: number; cut: boolean; opacity: number; v: number }> | null>(null)
+  const moving = useRef(new Map<string, Glide>())
+  const start = useRef(-Infinity)
 
   function captureRows() {
     const plan = planRef.current
     if (reduced || !plan || typeof plan.animate !== 'function') return
-    if (!plan.querySelector('.train-fill-group')) before.current = rowsOf(plan)
+    if (!plan.querySelector('.train-fill-group')) {
+      before.current = new Map([...rowsOf(plan)].map(([key, { center, cut, opacity }]) => [key, { center, cut, opacity, v: speedOf(moving.current.get(key)) }]))
+    }
   }
 
   useLayoutEffect(() => {
     const plan = planRef.current
     const previous = before.current
     before.current = null
+    moving.current.clear()
     if (reduced || !plan || !previous?.size || plan.querySelector('.train-fill-group')) return
 
     const animations: Animation[] = []
     const rows = [...rowsOf(plan)].flatMap(([key, now]) => {
       const was = previous.get(key)
-      return was ? [{ ...now, from: was.center, opacity: was.opacity, turned: was.cut !== now.cut }] : []
+      return was ? [{ ...now, key, from: was.center, v: was.v, opacity: was.opacity, turned: was.cut !== now.cut }] : []
     })
     // Rows slide in step, so names that start apart in list order stay apart. A row that changes sides past a visible
     // name hides on the way; one already fading stays hidden only while another name is in its way.
@@ -57,8 +78,10 @@ export function useTodayReflow(choice: TodayChoice, reduced: boolean) {
       item.from = Math.max(item.from, bottom + GAP + item.half)
       bottom = item.from + item.half
     }
+    const now = performance.now()
+    start.current = rowsStart(now, start.current, rows.some(item => hidden.has(item) && !unseen(item)))
     for (const item of rows) {
-      const { row, center, cut, from, opacity } = item
+      const { row, key, center, cut, from, v, opacity } = item
       const dy = from - center
       if (unseen(item)) {
         animations.push(row.animate([
@@ -75,10 +98,11 @@ export function useTodayReflow(choice: TodayChoice, reduced: boolean) {
         ], { duration }))
       } else {
         if (opacity < 1) animations.push(row.animate([{ opacity }, { opacity: 1 }], { duration: reveal }))
-        if (Math.abs(dy) > 0.5) animations.push(row.animate(
-          [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
-          { delay: shift, duration: travel, easing, fill: 'backwards' },
-        ))
+        if (Math.abs(dy) > 0.5 || Math.abs(v) > 1) {
+          const slide = glide(row, dy, v, start.current - now)
+          moving.current.set(key, slide)
+          animations.push(slide.animation)
+        }
       }
     }
     return () => animations.forEach(animation => animation.cancel())

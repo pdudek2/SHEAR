@@ -17,7 +17,7 @@ const callbacks = {
   onAddSet: vi.fn(),
   onApplySuggestion: vi.fn(),
   onDismissSuggestion: vi.fn(),
-  drawnSetIndex: null,
+  drawnSetId: null,
   onRemoveExercise: vi.fn(),
   onRemoveSet: vi.fn(),
   onSelectSet: vi.fn(),

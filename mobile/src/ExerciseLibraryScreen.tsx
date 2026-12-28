@@ -3,7 +3,7 @@ import { usePlanTarget } from './usePlanTarget'
 import { Action, c } from './CoachUi'
 import { BottomSheet } from './BottomSheet'
 import plates from '../../src/assets/plans/plates.webp'
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BackHandler, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useFocusEffect, useRouter, type Href } from 'expo-router'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -54,8 +54,25 @@ export function ExerciseLibraryScreen() {
   const { user } = useAuthRuntime()
   return user ? <Library key={user.uid} uid={user.uid} /> : <SafeAreaView style={styles.screen}><Text style={styles.copy}>Restoring sign-in…</Text></SafeAreaView>
 }
-function Library({ uid }: { uid: string }) {
+type LibraryRow = ReturnType<typeof libraryRows>['list'][number]
+const NO_CUSTOM: Exercise[] = []
+const NO_HISTORY: NonNullable<ReturnType<typeof usePlanTarget>['history']> = []
+
+// The list renders again with every batch and every read; `own` is the exercise to edit, for the user's own only.
+const Row = memo(function Row({ id, source, name, category, equipment, own, onEdit }: Pick<LibraryRow, 'id' | 'source' | 'name' | 'category' | 'equipment'> & { own?: Exercise; onEdit: (form: { exercise: Exercise }) => void }) {
   const router = useRouter()
+  return <View style={[c.row,c.line]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={'Open exercise ' + name}
+      onPress={() => router.push(`/exercises/${source}/${id}`)} style={[c.row,c.grow,lib.row]}>
+      <View style={c.grow}><Text style={lib.name}>{name}</Text>
+        <Text style={c.note}>{EXERCISE_CATEGORY_LABELS[category]} · {getEquipmentLabel(equipment)}</Text></View>
+      <Icon kind="right"/>
+    </Pressable>
+    {own && <Action label={'Edit exercise ' + name} onPress={() => onEdit({ exercise: own })}><Icon kind="edit"/></Action>}
+  </View>
+})
+
+function Library({ uid }: { uid: string }) {
   const load = useCallback(() => readExerciseMetadata(uid), [uid])
   const catalog = useFocusedRead(uid, load, true, `library:${uid}`)
   const [search, setSearch] = useState('')
@@ -63,33 +80,27 @@ function Library({ uid }: { uid: string }) {
   const [equipment, setEquipment] = useState('all')
   const [expanded, setExpanded] = useState(false)
   const [form, setForm] = useState<{ exercise: Exercise | null } | null>(null)
-  const custom = catalog.state.status === 'ready' ? catalog.state.data as Exercise[] : []
+  const custom = catalog.state.status === 'ready' ? catalog.state.data as Exercise[] : NO_CUSTOM
   const { width,height } = useWindowDimensions()
   const [tab, select] = useState<LibraryTab>('All')
   const plans = useFocusedRead(uid, useCallback(() => readTemplates(uid), [uid]), true, 'libplans:' + uid)
   const templates = plans.state.status === 'ready' ? plans.state.data : []
   const active = usePlanTarget(uid, templates)
   const plan = templates.find(p => p.id === active.target?.templateId)
-  const { recent, list, count } = libraryRows(exercises,custom,plan,active.history ?? [],tab,category,equipment,search)
+  const history = active.history ?? NO_HISTORY
+  const { recent, list, count } = useMemo(() => libraryRows(exercises,custom,plan,history,tab,category,equipment,search),
+    [custom,plan,history,tab,category,equipment,search])
   const waiting = tab === 'Active plan' && (plans.state.status === 'loading' || active.loading)
   const availability = planAvailability(!!plan, active.cached || (plans.state.status === 'ready' && plans.state.fromCache), active.failed || plans.state.status === 'error')
   const missing = tab === 'Active plan' && availability === 'error'
   const retryPlan = () => { plans.retry(); active.retry() }
   const hero = Math.min(151,Math.max(112,height*.176))
   const clear = () => { setCategory('all'); setEquipment('all') }
-  function renderRow({ key, source, ...item }: typeof list[number]) {
-    return <View style={[c.row,c.line]} key={key}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Open exercise ' + item.name}
-        onPress={() => router.push(`/exercises/${source}/${item.id}`)} style={[c.row,c.grow,lib.row]}>
-        <View style={c.grow}><Text style={lib.name}>{item.name}</Text>
-          <Text style={c.note}>{EXERCISE_CATEGORY_LABELS[item.category]} · {getEquipmentLabel(item.equipment)}</Text></View>
-        <Icon kind="right"/>
-      </Pressable>
-      {source === 'user' && <Action label={'Edit exercise ' + item.name} onPress={() => setForm({ exercise: item })}><Icon kind="edit"/></Action>}
-    </View>
-  }
+  const renderRow = (item: LibraryRow) => <Row key={item.key} id={item.id} source={item.source} name={item.name} category={item.category} equipment={item.equipment}
+    own={item.source === 'user' ? item : undefined} onEdit={setForm}/>
   return <Frame library>
-    <FlatList keyboardShouldPersistTaps="handled" contentContainerStyle={lib.content}
+    {/* The first rows fill the tallest phone; the rest come while the screen opens, few enough at a time to fit a 120 Hz frame. */}
+    <FlatList keyboardShouldPersistTaps="handled" contentContainerStyle={lib.content} initialNumToRender={7} maxToRenderPerBatch={4}
       data={waiting || missing ? [] : list} keyExtractor={item => item.key} renderItem={({item}) => renderRow(item)}
       ListHeaderComponent={<View>
       <View style={[lib.hero,{ height:hero }]}>

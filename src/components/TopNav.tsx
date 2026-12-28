@@ -1,9 +1,9 @@
-import { useLocation, useNavigate, type NavigateOptions } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, Dumbbell, Flame, History, MessageSquare, TrendingUp, User } from 'lucide-react'
 import BrandMark from './BrandMark'
 import { preloadRouteByPath } from '../router/pageLoaders'
-import { selectNavRoute, usePendingNavigation } from '../router/pendingNavigation'
+import { useTabNavigation } from '../router/pendingNavigation'
 import { useAuthStore } from '../store/authStore'
 import { useDashboardStore } from '../store/dashboardStore'
 import { useWorkoutStore } from '../store/workoutStore'
@@ -31,7 +31,7 @@ const NAV_ITEMS: Array<{
 export default function TopNav({ current, streak: streakProp }: TopNavProps) {
   const navigate = useNavigate()
   const location = useLocation()
-  const { pending } = usePendingNavigation()
+  const { aim, go } = useTabNavigation(location)
   const path = location.pathname
   const { user } = useAuthStore()
   const storeStreak = useDashboardStore((s) => s.uid === user?.uid ? s.streak : 0)
@@ -42,8 +42,6 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
   const fromProgress = path.startsWith('/exercises/') && (location.state as { from?: unknown } | null)?.from === 'progress'
   const isActive = (item: (typeof NAV_ITEMS)[number]) =>
     fromProgress ? item.key === 'progress' : item.match ? item.match(path) : path === item.to
-
-  const go = (to: string, options?: NavigateOptions) => selectNavRoute(navigate, to, location, pending, options)
 
   return (
     <header className="top-nav">
@@ -67,18 +65,19 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
         <nav className="top-nav-links" aria-label="Main navigation">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon
-            const active = isActive(item)
+            const current = isActive(item)
+            const aimed = NAV_ITEMS.some(({ to }) => to === aim)
             return (
               <button
                 key={item.key}
                 type="button"
                 className="top-nav-link"
-                data-active={active}
+                data-active={aimed ? aim === item.to : current}
                 onClick={() => go(item.to)}
                 onPointerDown={() => { void preloadRouteByPath(item.to).catch(() => undefined) }}
                 onPointerEnter={() => { void preloadRouteByPath(item.to).catch(() => undefined) }}
                 onFocus={() => { void preloadRouteByPath(item.to).catch(() => undefined) }}
-                aria-current={active ? 'page' : undefined}
+                aria-current={current ? 'page' : undefined}
               >
                 <Icon size={15} strokeWidth={2} />
                 <span>{item.label}</span>

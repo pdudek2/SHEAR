@@ -12,7 +12,8 @@ import { useDialogA11y } from '../../hooks/useDialogA11y'
 import { useWorkoutStore } from '../../store/workoutStore'
 
 vi.mock('framer-motion', () => ({
-  useDragControls: () => ({ start: () => {} }),
+  useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+  useTransform: () => undefined,
   useIsPresent: () => true,
   useReducedMotion: () => true,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -25,7 +26,6 @@ vi.mock('framer-motion', () => ({
         delete props.exit
         delete props.transition
         delete props.whileTap
-        for (const key of Object.keys(props)) if (/^(drag|onDrag)/.test(key)) delete props[key]
         return createElement(tag, props, children)
       }
     },

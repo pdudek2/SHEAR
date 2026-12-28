@@ -125,7 +125,7 @@ export function TodayList({ template, dayIndex, today, best, units, quiet, onOpe
       name: exercise.name,
       countLabel: changed ? `${sets} of ${exercise.sets} sets, ${exercise.targetReps} reps` : undefined,
       sets: changed ? (
-        <span aria-hidden="true"><span className="today-previous-sets">{exercise.sets}</span><b key={sets}>{sets}</b> × {exercise.targetReps}</span>
+        <span aria-hidden="true"><span className="today-previous-sets">{exercise.sets}</span><b>{sets}</b> × {exercise.targetReps}</span>
       ) : `${exercise.sets} × ${exercise.targetReps}`,
       kg: best ? weightLabel(templateStartWeight(exercise, best.get(templateExerciseKey(exercise.exerciseId, exercise.exerciseSource))), units) : null,
       state: sets === 0 ? 'cut' : undefined,

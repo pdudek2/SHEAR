@@ -1,9 +1,13 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExercisePicker from '../ExercisePicker'
 import type { Exercise } from '../../data/exercises'
 import type { UserExerciseInput } from '../../lib/userExercisesService'
+
+// Framer takes requestAnimationFrame when it loads. From here on a panel moves only in `settle`.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] }) })
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(2000) })
 
 // Stands for a page that failed to load: the way back must not depend on it.
 vi.mock('../../pages/ExerciseDetailPage', () => ({
@@ -97,5 +101,91 @@ describe('ExercisePicker with several picks', () => {
     expect(await screen.findByRole('button', { name: /^Jefferson curl/ })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Add 1 exercise' }))
     expect(onSelectMany).toHaveBeenCalledWith([expect.objectContaining({ exerciseId: 'own-2', source: 'user' })])
+  })
+
+  describe('closing', () => {
+    let errors: ReturnType<typeof vi.spyOn>
+    beforeEach(() => { errors = vi.spyOn(console, 'error').mockImplementation(() => undefined) })
+    afterEach(() => { errors.mockRestore() })
+    const panels = () => screen.queryAllByRole('dialog', { hidden: true })
+    const tap = (name: string) => act(async () => { fireEvent.click(within(screen.queryByRole('dialog') ?? document.body).getByRole('button', { name })) })
+    const search = (value: string) => fireEvent.change(screen.getByRole('textbox', { name: 'Search exercises' }), { target: { value } })
+    function Harness({ many }: { many?: boolean }) {
+      const [open, setOpen] = useState(false)
+      const [mine, setMine] = useState<Exercise[]>([])
+      const close = () => setOpen(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Open</button>
+          <ExercisePicker
+            open={open}
+            onSelect={close}
+            onSelectMany={many ? close : undefined}
+            onClose={close}
+            userExercisesState={{ status: 'success', data: mine }}
+            onRetryUserExercises={() => undefined}
+            onCreate={async (input) => {
+              const exercise = { id: 'own', ...input } as Exercise
+              setMine([exercise])
+              return exercise
+            }}
+          />
+        </>
+      )
+    }
+    async function expectGone() {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(document.body.style.overflow).toBe('')
+      await settle()
+      expect(panels()).toEqual([])
+      expect(errors).not.toHaveBeenCalled()
+    }
+
+    it('takes away the list once and opens it again empty', async () => {
+      render(<Harness />)
+      await tap('Open')
+      const sheet = screen.getByRole('dialog', { name: 'Add exercise' })
+      await settle()
+      search('Sled push')
+      await tap('Close')
+      expect(panels()).toEqual([sheet])
+      await expectGone()
+      await tap('Open')
+      expect(screen.getByRole('textbox', { name: 'Search exercises' })).toHaveValue('')
+    })
+
+    it('after a new exercise shows no list again, even before the first one has left', async () => {
+      render(<Harness />)
+      await tap('Open')
+      const sheet = screen.getByRole('dialog', { name: 'Add exercise' })
+      search('Sled push')
+      await tap('Create “Sled push”')
+      const form = screen.getByRole('dialog', { name: 'Add custom exercise' })
+      await tap('Add exercise')
+      expect(panels()).toEqual([sheet, form])
+      // Opened again on its way out, it is that same list.
+      await tap('Open')
+      expect(screen.getByRole('dialog')).toBe(sheet)
+      expect(panels()).toEqual([sheet, form])
+      await settle()
+      expect(panels()).toEqual([sheet])
+      await tap('Close')
+      expect(panels()).toEqual([sheet])
+      await expectGone()
+    })
+
+    it('leaves one list after the form was closed, reopened and saved and the exercise was looked at', async () => {
+      render(<Harness many />)
+      await tap('Open')
+      search('Sled push')
+      for (const name of ['Create “Sled push”', 'Close form', 'Create “Sled push”', 'Add exercise', 'Open exercise Sled push', 'Back']) {
+        await settle()
+        await tap(name)
+      }
+      const sheet = screen.getByRole('dialog', { name: 'Add exercises' })
+      await tap('Add 1 exercise')
+      expect(panels()).toEqual([sheet])
+      await expectGone()
+    })
   })
 })

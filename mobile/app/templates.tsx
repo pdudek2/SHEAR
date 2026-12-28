@@ -1,4 +1,5 @@
 import BottomNavigation from '../src/BottomNavigation'
+import { Reveal } from '../src/Reveal'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Image, useWindowDimensions, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
@@ -177,13 +178,13 @@ function Plans({ uid }: { uid: string }) {
           </View>
           {planAction?.id === plan.id && <View accessibilityRole="alert" style={styles.feedback}><Text style={styles.copy}>{planAction.status === 'checking' ? 'Checking plan…' : planAction.status === 'deleting' ? 'Deleting plan…' : planAction.error}</Text>{planAction.status === 'error' && <Pressable accessibilityRole="button" onPress={() => { void askDelete(plan, true) }} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}</View>}
           {feedback && feedbackPlan?.id === plan.id && launchFeedback}
-          {!single && open && plan.days.map((row,i) => <Pressable accessibilityRole="button" key={row.id ?? i} style={[c.row, styles.slot]} onPress={() => visit(i)}>
+          {!single && <Reveal open={open}>{plan.days.map((row,i) => <Pressable accessibilityRole="button" key={row.id ?? i} style={[c.row, styles.slot]} onPress={() => visit(i)}>
             <View style={c.grow}><View style={styles.inline}><Text style={styles.name}>{row.name}</Text>
               {main && target?.dayIndex === i && <Text style={c.note}>Today</Text>}</View>
               <Text style={c.note}>{dayCounts(row.exercises.length, row.exercises.reduce((total,x) => total + x.sets,0))}</Text></View>
             <Text style={styles.name}>{pending && launch.state.selection?.dayIndex === i ? 'Starting…' : row.exercises.length
               ? <>{dayMinutes(row.exercises,metadata)} <Text style={c.note}>min</Text></> : 'Edit'}</Text><LineIcon name="chevron-right" size={16}/>
-          </Pressable>)}
+          </Pressable>)}</Reveal>}
         </View>
       })}
       {!empty && starter.error && <Text accessibilityRole="alert" style={styles.copy}>{starter.error}</Text>}

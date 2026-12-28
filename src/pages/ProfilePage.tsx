@@ -188,27 +188,31 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
           </button>
         </div>
       </section>}
-      {nameDraft !== null && <BottomSheet title="Your name" initialFocusRef={nameInput} onClose={() => setNameDraft(null)}>
-        <form className="settings-name-form" onSubmit={event => {
-          event.preventDefault()
-          if (!nameDraft.trim()) { setNameError('Enter your name'); return }
-          setDraft({ ...draft, displayName: nameDraft.trim() })
-          setNameDraft(null)
-        }}>
-          <input ref={nameInput} aria-label="Name" value={nameDraft} autoComplete="name" maxLength={80}
-            aria-invalid={!!nameError} onFocus={event => event.currentTarget.select()}
-            onChange={event => { setNameDraft(event.target.value); setNameError('') }} />
-          {nameError && <p role="alert" className="ui-field-error">{nameError}</p>}
-          <Button type="submit" className="w-full">Done</Button>
-        </form>
-      </BottomSheet>}
-      {leavePending && changed && <BottomSheet title="Save changes?" onClose={keepEditing}>
-        <div className="grid gap-2">
-          <Button loading={saving} onClick={() => void saveProfile()}>Save and continue</Button>
-          <Button variant="ghost" disabled={saving} onClick={discard}>Discard changes</Button>
-          <Button variant="ghost" disabled={saving} onClick={keepEditing}>Keep editing</Button>
-        </div>
-      </BottomSheet>}
+      <AnimatePresence>
+        {nameDraft !== null && <BottomSheet title="Your name" initialFocusRef={nameInput} onClose={() => setNameDraft(null)}>
+          <form className="settings-name-form" onSubmit={event => {
+            event.preventDefault()
+            if (!nameDraft.trim()) { setNameError('Enter your name'); return }
+            setDraft({ ...draft, displayName: nameDraft.trim() })
+            setNameDraft(null)
+          }}>
+            <input ref={nameInput} aria-label="Name" value={nameDraft} autoComplete="name" maxLength={80}
+              aria-invalid={!!nameError} onFocus={event => event.currentTarget.select()}
+              onChange={event => { setNameDraft(event.target.value); setNameError('') }} />
+            {nameError && <p role="alert" className="ui-field-error">{nameError}</p>}
+            <Button type="submit" className="w-full">Done</Button>
+          </form>
+        </BottomSheet>}
+      </AnimatePresence>
+      <AnimatePresence>
+        {leavePending && changed && <BottomSheet title="Save changes?" onClose={keepEditing}>
+          <div className="grid gap-2">
+            <Button loading={saving} onClick={() => void saveProfile()}>Save and continue</Button>
+            <Button variant="ghost" disabled={saving} onClick={discard}>Discard changes</Button>
+            <Button variant="ghost" disabled={saving} onClick={keepEditing}>Keep editing</Button>
+          </div>
+        </BottomSheet>}
+      </AnimatePresence>
       <AnimatePresence>
         {deleting === 'open' && <DeleteAccountSheet onClose={() => setDeleting(null)} />}
       </AnimatePresence>

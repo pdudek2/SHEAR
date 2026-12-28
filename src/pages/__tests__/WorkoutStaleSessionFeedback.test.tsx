@@ -55,6 +55,7 @@ vi.mock('../../hooks/useActiveSession', () => ({
     confirmClosure: vi.fn(),
     continueStaleSession: mocks.continueStaleSession,
     discardStaleSession: mocks.discardStaleSession,
+    isBackedUp: () => true,
     markClosureError: mocks.markClosureError,
     markClosureUnconfirmed: mocks.markClosureUnconfirmed,
     prepareFinishClosure: mocks.prepareFinishClosure,
@@ -182,13 +183,13 @@ vi.mock('framer-motion', () => {
         delete props.exit
         delete props.transition
         delete props.whileTap
-        for (const key of ['drag', 'dragControls', 'dragListener', 'dragConstraints', 'dragElastic', 'dragMomentum', 'onDragEnd']) delete props[key]
         return createElement(tag, props, children)
       })
       return components.get(tag)
     },
   }),
-  useDragControls: () => ({ start: () => undefined }),
+  useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+  useTransform: () => undefined,
   useIsPresent: () => true,
   useReducedMotion: () => true,
   }

@@ -1,47 +1,115 @@
-import { useRef, useState, type ReactNode } from 'react'
-import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { runOnUISync, scheduleOnRN } from 'react-native-worklets'
 
-import { SHEET_DRAG_ELASTIC, SHEET_SPRING, shouldDismissSheet } from '../../src/shared/sheetMotion'
+import { omegaOf, returnSpeed, SHEET_DRAG_ELASTIC, shouldDismissSheet, SPRING } from '../../src/shared/motion'
+import { glide } from './glide'
 import { Icon } from './icons'
 import { KeyboardLift } from './KeyboardLift'
+import { letGo, type Track } from './sheetDrag'
 import { colors } from './theme'
 import { getReduceMotion, readReduceMotion } from './useReduceMotion'
 
 type Close = (after?: () => void) => void
+const omega = omegaOf(SPRING.sheet)
 
 // `onBack`, when set, takes Android Back instead of closing the sheet, as a view inside the sheet going back to its list.
 export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, onBack, tall = false, maxHeight, children }: { title: string; mutedTitle?: boolean; subtitle?: string; onClose: () => void; onOpened?: () => void; onBack?: () => void; tall?: boolean; maxHeight?: number; children: (close: Close) => ReactNode }) {
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
-  const y = useRef(new Animated.Value(screen)).current
-  const motion = useRef({ height: 0, reduced: false, closing: false })
-  const [height, setHeight] = useState(0)
+  const y = useSharedValue(screen)
+  const size = useSharedValue(0)
+  const motion = useRef({ height: 0, reduced: false, opened: false })
+  // Set while the sheet leaves. A finger can still catch it then, unless something waits for it to be gone.
+  const closing = useRef<{ after?: () => void } | null>(null)
+  const drag = useRef<{ touch: string; from: number; at: number; track: Track } | null>(null)
+  const refused = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(refused.current), [])
   const bottom = Math.max(28, insets.bottom + 12)
 
-  const moveTo = (toValue: number, velocity: number, done?: () => void) => {
+  const opened = () => {
+    if (motion.current.opened || closing.current) return
+    motion.current.opened = true
+    onOpened?.()
+  }
+  const closed = () => {
+    const leaving = closing.current
+    if (!leaving) return
+    onClose()
+    leaving.after?.()
+    // The owner may keep the sheet, as while saving; left where it is, it would block the screen unseen.
+    refused.current = setTimeout(() => {
+      closing.current = null
+      settle()
+    }, 300)
+  }
+  const settle = (speed?: number) => {
     if (motion.current.reduced) {
-      y.setValue(toValue)
-      done?.()
+      y.value = 0
+      opened()
       return
     }
-    Animated.spring(y, { toValue, velocity, useNativeDriver: true, restDisplacementThreshold: 1, restSpeedThreshold: 40, ...SHEET_SPRING })
-      .start(({ finished }) => { if (finished) done?.() })
+    y.value = glide(0, omega, { speed, near: 1 }, (finished) => {
+      'worklet'
+      if (finished) scheduleOnRN(opened)
+    })
   }
-  const dismiss = (velocity = 0, after?: () => void) => {
-    if (motion.current.closing) return
-    motion.current.closing = true
-    moveTo(motion.current.height, velocity, () => { onClose(); after?.() })
+  const dismiss = (speed?: number, after?: () => void) => {
+    if (closing.current) return
+    closing.current = { after }
+    drag.current = null
+    if (motion.current.reduced) {
+      y.value = motion.current.height
+      closed()
+      return
+    }
+    // The window under the sheet takes no touches until it is gone, so it does not slow down into the edge.
+    y.value = glide(motion.current.height, omega, { speed, past: 48 }, (finished) => {
+      'worklet'
+      if (finished) scheduleOnRN(closed)
+    })
   }
-  const drag = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => true,
-    onPanResponderMove: (_, gesture) => y.setValue(Math.max(0, gesture.dy * SHEET_DRAG_ELASTIC)),
-    onPanResponderRelease: (_, gesture) => {
-      if (shouldDismissSheet(gesture.dy, gesture.vy * 1000)) dismiss(gesture.vy)
-      else moveTo(0, gesture.vy)
-    },
-    onPanResponderTerminate: () => moveTo(0, 0),
-  })).current
+
+  const point = (event: GestureResponderEvent, id: string) => {
+    const touch = event.nativeEvent.changedTouches.find(({ identifier }) => String(identifier) === id)
+    return touch && { t: touch.timestamp, y: touch.pageY }
+  }
+  const grab = (event: GestureResponderEvent) => {
+    if (closing.current?.after || !motion.current.height) return
+    closing.current = null
+    const from = runOnUISync(() => {
+      'worklet'
+      cancelAnimation(y)
+      return y.value
+    })
+    const touch = String(event.nativeEvent.identifier)
+    drag.current = { touch, from, at: from, track: [{ t: event.nativeEvent.timestamp, y: event.nativeEvent.pageY }] }
+  }
+  const pull = (event: GestureResponderEvent) => {
+    const held = drag.current
+    const now = held && point(event, held.touch)
+    if (!held || !now) return
+    held.track.push(now)
+    held.at = Math.max(0, held.from + (now.y - held.track[0]!.y) * SHEET_DRAG_ELASTIC)
+    y.value = held.at
+  }
+  const release = (event: GestureResponderEvent, cancelled: boolean) => {
+    const held = drag.current
+    if (!held) return
+    drag.current = null
+    if (cancelled) {
+      settle(0)
+      return
+    }
+    const { moved, speed } = letGo(held.track, point(event, held.touch) ?? { t: event.nativeEvent.timestamp, y: held.track.at(-1)!.y })
+    if (shouldDismissSheet(moved, speed)) dismiss(speed * SHEET_DRAG_ELASTIC)
+    else settle(returnSpeed(held.at, speed * SHEET_DRAG_ELASTIC, omega))
+  }
+
+  const place = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }))
+  const dim = useAnimatedStyle(() => ({ opacity: size.value ? Math.max(0, Math.min(1, 1 - y.value / size.value)) : 0 }))
 
   // A short sheet rides the keyboard and keeps 12 px of its bottom padding above it; a tall one stays and its list makes room.
   const sheet = <Animated.View accessibilityViewIsModal onLayout={(event) => {
@@ -49,21 +117,19 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
     if (measured <= 0) return
     const first = !motion.current.height
     motion.current.height = measured
-    setHeight((current) => (current === measured ? current : measured))
+    size.value = measured
     if (!first) return
-    y.setValue(measured)
+    y.value = measured
     const cached = getReduceMotion()
-    if (cached !== null) {
-      motion.current.reduced = cached
-      moveTo(0, 0, onOpened)
-    } else {
-      void readReduceMotion().then((reduced) => {
-        motion.current.reduced = reduced
-        moveTo(0, 0, onOpened)
-      })
+    const enter = (reduced: boolean) => {
+      motion.current.reduced = reduced
+      if (!closing.current) settle(0)
     }
-  }} style={[styles.sheet, tall ? { height: Math.min(screen * 0.82, maxHeight ?? screen) } : { paddingBottom: bottom }, { transform: [{ translateY: y }] }]}>
-    <View {...drag.panHandlers} style={styles.grab}>
+    if (cached !== null) enter(cached)
+    else void readReduceMotion().then(enter)
+  }} style={[styles.sheet, tall ? { height: Math.min(screen * 0.82, maxHeight ?? screen) } : { paddingBottom: bottom }, place]}>
+    <View onStartShouldSetResponder={() => true} onResponderGrant={grab} onResponderMove={pull}
+      onResponderRelease={(event) => release(event, false)} onResponderTerminate={(event) => release(event, true)} style={styles.grab}>
       <View style={styles.handle} />
       <Text accessibilityRole="header" numberOfLines={1} style={mutedTitle ? styles.subtitle : styles.title}>{title}</Text>
       {subtitle && <Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>}
@@ -71,13 +137,13 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
     <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
       <Icon name="close" size={18} />
     </Pressable>
-    {tall ? <View style={styles.tallBody}>{children((after) => dismiss(0, after))}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" style={[styles.body, { maxHeight: screen * 0.7 }]}>{children((after) => dismiss(0, after))}</ScrollView>}
+    {tall ? <View style={styles.tallBody}>{children((after) => dismiss(undefined, after))}</View>
+      : <ScrollView keyboardShouldPersistTaps="handled" style={[styles.body, { maxHeight: screen * 0.7 }]}>{children((after) => dismiss(undefined, after))}</ScrollView>}
   </Animated.View>
 
   return <Modal animationType="none" navigationBarTranslucent onRequestClose={() => onBack ? onBack() : dismiss()} statusBarTranslucent transparent visible>
     <View style={styles.layer}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: height ? y.interpolate({ inputRange: [0, height], outputRange: [1, 0], extrapolate: 'clamp' }) : 0 }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, dim]}>
         <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={StyleSheet.absoluteFill} />
       </Animated.View>
       {tall ? sheet : <KeyboardLift rest={0} gap={12 - bottom}>{sheet}</KeyboardLift>}
