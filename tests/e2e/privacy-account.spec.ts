@@ -24,9 +24,9 @@ test.describe('Privacy and account deletion', () => {
 
   test('signing out with changes does not carry a profile into the next account', async ({ page, request }) => {
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs fresh emulator accounts')
-    await freshAccount(page, request, 'profile-a')
-    await page.goto('/profile')
     const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await freshAccount(page, request, 'profile-a')
+    await button('Profile').click()
     await button('7').click()
     await button('Account').click()
     await expect(page.getByRole('heading', { name: /^profile-a-.*@ironlog.local$/ })).toBeVisible()
@@ -34,7 +34,7 @@ test.describe('Privacy and account deletion', () => {
     await button('Save and continue').click()
     await expect(page).toHaveURL(/\/login/)
     await freshAccount(page, request, 'profile-b')
-    await page.goto('/profile')
+    await button('Profile').click()
     await expect(button('3')).toHaveAttribute('aria-pressed', 'true')
     await button('Account').click()
     await expect(page.getByRole('heading', { name: /^profile-b-.*@ironlog.local$/ })).toBeVisible()

@@ -7,7 +7,7 @@ export async function freshAccount(page: Page, request: APIRequestContext, name:
   const email = `${name}-${Date.now()}-${Math.round(Math.random() * 1e6)}@ironlog.local`
   const signUp = await request.post('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key', { data: { email, password: process.env.TEST_PASSWORD!, returnSecureToken: true } })
   expect(signUp.ok()).toBe(true)
-  await page.goto('/login')
+  if (new URL(page.url()).pathname !== '/login') await page.goto('/login')
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(process.env.TEST_PASSWORD!)
   await page.getByRole('button', { name: 'Sign in' }).click()
