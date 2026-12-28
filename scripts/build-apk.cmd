@@ -20,4 +20,5 @@ cd mobile || exit /b 7
 call npm.cmd ci --prefer-offline --no-audit --no-fund --no-progress || exit /b 8
 call npx.cmd expo prebuild --platform android --clean --no-install || exit /b 9
 cd android || exit /b 10
-call gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=2g" --console=plain || exit /b 11
+rem Every worker starts its own set of clang processes; with one per core the PC runs out of memory.
+call gradlew.bat :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=2g" --console=plain --max-workers=2 || exit /b 11
