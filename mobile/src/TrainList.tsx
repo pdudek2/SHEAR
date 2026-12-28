@@ -1,6 +1,7 @@
-import { useState, type ReactElement } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
-import Animated, { Easing, FadeInDown, FadeInRight, FadeInUp, FadeOut, LayoutAnimationConfig, LinearTransition, ReduceMotion, StretchInX, StretchOutX } from 'react-native-reanimated'
+import Animated, { Easing, FadeInDown, FadeInRight, FadeInUp, FadeOut, LayoutAnimationConfig, LinearTransition, ReduceMotion, StretchInX, useAnimatedStyle, useSharedValue, withDelay, withTiming, type LayoutAnimationsValues, type SharedValue } from 'react-native-reanimated'
+import { scheduleOnUI } from 'react-native-worklets'
 import { TODAY_MOTION } from '../../src/shared/motion'
 import type { NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CutPlan } from '../../src/shared/sessionCut'
@@ -11,7 +12,7 @@ import { pluralize } from '../../src/lib/pluralize'
 import { weekCountLabel } from '../../src/lib/workoutCopy'
 import type { ActiveWorkout } from './session'
 import type { TemplateExercise } from './workoutLaunch'
-import { trainCutRowHeight, trainNameSize, trainRowHeight } from './trainFit'
+import { rowsToHide, trainCutRowHeight, trainNameSize, trainRowHeight, trainRowLabel } from './trainFit'
 import { Icon } from './icons'
 import { colors } from './theme'
 import { useReduceMotion } from './useReduceMotion'
@@ -39,16 +40,57 @@ const ease = Easing.bezier(...TODAY_MOTION.ease)
 const strike = StretchInX.delay(20).duration(160).easing(ease).reduceMotion(ReduceMotion.Never)
 const previous = FadeInRight.withInitialValues({ opacity: 1, transform: [{ translateX: 18 }] }).duration(150).reduceMotion(ReduceMotion.Never)
 const count = FadeInDown.withInitialValues({ transform: [{ translateY: 6 }] }).delay(80).duration(120).reduceMotion(ReduceMotion.Never)
-const move = LinearTransition.delay(TODAY_MOTION.shift).duration(TODAY_MOTION.travel).easing(ease).reduceMotion(ReduceMotion.Never)
+const slide = LinearTransition.delay(TODAY_MOTION.shift).duration(TODAY_MOTION.travel).easing(ease).reduceMotion(ReduceMotion.Never).build()
+// The content takes its new height at once, so a row that changes height starts from its old middle, not its old top.
+const move = (values: LayoutAnimationsValues) => {
+  'worklet'
+  return slide({ ...values, currentHeight: values.targetHeight, currentOriginY: values.currentOriginY + (values.currentHeight - values.targetHeight) / 2 })
+}
 const leave = FadeOut.duration(TODAY_MOTION.leave).reduceMotion(ReduceMotion.Never)
 const restore = FadeInUp.withInitialValues({ transform: [{ translateY: -4 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.Never)
-const below = FadeInDown.withInitialValues({ transform: [{ translateY: 5 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.Never)
-const draw = StretchInX.delay(TODAY_MOTION.enter).duration(TODAY_MOTION.line).easing(ease).reduceMotion(ReduceMotion.Never)
-const retract = StretchOutX.duration(TODAY_MOTION.shift).reduceMotion(ReduceMotion.Never)
+const line = { duration: TODAY_MOTION.line, easing: ease, reduceMotion: ReduceMotion.Never }
+const retract = { duration: TODAY_MOTION.shift, reduceMotion: ReduceMotion.Never }
+const goUnseen = { duration: TODAY_MOTION.leave / 2, easing: Easing.out(Easing.quad), reduceMotion: ReduceMotion.Never }
+const comeBack = { duration: TODAY_MOTION.reveal, easing: ease, reduceMotion: ReduceMotion.Never }
 const CUT_ROW = 44
 const GROUP_TITLE = 36
 const SEAM = 10
 const weightLabel = (kg: number | string, units: Units) => (Number(kg) > 0 ? `${kgStringToDisplayWeight(String(kg), units)} ${units}` : null)
+
+interface Fade { out: SharedValue<number>; back: SharedValue<number> }
+
+// One Today row or group title, kept as one view wherever it stands; the list decides when it fades.
+function PassedRow({ id, fades, cut, children }: { id: string; fades: Map<string, Fade>; cut: boolean; children: ReactElement }) {
+  const out = useSharedValue(0)
+  const back = useSharedValue(1)
+  useLayoutEffect(() => {
+    fades.set(id, { out, back })
+    return () => { fades.delete(id) }
+  }, [fades, id, out, back])
+  const style = useAnimatedStyle(() => {
+    const opacity = Math.max(out.value, back.value)
+    return { opacity, transform: [{ translateY: (1 - opacity) * (cut ? 5 : -4) }] }
+  }, [cut])
+  return <Animated.View style={style}>{children}</Animated.View>
+}
+
+// The red line over the struck rows. It keeps how much of it is drawn, so a quick change retracts it from there.
+function Seam() {
+  const drawn = useSharedValue(1)
+  const motion = useMemo(() => ({
+    entering: () => {
+      'worklet'
+      drawn.value = 0
+      drawn.value = withDelay(TODAY_MOTION.enter, withTiming(1, line), ReduceMotion.Never)
+      return { initialValues: { transform: [{ scaleX: 0 }] }, animations: { transform: [{ scaleX: withDelay(TODAY_MOTION.enter, withTiming(1, line), ReduceMotion.Never) }] } }
+    },
+    exiting: () => {
+      'worklet'
+      return { initialValues: { transform: [{ scaleX: drawn.value }] }, animations: { transform: [{ scaleX: withTiming(0, retract) }] } }
+    },
+  }), [drawn])
+  return <Animated.View layout={move} entering={motion.entering} exiting={motion.exiting} style={[styles.seam, { transformOrigin: 'left center' }]} />
+}
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 // `space` is the height the screen leaves for the list; without it only the number of rows sets their height.
@@ -59,6 +101,35 @@ function Rows({ kept, cut, quiet, preview, animate, compact = false, space = nul
     const width = Math.ceil(event.nativeEvent.layout.width)
     setWidths((current) => (width > current[column] ? { ...current, [column]: width } : current))
   }
+  const [fades] = useState(() => new Map<string, Fade>())
+  const shown = useRef<{ key: string; cut: boolean }[]>([])
+  // Names that would pass one in sight are gone before the rows move. A change made meanwhile only puts off their return,
+  // and a name already coming back is left alone unless it has to go again.
+  useLayoutEffect(() => {
+    const before = shown.current
+    const now = animate ? [...kept.flatMap((item) => 'members' in item ? [item, ...item.members] : [item]), ...cut].map((item) => ({ key: item.key, cut: 'state' in item && item.state === 'cut' })) : []
+    if (now.length === before.length && now.every((item, at) => item.key === before[at]!.key && item.cut === before[at]!.cut)) return
+    shown.current = now
+    const rows = now.flatMap((item) => {
+      const from = before.findIndex((was) => was.key === item.key)
+      const fade = fades.get(item.key)
+      return from >= 0 && fade ? [{ ...fade, from, turned: before[from]!.cut !== item.cut }] : []
+    })
+    if (rows.length) scheduleOnUI(() => {
+      'worklet'
+      const unseen = rows.map((item) => item.back.value === 0)
+      rowsToHide(rows, unseen).forEach((hide, at) => {
+        if (!hide) return
+        const { out, back } = rows[at]!
+        if (!unseen[at]) {
+          out.value = back.value
+          out.value = withTiming(0, goUnseen)
+        }
+        back.value = 0
+        back.value = withDelay(TODAY_MOTION.enter, withTiming(1, comeBack), ReduceMotion.Never)
+      })
+    })
+  })
   const members = kept.reduce((sum, item) => sum + ('members' in item ? item.members.length : 1), 0)
   const small = quiet || preview
   const room = space === null ? null : space - kept.filter((item) => 'members' in item).length * GROUP_TITLE
@@ -68,7 +139,8 @@ function Rows({ kept, cut, quiet, preview, animate, compact = false, space = nul
 
   const row = (item: Row, letter?: string) => {
     const tone = item.state === 'cut' ? styles.cut : item.state === 'done' ? styles.done : null
-    const { countLabel } = item
+    // A button says the count in its own label.
+    const countLabel = item.onOpen ? undefined : item.countLabel
     const cells = <>
       <View style={styles.nameColumn}>
         <View style={styles.nameCell}>
@@ -77,7 +149,7 @@ function Rows({ kept, cut, quiet, preview, animate, compact = false, space = nul
         </View>
         {item.note && <Text numberOfLines={1} style={[styles.note, letter && styles.noteIndent]}>{item.note}</Text>}
       </View>
-      <View onLayout={grow('sets')} accessible={!!countLabel && !item.onOpen} accessibilityLabel={countLabel} style={[styles.setColumn, { minWidth: widths.sets }]}>
+      <View onLayout={grow('sets')} accessible={!!countLabel} accessibilityLabel={countLabel} style={[styles.setColumn, { minWidth: widths.sets }]}>
         {item.previousSets !== undefined && <Animated.View entering={animate ? previous : undefined} style={styles.previous}>
           <Text style={[styles.sets, styles.previousCount]}>{item.previousSets}</Text>
           <View style={styles.diagonal}><Animated.View entering={animate ? strike : undefined} style={styles.strike} /></View>
@@ -89,33 +161,42 @@ function Rows({ kept, cut, quiet, preview, animate, compact = false, space = nul
       {!preview && <View style={styles.icon}>{item.state === 'done' ? <Icon name="check" size={16} color={colors.text} /> : item.onOpen && <View style={styles.chevron}><Icon name="chevron-right" size={16} /></View>}</View>}
     </>
     return item.onOpen
-      ? <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={countLabel ? [letter, item.name, countLabel, item.kg].filter(Boolean).join(', ') : item.state === 'done' ? `${item.name}, ${item.strong ?? ''}${item.sets}${item.kg ? `, ${item.kg}` : ''}, Done` : undefined}
+      ? <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={trainRowLabel(item, letter)}
         onPress={item.onOpen} style={({ pressed }) => [styles.row, compact && styles.compactRow, { minHeight: height }, pressed && styles.pressed]}>{cells}</Pressable>
       : <View key={item.key} style={[styles.row, compact && styles.compactRow, { minHeight: item.state === 'cut' ? cutHeight : height }]}>{cells}</View>
   }
 
-  const place = (key: string, content: ReactElement, entering = restore) => animate
-    ? <Animated.View key={key} layout={move} entering={entering} exiting={leave}>{content}</Animated.View>
-    : content
-  const list = <View>
-    {kept.map((item) => {
-      if (!('members' in item)) return place(item.key, row(item))
-      // The session's marking of a pair or circuit: its kind and a letter per member.
-      const kind = item.members.length === 2 ? 'Superset' : 'Circuit'
-      return place(item.key, <View key={item.key} accessibilityLabel={kind}>
-        <Text style={[styles.groupTitle, styles.groupKind]}>{kind}</Text>
-        {item.members.map((member, position) => row(member, String.fromCharCode(65 + position)))}
-      </View>)
-    })}
-    {cut.length > 0 && (animate
-      ? <Animated.View key={cut.map(item => item.key).join('|')} entering={draw} exiting={retract} style={[styles.seam, { transformOrigin: 'left center' }]} />
-      : <View style={styles.seam} />)}
-    {cut.map((item) => place(item.key, row(item), below))}
+  // The session's marking of a pair or circuit: its kind and a letter per member.
+  const kindOf = (group: Group) => group.members.length === 2 ? 'Superset' : 'Circuit'
+  const heading = (group: Group) => <Text style={[styles.groupTitle, styles.groupKind]}>{kindOf(group)}</Text>
+  const letterOf = (position: number) => String.fromCharCode(65 + position)
+
+  if (!animate) return <View>
+    {kept.map((item) => 'members' in item
+      ? <View key={item.key} accessibilityLabel={kindOf(item)}>
+        {heading(item)}
+        {item.members.map((member, position) => row(member, letterOf(position)))}
+      </View>
+      : row(item))}
+    {cut.length > 0 && <View style={styles.seam} />}
+    {cut.map((item) => row(item))}
   </View>
-  return animate ? <LayoutAnimationConfig skipEntering skipExiting>{list}</LayoutAnimationConfig> : list
+
+  const place = (key: string, content: ReactElement, cut = false) => <Animated.View key={key} layout={move} entering={restore} exiting={leave}><PassedRow id={key} fades={fades} cut={cut}>{content}</PassedRow></Animated.View>
+  const placeRow = (item: Row, letter?: string) => place(item.key, row(item, letter), item.state === 'cut')
+  // One list of siblings, so a row can keep its view on either side of the line.
+  return <LayoutAnimationConfig skipEntering skipExiting><View>
+    {[
+      ...kept.flatMap((item) => 'members' in item
+        ? [place(item.key, heading(item)), ...item.members.map((member, position) => placeRow(member, letterOf(position)))]
+        : [placeRow(item)]),
+      cut.length > 0 && <Seam key={`seam:${cut.map((item) => item.key).join('|')}`} />,
+      ...cut.map((item) => placeRow(item)),
+    ]}
+  </View></LayoutAnimationConfig>
 }
 
-export function TodayList({ exercises, today, saved, weightOf, units, quiet, space, onOpen }: {
+export function TodayList({ exercises, today, saved, weightOf, units, quiet, space, onOpen, below }: {
   exercises: TemplateExercise[]
   // Null when today's version cannot be worked out (plans or workouts from the device's copy): the day as written.
   today: NextSessionRecommendation | null
@@ -128,6 +209,8 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   space?: number | null
   // Without it the list is a preview: no buttons.
   onOpen?: (exercise: TemplateExercise) => void
+  // What stands under the list; it moves in step with the rows, so none of them slides across it.
+  below?: ReactNode
 }) {
   const { width } = useWindowDimensions()
   const reduced = useReduceMotion()
@@ -156,7 +239,11 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
-  return <Rows animate={!!onOpen && !!today && !saved && reduced === false} kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
+  const animate = !!onOpen && !!today && reduced === false
+  return <>
+    <Rows animate={animate} kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
+    {below && (animate ? <Animated.View layout={move}>{below}</Animated.View> : below)}
+  </>
 }
 
 // The running workout: a thin bar of logged sets, then its exercises in session order with the current one on its next set.

@@ -145,9 +145,21 @@ export function mergeProgressSnapshot(previous: ProgressSnapshot | null, result:
   }
 }
 
+export interface ProgressRecent<W = unknown> {
+  workouts: W[]
+  goal: number
+  at: number
+  firstWorkoutAt: number | null
+}
+
 // The last snapshot per account, so Progress opened again shows it at once; forgotten with the other reads.
 export const recallProgress = (uid: string) => recallRead<ProgressSnapshot>(`progress:${uid}`)?.data ?? null
 export const rememberProgress = (uid: string, snapshot: ProgressSnapshot, since: number) => rememberRead(`progress:${uid}`, { data: snapshot, fromCache: false }, since)
+export function recallProgressRecent<W>(uid: string, now = Date.now()): ProgressRecent<W> | null {
+  const saved = recallRead<ProgressRecent<W> | null>(`progress-recent:${uid}`)?.data ?? null
+  return saved && progressDay(saved.at) === progressDay(now) ? saved : null
+}
+export const rememberProgressRecent = <W>(uid: string, recent: ProgressRecent<W> | null, since: number) => rememberRead(`progress-recent:${uid}`, { data: recent, fromCache: false }, since)
 
 export function canReuseProgress(uid: string, snapshot: ProgressSnapshot | null, days: number, now = Date.now()) {
   if (!snapshot?.sessions || snapshot.sessions.rangeDays < days || snapshot.sessionsError || snapshot.recordsError || snapshot.freshness !== 'fresh') return false

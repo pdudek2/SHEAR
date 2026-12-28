@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { writeWorkoutDeleteRecovery } from '../../lib/workoutDeleteRecovery'
 import HistoryPage from '../HistoryPage'
+import { loadedWorkoutDetailPage, loadWorkoutDetailPage } from '../../router/pageLoaders'
+import { useDashboardStore } from '../../store/dashboardStore'
 import { useProfileStore } from '../../store/profileStore'
 
 const mocks = vi.hoisted(() => ({
@@ -12,10 +14,14 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   user: { uid: 'user-1' },
   visit: '',
+  locationState: null as unknown,
 }))
 
 vi.mock('../../store/authStore', () => ({
-  useAuthStore: () => ({ user: mocks.user }),
+  useAuthStore: Object.assign(
+    () => ({ user: mocks.user }),
+    { getState: () => ({ user: mocks.user }) },
+  ),
 }))
 
 vi.mock('../../lib/workoutService', async () => {
@@ -27,13 +33,20 @@ vi.mock('../../lib/userExercisesService', () => ({
   getUserExercises: mocks.getUserExercises,
 }))
 
+vi.mock('../WorkoutDetailPage', () => ({ default: () => null }))
+
+vi.mock('../../router/pageLoaders', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../router/pageLoaders')>()
+  return { ...actual, loadWorkoutDetailPage: vi.fn(actual.loadWorkoutDetailPage) }
+})
+
 vi.mock('../../data/exercises', () => ({
   exercises: [],
 }))
 
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
-  return { ...actual, useNavigate: () => mocks.navigate, useLocation: () => ({ key: mocks.visit }) }
+  return { ...actual, useNavigate: () => mocks.navigate, useLocation: () => ({ key: mocks.visit, state: mocks.locationState }) }
 })
 
 vi.mock('sonner', () => ({
@@ -64,13 +77,17 @@ function historyOf(label: string, truncated = false) {
 describe('HistoryPage range state', () => {
   beforeEach(() => {
     mocks.visit = crypto.randomUUID()
+    mocks.locationState = null
     mocks.getWorkoutHistory.mockReset()
     mocks.getUserExercises.mockReset()
     mocks.navigate.mockReset()
     mocks.toastError.mockReset()
+    vi.mocked(loadWorkoutDetailPage).mockClear()
     mocks.user = { uid: 'user-1' }
     mocks.getUserExercises.mockResolvedValue([])
     localStorage.clear()
+    window.history.replaceState(null, '')
+    useDashboardStore.getState().clearSnapshot()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     useProfileStore.getState().setProfile('user-1', {
       displayName: 'Tester', weeklyGoal: 3, primaryGoal: 'strength', units: 'kg', createdAt: 1,
@@ -78,6 +95,62 @@ describe('HistoryPage range state', () => {
   })
 
   afterEach(() => vi.restoreAllMocks())
+
+  it('keeps history-nav mounted during cold load, restores scroll on Back from workout detail, and surfaces failed warm refresh', async () => {
+    const firstRead = deferred<ReturnType<typeof historyOf>>()
+    mocks.getWorkoutHistory.mockReturnValueOnce(firstRead.promise)
+    const scrollSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined)
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 })
+
+    const first = render(<HistoryPage />)
+    expect(document.querySelector('.history-nav')).not.toBeNull()
+
+    await act(async () => firstRead.resolve(historyOf('Orbit 17')))
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 2233 })
+    fireEvent.click(screen.getByRole('button', { name: /Orbit 17/ }))
+    first.unmount()
+
+    Object.defineProperty(window, 'scrollY', { configurable: true, writable: true, value: 0 })
+    const failedRefresh = deferred<ReturnType<typeof historyOf>>()
+    mocks.getWorkoutHistory.mockReturnValueOnce(failedRefresh.promise)
+    scrollSpy.mockClear()
+    render(<HistoryPage />)
+
+    expect(screen.getByText('Orbit 17')).toBeInTheDocument()
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
+    const call = scrollSpy.mock.calls[0]!
+    expect(typeof call[0] === 'number' ? call[1] : (call[0] as ScrollToOptions).top).toBe(2233)
+
+    await act(async () => failedRefresh.reject(new Error('offline')))
+    expect(await screen.findByText('Could not load workout history.')).toBeInTheDocument()
+    scrollSpy.mockRestore()
+  })
+
+  it('loads the workout page code once workouts are shown, never offline or for an empty history', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    mocks.getWorkoutHistory.mockResolvedValue(historyOf('Orbit 17'))
+    const offline = render(<HistoryPage />)
+    await screen.findByText('Orbit 17')
+    offline.unmount()
+
+    online.mockReturnValue(true)
+    useDashboardStore.getState().clearSnapshot()
+    mocks.getWorkoutHistory.mockResolvedValue({ workouts: [], truncated: false })
+    const empty = render(<HistoryPage />)
+    await waitFor(() => expect(screen.queryByText('Loading history...')).toBeNull())
+    empty.unmount()
+    expect(loadWorkoutDetailPage).not.toHaveBeenCalled()
+
+    useDashboardStore.getState().clearSnapshot()
+    const read = deferred<ReturnType<typeof historyOf>>()
+    mocks.getWorkoutHistory.mockReturnValue(read.promise)
+    render(<HistoryPage />)
+    expect(loadWorkoutDetailPage).not.toHaveBeenCalled()
+    await act(async () => read.resolve(historyOf('Orbit 17')))
+    expect(loadWorkoutDetailPage).toHaveBeenCalledTimes(1)
+    const page = await vi.mocked(loadWorkoutDetailPage).mock.results[0]!.value
+    expect(loadedWorkoutDetailPage()).toBe(page.default)
+  })
 
   it('shows stored workouts in one action when the default range is empty', async () => {
     mocks.getWorkoutHistory.mockResolvedValue({
@@ -450,5 +523,40 @@ describe('HistoryPage range state', () => {
 
     const row = await screen.findByRole('button', { name: /Lbs session/i })
     expect(within(row).getByText('1,146 lbs')).toBeInTheDocument()
+  })
+
+  it('keeps search filters when returning to a visit whose location.key rotated via state.visitKey, and resets on a fresh visit', async () => {
+    const startedAt = Date.now() - 86_400_000
+    mocks.getWorkoutHistory.mockResolvedValue({
+      workouts: [
+        { id: 'w-17', startedAt, finishedAt: startedAt + 3_600_000, materialized: true, label: 'Orbit 17', exercises: [{ name: 'Squat', sets: [{ weight: 80, reps: 5 }] }] },
+        { id: 'w-48', startedAt: startedAt - 86_400_000, finishedAt: startedAt - 82_800_000, materialized: true, label: 'Orbit 48', exercises: [{ name: 'Bench', sets: [{ weight: 60, reps: 8 }] }] },
+      ],
+      truncated: false,
+    })
+
+    const originalKey = mocks.visit
+    const first = render(<HistoryPage />)
+    await screen.findByText('Orbit 48')
+    const search = screen.getByRole('searchbox', { name: 'Search workout history' })
+    fireEvent.focus(search)
+    fireEvent.change(search, { target: { value: 'Orbit 17' } })
+    expect(screen.getByText('Orbit 17')).toBeInTheDocument()
+    expect(screen.queryByText('Orbit 48')).not.toBeInTheDocument()
+    first.unmount()
+
+    mocks.visit = 'rotated-key'
+    mocks.locationState = { visitKey: originalKey }
+    const returned = render(<HistoryPage />)
+    expect(screen.getByRole('searchbox', { name: 'Search workout history' })).toHaveValue('Orbit 17')
+    expect(screen.getByText('Orbit 17')).toBeInTheDocument()
+    expect(screen.queryByText('Orbit 48')).not.toBeInTheDocument()
+    returned.unmount()
+
+    mocks.visit = 'fresh-visit-key'
+    mocks.locationState = null
+    render(<HistoryPage />)
+    expect(screen.getByRole('searchbox', { name: 'Search workout history' })).toHaveValue('')
+    expect(screen.getByText('Orbit 48')).toBeInTheDocument()
   })
 })

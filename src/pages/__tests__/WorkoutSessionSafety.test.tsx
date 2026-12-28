@@ -320,6 +320,113 @@ it('opens the recovered summary without a new workout frame after starting from 
   expect(useWorkoutStore.getState().active).toBeNull()
 })
 
+const oneSet = { ...bench, sets: bench.sets.slice(0, 1) }
+const superset = [{ ...oneSet, group: 'g1' }, { ...oneSet, group: 'g1', exerciseId: 'deadlift', name: 'Deadlift' }]
+
+it.each([
+  // Third: set 1 no longer fits beside the new one, and the longer list must not pull the page back to it.
+  // Fourth: set 1 is out of sight, so the panel names it and grows; the button stays above it in the same tap.
+  ['Add set', [oneSet], [0, 17, 61, 155, 199], 'Bench Press · set 1'],
+  ['Add round', superset, [61, 199, 287], 'A · Bench Press · round 1'],
+])('scrolls after %s on a phone only as far as the button is under the panel', async (name, exercises, positions, status) => {
+  cleanup()
+  const ROW = 44
+  const HEADER = 100
+  const PANEL_TOP = 300
+  const STATUS = 50
+  let keyboard = 0
+  let scroll = 0
+  let resized = () => {}
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback }
+    observe() {}
+    disconnect() {}
+  })
+  vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scroll)
+  vi.spyOn(window, 'scrollTo').mockImplementation(((options: ScrollToOptions) => { scroll = options.top! }) as typeof window.scrollTo)
+  vi.spyOn(window, 'scrollBy').mockImplementation(((options: ScrollToOptions) => { scroll = Math.trunc(scroll + options.top!) }) as typeof window.scrollBy)
+  const centred = vi.fn()
+  const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+  Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: centred })
+  // The list starts 40.625px below the header; each row and the button are one row tall. WebKit scrolls by whole pixels only.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const rows = [...document.querySelectorAll('.workout-set-row')]
+    const list = HEADER + 40.625 - scroll
+    const box = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect
+    if (this.matches('.workout-session-top')) return box(0, HEADER)
+    if (this.matches('.workout-set-panel')) return box(PANEL_TOP - keyboard - (/(set|round) 1$/.test(this.querySelector('.workout-set-panel-status')?.textContent ?? '') ? STATUS : 0), 300)
+    if (this.matches('.workout-set-row')) return box(list + rows.indexOf(this) * ROW, ROW)
+    if (this.matches('.workout-add-set')) return box(list + rows.length * ROW, ROW)
+    if (this.matches('.workout-block, .workout-exercise-stack')) return box(list, (rows.length + 1) * ROW)
+    return box(0, 0)
+  })
+  try {
+    await openWorkout()
+    await receive({ ...session, exercises })
+    act(() => { vi.advanceTimersToNextFrame() })
+    const add = () => {
+      fireEvent.click(screen.getByRole('button', { name }))
+      const atOnce = scroll
+      act(() => { resized(); vi.advanceTimersByTime(500) })
+      return [atOnce, scroll]
+    }
+
+    for (const position of positions) expect(add()).toEqual([position, position])
+    expect(document.querySelector('.workout-set-panel-status')).toHaveTextContent(status)
+    expect(useWorkoutStore.getState().active?.exercises.map(({ sets }) => sets.length)).toEqual(exercises.map(() => 1 + positions.length))
+    keyboard = 80
+    act(() => { resized(); vi.advanceTimersByTime(500) })
+    expect(scroll).toBe(positions.at(-1))
+    expect(centred).not.toHaveBeenCalled()
+  } finally {
+    cleanup()
+    vi.unstubAllGlobals()
+    if (scrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView)
+    else delete (Element.prototype as Partial<Element>).scrollIntoView
+  }
+})
+
+it.each([
+  ['Add set', [oneSet], [0, 0, 40]],
+  ['Add round', superset, [40, 128]],
+])('scrolls after %s on a desktop only when the button leaves the window', async (name, exercises, positions) => {
+  cleanup()
+  const ROW = 44
+  const VIEW = 300
+  let scroll = 0
+  const desktop = { matches: true, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList
+  const phone = window.matchMedia
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => query === '(min-width: 1024px)' ? desktop : phone(query))
+  const button = () => ({ top: 120 + document.querySelectorAll('.workout-set-row').length * ROW - scroll, height: ROW })
+  const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    configurable: true, writable: true,
+    value(this: Element, options: ScrollIntoViewOptions) {
+      if (!this.matches('.workout-add-set')) return
+      const { top, height } = button()
+      scroll += options.block === 'center' ? top + height / 2 - VIEW / 2 : Math.max(0, top + height - VIEW)
+    },
+  })
+  try {
+    await openWorkout()
+    await receive({ ...session, exercises })
+    const add = () => {
+      fireEvent.click(screen.getByRole('button', { name }))
+      const atOnce = scroll
+      act(() => { vi.advanceTimersByTime(500) })
+      return [atOnce, scroll]
+    }
+
+    expect(document.querySelector('.workout-set-row + div .workout-set-panel')).not.toBeNull()
+    for (const position of positions) expect(add()).toEqual([position, position])
+    expect(useWorkoutStore.getState().active?.exercises.map(({ sets }) => sets.length)).toEqual(exercises.map(() => 1 + positions.length))
+  } finally {
+    cleanup()
+    if (scrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView)
+    else delete (Element.prototype as Partial<Element>).scrollIntoView
+  }
+})
+
 describe('when the browser refuses the closure request storage', () => {
   const logged = { ...session, exercises: [{ ...bench, sets: [{ weight: '100', reps: '8', done: true }] }] }
   const pendingFinish: WorkoutClosureIntent = { action: 'finish', session: logged, createdAt: 1, sessionRevision: 'sent-revision' }

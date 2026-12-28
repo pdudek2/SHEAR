@@ -23,7 +23,7 @@ export default function HistoryHeader({ onRequestAction, section, children, expa
 
   return <View style={styles.header}>
     <View style={styles.lead}>
-      {!expanded && !hideBrand && <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => onRequestAction ? onRequestAction('home', () => router.replace('/dashboard')) : router.navigate('/dashboard')} style={styles.brand}>
+      {!expanded && !hideBrand && <Pressable accessibilityRole="button" accessibilityLabel="Open Train" hitSlop={6} onPress={() => { if (onRequestAction) onRequestAction('home', () => router.replace('/dashboard')); else if (pathname !== '/dashboard') router.navigate('/dashboard') }} style={styles.brand}>
         <BrandMark width={23} />
       </Pressable>}
       {children}

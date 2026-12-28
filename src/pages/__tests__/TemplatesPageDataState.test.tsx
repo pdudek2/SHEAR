@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TemplatesPage from '../TemplatesPage'
+import { useDashboardStore } from '../../store/dashboardStore'
 
 vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
 vi.mock('../../hooks/useUserExercises', () => ({ useUserExercises: () => ({ exercises: [], state: { status: 'success' } }) }))
@@ -15,7 +16,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../store/authStore', () => ({
-  useAuthStore: () => ({ user: mocks.user }),
+  useAuthStore: Object.assign(
+    () => ({ user: mocks.user }),
+    { getState: () => ({ user: mocks.user }) },
+  ),
 }))
 vi.mock('../../lib/templateService', () => ({
   getTemplates: mocks.getTemplates,
@@ -71,8 +75,31 @@ vi.mock('framer-motion', () => ({
 
 describe('TemplatesPage data states', () => {
   beforeEach(() => {
+    useDashboardStore.getState().clearSnapshot()
     mocks.getTemplates.mockReset()
     mocks.navigate.mockReset()
+  })
+
+  it('renders cached plans immediately on warm return without skeleton flash and surfaces a failed refresh', async () => {
+    const plan = {
+      id: 'template-a',
+      userId: 'user-1',
+      name: 'Upper Lower',
+      createdAt: 1,
+      updatedAt: 2,
+      days: [{ name: 'Upper', exercises: [] }],
+    }
+    useDashboardStore.getState().setPlans('user-1', [plan])
+    let rejectRefresh!: (error: Error) => void
+    mocks.getTemplates.mockReturnValueOnce(new Promise((_, reject) => { rejectRefresh = reject }))
+
+    render(<TemplatesPage />)
+
+    expect(screen.getByText('Upper Lower')).toBeInTheDocument()
+    expect(screen.queryByText('Loading plans...')).not.toBeInTheDocument()
+
+    rejectRefresh(new Error('offline'))
+    expect(await screen.findByText('Could not refresh plans.')).toBeInTheDocument()
   })
 
   it('keeps error ahead of empty state and reaches empty only after retry succeeds', async () => {

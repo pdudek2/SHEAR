@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { FADE } from '../shared/motion'
@@ -30,6 +30,7 @@ import { useTemplateWorkoutLaunch } from '../hooks/useTemplateWorkoutLaunch'
 import { usePassiveActiveSessionSync } from '../hooks/usePassiveActiveSessionSync'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { preloadRouteByPath } from '../router/pageLoaders'
+import { locationVisitKey } from '../router/pendingNavigation'
 import {
   getRecentWorkouts, retryWorkoutMaterialization,
   calcStreak, calcVolume, type WorkoutSummary,
@@ -87,17 +88,21 @@ function formatDate(ts: number): string {
 
 function DashboardLoadingSkeleton() {
   return (
-    <PageSkeleton label="Loading dashboard..." className="dashboard-page">
-      <section className="train-hero">
-        <div className="train-head">
-          <Bone width="9rem" height="2.25rem" />
-          <Bone width="11rem" height="0.875rem" />
-        </div>
-        <div className="train-plan">
-          <TrainPlanBones />
-        </div>
-      </section>
-    </PageSkeleton>
+    <>
+      <TrainSubNav current="/dashboard" />
+      <PageSkeleton label="Loading dashboard..." className="dashboard-page today-page today-skeleton">
+        <section className="train-hero">
+          <div className="train-head today-skeleton-head">
+            <Bone width="9.5rem" height="2.25rem" />
+            <Bone width="11.5rem" height="0.9rem" />
+            <Bone width="100%" height="2.75rem" className="today-skeleton-scale" />
+          </div>
+          <div className="train-plan">
+            <TrainPlanBones />
+          </div>
+        </section>
+      </PageSkeleton>
+    </>
   )
 }
 
@@ -106,6 +111,46 @@ function TrainPlanBones() {
     <div className="train-exercises" aria-hidden="true">
       {[0, 1, 2, 3, 4].map((row) => <Bone key={row} height="1rem" style={{ margin: '0.75rem 0' }} />)}
     </div>
+  )
+}
+
+type TodayLightTone = 'full' | 'short' | 'brief' | 'minimum'
+
+function TodayLight({ tone, reduced }: { tone: TodayLightTone | null; reduced: boolean }) {
+  const [history, setHistory] = useState<{
+    base: TodayLightTone | null
+    current: TodayLightTone | null
+    prev: TodayLightTone | null
+  }>({ base: null, current: null, prev: null })
+
+  if (tone && tone !== history.current) {
+    setHistory({
+      base: history.base ?? tone,
+      current: tone,
+      prev: history.current,
+    })
+  }
+
+  const prev = history.prev && history.prev !== tone ? history.prev : undefined
+  const base = history.base && history.base !== tone && history.base !== prev ? history.base : undefined
+
+  return (
+    <AnimatePresence initial={false}>
+      {tone && (
+        <motion.span
+          key={tone}
+          className="today-light"
+          data-light={tone}
+          data-prev-light={prev}
+          data-base-light={base}
+          aria-hidden="true"
+          initial={{ opacity: 0, zIndex: -1 }}
+          animate={{ opacity: 1, zIndex: -1 }}
+          exit={{ opacity: 0.99, zIndex: -2 }}
+          transition={{ duration: reduced ? 0 : FADE.in }}
+        />
+      )}
+    </AnimatePresence>
   )
 }
 
@@ -121,6 +166,7 @@ function DayHistory({ uid, template, dayIndex, children }: {
 
 
 const emptyChoice: TodayChoice = { key: null, pick: null, straight: true, fullSets: false, proposals: [] }
+const EMPTY_WORKOUTS: WorkoutSummary[] = []
 
 export default function DashboardPage() {
   const { user } = useAuthStore()
@@ -138,13 +184,13 @@ export default function DashboardPage() {
     setSnapshot,
   } = useDashboardStore()
   const ownsSnapshot = snapshotUid === user?.uid
-  const workouts = ownsSnapshot ? snapshotWorkouts : []
+  const workouts = ownsSnapshot ? snapshotWorkouts : EMPTY_WORKOUTS
   const dashboardReady = ownsSnapshot && snapshotReady
   const [openingWorkout, setOpeningWorkout] = useState(false)
   // The last plans keep Train still on return; loadTemplates refreshes them behind it.
   const [cachedPlans] = useState(() => {
     const plans = useDashboardStore.getState().plans
-    return plans?.uid === user?.uid ? plans : null
+    return user && plans && plans.uid === user.uid ? plans : null
   })
   const [templatesResource, setTemplatesResource] = useState<TemplatesResource>({
     uid: user?.uid ?? null,
@@ -153,7 +199,7 @@ export default function DashboardPage() {
   // Set when a start finds the day changed; Train then waits for another choice.
   const [unavailableUid, setUnavailableUid] = useState<string | null>(null)
   const [workoutPickerOpen, setWorkoutPickerOpen] = useState(false)
-  const visit = useLocation().key
+  const visit = locationVisitKey(useLocation())
   const [todayChoice, setChoice] = useState<TodayChoice>(() => {
     const saved = useDashboardStore.getState().timeChoice
     return saved?.uid === user?.uid && saved?.visit === visit ? saved.choice : emptyChoice
@@ -238,12 +284,13 @@ export default function DashboardPage() {
     const requestId = ++templatesRequestRef.current
     inFlightTemplatesUserRef.current = uid
     const epoch = useProfileStore.getState().activePlanEpoch
+    const plansEpoch = useDashboardStore.getState().plansEpoch
 
     getTemplates(uid)
       .then((data) => {
         if (!templatesMountedRef.current || requestId !== templatesRequestRef.current) return
         setTemplatesResource({ uid, state: { status: 'success', data }, fresh: true, epoch })
-        useDashboardStore.getState().setPlans(uid, data)
+        useDashboardStore.getState().setPlans(uid, data, plansEpoch)
       })
       .catch((error: unknown) => {
         if (!templatesMountedRef.current || requestId !== templatesRequestRef.current) return
@@ -392,6 +439,87 @@ export default function DashboardPage() {
     setReadinessResource({ uid: user?.uid ?? null, state })
   }, [user?.uid])
 
+  const templatesState: DataState<WorkoutTemplate[]> =
+    templatesResource.uid === user?.uid
+      ? templatesResource.state
+      : { status: 'loading' }
+  const templates = templatesState.status === 'success' ? templatesState.data : []
+  const unavailable = unavailableUid !== null && unavailableUid === user?.uid
+  const selectionTarget = templatesState.status === 'success' && !plansPending && !unavailable
+    ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
+    : null
+  const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)
+  const quickTemplate = selectedWorkout?.template ?? null
+  const quickTemplateDayIndex = selectedWorkout?.dayIndex ?? -1
+  const quickTemplateDay = quickTemplateDayIndex >= 0
+    ? quickTemplate?.days[quickTemplateDayIndex] ?? null
+    : null
+  const quickPlanDayId = quickTemplateDay ? planDayIdOf(quickTemplateDay, quickTemplateDayIndex) : null
+  const readinessState: DataState<ReadinessEntry | null> =
+    readinessResource.uid === user?.uid
+      ? readinessResource.state
+      : { status: 'loading' }
+  const readinessEntry = readinessState.status === 'success' ? readinessState.data : null
+  const dayKey = quickTemplateDay ? JSON.stringify([user?.uid, quickTemplate?.id, quickPlanDayId]) : null
+  const dayChoice = todayChoice.key === dayKey ? todayChoice : emptyChoice
+  const userExerciseMeta = useMemo(
+    () => new Map(userExerciseList.map((exercise) => [`user:${exercise.id}`, exercise])),
+    [userExerciseList],
+  )
+  const canPlanToday = !hasActiveSession && Boolean(quickTemplate && quickTemplateDay?.exercises.length)
+  const renderNowMs = Math.floor(Date.now() / 60_000) * 60_000
+  const baseRecommendations = useMemo(() => {
+    if (!canPlanToday || !quickTemplate) return null
+    const baseOpts = {
+      userExercises: userExerciseMeta,
+      templateId: quickTemplate.id,
+      planDayId: quickPlanDayId,
+    }
+    const usualPlan = buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, renderNowMs, units, {
+      ...baseOpts, budgetMin: null, straight: true, fullSets: false,
+    })
+    const fullPlan = buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, renderNowMs, units, {
+      ...baseOpts, budgetMin: null, straight: true, fullSets: true,
+    })
+    return {
+      usualPlan,
+      fullPlan,
+      usual: Math.ceil(usualPlan.compression.estimateSec / 60),
+      full: Math.ceil(fullPlan.compression.estimateSec / 60),
+    }
+  }, [canPlanToday, quickTemplate, quickTemplateDayIndex, quickPlanDayId, readinessEntry, workouts, units, userExerciseMeta, renderNowMs])
+
+  const dayPickBudget = pickBudget(dayChoice.pick, clock)
+  const canMerge = useMemo(() => {
+    if (!canPlanToday || !quickTemplate || dayPickBudget === null) return false
+    const rec = buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, renderNowMs, units, {
+      budgetMin: dayPickBudget, straight: false, fullSets: dayChoice.fullSets,
+      userExercises: userExerciseMeta, templateId: quickTemplate.id, planDayId: quickPlanDayId,
+    })
+    return mergesSupersets(rec)
+  }, [canPlanToday, quickTemplate, quickTemplateDayIndex, quickPlanDayId, readinessEntry, workouts, units, userExerciseMeta, dayPickBudget, dayChoice.fullSets, renderNowMs])
+
+  const effectiveStraight = !canMerge || dayChoice.straight
+  const todayPlan = useMemo(() => {
+    if (!canPlanToday || !quickTemplate) return null
+    if (dayPickBudget === null && effectiveStraight && baseRecommendations) {
+      return dayChoice.fullSets ? baseRecommendations.fullPlan : baseRecommendations.usualPlan
+    }
+    return buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, renderNowMs, units, {
+      budgetMin: dayPickBudget, straight: effectiveStraight, fullSets: dayChoice.fullSets,
+      userExercises: userExerciseMeta, templateId: quickTemplate.id, planDayId: quickPlanDayId,
+    })
+  }, [canPlanToday, quickTemplate, quickTemplateDayIndex, quickPlanDayId, readinessEntry, workouts, units, userExerciseMeta, dayPickBudget, effectiveStraight, dayChoice.fullSets, baseRecommendations, renderNowMs])
+
+  const minimum = useMemo(() => {
+    if (!canPlanToday || !quickTemplate) return 0
+    const rec = buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, renderNowMs, units, {
+      budgetMin: 1, straight: effectiveStraight, fullSets: false,
+      userExercises: userExerciseMeta, templateId: quickTemplate.id, planDayId: quickPlanDayId,
+    })
+    return Math.ceil(rec.compression.estimateSec / 60)
+  }, [canPlanToday, quickTemplate, quickTemplateDayIndex, quickPlanDayId, readinessEntry, workouts, units, userExerciseMeta, effectiveStraight, renderNowMs])
+
   async function handleOpenWorkout() {
     if (!user || openingWorkout) return
     const isCurrent = captureDashboardScope(user.uid)
@@ -445,24 +573,9 @@ export default function DashboardPage() {
   const weeklyGoal = profile?.weeklyGoal ?? 3
   const today = new Date()
   const week = weekMeasure(workouts, today, calcVolume)
-  const templatesState: DataState<WorkoutTemplate[]> =
-    templatesResource.uid === user?.uid
-      ? templatesResource.state
-      : { status: 'loading' }
-  const templates = templatesState.status === 'success' ? templatesState.data : []
   const noPlans = templatesState.status === 'success' && !plansPending && templatesResource.fresh && templates.length === 0
   const plansLoading = !hasActiveSession && (templatesState.status === 'loading' || plansPending ||
     (templatesState.status === 'success' && !templates.length && !templatesResource.fresh))
-  const unavailable = unavailableUid !== null && unavailableUid === user?.uid
-  const selectionTarget = templatesState.status === 'success' && !plansPending && !unavailable
-    ? activePlanDay(templates, workouts, profile?.activePlan ?? null, profile?.createdAt ?? 0).target
-    : null
-  const selectedWorkout = resolveWorkoutSelection(templates, selectionTarget)
-  const quickTemplate = selectedWorkout?.template ?? null
-  const quickTemplateDayIndex = selectedWorkout?.dayIndex ?? -1
-  const quickTemplateDay = quickTemplateDayIndex >= 0
-    ? quickTemplate?.days[quickTemplateDayIndex] ?? null
-    : null
   const quickTemplateDayName = quickTemplate && quickTemplateDay ? planDayName(quickTemplate, quickTemplateDayIndex) : null
   const quickTemplateRequestKey = quickTemplate
     ? `dashboard:${quickTemplate.id}:selection:${quickTemplateDayIndex}`
@@ -474,41 +587,29 @@ export default function DashboardPage() {
   const quickTemplateLaunchErrorId = quickTemplate
     ? `dashboard-quick-template-launch-error-${quickTemplate.id}`
     : undefined
-  const readinessState: DataState<ReadinessEntry | null> =
-    readinessResource.uid === user?.uid
-      ? readinessResource.state
-      : { status: 'loading' }
   const quickTemplateHasExercises = Boolean(quickTemplateDay)
   // The time chosen today belongs to the day on screen; another day starts from Usual.
-  const dayKey = quickTemplateDay ? JSON.stringify([user?.uid, quickTemplate?.id, planDayIdOf(quickTemplateDay, quickTemplateDayIndex)]) : null
-  const dayChoice = todayChoice.key === dayKey ? todayChoice : emptyChoice
-  const userExerciseMeta = new Map(userExerciseList.map((exercise) => [`user:${exercise.id}`, exercise]))
   const todayOptions = (budgetMin: number | null, straight: boolean, fullSets: boolean): TodayOptions => ({
     budgetMin, straight, fullSets, userExercises: userExerciseMeta,
-    templateId: quickTemplate?.id ?? null, planDayId: quickTemplateDay ? planDayIdOf(quickTemplateDay, quickTemplateDayIndex) : null,
+    templateId: quickTemplate?.id ?? null, planDayId: quickPlanDayId,
   })
-  const readinessEntry = readinessState.status === 'success' ? readinessState.data : null
-  const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => quickTemplate && quickTemplateDay?.exercises.length
-    ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, Date.now(), units, todayOptions(budgetMin, straight, fullSets))
+  const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean, at = Date.now()) => quickTemplate && quickTemplateDay?.exercises.length
+    ? buildNextSessionRecommendation(quickTemplate, quickTemplateDayIndex, readinessEntry, workouts, at, units, todayOptions(budgetMin, straight, fullSets))
     : null
   const merges = (pick: CutPick, fullSets: boolean, at: number) => {
     const budget = pickBudget(pick, at)
-    return budget !== null && mergesSupersets(planToday(budget, false, fullSets))
+    return budget !== null && mergesSupersets(planToday(budget, false, fullSets, at))
   }
   const clockShown = dayChoice.pick?.kind === 'clock' && !hasActiveSession
   if (clockShown !== clockPicked) {
     setClockPicked(clockShown)
     if (clockShown) setClock(Date.now())
   }
-  const canMerge = !hasActiveSession && merges(dayChoice.pick, dayChoice.fullSets, clock)
-  const choice = { ...dayChoice, straight: !canMerge || dayChoice.straight }
-  const budgetMin = pickBudget(choice.pick, clock)
+  const choice = { ...dayChoice, straight: effectiveStraight }
+  const budgetMin = dayPickBudget
   const passed = choice.pick?.kind === 'clock' && choice.pick.at <= clock
-  const todayPlan = hasActiveSession ? null : planToday(budgetMin, choice.straight, choice.fullSets)
-  const lengthOf = (budget: number | null, straight: boolean, fullSets: boolean) => todayPlan ? Math.ceil(planToday(budget, straight, fullSets)!.compression.estimateSec / 60) : 0
-  const minimum = lengthOf(1, choice.straight, false)
-  const usual = lengthOf(null, true, false)
-  const full = lengthOf(null, true, true)
+  const usual = baseRecommendations?.usual ?? 0
+  const full = baseRecommendations?.full ?? 0
   const selectedMin = budgetMin ?? (choice.fullSets ? full : usual)
   const tooShort = passed || todayPlan?.compression.fits === false
   function chooseTime(asked: CutPick, keepSeparate: boolean) {
@@ -518,7 +619,7 @@ export default function DashboardPage() {
     const budget = pickBudget(pick, now)
     setClock(now)
     captureRows()
-    setTodayChoice({ key: dayKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
+    setTodayChoice({ key: dayKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets, now), budget) }].slice(-12) })
   }
   function startToday(action: 'start' | 'retry' | 'confirm' = 'start') {
     const at = Date.now()
@@ -529,7 +630,7 @@ export default function DashboardPage() {
     const current = prepareTodayStart({
       pick: choice.pick, at, shown: action === 'confirm' ? pendingLaunch?.launch?.items : todayPlan?.launch,
       checkedIn: readinessEntry !== null, proposals: choice.proposals,
-      recommend: budget => planToday(budget, dayChoice.straight || !merges(choice.pick, choice.fullSets, at), choice.fullSets),
+      recommend: budget => planToday(budget, dayChoice.straight || !merges(choice.pick, choice.fullSets, at), choice.fullSets, at),
     })
     if (changedTarget || current.status !== 'ready') {
       if (action === 'confirm') cancelTemplateLaunch()
@@ -628,7 +729,7 @@ export default function DashboardPage() {
     : active || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
   const count = todayPlan?.compression.sets.reduce((sum, sets) => sum + sets, 0) ?? 0
   const fraction = selectedMin >= full ? 1 : (selectedMin - minimum) / Math.max(1, full - minimum)
-  const light = fraction >= 0.75 ? 'full' : fraction >= 0.28 ? 'short' : fraction > 0.05 ? 'brief' : 'minimum'
+  const light: TodayLightTone = fraction >= 0.75 ? 'full' : fraction >= 0.28 ? 'short' : fraction > 0.05 ? 'brief' : 'minimum'
   const first = !active && noPlans && !unavailable
   const openEmpty = () => {
     setWorkoutPickerOpen(false)
@@ -704,11 +805,7 @@ export default function DashboardPage() {
             ) : (
             <section className="train-hero">
               <header className="train-head" inert={skipping || starting}>
-                <AnimatePresence initial={false}>
-                  {todayPlan && <motion.span key={light} className="today-light" data-light={light} aria-hidden="true"
-                    initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                    transition={{ duration: reduced ? 0 : FADE.in }} />}
-                </AnimatePresence>
+                <TodayLight tone={todayPlan ? light : null} reduced={reduced} />
                 <div className="today-summary">
                 <h1 className="train-title" data-long={(quickTemplateDayName?.length ?? 0) > 24 || undefined}>
                   {plansLoading

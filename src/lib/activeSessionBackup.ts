@@ -19,7 +19,7 @@ function storageKey(uid: string) {
   return `${BACKUP_PREFIX}${uid}`
 }
 
-export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupRecord | null {
+function parseActiveSessionBackup(uid: string, removeExpired: boolean): ActiveSessionBackupRecord | null {
   if (typeof window === 'undefined') return null
 
   try {
@@ -30,7 +30,7 @@ export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupR
     if (parsed.uid !== uid) return null
     if (typeof parsed.savedAt !== 'number') return null
     if (Date.now() - parsed.savedAt > MAX_BACKUP_AGE_MS) {
-      window.localStorage.removeItem(storageKey(uid))
+      if (removeExpired) window.localStorage.removeItem(storageKey(uid))
       return null
     }
 
@@ -57,8 +57,17 @@ export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupR
   }
 }
 
+export function readActiveSessionBackupRecord(uid: string): ActiveSessionBackupRecord | null {
+  return parseActiveSessionBackup(uid, true)
+}
+
 export function readActiveSessionBackup(uid: string): ActiveWorkout | null {
   return readActiveSessionBackupRecord(uid)?.session ?? null
+}
+
+// Read-only ownership check for mount-time render; never deletes expired records as a side effect.
+export function hasActiveSessionBackup(uid: string, sessionId: string): boolean {
+  return parseActiveSessionBackup(uid, false)?.session.sessionId === sessionId
 }
 
 export function writeActiveSessionBackup(

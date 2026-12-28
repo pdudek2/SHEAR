@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react'
 import { Pressable, type ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg'
 import type { ExerciseSummaryRow } from '../../src/shared/progress'
@@ -30,13 +30,12 @@ function Trend({ values, large, onSelect, whole }: {
     }}>{graph}</Pressable>
 }
 
-export function LiftRow({ row, units, onPress, simple }: {
-  row: ExerciseSummaryRow; units: WeightUnits; onPress: () => void; simple?: boolean
+export const LiftRow = memo(function LiftRow({ row, units, onPress, simple, showChart = true }: {
+  row: ExerciseSummaryRow; units: WeightUnits; onPress: (row: ExerciseSummaryRow) => void; simple?: boolean; showChart?: boolean
 }) {
-  const { width } = useWindowDimensions()
   const latest = row.history.at(-1)!
-  const chart = !simple && row.change && width >= 360 && liftChart(row, 'load', units).trend
-  return <Pressable accessibilityRole="button" onPress={onPress} style={s.lift}>
+  const chart = !simple && showChart && row.change ? liftChart(row, 'load', units).trend : false
+  return <Pressable accessibilityRole="button" onPress={() => onPress(row)} style={s.lift}>
     <View style={s.grow}>
       <Text style={s.name}>{row.exerciseName}</Text>
       {!simple && <Text style={s.caption}>{shortDate(latest.finishedAt)} · {row.sessions} {pluralize(row.sessions, 'session', 'sessions')}</Text>}
@@ -48,11 +47,13 @@ export function LiftRow({ row, units, onPress, simple }: {
     </View>
     <Icon name="chevron-right" />
   </Pressable>
-}
+})
 
 export function LiftList({ rows, view, update, units, open }: Props & { rows: ExerciseSummaryRow[]; open: (row: ExerciseSummaryRow) => void }) {
+  const { width } = useWindowDimensions()
+  const showChart = width >= 360
   const comparable = rows.some(row => row.change)
-  const list = visibleLifts(rows, view)
+  const list = useMemo(() => visibleLifts(rows, view), [rows, view])
   const first = rows[0]?.history[0]
   const single = first && rows.every(row => row.sessions === 1 && row.history[0]?.workoutId === first.workoutId)
   return <View>
@@ -69,7 +70,7 @@ export function LiftList({ rows, view, update, units, open }: Props & { rows: Ex
       {view.filter ? <Pressable style={s.filter} onPress={() => update({ filter: null })}><Text style={s.caption}>{view.filter}</Text><Icon name="close" /></Pressable>
         : <Text style={s.legend}>{single ? [shortDate(first.finishedAt), first.label].filter(Boolean).join(' · ') : comparable ? 'Latest vs first session' : ''}</Text>}
     </View>
-    {list.map(row => <LiftRow key={row.key} row={row} units={units} simple={single} onPress={() => open(row)} />)}
+    {list.map(row => <LiftRow key={row.key} row={row} units={units} simple={single} showChart={showChart} onPress={open} />)}
     {!list.length && <Pressable style={s.filter} onPress={() => update({ search: '', filter: null })}><Text style={s.amount}>Clear filters</Text></Pressable>}
   </View>
 }

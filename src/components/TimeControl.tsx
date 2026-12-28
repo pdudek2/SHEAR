@@ -49,7 +49,7 @@ interface TimeProps {
 
 export function TrainTimeControl({ today, minimum, usual, full, selected, pick, now, grouped, canMerge, onPick }: TimeProps) {
   const [editing, setEditing] = useState(false)
-  const drag = useRef<{ x: number; index: number } | null>(null)
+  const drag = useRef<{ x: number; index: number; left: number; width: number } | null>(null)
   const { compression } = today
   const clock = pick?.kind === 'clock'
   const points = todayScale(minimum, full, selected, usual)
@@ -75,14 +75,21 @@ export function TrainTimeControl({ today, minimum, usual, full, selected, pick, 
       </div>
       <div className="today-scale" role="group" aria-label="Training time" data-clock={clock}
         onPointerDown={event => {
-          if (event.button === 0 && event.isPrimary) drag.current = { x: event.clientX, index: -1 }
+          if (event.button === 0 && event.isPrimary) {
+            drag.current = { x: event.clientX, index: -1, left: 0, width: 0 }
+          }
         }}
         onPointerMove={event => {
           const start = drag.current
           if (!start || !event.isPrimary || (start.index < 0 && Math.abs(event.clientX - start.x) < 6)) return
-          event.currentTarget.setPointerCapture(event.pointerId)
-          const { left, width } = event.currentTarget.getBoundingClientRect()
-          const next = Math.max(0, Math.min(points.length - 1, Math.floor((event.clientX - left) * points.length / width)))
+          if (start.index < 0) {
+            event.currentTarget.setPointerCapture(event.pointerId)
+            const rect = event.currentTarget.getBoundingClientRect()
+            start.left = rect.left
+            start.width = rect.width
+          }
+          if (start.width <= 0) return
+          const next = Math.max(0, Math.min(points.length - 1, Math.floor((event.clientX - start.left) * points.length / start.width)))
           if (start.index !== next && next !== index) select(points[next]!)
           start.index = next
         }}

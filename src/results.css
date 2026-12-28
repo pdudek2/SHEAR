@@ -84,7 +84,8 @@
   min-height: clamp(132px, 36vw, 180px);
   padding-top: 28px;
   background: linear-gradient(var(--surface-1), transparent 14%, transparent 76%, var(--bg)),
-    url('./assets/session/stairs.png') center / 100% 100% no-repeat;
+    url('./assets/session/stairs.png') center / 100% 100% no-repeat,
+    linear-gradient(var(--surface-1), var(--bg));
 }
 .result-hero h1, .lift-detail h1 { font-size: clamp(33px, 9.7vw, 38px); line-height: 1.18; font-weight: 700; letter-spacing: -.05em; overflow-wrap: anywhere; }
 .result-hero .result-picker, .lift-controls .result-picker { font-size: 15px; color: var(--puls-bone); }

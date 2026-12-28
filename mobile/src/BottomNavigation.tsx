@@ -53,7 +53,7 @@ export default function BottomNavigation({ onRequestExit, savedWorkout = false, 
   return <View style={styles.plate}>
     {returning && <ActiveWorkoutReturnBar onRequestExit={onRequestExit} />}
     <View accessibilityRole="tablist" style={[styles.tabs, returning && styles.divided]}>
-      {(Object.keys(TABS) as NavigationTab[]).map(name => <Pressable key={name} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected: section === name }} onPress={() => go(() => { for (const { kind, href } of steps(name)) router[kind](href as Href) })} style={({ pressed }) => [styles.tab, pressed && styles.pressed]}><Icon name={name} color={section === name ? colors.textStrong : colors.muted} /><Text style={[styles.label, section === name && styles.labelSelected]}>{name}</Text></Pressable>)}
+      {(Object.keys(TABS) as NavigationTab[]).map(name => <Pressable key={name} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected: section === name }} onPress={() => { const next = steps(name); if (next.length) go(() => { for (const { kind, href } of next) router[kind](href as Href) }) }} style={({ pressed }) => [styles.tab, pressed && styles.pressed]}><Icon name={name} color={section === name ? colors.textStrong : colors.muted} /><Text style={[styles.label, section === name && styles.labelSelected]}>{name}</Text></Pressable>)}
     </View>
     <View style={{ height: inset }} />
   </View>

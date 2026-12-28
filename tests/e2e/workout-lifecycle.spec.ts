@@ -161,9 +161,12 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await expect(page).toHaveURL('/history')
     await page.getByRole('button', { name: /Phase 1 browse history detail/ }).click()
     await expect(page).toHaveURL(`/workout/${historyId}`)
+    // The URL changes before the list leaves, and its tab bar has a History button of its own.
+    const detail = page.getByRole('main')
+    await expect(detail.getByRole('heading', { level: 1, name: 'Phase 1 browse history detail' })).toBeVisible()
     await expect(returnBar).toBeVisible()
 
-    await page.getByRole('button', { name: 'History', exact: true }).click()
+    await detail.getByRole('button', { name: 'History', exact: true }).click()
     await expect(page).toHaveURL('/history')
     await page.getByRole('button', { name: 'Profile' }).click()
     await expect(page).toHaveURL('/profile')

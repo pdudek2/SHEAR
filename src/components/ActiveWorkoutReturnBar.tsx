@@ -49,11 +49,12 @@ export default function ActiveWorkoutReturnBar() {
   }
   if (!active) return null
 
-  const leftMs = restLeftMs(rest, now)
+  const currentNow = rest ? Math.max(now, rest.startedAt) : now
+  const leftMs = restLeftMs(rest, currentNow)
   const left = Math.ceil(leftMs / 1000)
   return (
     <section className="active-workout-return-bar" role="region" aria-label="Active workout">
-      {rest && leftMs > 0 && <i className="active-workout-return-rest" aria-hidden="true" style={{ width: `${(leftMs / (rest.totalSec * 1000)) * 100}%` }} />}
+      {rest && leftMs > 0 && <i className="active-workout-return-rest" aria-hidden="true" style={{ transform: `scaleX(${leftMs / (rest.totalSec * 1000)})` }} />}
       {/* Named from its own text when read, so the ticking clock needs no live region. */}
       <button type="button" onClick={() => navigate('/workout/new')} aria-labelledby={`${id}-action ${id}-name ${id}-time`}>
         <span id={`${id}-action`}>Resume</span>

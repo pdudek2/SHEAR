@@ -1,3 +1,7 @@
+import type { ComponentType } from 'react'
+
+let workoutDetailPage: ComponentType | null = null
+
 export const loadLandingPage = () => import('../pages/LandingPage')
 export const loadPrivacyPage = () => import('../pages/PrivacyPage')
 export const loadLoginPage = () => import('../pages/LoginPage')
@@ -6,7 +10,12 @@ export const loadRegisterPage = () => import('../pages/RegisterPage')
 export const loadDashboardPage = () => import('../pages/DashboardPage')
 export const loadOnboardingPage = () => import('../pages/OnboardingPage')
 export const loadWorkoutPage = () => import('../pages/WorkoutPage')
-export const loadWorkoutDetailPage = () => import('../pages/WorkoutDetailPage')
+export const loadWorkoutDetailPage = async () => {
+  const page = await import('../pages/WorkoutDetailPage')
+  workoutDetailPage = page.default
+  return page
+}
+export const loadedWorkoutDetailPage = () => workoutDetailPage
 export const loadHistoryPage = () => import('../pages/HistoryPage')
 export const loadHistoryImportPage = () => import('../pages/HistoryImportPage')
 export const loadProfilePage = () => import('../pages/ProfilePage')

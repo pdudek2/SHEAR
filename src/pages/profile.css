@@ -80,7 +80,7 @@
   border-radius: 11px; font-size: 18px; margin-bottom: 16px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .settings-page > section { animation: settings-enter .245s cubic-bezier(.22,.74,.18,1); }
+  .settings-page[data-switched="true"] > section { animation: settings-enter .245s cubic-bezier(.22,.74,.18,1); }
   @keyframes settings-enter {
     from { opacity: .55; transform: translateX(var(--offset, -10px)); }
   }

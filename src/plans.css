@@ -143,6 +143,7 @@ body:has(.lib-detail:not(.lib-embedded)) .app-sticky-header { display:none; }
 .lib-embedded .lift-detail { padding-inline:0;background:none; }
 .lib-embedded .lib-record { margin-inline:0; }
 .lib-empty { margin:28px 0 8px; padding-top:22px; border-top:1px solid var(--border); font-size:19px; font-weight:600; }
+.lift-detail-loading { display:grid; gap:18px; margin-top:28px; }
 
 .lib-detail .lib-item button, .pe-search, .pe-pick { display:flex; align-items:center; gap:12px; }
 .pe-search { min-height:60px; color:var(--muted); }

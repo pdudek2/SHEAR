@@ -347,7 +347,7 @@ function Editor({ uid, targetId, saveImport, returnTo, addition }: { uid: string
       </View>}
       <KeyboardAwareScrollView ref={scroll} bottomOffset={22} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.art}>
-          <Image accessible={false} resizeMode="stretch" source={compose} style={{ position:'absolute', left:0, top:0, width, height:140 }}/>
+          <Image accessible={false} fadeDuration={0} resizeMode="stretch" source={compose} style={{ position:'absolute', left:0, top:0, width, height:140 }}/>
           <TextInput accessibilityLabel="Plan name" {...fieldColors} placeholderTextColor={colors.muted} editable={!locked} maxLength={120} value={draft.name}
             placeholder="Name your plan" style={styles.title} onFocus={() => { inputFocused.current = true }} onBlur={() => { inputFocused.current = false }}
             onChangeText={value => change(current => ({ ...current, name: value }))}/>

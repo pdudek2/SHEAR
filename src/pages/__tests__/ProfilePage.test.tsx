@@ -192,4 +192,16 @@ describe('ProfilePage hierarchy and settings', () => {
     expect(mocks.setProfile).toHaveBeenCalledWith('user-1', expect.objectContaining({ displayName: 'Jana' }))
     expect(mocks.toastError).not.toHaveBeenCalled()
   })
+
+  it('only enables section-switch animation after changing between Profile and Account', () => {
+    renderProfile()
+    const settingsPage = document.querySelector('.settings-page')
+    expect(settingsPage).not.toHaveAttribute('data-switched')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }))
+    expect(settingsPage).toHaveAttribute('data-switched', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Profile' }))
+    expect(settingsPage).toHaveAttribute('data-switched', 'true')
+  })
 })

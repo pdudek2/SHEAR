@@ -64,6 +64,9 @@ import {
 } from '../lib/activeSessionSyncPolicy'
 import { WorkoutClosureError } from '../lib/workoutClosureService'
 import { useAuthStore } from '../store/authStore'
+import { useDashboardStore } from '../store/dashboardStore'
+import { clearPreviousSessionsCache } from './usePreviousSessions'
+import { clearSessionProgressionCache } from './useSessionProgression'
 import type { ActiveSessionSyncStatusValue } from '../components/workout/ActiveSessionSyncStatus'
 
 export type ClosureUiState =
@@ -366,6 +369,11 @@ export function useActiveSession(uid: string | null) {
     hasUnsyncedLocalChangesRef.current = false
     setPendingIntent(null)
     setClosureState('idle')
+    if (confirmed.action === 'finish') {
+      useDashboardStore.getState().invalidateWorkoutResults(uid)
+    }
+    clearPreviousSessionsCache()
+    clearSessionProgressionCache()
     if (decision === 'preserve_authoritative') {
       const remote = remoteSessionRef.current
       const authoritative = remote?.session?.sessionId !== confirmedSessionId ? remote?.session : currentSession

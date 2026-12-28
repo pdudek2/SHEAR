@@ -7,9 +7,11 @@ import {
   readTemplateBestSet, readTemplateFromServer,
 } from './firebase'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from './runtime'
+import { createStartFacts } from './startFacts'
 import { WorkoutLaunchController, type LaunchState, type LaunchTarget } from './workoutLaunchController'
 import type { TemplateLaunch } from '../../src/shared/nextSessionRecommendation'
 import { shouldOpenLaunchResult } from './workoutLaunch'
+import { launchOpenDecision, shouldRetryActiveOnLaunch, type PendingLaunchOpen } from './trainFit'
 import { showDialog } from './dialog'
 
 const initial: LaunchState = { status: 'loading' }
@@ -24,27 +26,44 @@ export function useWorkoutLaunch(uid: string) {
   const current = useRef({ user, active, closure, router, pathname })
   current.current = { user, active, closure, router, pathname }
   const [confirmation, setConfirmation] = useState<{ uid: string; path: string; confirm: () => void } | null>(null)
+  const [pendingOpen, setPendingOpen] = useState<PendingLaunchOpen | null>(null)
   useEffect(() => { setConfirmation(null) }, [uid, pathname])
   const [owned, setOwned] = useState<{ uid: string; state: LaunchState }>({ uid, state: initial })
+  const facts = useMemo(() => createStartFacts(uid, readTemplateFromServer, readTemplateBestSet), [uid])
   const controller = useMemo(() => new WorkoutLaunchController(uid, launchJournal, {
     readActive: readActiveFromServer,
     isClosed: isLaunchSessionClosed,
     claim: claimNewActiveSession,
     replace: replaceActiveSession,
-    readTemplate: readTemplateFromServer,
-    readBest: readTemplateBestSet,
+    readTemplate: facts.readTemplate,
+    readBest: facts.readBest,
     createId: createSessionRevision,
     now: Date.now,
-  }, (state) => setOwned({ uid, state }), () => {
-    current.current.active.retry()
-    if (shouldOpenLaunchResult(initiatingPath.current, current.current.pathname)) current.current.router.dismissTo('/')
-  }), [uid])
+  }, (state) => { facts.follow(state.status); setOwned({ uid, state }) }, (result) => {
+    facts.keep(result)
+    const beforeState = current.current.active.state
+    const retried = shouldRetryActiveOnLaunch(beforeState, result.session)
+    if (retried) current.current.active.retry()
+    if (!shouldOpenLaunchResult(initiatingPath.current, current.current.pathname)) return
+    if (!retried) current.current.router.dismissTo('/')
+    else setPendingOpen({ uid, path: initiatingPath.current, beforeState })
+  }), [uid, facts])
 
   useEffect(() => {
     initiatingPath.current = current.current.pathname
     void controller.load()
-    return () => controller.dispose()
+    return () => { setPendingOpen(null); controller.dispose() }
   }, [controller])
+
+  const openDecision = launchOpenDecision(pendingOpen, uid, pathname, active.state)
+  useEffect(() => {
+    if (openDecision === 'open') {
+      setPendingOpen(null)
+      router.dismissTo('/')
+    } else if (openDecision === 'cancel') {
+      setPendingOpen(null)
+    }
+  }, [openDecision, router])
 
   useEffect(() => {
     if (active.state.status === 'ready' && !active.state.stale) void controller.observeActive(active.state.session)
@@ -61,6 +80,7 @@ export function useWorkoutLaunch(uid: string) {
       && value.status === 'ready' && !!current.current.active.savedSession(value.session)?.sessionRevision
   }
   const start = (target: LaunchTarget) => {
+    setPendingOpen(null)
     initiatingPath.current = current.current.pathname
     const value = current.current.active.state
     if (target.kind !== 'template' || value.status !== 'ready') return controller.launch(target, canStart)
@@ -82,12 +102,13 @@ export function useWorkoutLaunch(uid: string) {
     } })
     return Promise.resolve()
   }
+  const baseState = owned.uid === uid ? owned.state : initial
   return {
     confirmation: confirmation?.uid === uid && confirmation.path === pathname ? confirmation : null,
     cancelReplacement: () => setConfirmation(null),
-    state: owned.uid === uid ? owned.state : initial,
+    state: openDecision === 'wait' && baseState.status === 'ready' ? { ...baseState, status: 'starting' as const } : baseState,
     start,
-    retry: (launch?: TemplateLaunch | null) => { initiatingPath.current = current.current.pathname; return controller.retry(() => canStart() || canReplace(), launch) },
+    retry: (launch?: TemplateLaunch | null) => { setPendingOpen(null); initiatingPath.current = current.current.pathname; return controller.retry(() => canStart() || canReplace(), launch) },
     dismissUnavailable: () => controller.dismissUnavailable(),
   }
 }

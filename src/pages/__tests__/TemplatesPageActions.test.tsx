@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TemplateWorkoutLaunch } from '../../hooks/useTemplateWorkoutLaunch'
 import type { WorkoutTemplate } from '../../lib/templateService'
+import { useDashboardStore } from '../../store/dashboardStore'
 import TemplatesPage from '../TemplatesPage'
 
 const templates: WorkoutTemplate[] = [
@@ -66,7 +67,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('../../store/authStore', () => ({
-  useAuthStore: () => ({ user: mocks.user }),
+  useAuthStore: Object.assign(
+    () => ({ user: mocks.user }),
+    { getState: () => ({ user: mocks.user }) },
+  ),
 }))
 vi.mock('../../lib/templateService', () => ({
   getTemplates: mocks.getTemplates,
@@ -160,6 +164,7 @@ function deferred<T>() {
 
 describe('TemplatesPage launch actions', () => {
   beforeEach(() => {
+    useDashboardStore.getState().clearSnapshot()
     mocks.getTemplates.mockReset()
     mocks.getTemplates.mockResolvedValue(templates)
     mocks.deleteTemplate.mockReset()

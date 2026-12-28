@@ -19,6 +19,8 @@ import { colors, pageTitle } from '../src/theme'
 import { forgetReads } from '../src/scopedRead'
 import { forgetWorkoutChanges } from '../src/workoutRead'
 import { resetActivePlan } from '../src/activePlanStore'
+import { screenAnimation } from '../src/navigation'
+import { useReduceMotion } from '../src/useReduceMotion'
 
 // A render error shows a way back instead of a blank screen.
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
@@ -68,8 +70,9 @@ function RootStack() {
     if (user === null && pathname !== '/') router.replace('/')
   }, [pathname, router, user])
   const uid = user?.uid
+  const reduced = useReduceMotion()
   useEffect(() => { forgetReads(); forgetWorkoutChanges(); resetActivePlan(uid ?? '') }, [uid])
-  const stack = <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+  const stack = <Stack screenOptions={({ route }) => ({ headerShown: false, animation: screenAnimation(route.name, reduced, route.params as Record<string, unknown> | undefined), contentStyle: { backgroundColor: colors.background } })} />
   return (
     <ActiveRuntimeProvider key={user?.uid ?? 'signed-out'} uid={user?.uid ?? null}>
       {user ? <ClosureRuntimeProvider uid={user.uid}><LaunchRuntimeProvider uid={user.uid}><ReadinessRuntimeProvider uid={user.uid}>{stack}</ReadinessRuntimeProvider></LaunchRuntimeProvider></ClosureRuntimeProvider> : stack}

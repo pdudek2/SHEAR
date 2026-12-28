@@ -23,7 +23,7 @@ import HistoryHeader from '../src/HistoryHeader'
 import { MuscleResults } from '../src/MuscleResults'
 import { getMuscleLabel } from '../../src/lib/exerciseLabels'
 import { readFirstWorkoutAt, readLatestProgressRecord, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
-import { canReuseProgress, loadProgressData, mergeProgressSnapshot, recallProgress, rememberProgress, startProgressRead, type ProgressSnapshot } from '../src/progressData'
+import { canReuseProgress, loadProgressData, mergeProgressSnapshot, recallProgress, recallProgressRecent, rememberProgress, rememberProgressRecent, startProgressRead, type ProgressRecent, type ProgressSnapshot } from '../src/progressData'
 import { readGeneration } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
 import { colors } from '../src/theme'
@@ -45,12 +45,12 @@ function ProgressContent({ uid }: { uid: string }) {
   const contentRef = useRef<View>(null!)
   const position = useRef({ y: 0, parent: 0, list: 0, target: null as number | null })
   const [view, setView] = useState<ResultsView>(initialView)
-  function update(patch: Partial<ResultsView>) { setView(current => ({ ...current, ...patch })) }
-  function open(row: ExerciseSummaryRow, ids?: string[]) {
+  const update = useCallback((patch: Partial<ResultsView>) => setView(current => ({ ...current, ...patch })), [])
+  const open = useCallback((row: ExerciseSummaryRow, ids?: string[]) => {
     position.current.parent = position.current.y
     position.current.target = 0
     update({ exercise: row.key, metric: 'load', open: ids ?? null })
-  }
+  }, [update])
   const back = useCallback(() => {
     if (!view.exercise && !view.muscle) return false
     position.current.target = view.exercise ? position.current.parent : position.current.list
@@ -67,7 +67,7 @@ function ProgressContent({ uid }: { uid: string }) {
   const [loading, setLoading] = useState(true)
   const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => recallProgress(uid))
   // Null until the latest workouts and the goal are read, and again when either read fails: no tiles then, not an empty week.
-  const [recent, setRecent] = useState<{ workouts: SavedWorkout[]; goal: number; at: number; firstWorkoutAt: number | null } | null>(null)
+  const [recent, setRecent] = useState<ProgressRecent<SavedWorkout> | null>(() => recallProgressRecent<SavedWorkout>(uid))
   const router = useRouter()
 
   const refresh = useCallback(() => {
@@ -79,9 +79,11 @@ function ProgressContent({ uid }: { uid: string }) {
       signal, recent: readRecentProgressWorkouts, retryMaterialization: retryProgressMaterialization,
       sessions: readProgressSessions, records: readLatestProgressRecord, firstWorkout: id => readFirstWorkoutAt(id, 'finishedAt'), weeklyGoal: readWeeklyGoal,
     }), (result) => {
-      setRecent(result.recentWorkouts && result.weeklyGoal !== null ? {
+      const nextRecent = result.recentWorkouts && result.weeklyGoal !== null ? {
         workouts: result.recentWorkouts, goal: result.weeklyGoal, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt,
-      } : null)
+      } : null
+      setRecent(nextRecent)
+      rememberProgressRecent(uid, result.freshness === 'fresh' ? nextRecent : null, since)
       setSnapshot((previous) => {
         const next = mergeProgressSnapshot(previous, result, days)
         rememberProgress(uid, next, since)
@@ -90,6 +92,7 @@ function ProgressContent({ uid }: { uid: string }) {
     },
     () => {
       setRecent(null)
+      rememberProgressRecent(uid, null, since)
       setSnapshot((previous) => ({ sessions: previous?.sessions ?? null, records: previous?.records ?? null,
         sessionsError: true, recordsError: true, freshness: 'uncertain' }))
     }, () => setLoading(false))
@@ -146,7 +149,7 @@ function ProgressContent({ uid }: { uid: string }) {
   const height = overview ? Math.min(180, Math.max(132, width * 0.36)) : 125
   const range = <ResultPicker title="Date range" options={periods} value={String(rangeDays)}
     onChange={value => changeRange(Number(value))} />
-  const week = recent && weekMeasure(recent.workouts, new Date(recent.at), w => workoutVolume(w.exercises))
+  const week = useMemo(() => recent && weekMeasure(recent.workouts, new Date(recent.at), w => workoutVolume(w.exercises)), [recent])
   const restore = () => {
     if (position.current.target === null) return
     scroll.current?.scrollTo({ y: position.current.target, animated: false })
@@ -163,7 +166,7 @@ function ProgressContent({ uid }: { uid: string }) {
     <ScrollView ref={scroll} innerViewRef={contentRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled"
       onScroll={event => { position.current.y = event.nativeEvent.contentOffset.y }} scrollEventThrottle={32}>
       {!selected && !(view.muscle && !view.exercise && content === 'results') && <View style={[styles.heading, { minHeight: height, paddingTop: overview ? 28 : 18 }]}>
-        {overview && <Image source={stairs} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height }]} />}
+        {overview && <Image source={stairs} fadeDuration={0} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height }]} />}
         <View style={[StyleSheet.absoluteFill, overview ? styles.shade : styles.fade]} />
         <Text accessibilityRole="header" style={[styles.title, width < 380 && { fontSize: 35 }]}>{overview ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</Text>
         {range}

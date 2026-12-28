@@ -1,13 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { AccessibilityInfo } from 'react-native'
+import { createReduceMotionStore } from './reduceMotionStore'
 
-export function useReduceMotion() {
-  const [reduced, setReduced] = useState<boolean | null>(null)
-  useEffect(() => {
-    let mounted = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (mounted) setReduced(value) })
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced)
-    return () => { mounted = false; subscription.remove() }
-  }, [])
-  return reduced
+const store = createReduceMotionStore({
+  read: () => AccessibilityInfo.isReduceMotionEnabled(),
+  subscribe: (onChange) => {
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', onChange)
+    return () => subscription.remove()
+  },
+})
+
+store.start()
+
+export function getReduceMotion(): boolean | null {
+  return store.getSnapshot()
+}
+
+export function readReduceMotion(): Promise<boolean> {
+  return store.read()
+}
+
+export function useReduceMotion(): boolean | null {
+  return useSyncExternalStore(store.subscribe, store.getSnapshot)
 }

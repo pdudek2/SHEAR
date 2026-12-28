@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadProgressData, type ProgressLoadResult } from '../../lib/progressLoadService'
 import { formatCountChange, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../lib/progressService'
 import ProgressPage from '../ProgressPage'
+import { useDashboardStore } from '../../store/dashboardStore'
 import { useProfileStore } from '../../store/profileStore'
 import type { WorkoutSummary } from '../../lib/workoutService'
 
@@ -14,7 +15,10 @@ const { authUser, navigate } = vi.hoisted(() => ({
 }))
 
 vi.mock('../../store/authStore', () => ({
-  useAuthStore: vi.fn(() => ({ user: authUser })),
+  useAuthStore: Object.assign(
+    vi.fn(() => ({ user: authUser })),
+    { getState: () => ({ user: authUser }) },
+  ),
 }))
 
 vi.mock('../../lib/progressLoadService', () => ({
@@ -135,6 +139,7 @@ describe('ProgressPage', () => {
 
   beforeEach(() => {
     authUser.uid = 'user-1'
+    useDashboardStore.getState().clearSnapshot()
     dateNow = vi.spyOn(Date, 'now').mockReturnValue(NOW)
     mockLoadProgressData.mockReset()
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -147,6 +152,61 @@ describe('ProgressPage', () => {
     window.history.replaceState(null, '')
     consoleError.mockRestore()
     dateNow.mockRestore()
+  })
+
+  it('keeps progress-nav mounted during cold load without legacy skeleton board and serves warm cache while refreshing', async () => {
+    const cold = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockReturnValueOnce(cold.promise)
+    const first = render(<ProgressPage />)
+
+    expect(document.querySelector('.progress-nav')).not.toBeNull()
+    expect(document.querySelector('.progress-skeleton-board')).toBeNull()
+    expect(document.querySelector('header.result-hero[data-section="Overview"]')).not.toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Progress' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Date range' })).toBeInTheDocument()
+    expect(screen.queryByText(/No workouts/)).not.toBeInTheDocument()
+    expect(workoutCount()).toBeUndefined()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading progress')
+
+    await act(async () => cold.resolve(successfulLoad({
+      sessions: [session('recent', 10)],
+      records: [record('record-1')],
+    })))
+    first.unmount()
+
+    const refresh = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockReturnValueOnce(refresh.promise)
+    render(<ProgressPage />)
+    expect(workoutCount()).toBe('1')
+    expect(mockLoadProgressData).toHaveBeenCalledTimes(2)
+
+    await act(async () => refresh.resolve({
+      sessions: { status: 'error', error: new Error('offline') },
+      records: { status: 'error', error: new Error('offline') },
+      firstWorkoutAt: null,
+      recentWorkouts: null,
+      freshness: 'uncertain',
+      fetchedAt: NOW,
+    }))
+    expect(await screen.findByText('Data needs refreshing')).toBeInTheDocument()
+  })
+
+  it('does not render the section hero during cold load when returning into an exercise detail view', () => {
+    window.history.replaceState({
+      usr: {
+        results: {
+          uid: 'user-1',
+          rangeDays: 90,
+          view: { section: 'Exercises', exercise: 'global:bench', muscle: null, metric: 'load', filter: null, search: '', sort: 'Recent', week: null, open: null },
+          top: 0,
+        },
+      },
+    }, '')
+    mockLoadProgressData.mockReturnValueOnce(deferred<ProgressLoadResult>().promise)
+    render(<ProgressPage />)
+
+    expect(document.querySelector('header.result-hero')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading progress')
   })
 
   it('reuses the mounted board for a covered period only on the same day', async () => {

@@ -5,6 +5,7 @@ import MobileInteractionProvider from './MobileInteractionProvider'
 import TopNav from './TopNav'
 import ActiveWorkoutReturnBar from './ActiveWorkoutReturnBar'
 import { usePassiveActiveSessionSync } from '../hooks/usePassiveActiveSessionSync'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useAuthStore } from '../store/authStore'
 
 export type AppSection =
@@ -47,9 +48,20 @@ export default function AppLayout() {
   const workoutFocusShell = isWorkoutFocusShell(location.pathname)
   const importing = location.pathname === '/templates/new' && typeof location.state?.planText === 'string'
   const uid = useAuthStore((state) => state.user?.uid)
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   // The route whose content has finished coming in; the first one is already there.
   const [settled, setSettled] = useState(location.pathname)
+  if ((reducedMotion || workoutFocusShell) && settled !== location.pathname) {
+    setSettled(location.pathname)
+  }
+  const entering = !reducedMotion && !workoutFocusShell && settled !== location.pathname
   usePassiveActiveSessionSync(uid, !workoutFocusShell && section !== 'dashboard')
+
+  useEffect(() => {
+    if (!entering) return
+    const fallback = window.setTimeout(() => setSettled(location.pathname), 240)
+    return () => window.clearTimeout(fallback)
+  }, [entering, location.pathname])
 
   useEffect(() => {
     const focusFrame = window.requestAnimationFrame(() => {
@@ -75,7 +87,7 @@ export default function AppLayout() {
             <Suspense fallback={<PageFallback />}>
               <div
                 className="route-content"
-                data-entering={settled !== location.pathname || undefined}
+                data-entering={entering || undefined}
                 onAnimationEnd={(event) => { if (event.target === event.currentTarget) setSettled(location.pathname) }}
               >
                 <Outlet />
@@ -84,7 +96,7 @@ export default function AppLayout() {
           </div>
         </div>
       </main>
-      {!importing && <BottomNav key={location.pathname} />}
+      {!importing && <BottomNav />}
     </MobileInteractionProvider>
   )
 }

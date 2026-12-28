@@ -28,14 +28,19 @@ export function TrainTimeControl({ compact, today, minimum, usual, full, selecte
   const clock = pick?.kind === 'clock'
   const estimate = minutes(today.compression.estimateSec)
   const label = (min: number) => clock ? clockText(min === selected ? pick.at : deadline(now, min)) : String(min)
-  const blocked = (min: number) => disabled || (min > MAX_BUDGET && (clock || (min !== full && min !== usual)))
-  const select = (min: number, asClock = clock) => {
-    if (!blocked(min)) onPick(asClock ? { kind: 'clock', at: deadline(Date.now(), min) } : { kind: 'left', min })
+  // Taps handled before the next render share these handlers; each must see the choice the previous one made.
+  const current = { min: selected, clock }
+  const blocked = (min: number, asClock = clock) => disabled || (min > MAX_BUDGET && (asClock || (min !== full && min !== usual)))
+  const select = (min: number, asClock = current.clock) => {
+    if (blocked(min, asClock)) return
+    current.min = min
+    current.clock = asClock
+    onPick(asClock ? { kind: 'clock', at: deadline(Date.now(), min) } : { kind: 'left', min })
   }
   const warning = passed || !today.compression.fits
   return <>
     <Pressable accessibilityRole="button" accessibilityLabel={clock ? 'Finish by, switch to duration' : 'Duration, switch to finish time'}
-      disabled={disabled || (!clock && selected > MAX_BUDGET)} onPress={() => select(selected, !clock)} style={[styles.mode, compact && styles.compactMode]}>
+      disabled={disabled || (!clock && selected > MAX_BUDGET)} onPress={() => select(current.min, !current.clock)} style={[styles.mode, compact && styles.compactMode]}>
       <Text style={styles.caption}>{clock ? 'Finish by' : 'Duration'}</Text>
       <Icon name="arrow-left-right" size={15} />
       <Text style={[styles.caption, { marginLeft: 'auto' }, warning && { color: colors.warning }]}>
@@ -55,8 +60,8 @@ export function TrainTimeControl({ compact, today, minimum, usual, full, selecte
         const { left, width } = gesture.current
         if (!disabled && width) select(values[Math.max(0, Math.min(values.length - 1, Math.floor((e.pageX - left) / width * values.length)))]!)
       }}>
-      {values.map(min => <Pressable key={min} accessibilityRole="radio" accessibilityLabel={`${min === selected ? 'Edit' : 'Select'} ${clock ? 'finish time ' + label(min) : min + ' minutes'}`} accessibilityState={{ checked: min === selected }}
-        disabled={blocked(min)} onPress={() => min === selected ? onOpen() : select(min)} style={styles.point}>
+      {values.map(min => <Pressable key={min} pointerEvents="box-only" accessibilityRole="radio" accessibilityLabel={`${min === selected ? 'Edit' : 'Select'} ${clock ? 'finish time ' + label(min) : min + ' minutes'}`} accessibilityState={{ checked: min === selected }}
+        disabled={blocked(min)} onPress={() => min === current.min ? onOpen() : select(min)} style={styles.point}>
         <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.number, min === selected && styles.selected, clock && { fontSize: min === selected ? 25 : 16 }]}>{label(min)}{min === selected && !clock && <Text style={styles.unit}> min</Text>}</Text>
         {min === selected && <View style={styles.mark} />}
       </Pressable>)}

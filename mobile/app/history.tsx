@@ -1,7 +1,7 @@
 import historyArt from '../../src/assets/session/history.webp'
 import WorkoutDraftRecovery from '../src/WorkoutDraftRecovery'
 import BottomNavigation from '../src/BottomNavigation'
-import { useCallback, useMemo, useState, useRef } from 'react'
+import { memo, useCallback, useMemo, useState, useRef } from 'react'
 import { ActivityIndicator, BackHandler, Image, Pressable, useWindowDimensions, SectionList, StyleSheet, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from '../src/HeaderScreen'
@@ -33,8 +33,39 @@ import { colors, fieldColors } from '../src/theme'
 import { Icon } from '../src/icons'
 import { ResultPicker } from '../src/ResultPicker'
 import { historyPeriods, savedBest } from '../../src/shared/workoutHistory'
+import type { WeightUnits } from '../../src/shared/weightUnits'
 
 const noWorkouts: SavedWorkout[] = []
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+
+type HistoryRowItem = ReturnType<typeof filterWorkouts<SavedWorkout>>[number]
+
+const HistoryRow = memo(function HistoryRow({ item: { workout, totalSets, totalVolume, matches }, units, onOpen }: {
+  item: HistoryRowItem; units: WeightUnits; onOpen: (workoutId: string) => void
+}) {
+  const started = new Date(workout.startedAt)
+  return (
+    <Pressable accessibilityRole="button" onPress={() => onOpen(workout.id)} style={styles.workoutRow}>
+      <View style={styles.workoutMain}>
+        <View style={styles.workoutDate}>
+          <Text style={styles.workoutWeekday}>{WEEKDAYS[started.getDay()]}</Text>
+          <Text style={styles.workoutDay}>{started.getDate()}</Text>
+        </View>
+        <View style={styles.workoutCopy}>
+          <View style={styles.info}>
+            <Text style={styles.workoutTitle}>{workoutTitle(workout)}</Text>
+            {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
+          </View>
+          {matches.length ? matches.map((ex, index) => <View key={index} style={[styles.info, { marginTop: 7 }]}>
+            <Text style={[styles.workoutMetaText, { flexShrink: 1 }]}>{ex.name}</Text>
+            <Text style={styles.best}>{savedBest(ex, units)}</Text>
+          </View>) : <Text style={styles.workoutMetaText}>{totalSets} {pluralize(totalSets, 'set', 'sets')} · {workoutVolumeLabel(totalVolume, units)}</Text>}
+        </View>
+        <View style={{ marginTop: 5 }}><Icon name="chevron-right" /></View>
+      </View>
+    </Pressable>
+  )
+})
 
 export default function HistoryScreen() {
   const { user } = useAuthRuntime()
@@ -46,6 +77,7 @@ export default function HistoryScreen() {
   const [range, setRange] = useState<HistoryRange>('90')
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
   const refreshRange = useCallback(() => setRangeAnchorMs(Date.now()), [])
+  const openWorkout = useCallback((workoutId: string) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId } }), [router])
   const history = useSessionRead(`history:${uid ?? ''}`, historyLoader, Boolean(uid), { remember: true, onReady: refreshRange })
   const metadata = useSessionRead(`history-exercises:${uid ?? ''}`, metadataLoader, Boolean(uid), { remember: true })
   const [search, setSearch] = useState('')
@@ -120,6 +152,7 @@ export default function HistoryScreen() {
       <SectionList
         sections={sections}
         keyExtractor={row => row.workout.id}
+        windowSize={5}
         stickySectionHeadersEnabled={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -127,7 +160,7 @@ export default function HistoryScreen() {
         ListHeaderComponent={<>
           <WorkoutDraftRecovery uid={user.uid} />
           {!expanded && <View style={[styles.header, { minHeight: heroHeight }]}>
-            <Image source={historyArt} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height: heroHeight }]} />
+            <Image source={historyArt} fadeDuration={0} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width, height: heroHeight }]} />
             <View style={styles.shade} />
             <Text accessibilityRole="header" style={styles.title}>History</Text>
             {filtered.length > 0 && <Text style={styles.subtitle}>{filtered.length} {pluralize(filtered.length, 'session', 'sessions')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
@@ -190,27 +223,7 @@ export default function HistoryScreen() {
             <Text style={styles.monthCount}>{section.data.length} {pluralize(section.data.length, 'session', 'sessions')}</Text>
           </View>
         )}
-        renderItem={({ item: { workout, totalSets, totalVolume, matches } }) => (
-          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/workout/[workoutId]', params: { workoutId: workout.id } })} style={styles.workoutRow}>
-            <View style={styles.workoutMain}>
-              <View style={styles.workoutDate}>
-                <Text style={styles.workoutWeekday}>{new Date(workout.startedAt).toLocaleDateString('en-US', { weekday: 'short' })}</Text>
-                <Text style={styles.workoutDay}>{new Date(workout.startedAt).getDate()}</Text>
-              </View>
-              <View style={styles.workoutCopy}>
-                <View style={styles.info}>
-                  <Text style={styles.workoutTitle}>{workoutTitle(workout)}</Text>
-                  {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
-                </View>
-                {matches.length ? matches.map((ex, index) => <View key={index} style={[styles.info, { marginTop: 7 }]}>
-                  <Text style={[styles.workoutMetaText, { flexShrink: 1 }]}>{ex.name}</Text>
-                  <Text style={styles.best}>{savedBest(ex, active.state.units)}</Text>
-                </View>) : <Text style={styles.workoutMetaText}>{totalSets} {pluralize(totalSets, 'set', 'sets')} · {workoutVolumeLabel(totalVolume, active.state.units)}</Text>}
-              </View>
-              <View style={{ marginTop: 5 }}><Icon name="chevron-right" /></View>
-            </View>
-          </Pressable>
-        )}
+        renderItem={({ item }) => <HistoryRow item={item} units={active.state.units} onOpen={openWorkout} />}
       />
     {calendarOpen && <CalendarSheet workouts={workouts} onClose={() => setCalendarOpen(false)}
       onOpenWorkout={(workoutId) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId } })} />}

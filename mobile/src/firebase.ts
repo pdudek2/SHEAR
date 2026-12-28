@@ -39,6 +39,7 @@ import { todayKey, type ReadinessEntry } from '../../src/shared/readiness'
 
 import type { SubscribeToSession } from './activeSessionController'
 import { parseSessionDocument, type ActiveWorkout, type Units, type ExerciseSource } from './session'
+import { markLogged } from './startFacts'
 import { forgetReads, parseExerciseHistory, type ExerciseMetadata, type ReadResult } from './scopedRead'
 import type { SavedWorkout } from './history'
 import { workoutReader } from './workoutRead'
@@ -441,12 +442,15 @@ export async function deletePlanIfUnchanged(uid: string, id: string, baseline: s
   }).finally(forgetReads)
 }
 
-export async function readTemplateBestSet(uid: string, exerciseId: string, source: ExerciseSource): Promise<BestSet | null> {
+export async function readTemplateBestSet(uid: string, exerciseId: string, source: ExerciseSource, onUnlogged?: () => void): Promise<BestSet | null> {
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'exerciseSessions'),
     where('userId', '==', uid), where('exerciseId', '==', exerciseId),
     where('exerciseSource', '==', source), orderBy('startedAt', 'desc'), limit(1)))
-  if (snapshot.empty) return null
+  if (snapshot.empty) {
+    if (!snapshot.metadata.fromCache) onUnlogged?.()
+    return null
+  }
   const data = snapshot.docs[0]!.data()
   if (data.userId !== uid || data.exerciseId !== exerciseId || data.exerciseSource !== source) throw new Error('Invalid exercise history.')
   const bestSetWeight = typeof data.bestSetWeight === 'number' && Number.isFinite(data.bestSetWeight) ? data.bestSetWeight : 0
@@ -496,6 +500,7 @@ export async function readExerciseHistory(uid: string, exerciseId: string, sourc
   const snapshot = await getDocs(query(collection(firestore, 'exerciseSessions'),
     where('userId', '==', uid), where('exerciseId', '==', exerciseId),
     where('exerciseSource', '==', source), orderBy('finishedAt', 'desc'), limit(3)))
+  if (!snapshot.empty) markLogged(uid, exerciseId, source)
   return {
     data: parseExerciseHistory(snapshot.docs.map((document) => document.data()), uid, exerciseId, source),
     fromCache: snapshot.metadata.fromCache,

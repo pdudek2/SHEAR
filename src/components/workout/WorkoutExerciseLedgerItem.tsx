@@ -25,7 +25,8 @@ interface WorkoutExerciseLedgerItemProps {
   suggestion: SessionHint | null
   units: Units
   userId?: string
-  onAddSet: (exerciseIndex: number, button: HTMLButtonElement) => void
+  sessionId?: string
+  onAddSet: (exerciseIndices: number[], button: HTMLButtonElement) => void
   onApplySuggestion: (exerciseIndex: number, hintKey: string, values: { weight?: number; reps?: number }) => void
   onDismissSuggestion: (hintKey: string) => void
   drawnSetIndex: number | null
@@ -82,6 +83,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   suggestion,
   units,
   userId,
+  sessionId,
   onAddSet,
   onApplySuggestion,
   onDismissSuggestion,
@@ -93,7 +95,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   const liveExercise = useWorkoutStore((state) => selectExerciseByIdentity(state, exerciseIndex, exerciseClientId))
   // AnimatePresence keeps exiting children mounted after the selector loses the exercise.
   const exercise = liveExercise ?? fallbackExercise
-  const { sessions, retry } = usePreviousSessions(userId, exercise ? [exercise] : [])
+  const { sessions, retry } = usePreviousSessions(userId, exercise ? [exercise] : [], sessionId)
   const reference = setReference(sessions?.[0], sessions ? target : undefined, units)
 
   if (!exercise) return null
@@ -189,7 +191,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
 
       <button
         type="button"
-        onClick={(event) => onAddSet(exerciseIndex, event.currentTarget)}
+        onClick={(event) => onAddSet([exerciseIndex], event.currentTarget)}
         className="workout-add-set mt-1 w-full"
       >
         <span className="inline-flex items-center justify-center gap-2">

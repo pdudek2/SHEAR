@@ -5,8 +5,8 @@ import fullLight from '../../src/assets/today/full.webp'
 import { FirstPlan, StarterPreview } from '../src/FirstToday'
 import { MAX_BUDGET, prepareTodayStart, proposalMode, todayPick } from '../../src/shared/todayScale'
 import BottomNavigation from '../src/BottomNavigation'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
@@ -18,7 +18,7 @@ import { TrainTimeSheet } from '../src/SessionCut'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
-import { savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainDock, trainTarget, weightsKey } from '../src/trainFit'
+import { dashboardLiveView, isCompactTodayViewport, savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainDock, trainHandoverView, trainTarget, weightsKey } from '../src/trainFit'
 import { useReadinessRuntime } from '../src/readinessRuntime'
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CompressionProposal } from '../../src/shared/compressionRecord'
@@ -44,7 +44,7 @@ import { exerciseSummary, templateStartWeight } from '../../src/shared/workoutDi
 import { canShowHomeSummary } from '../src/home'
 import { publishStreak } from '../src/streak'
 import { calcStreak } from '../../src/shared/streak'
-import { readGeneration, readStateForKey, startRead, type ReadState } from '../src/scopedRead'
+import { confirmedEntryData, entryRefreshing, readGeneration, readStateForKey, retainMountedRead, startRead, subscribeReadGeneration, type ScopedReadEntry } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime, useOptionalClosureRuntime } from '../src/runtime'
 import { useElapsed } from '../src/ActiveWorkoutReturnBar'
 import HistoryHeader from '../src/HistoryHeader'
@@ -62,9 +62,32 @@ type TemplateData = WorkoutTemplate[]
 type TodayChoice = { key: string; pick: CutPick; straight: boolean; fullSets: boolean; proposals: CompressionProposal[]; spent?: boolean }
 const volumeOf = (workout: SavedWorkout) => workoutVolume(workout.exercises)
 const CONTENT_BOTTOM = 8
+const TODAY_LIGHTS = [minimumLight, briefLight, shortLight, fullLight] as const
 
 function InProgress({ startedAt }: { startedAt: number }) {
   return <Text style={[styles.meta, styles.state]}>In progress · {useElapsed(startedAt)}</Text>
+}
+
+function TodayRowsSkeleton() {
+  return <>
+    {([126, 154, 114, 138] as const).map((nameWidth, index) => (
+      <View key={index} style={styles.skeletonRow}>
+        <View style={[styles.skeletonBar, { width: nameWidth, height: 15 }]} />
+        <View style={[styles.skeletonBar, styles.skeletonMuted, { width: index % 2 ? 78 : 66, height: 13 }]} />
+      </View>
+    ))}
+  </>
+}
+
+function TodaySkeleton() {
+  return <View accessible accessibilityLabel="Loading dashboard…" accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
+    <View style={[styles.head, styles.skeletonHead]}>
+      <View style={[styles.skeletonBar, { width: 146, height: 32, marginBottom: 10 }]} />
+      <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 176, height: 13, marginBottom: 18 }]} />
+      <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 124, height: 13 }]} />
+    </View>
+    <View style={styles.plan}><TodayRowsSkeleton /></View>
+  </View>
 }
 
 export default function DashboardScreen() {
@@ -76,10 +99,10 @@ export default function DashboardScreen() {
   const readiness = useReadinessRuntime()
   const router = useRouter()
   const uid = user?.uid ?? null
-  const [result, setResult] = useState<{ key: string; state: ReadState<HomeData> } | null>(null)
+  const [result, setResult] = useState<ScopedReadEntry<HomeData> | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [now, setNow] = useState(() => new Date())
-  const [templatesResult, setTemplatesResult] = useState<{ key: string; state: ReadState<TemplateData>; epoch: number; running?: boolean } | null>(null)
+  const [templatesResult, setTemplatesResult] = useState<(ScopedReadEntry<TemplateData> & { epoch: number; running?: boolean }) | null>(null)
   const [templatesAttempt, setTemplatesAttempt] = useState(0)
   const [startBest, setStartBest] = useState<{ key: string; best: Map<string, BestSet | null>; complete: boolean; visit: number } | null>(null)
   // A start that found the day changed waits for another choice.
@@ -90,6 +113,7 @@ export default function DashboardScreen() {
   const attemptedPlansRef = useRef(new Set<string>())
   const [pickerOpen, setPickerOpen] = useState(false)
   const insets = useSafeAreaInsets()
+  const { height: windowHeight } = useWindowDimensions()
   const [picked, setPicked] = useState(false)
   const [todayChoice, setTodayChoice] = useState<TodayChoice | null>(null)
   const [clock, setClock] = useState(() => Date.now())
@@ -108,6 +132,10 @@ export default function DashboardScreen() {
   const [userExercises, setUserExercises] = useState<{ uid: string; meta: Map<string, ExerciseMetadata> } | null>(null)
   const key = `home:${uid ?? ''}`
   const completion = completed ? `${completed.action}:${completed.action === 'finish' ? completed.workoutId : completed.sessionId}` : ''
+  const generation = useSyncExternalStore(subscribeReadGeneration, readGeneration)
+  const templatesRunning = active.state.status === 'ready'
+  const homeScope = `${generation}:${local.epoch}:${completion}`
+  const templatesScope = `${generation}:${local.epoch}:${templatesRunning ? 1 : 0}`
 
   useFocusEffect(useCallback(() => {
     if (!uid) return
@@ -116,28 +144,34 @@ export default function DashboardScreen() {
     // An account the server confirms has no profile (new, from web, or left mid-onboarding) sets one up first.
     // The redirect runs from the publish callback, which a disposed read (another tab opened meanwhile) never reaches.
     let missing = false
+    const scope = `${generation}:${local.epoch}:${completion}`
     return startRead(() => readHome(uid).catch((cause: unknown) => {
       missing = cause instanceof ProfileMissingError
       throw cause
     }), (state) => {
       if (missing) { router.replace('/onboarding'); return }
       if (state.status !== 'loading') revealApp()
-      setResult({ key, state })
+      setResult((held) => retainMountedRead(held, key, state, scope))
     })
-  }, [uid, key, attempt, completion, readiness?.controller, router, local.epoch]))
+  }, [uid, key, attempt, completion, readiness?.controller, router, local.epoch, generation]))
 
   useFocusEffect(useCallback(() => {
     // A session not yet confirmed (a damaged draft, or none on the device offline) offers neither a start nor a plan day.
     if (!uid || (active.state.status !== 'empty' && active.state.status !== 'ready')) return
     const epoch = activePlanEpoch()
     const running = active.state.status === 'ready'
+    const scope = `${generation}:${epoch}:${running ? 1 : 0}`
     return startRead(() => readTemplates(uid), (state) => {
       // Beside a running workout the plans only name the plan line: a fresh read renames it, a pending or failed one never blanks it, and they save nothing.
-      setTemplatesResult((held) => (running && state.status !== 'ready' ? held : { key: uid, state, epoch, running }))
+      setTemplatesResult((held) => {
+        if (running && state.status !== 'ready') return held
+        const next = retainMountedRead(held, uid, state, scope)
+        return next === held ? held : { ...next, epoch, running }
+      })
     })
-  }, [uid, active.state.status, templatesAttempt, local.epoch]))
+  }, [uid, active.state.status, templatesAttempt, local.epoch, generation]))
 
-  const state = readStateForKey(key, result)
+  const state = readStateForKey(key, result, undefined, homeScope)
   const data = state.status === 'ready' ? state.data : null
   const showSummary = canShowHomeSummary(state)
   const week = useMemo(() => data && showSummary ? weekMeasure(data.workouts, now, volumeOf) : null, [data, now, showSummary])
@@ -146,16 +180,27 @@ export default function DashboardScreen() {
   const cacheEmpty = state.status === 'ready' && state.fromCache && data?.workouts.length === 0
   const history = data && showSummary ? data.workouts : []
   const goal = data?.profile.weeklyGoal ?? 3
-  const units = data?.profile.units ?? 'kg'
-  const templatesState = readStateForKey(uid ?? '', templatesResult)
+  const units = data?.profile.units ?? active.state.units
+  const templatesState = readStateForKey(uid ?? '', templatesResult, undefined, templatesRunning ? undefined : templatesScope)
   const templates = templatesState.status === 'ready' ? templatesState.data : []
   // A new account has nothing to start from a plan, so an empty workout is the main action.
   const noPlans = templatesState.status === 'ready' && !templatesState.fromCache && templates.length === 0
   const activePlan = newerActivePlan(data?.profile.activePlan, localPlan)
   const unavailable = unavailableUid !== null && unavailableUid === uid
-  const saved = launch?.state.saved === true
+  // Start reloads the session before Train leaves; from the Start press until the next visit Train keeps the layout it had.
+  const isFocused = useIsFocused()
+  const live = { active: active.state, launch: launch?.state.status ?? 'loading', saved: launch?.state.saved === true, blurred: false }
+  const [shown, setShown] = useState(live)
+  const handover = trainHandoverView(shown, live, isFocused)
+  if (handover.shown !== shown) setShown(handover.shown)
+  const { view, handingOver } = handover
+  const keptChoice = spendChoice(todayChoice, active.state.status === 'ready', isFocused && !handingOver)
+  if (keptChoice !== todayChoice) setTodayChoice(keptChoice)
+  // The press, not the launch state, starts the hold: the session reloads in the same tick.
+  const startWith = (request: Parameters<NonNullable<typeof launch>['start']>[0]) => { setShown({ ...live, launch: 'starting' }); void launch?.start(request) }
+  const saved = view.saved
   const target: WorkoutSelection | null = templatesState.status === 'ready' && !unavailable
-    ? trainTarget(launch?.state, (selection) => selectedWorkout(templates, selection) !== null, () => activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target)
+    ? trainTarget(saved ? launch?.state : undefined, (selection) => selectedWorkout(templates, selection) !== null, () => activePlanDay(templates, data?.workouts ?? [], activePlan, data?.profile.createdAt ?? 0).target)
     : null
   const chosen = selectedWorkout(templates, target)
   const savedMissing = saved && !chosen && (!!launch?.state.selection || launch?.state.status !== 'starting')
@@ -166,15 +211,15 @@ export default function DashboardScreen() {
       if (rejectedByRules(error)) withdrawActivePlan(signedIn, plan)
     })
   }, [])
+  const confirmedPlans = templatesResult?.epoch === local.epoch && !templatesResult.running ? confirmedEntryData(templatesResult, uid ?? '', templatesScope) : null
+  const confirmedHome = confirmedEntryData(result, key, homeScope)
+  const todayRefreshing = entryRefreshing(result, key, homeScope) || entryRefreshing(templatesResult, uid ?? '', templatesScope)
+  const todayConfirmed = confirmedHome !== null && confirmedPlans !== null
   const chooseActivePlan = (plan: ActivePlan) => {
-    if (!uid || newerActivePlan(activePlan, plan) !== plan) return
+    if (!uid || todayRefreshing || newerActivePlan(activePlan, plan) !== plan) return
     publishActivePlan(uid, plan)
     save(uid, plan)
   }
-  // Saves the plan Train settles on (repaired from a start, no plan yet, a deleted plan or day) only from plans and workouts
-  // the server confirmed, plans read after the active plan became known, and once per value.
-  const confirmedPlans = templatesState.status === 'ready' && !templatesState.fromCache && templatesResult?.epoch === local.epoch && !templatesResult.running ? templatesState.data : null
-  const confirmedHome = state.status === 'ready' && !state.fromCache ? state.data : null
   useEffect(() => {
     if (!uid || !confirmedPlans || !confirmedHome) return
     const { next, changed } = activePlanDay(confirmedPlans, confirmedHome.workouts, newerActivePlan(confirmedHome.profile.activePlan, localPlan), confirmedHome.profile.createdAt)
@@ -213,19 +258,6 @@ export default function DashboardScreen() {
   const startWeightOf = (exercise: TemplateExercise) => chosenBest
     ? templateStartWeight(exercise, chosenBest.get(`${exercise.exerciseSource}:${exercise.exerciseId}`))
     : 0
-  // Start reloads the session before Train leaves; from the Start press until the next visit Train keeps the layout it had.
-  const isFocused = useIsFocused()
-  const live = { active: active.state, launch: launch?.state.status ?? 'loading', blurred: false }
-  const [shown, setShown] = useState(live)
-  const launchFailed = live.launch === 'retry' || live.launch === 'unavailable' || live.launch === 'corrupt'
-  const handingOver = shown.launch === 'starting' && !launchFailed && (live.launch === 'starting' || live.active.status !== 'empty')
-  if (!isFocused) { if (!shown.blurred) setShown({ ...shown, blurred: true }) }
-  else if (shown.blurred || (!handingOver && (shown.active !== live.active || shown.launch !== live.launch))) setShown(live)
-  const keptChoice = spendChoice(todayChoice, active.state.status === 'ready', isFocused && !handingOver)
-  if (keptChoice !== todayChoice) setTodayChoice(keptChoice)
-  const view = !isFocused || handingOver ? shown : live
-  // The press, not the launch state, starts the hold: the session reloads in the same tick.
-  const startWith = (request: Parameters<NonNullable<typeof launch>['start']>[0]) => { setShown({ ...live, launch: 'starting' }); void launch?.start(request) }
   const dock = trainDock(view.active.status, closure?.closure.status, view.launch)
   const canOfferStart = dock === 'start'
   const failedStart = dock === 'failed-start'
@@ -234,6 +266,21 @@ export default function DashboardScreen() {
   // Picking a workout means the next session matters more than the finished week.
   const weekClosed = week !== null && !plansPending && canOfferStart && !picked && week.done >= goal
   const session = view.active.status === 'ready' ? view.active.session : null
+  const [refreshSlow, setRefreshSlow] = useState(false)
+  const refreshBusy = todayRefreshing && !plansPending && canOfferStart && !session
+  if (!refreshBusy && refreshSlow) setRefreshSlow(false)
+  useEffect(() => {
+    if (!refreshBusy || refreshSlow) return
+    const timer = setTimeout(() => setRefreshSlow(true), 450)
+    return () => clearTimeout(timer)
+  }, [refreshBusy, refreshSlow])
+  const refreshBlocked = refreshBusy && refreshSlow
+  const guardRefresh = () => {
+    if (!todayRefreshing) return true
+    setRefreshSlow(true)
+    showDialog('Updating Today', 'Checking your latest plan and workouts. Try again in a moment.')
+    return false
+  }
   // A workout started on another device closes the Shorten sheet; it must not come back when that workout ends.
   if (timeOpen && session) setTimeOpen(false)
   // A new account has no plans and no workouts: the way in matters more than Plans or an empty week.
@@ -258,22 +305,28 @@ export default function DashboardScreen() {
   }, [uid])
   const choiceKey = chosen && target ? `${chosen.template.id}:${target.dayIndex}` : ''
   const dayChoice: TodayChoice = todayChoice?.key === choiceKey ? todayChoice : { key: choiceKey, pick: null, straight: true, fullSets: false, proposals: [] }
-  const planToday = (budgetMin: number | null, straight: boolean, fullSets: boolean) => {
-    if (view.active.status !== 'empty' || !chosen || !target || !data || state.status !== 'ready' || state.fromCache
-      || templatesState.status !== 'ready' || templatesState.fromCache) return null
+  const chosenTemplate = chosen?.template ?? null
+  const targetDayIndex = target?.dayIndex ?? -1
+  const canPlan = view.active.status === 'empty' && !!chosenTemplate && !!chosenDay && targetDayIndex >= 0 && !!data && state.status === 'ready' && !state.fromCache
+    && templatesState.status === 'ready' && !templatesState.fromCache
+  const recHistory = useMemo(() => data ? recommendationHistory(data.workouts) : [], [data])
+  const userMeta = userExercises?.uid === uid ? userExercises.meta : undefined
+  const recommendAt = useCallback((budgetMin: number | null, straight: boolean, fullSets: boolean, at: number) => {
+    if (!canPlan || !chosenTemplate || !chosenDay || targetDayIndex < 0) return null
     try {
-      const next = buildNextSessionRecommendation(chosen.template, target.dayIndex, readinessEntry, recommendationHistory(data.workouts), Date.now(), units, {
-        budgetMin, straight, fullSets, templateId: chosen.template.id, planDayId: planDayId(chosen.day, target.dayIndex),
-        userExercises: userExercises?.uid === uid ? userExercises.meta : undefined,
+      const next = buildNextSessionRecommendation(chosenTemplate, targetDayIndex, readinessEntry, recHistory, at, units, {
+        budgetMin, straight, fullSets, templateId: chosenTemplate.id, planDayId: planDayId(chosenDay, targetDayIndex),
+        userExercises: userMeta,
       })
-      validateTemplateLaunch(chosen.template, target.dayIndex, { items: next.launch })
+      validateTemplateLaunch(chosenTemplate, targetDayIndex, { items: next.launch })
       return next
     } catch { return null }
-  }
+  }, [canPlan, chosenTemplate, chosenDay, targetDayIndex, readinessEntry, recHistory, units, userMeta])
   // A finish time leaves fewer minutes as the clock runs; Train follows it each minute and on return to the app.
   const clockPicked = dayChoice.pick?.kind === 'clock' && !session && isFocused && !locked
   // A locked day keeps the finish time measured at its Start.
   const pickAt = locked ? clock : Math.max(clock, now.getTime())
+  const planNow = now.getTime()
   useEffect(() => {
     if (!clockPicked) return
     const tick = () => setClock(Date.now())
@@ -281,32 +334,45 @@ export default function DashboardScreen() {
     const lifecycle = AppState.addEventListener('change', (appState) => { if (appState === 'active') tick() })
     return () => { clearInterval(timer); lifecycle.remove() }
   }, [clockPicked])
-  const merges = (pick: CutPick, fullSets: boolean, at: number) => {
-    const budget = pickBudget(pick, at)
-    return budget !== null && mergesSupersets(planToday(budget, false, fullSets))
-  }
-  const canMerge = view.active.status === 'empty' && merges(dayChoice.pick, dayChoice.fullSets, pickAt)
+  const usualPlan = useMemo(() => canPlan ? recommendAt(null, true, false, planNow) : null, [canPlan, recommendAt, planNow])
+  const fullPlan = useMemo(() => canPlan ? recommendAt(null, true, true, planNow) : null, [canPlan, recommendAt, planNow])
+  const dayBudget = pickBudget(dayChoice.pick, pickAt)
+  const mergePlan = useMemo(() => canPlan && dayBudget !== null ? recommendAt(dayBudget, false, dayChoice.fullSets, planNow) : null, [canPlan, dayBudget, dayChoice.fullSets, recommendAt, planNow])
+  const canMerge = mergesSupersets(mergePlan)
   const choice = { ...dayChoice, straight: !canMerge || dayChoice.straight }
-  const budgetMin = pickBudget(choice.pick, pickAt)
+  const budgetMin = dayBudget
   const passed = choice.pick?.kind === 'clock' && choice.pick.at <= pickAt
-  const todayPlan = planToday(budgetMin, choice.straight, choice.fullSets)
-  const cutShown = savedCutShown(launch?.state, budgetMin)
+  const todayPlan = useMemo(() => {
+    if (!canPlan) return null
+    if (!choice.straight && budgetMin !== null) return mergePlan
+    if (budgetMin === null) return choice.fullSets ? fullPlan : usualPlan
+    return recommendAt(budgetMin, true, choice.fullSets, planNow)
+  }, [canPlan, choice.straight, choice.fullSets, budgetMin, mergePlan, fullPlan, usualPlan, recommendAt, planNow])
+  const cutShown = savedCutShown(saved ? launch?.state : undefined, budgetMin)
   const savedVersion = saved && launch?.state.savedExercises && chosen ? savedStart(chosen.day.exercises, launch.state.savedExercises) : undefined
-  const lengthOf = (budget: number | null, straight: boolean, fullSets: boolean) => Math.ceil(((planToday(budget, straight, fullSets) ?? todayPlan)?.compression.estimateSec ?? 0) / 60)
-  const minimum = lengthOf(1, choice.straight, false)
-  const usual = lengthOf(null, true, false)
-  const full = lengthOf(null, true, true)
+  const minimumPlan = useMemo(() => canPlan ? recommendAt(1, choice.straight, false, planNow) : null, [canPlan, choice.straight, recommendAt, planNow])
+  const minimum = Math.ceil(((minimumPlan ?? todayPlan)?.compression.estimateSec ?? 0) / 60)
+  const usual = Math.ceil(((usualPlan ?? todayPlan)?.compression.estimateSec ?? 0) / 60)
+  const full = Math.ceil(((fullPlan ?? todayPlan)?.compression.estimateSec ?? 0) / 60)
   const selectedMin = budgetMin ?? (choice.fullSets ? full : usual)
-  const chooseTime = (asked: CutPick, grouping: boolean) => {
+  // Taps handled before the next render share these handlers; the next tap or Start must see the choice already made.
+  let pendingTime: { choice: TodayChoice; plan: typeof todayPlan } | null = null
+  const chooseTime = (asked: CutPick, grouping = (pendingTime?.choice ?? choice).straight) => {
     const at = Date.now()
-    const { pick, fullSets } = asked === null || asked === choice.pick ? choice : todayPick(asked, at, usual, full)
-    const straight = !merges(pick, fullSets, at) || grouping
+    const from = pendingTime?.choice ?? choice
+    const { pick, fullSets } = asked === null ? from : todayPick(asked, at, usual, full)
     const budget = pickBudget(pick, at)
+    const grouped = budget !== null ? recommendAt(budget, false, fullSets, at) : null
+    const straight = !mergesSupersets(grouped) || grouping
+    const nextPlan = !straight ? grouped : budget === null ? (fullSets ? fullPlan : usualPlan) : recommendAt(budget, true, fullSets, at)
     setClock(at)
-    setTodayChoice({ key: choice.key, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets), budget) }].slice(-12) })
+    const next = { key: choice.key, pick, straight, fullSets, proposals: [...from.proposals, { budgetMin: budget, mode: proposalMode(nextPlan, budget) }].slice(-12) }
+    pendingTime = { choice: next, plan: nextPlan }
+    setTodayChoice(next)
   }
   const skipToday = async () => {
-    if (!uid || !chosen || !target || skipping) return
+    if (!uid || !chosen || !target || skipping || !guardRefresh()) return
+    if (!todayConfirmed) { showDialog('Could not skip today', 'Reconnect and try again.'); return }
     const { key } = choice
     setSkipping(true)
     try {
@@ -319,17 +385,23 @@ export default function DashboardScreen() {
   }
   const launchNow = () => {
     const at = Date.now()
+    const { pick, straight, fullSets, proposals } = pendingTime?.choice ?? dayChoice
     setClock(at)
     const current = prepareTodayStart({
-      pick: choice.pick, at, shown: todayPlan?.launch, checkedIn: readinessEntry !== null, proposals: choice.proposals,
-      recommend: budget => planToday(budget, dayChoice.straight || !merges(choice.pick, choice.fullSets, at), choice.fullSets),
+      pick, at, shown: (pendingTime ? pendingTime.plan : todayPlan)?.launch, checkedIn: readinessEntry !== null, proposals,
+      recommend: budget => {
+        if (!todayConfirmed) return null
+        const mergeCheck = straight ? null : pickBudget(pick, at)
+        const canGroup = mergeCheck !== null && mergesSupersets(recommendAt(mergeCheck, false, fullSets, at))
+        return recommendAt(budget, straight || !canGroup, fullSets, at)
+      },
     })
     if (current.status === 'ready') return current
     showDialog(current.status === 'review' ? 'Time changed' : 'Could not confirm the workout', current.message)
     return null
   }
   const startToday = () => {
-    if (skipping) return
+    if (skipping || !guardRefresh()) return
     readiness?.controller.refreshDay()
     // A check-in from before midnight does not describe today.
     if (!chosen || !target || (readinessEntry && readinessEntry.date !== readiness?.controller.state.date)) return
@@ -341,6 +413,7 @@ export default function DashboardScreen() {
   // Try again rebuilds the failed day's launch from the time picked now; without today's version (the device's copy) it keeps the failed one.
   const retryStart = () => {
     const failed = launch?.state.selection
+    if (!saved && failed && !guardRefresh()) return
     const sameDay = !saved && failed && target && failed.templateId === target.templateId && failed.dayIndex === target.dayIndex
     const rebuilt = sameDay ? launchNow() : null
     if (sameDay && !rebuilt) return
@@ -362,11 +435,18 @@ export default function DashboardScreen() {
   const light = fraction >= 0.75 ? fullLight : fraction >= 0.28 ? shortLight
     : fraction > 0.05 ? briefLight : minimumLight
   const tooShort = !saved && !!today && budgetMin !== null && (passed || !today.compression.fits)
-  const adjust = () => chooseTime({ kind: 'left', min: minimum > MAX_BUDGET ? full : minimum }, choice.straight)
-  const startLabel = starting ? 'Starting…' : tooShort ? minimum > MAX_BUDGET ? 'Use full time' : `Use ${minimum} min` : 'Start workout'
+  const adjust = () => chooseTime({ kind: 'left', min: minimum > MAX_BUDGET ? full : minimum })
+  const startWaiting = !tooShort && refreshBlocked
+  const startDisabled = skipping || starting || launchState !== 'ready' || startWaiting
+  const skipDisabled = skipping || locked || refreshBlocked
+  const changeDisabled = locked || refreshBlocked
+  const retryDisabled = !saved && !!launch?.state.selection && refreshBlocked
+  const startLabel = starting ? 'Starting…' : startWaiting ? 'Updating…' : tooShort ? minimum > MAX_BUDGET ? 'Use full time' : `Use ${minimum} min` : 'Start workout'
   const keptSets = (savedVersion?.blocks ?? today?.compression.blocks)?.reduce((sum, block) => sum + block.items.reduce((count, item) => count + item.sets, 0), 0) ?? plannedSets
   const showScale = today && cutShown && !plansPending
-  const compactDay = !!showScale && !savedVersion && !doneToday && (chosen?.day.exercises.length ?? 0) >= 8 && (fit.viewport ?? 0) < 680
+  const compactDay = !!showScale && !doneToday && (chosen?.day.exercises.length ?? 0) >= 8 && isCompactTodayViewport(fit.viewport, windowHeight, insets.top, insets.bottom)
+  const liveView = dashboardLiveView(state.status, !!session, plansPending, session?.templateId ?? null, templatesState.status)
+  const lightOpacity = today?.breakDays != null ? 0.38 : (chosenName?.length ?? 0) > 16 ? 0.5 : 1
   const openWorkout = () => router.dismissTo('/')
   const startEmpty = () => startWith({ kind: 'empty' })
   const openExercise = (exercise: TemplateExercise) => router.push({ pathname: '/exercises/[source]/[id]', params: { source: exercise.exerciseSource, id: exercise.exerciseId, from: 'train' } })
@@ -379,24 +459,30 @@ export default function DashboardScreen() {
     setTemplatesAttempt((value) => value + 1)
   }, [launchState, uid])
 
+  const weekStrip = week && !first && !emptyAccount && !session ? <TrainWeek week={week} goal={goal} /> : null
+  const listed = !!chosen && !plansPending && !session && !weekClosed
+
   if (!user) return <SafeAreaView edges={['top']} style={styles.screen}><StatusBar style="light" /><Text style={styles.muted}>Restoring sign-in…</Text></SafeAreaView>
 
   return <HeaderScreen>
     <HistoryHeader section="Today" />
     <ScrollView onLayout={measure('viewport')} contentContainerStyle={styles.content}>
-      {state.status === 'loading' && <View style={styles.notice}><ActivityIndicator color={colors.accent} /><Text style={styles.muted}>Loading dashboard…</Text></View>}
+      {liveView.showSkeleton && <TodaySkeleton />}
       {state.status === 'error' && <View accessibilityRole="alert" style={styles.notice}>
         <Text style={styles.noticeTitle}>Could not load the dashboard</Text>
         <Text style={styles.muted}>Could not load data. Try again.</Text>
         <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>
       </View>}
-      {data && <>
-        {first ? <FirstPlan name={data.profile.displayName} onPaste={() => setPasting(true)} onStarter={() => setPreview(true)}
+      {liveView.showContent && <>
+        {first && data ? <FirstPlan name={data.profile.displayName} onPaste={() => setPasting(true)} onStarter={() => setPreview(true)}
           onBuild={() => router.navigate({ pathname: '/templates/new', params: { returnTo: 'dashboard' } })} /> :
         <View style={[styles.head, compactDay && styles.compactHead]}>
-          {showScale && <Image source={light} resizeMode="stretch" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: today?.breakDays != null ? 0.38 : (chosenName?.length ?? 0) > 16 ? 0.5 : 1 }]} />}
+          {showScale && TODAY_LIGHTS.map((source, index) => (
+            <Image key={index} accessible={false} fadeDuration={0} source={source} resizeMode="stretch"
+              style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: source === light ? lightOpacity : 0 }]} />
+          ))}
           <View style={styles.summary}>
-          <Text accessibilityRole="header" style={[styles.title, (chosenName?.length ?? 0) > 16 && styles.longTitle]}>{plansPending ? ' ' : session ? session.label?.trim() || 'Workout' : doneToday ? workoutTitle(doneToday) : weekClosed ? 'Week done' : chosenName ?? `${getGreeting(now)}, ${data.profile.displayName}`}</Text>
+          <Text accessibilityRole="header" style={[styles.title, (chosenName?.length ?? 0) > 16 && styles.longTitle]}>{plansPending ? ' ' : session ? session.label?.trim() || 'Workout' : doneToday ? workoutTitle(doneToday) : weekClosed ? 'Week done' : chosenName ?? `${getGreeting(now)}, ${data?.profile.displayName ?? ''}`}</Text>
           {showScale && !doneToday && !weekClosed && <Text style={styles.count}><Text style={styles.kept}>{keptSets}</Text>{keptSets !== plannedSets && ` of ${plannedSets}`} {pluralize(plannedSets, 'set', 'sets')}</Text>}
           </View>
           {plansPending ? <Text style={styles.meta}> </Text>
@@ -404,20 +490,20 @@ export default function DashboardScreen() {
             : doneToday ? <View style={styles.done}><Icon name="check" size={15} color={colors.text} /><Text style={styles.doneText}>Done · {doneTodaySets} {pluralize(doneTodaySets, 'set', 'sets')}{doneMinutes !== null && ` · ${doneMinutes < 1 ? '< 1' : doneMinutes} min`}</Text></View>
             : today && today.breakDays !== null ? <Text style={[styles.meta, styles.state]}>{today.breakDays} days since your last workout{today.exercises.some((exercise) => exercise.setsDelta < 0) && ' · fewer sets today'}</Text>
             : !chosen && history[0] && <Text style={styles.meta}>Last: {workoutTitle(history[0])} · {new Date(history[0].startedAt).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</Text>}
-          {!emptyAccount && !plansPending && (session ? <Pressable accessibilityRole="button" onPress={() => router.navigate('/templates')} style={({ pressed }) => [styles.planLine, pressed && styles.pressed]}>
+          {!emptyAccount && !plansPending && (session ? (liveView.holdPlanLine ? <View style={styles.planLine} /> : <Pressable accessibilityRole="button" onPress={() => router.navigate('/templates')} style={({ pressed }) => [styles.planLine, pressed && styles.pressed]}>
             <Text style={styles.planLineText}>{planLineName}</Text><Icon name="chevron-right" size={15} />
-          </Pressable> : ((canChange && canOfferStart) || planLineName !== 'Plans') && <View style={styles.planRow}>
+          </Pressable>) : ((canChange && canOfferStart) || planLineName !== 'Plans') && <View style={styles.planRow}>
             <View style={styles.planCaption}>
               {showScale && planLineName !== 'Plans' && <View pointerEvents="none" style={styles.captionShade} />}
               <Text style={styles.planLineText}>{planLineName === 'Plans' ? '' : planLineName}</Text>
             </View>
-            {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: locked }} disabled={locked} onPress={() => setPickerOpen(true)} style={({ pressed }) => [styles.change, (pressed || locked) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
+            {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: changeDisabled, busy: refreshBlocked }} disabled={changeDisabled} onPress={() => { if (guardRefresh()) setPickerOpen(true) }} style={({ pressed }) => [styles.change, (pressed || changeDisabled) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
           </View>)}
           {doneToday && <View accessible accessibilityRole="header" style={styles.nextHead}><Text style={styles.nextLabel}>Next</Text><Text numberOfLines={1} style={styles.nextName}>{chosenName}</Text></View>}
           {today && showScale && <TrainTimeControl compact={compactDay} today={today} now={pickAt} minimum={minimum} usual={usual} full={full} selected={selectedMin} pick={choice.pick} passed={passed}
-            disabled={locked || skipping} onOpen={() => setTimeOpen(true)} onPick={pick => chooseTime(pick, choice.straight)} />}
+            disabled={locked || skipping} onOpen={() => setTimeOpen(true)} onPick={pick => chooseTime(pick)} />}
         </View>}
-        {showScale && !locked && !choice.straight && <Pressable accessibilityRole="button" style={styles.retry} onPress={() => chooseTime(choice.pick, true)}><Text style={styles.changeText}>Undo supersets</Text></Pressable>}
+        {showScale && !locked && !choice.straight && <Pressable accessibilityRole="button" style={styles.retry} onPress={() => chooseTime(null, true)}><Text style={styles.changeText}>Undo supersets</Text></Pressable>}
         {state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cacheRow}>
           <Text style={styles.muted}>{cacheEmpty ? 'Could not confirm your saved workouts. This device has no copy to check offline.' : 'Showing data saved on this device.'}</Text>
           <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>
@@ -425,7 +511,7 @@ export default function DashboardScreen() {
         <View onLayout={measure('plan')} style={[styles.plan, compactDay && styles.compactPlan]}>
 
           {record && !session && <Text style={styles.record}>{recordLine(record, now, (kg) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`)}</Text>}
-          {plansPending ? <View style={styles.planPending} />
+          {plansPending ? <View style={styles.planPending}><TodayRowsSkeleton /></View>
             : session ? <View onLayout={measure('list')}><TrainLive key={session.sessionId} session={session} units={units} space={space} onOpen={openWorkout} /></View>
             : weekClosed ? [...(week?.workouts ?? [])].reverse().map((workout) => <Pressable key={workout.id} accessibilityRole="button" onPress={() => router.push({ pathname: '/workout/[workoutId]', params: { workoutId: workout.id, from: 'train' } })} style={styles.exercise}>
               <Text numberOfLines={1} style={styles.exerciseName}>{weekdayLabel(workout.startedAt)} · {workoutTitle(workout)}</Text>
@@ -433,9 +519,9 @@ export default function DashboardScreen() {
               <View style={styles.exerciseChevron}><Icon name="chevron-right" size={16} /></View>
             </Pressable>)
             // Without today's version (plans or workouts from the device's copy) the day stands as written.
-            : chosen ? <View onLayout={measure('list')}><TodayList key={choiceKey} exercises={chosen.day.exercises} today={today} saved={savedVersion?.blocks} weightOf={savedVersion && chosen ? (exercise) => savedVersion.weights[chosen.day.exercises.indexOf(exercise)] ?? startWeightOf(exercise) : startWeightOf} units={units} quiet={doneToday !== null} space={space} onOpen={openExercise} /></View>
+            : chosen ? <View onLayout={measure('list')} style={styles.day}><TodayList key={choiceKey} exercises={chosen.day.exercises} today={today} saved={savedVersion?.blocks} weightOf={savedVersion && chosen ? (exercise) => savedVersion.weights[chosen.day.exercises.indexOf(exercise)] ?? startWeightOf(exercise) : startWeightOf} units={units} quiet={doneToday !== null} space={space} onOpen={openExercise} below={weekStrip} /></View>
             : !first && canOfferStart && !savedMissing && <View style={styles.planEmpty}><Text style={styles.planEmptyTitle}>{templatesState.status === 'loading' ? 'Loading plans…' : templatesState.status === 'error' ? 'Plans unavailable' : unavailable ? 'Workout no longer available' : templatesState.fromCache && templates.length === 0 ? 'Could not confirm saved plans' : templates.length === 0 ? 'No plans yet' : 'No workouts in your plans'}</Text><Text style={styles.planEmptyCopy}>{unavailable ? 'Choose another workout before starting.' : noPlans ? 'Paste the plan from your notes, start from ours, or build your own.' : 'You can still start an empty workout.'}</Text></View>}
-          {week && !first && !emptyAccount && !session && <TrainWeek week={week} goal={goal} />}
+          {!listed && weekStrip}
           {canOfferStart && templatesState.status === 'error' && <Pressable accessibilityRole="button" onPress={() => setTemplatesAttempt((value) => value + 1)} style={styles.retry}><Text style={styles.actionText}>Retry plans</Text></Pressable>}
           {canOfferStart && templatesState.status === 'ready' && templatesState.fromCache && <Text style={styles.planEmptyCopy}>Showing plans saved on this device. Starting requires a connection.</Text>}
           {canOfferStart && launchState === 'loading' && <Text style={styles.planEmptyCopy}>Checking workout start…</Text>}
@@ -444,18 +530,19 @@ export default function DashboardScreen() {
     </ScrollView>
     {/* The docks keep their place above the tab bar whether it shows or not. */}
     <View>
-    {data && session && <View accessibilityLabel="Active workout" style={styles.dock}>
+    {session && <View accessibilityLabel="Active workout" style={styles.dock}>
       <View style={styles.dockActions}>
         <SessionTimeLine chip session={session} userExercises={userExercises?.uid === uid ? userExercises.meta : undefined} onOpen={() => { requestCut(session.sessionId); openWorkout() }} />
         <Pressable accessibilityRole="button" onPress={openWorkout} style={({ pressed }) => [styles.start, styles.dockStart, pressed && styles.pressed]}><Text numberOfLines={1} style={styles.startText}>Resume</Text></Pressable>
       </View>
     </View>}
-    {data && (canOfferStart || plansPending || failedStart) && <View accessibilityLabel="Start" style={styles.dock}>
-      {(canOfferStart || failedStart) && (launchState === 'retry' || launchState === 'corrupt') && <View accessibilityRole="alert" style={styles.launchFeedback}><Text style={styles.planEmptyCopy}>{launch?.state.message ?? 'Could not start workout.'}</Text>{launchState === 'retry' && <Pressable accessibilityRole="button" onPress={retryStart} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable>}</View>}
+    {liveView.showSkeleton && <View style={styles.dock}><View style={styles.startPending} /></View>}
+    {data && !liveView.showSkeleton && (canOfferStart || plansPending || failedStart) && <View accessibilityLabel="Start" style={styles.dock}>
+      {(canOfferStart || failedStart) && (launchState === 'retry' || launchState === 'corrupt') && <View accessibilityRole="alert" style={styles.launchFeedback}><Text style={styles.planEmptyCopy}>{launch?.state.message ?? 'Could not start workout.'}</Text>{launchState === 'retry' && <Pressable accessibilityRole="button" accessibilityState={{ disabled: retryDisabled, busy: retryDisabled }} disabled={retryDisabled} onPress={retryStart} style={[styles.retry, retryDisabled && styles.disabled]}><Text style={styles.actionText}>{retryDisabled ? 'Updating…' : 'Try again'}</Text></Pressable>}</View>}
       <View style={styles.dockActions}>
         {plansPending ? <View style={styles.startPending} /> : failedStart ? starting && <View style={[styles.start, styles.dockStart, styles.disabled]}><Text numberOfLines={1} style={styles.startText}>Starting…</Text></View> : chosen ? <>
-          {tooShort && <Pressable accessibilityRole="button" disabled={skipping || locked} onPress={() => void skipToday()} style={[styles.skip, styles.skipBeside, (skipping || locked) && styles.disabled]}><Text numberOfLines={1} style={styles.skipText}>{skipping ? 'Skipping…' : 'Skip today'}</Text></Pressable>}
-          <Pressable accessibilityRole="button" disabled={skipping || starting || launchState !== 'ready'} onPress={tooShort ? adjust : startToday} style={[styles.start, styles.dockStart, (skipping || starting || launchState !== 'ready') && styles.disabled]}><Text numberOfLines={1} style={styles.startText}>{startLabel}</Text></Pressable>
+          {tooShort && <Pressable accessibilityRole="button" accessibilityState={{ disabled: skipDisabled, busy: skipping || refreshBlocked }} disabled={skipDisabled} onPress={() => void skipToday()} style={[styles.skip, styles.skipBeside, skipDisabled && styles.disabled]}><Text numberOfLines={1} style={styles.skipText}>{skipping ? 'Skipping…' : 'Skip today'}</Text></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityState={{ disabled: startDisabled, busy: starting || startWaiting }} disabled={startDisabled} onPress={tooShort ? adjust : startToday} style={[styles.start, styles.dockStart, startDisabled && styles.disabled]}><Text accessibilityLiveRegion={startWaiting ? 'polite' : 'none'} numberOfLines={1} style={styles.startText}>{startLabel}</Text></Pressable>
         </>
           : first ? <Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={startEmpty} style={[styles.choice, !canStartEmpty && styles.disabled]}><Text style={styles.choiceText}>Start empty workout</Text><Icon name="arrow-right" size={19} color={colors.text} /></Pressable>
           : <Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={startEmpty} style={[styles.start, styles.dockStart, !canStartEmpty && styles.disabled]}><Text style={styles.startText}>{starting ? 'Starting…' : 'Start empty workout'}</Text></Pressable>}
@@ -468,10 +555,10 @@ export default function DashboardScreen() {
     </BottomSheet>}
     {preview && first && <StarterPreview action={starter} onClose={() => setPreview(false)} />}
     {pasting && uid && <PastePlanSheet uid={uid} returnTo="dashboard" onClose={() => setPasting(false)} />}
-    <Modal animationType="fade" transparent visible={pickerOpen && canOfferStart && templatesState.status === 'ready'} onRequestClose={() => setPickerOpen(false)}>
+    <Modal animationType="fade" statusBarTranslucent navigationBarTranslucent transparent visible={pickerOpen && canOfferStart && templatesState.status === 'ready'} onRequestClose={() => setPickerOpen(false)}>
       <View style={styles.pickerOverlay}><View accessibilityLabel="Choose a workout" style={styles.pickerDialog}>
         <View style={styles.pickerHead}><Text accessibilityRole="header" style={styles.pickerTitle}>Choose a workout</Text><Pressable accessibilityRole="button" accessibilityLabel="Close workout picker" onPress={() => setPickerOpen(false)} style={styles.pickerClose}><Icon name="close" size={18} color={colors.muted} /></Pressable></View>
-        <ScrollView style={styles.pickerPlans} contentContainerStyle={{ paddingBottom: Math.max(20, insets.bottom) }}><View style={styles.pickerPlan}><Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={() => { setPickerOpen(false); startEmpty() }} style={[styles.pickerDay, !canStartEmpty && styles.pickerDayDisabled]}><View style={styles.pickerDayCopy}><Text style={styles.pickerDayName}>Empty workout</Text></View></Pressable></View>{templates.map((template) => <View key={template.id} style={styles.pickerPlan}>{template.days.length > 1 && <Text accessibilityRole="header" style={styles.pickerPlanTitle}>{template.name}</Text>}{template.days.map((day, index) => { const enabled = day.exercises.length > 0; const selected = target?.templateId === template.id && target.dayIndex === index; const name = planDayName(template, index); const label = template.days.length === 1 ? name : `${name} from plan ${template.name}`; return <Pressable key={`${template.id}:${index}`} accessibilityRole="button" accessibilityLabel={enabled ? `Select ${label}` : `${label}, no exercises`} accessibilityState={{ selected, disabled: !enabled }} disabled={!enabled} onPress={() => { launch?.dismissUnavailable(); chooseActivePlan({ templateId: template.id, dayId: planDayId(day, index), setAt: choiceStamp(Date.now(), activePlan) }); setUnavailableUid(null); setPicked(true); setPickerOpen(false) }} style={[styles.pickerDay, !enabled && styles.pickerDayDisabled]}><View style={styles.pickerDayCopy}><Text style={styles.pickerDayName}>{name}</Text><Text numberOfLines={1} style={styles.pickerDayMeta}>{enabled ? exerciseSummary(day.exercises.map((exercise) => exercise.name)) : 'No exercises'}</Text></View>{selected && <Icon name="check" size={16} color={colors.textStrong} />}</Pressable> })}</View>)}</ScrollView>
+        <ScrollView style={styles.pickerPlans} contentContainerStyle={{ paddingBottom: Math.max(20, insets.bottom) }}><View style={styles.pickerPlan}><Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={() => { setPickerOpen(false); startEmpty() }} style={[styles.pickerDay, !canStartEmpty && styles.pickerDayDisabled]}><View style={styles.pickerDayCopy}><Text style={styles.pickerDayName}>Empty workout</Text></View></Pressable></View>{templates.map((template) => <View key={template.id} style={styles.pickerPlan}>{template.days.length > 1 && <Text accessibilityRole="header" style={styles.pickerPlanTitle}>{template.name}</Text>}{template.days.map((day, index) => { const enabled = day.exercises.length > 0; const dayDisabled = !enabled || refreshBlocked; const selected = target?.templateId === template.id && target.dayIndex === index; const name = planDayName(template, index); const label = template.days.length === 1 ? name : `${name} from plan ${template.name}`; return <Pressable key={`${template.id}:${index}`} accessibilityRole="button" accessibilityLabel={enabled ? `Select ${label}` : `${label}, no exercises`} accessibilityState={{ selected, disabled: dayDisabled, busy: enabled && refreshBlocked }} disabled={dayDisabled} onPress={() => { if (!guardRefresh()) return; launch?.dismissUnavailable(); chooseActivePlan({ templateId: template.id, dayId: planDayId(day, index), setAt: choiceStamp(Date.now(), activePlan) }); setUnavailableUid(null); setPicked(true); setPickerOpen(false) }} style={[styles.pickerDay, dayDisabled && styles.pickerDayDisabled]}><View style={styles.pickerDayCopy}><Text style={styles.pickerDayName}>{name}</Text><Text numberOfLines={1} style={styles.pickerDayMeta}>{enabled ? exerciseSummary(day.exercises.map((exercise) => exercise.name)) : 'No exercises'}</Text></View>{selected && <Icon name="check" size={16} color={colors.textStrong} />}</Pressable> })}</View>)}</ScrollView>
       </View></View>
     </Modal>
   <BottomNavigation />
@@ -499,7 +586,7 @@ const styles = StyleSheet.create({
   planRow: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between', minHeight: 44 },
   // The text ends where the list's chevrons do, 6 px inside their 16 px box.
   change: { flexShrink: 0, minHeight: 44, justifyContent: 'center', paddingLeft: 12, paddingRight: 0 }, changeText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
-  plan: { gap: 4, marginTop: 18 },
+  plan: { gap: 4, marginTop: 18 }, day: { gap: 4 },
   compactPlan: { marginTop: 4 },
   record: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14, lineHeight: 21, marginBottom: 8 },
   nextHead: { alignItems: 'baseline', flexDirection: 'row', gap: 10, marginTop: 12 }, nextLabel: { color: colors.muted, fontFamily: 'InstrumentSans_500Medium', fontSize: 16, lineHeight: 24 }, nextName: { color: colors.text, flexShrink: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 24 },
@@ -528,4 +615,8 @@ const styles = StyleSheet.create({
   pickerDayCopy: { flex: 1, minWidth: 0 },
   pickerDayName: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16, lineHeight: 21 },
   pickerDayMeta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, lineHeight: 18 },
+  skeletonHead: { paddingBottom: 18 },
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54 },
+  skeletonBar: { backgroundColor: colors.surfaceHigh, borderRadius: 6 },
+  skeletonMuted: { backgroundColor: colors.surfaceRaised },
 })

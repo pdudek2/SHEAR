@@ -439,8 +439,8 @@ export class ActiveSessionController {
     })
   }
 
-  addSet(exerciseId: string): void {
-    this.mutate(['addSet', exerciseId], (session) => addSet(session, exerciseId), 'step')
+  addSet(exerciseId: string): Promise<ActiveWorkout | null> {
+    return this.mutate(['addSet', exerciseId], (session) => addSet(session, exerciseId), 'step')
   }
 
   removeSet(exerciseId: string, setId: string): void {

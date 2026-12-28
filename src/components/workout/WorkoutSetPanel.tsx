@@ -10,6 +10,7 @@ import {
 } from '../../lib/weightUnits'
 import { weightStep } from '../../shared/weightUnits'
 import { acceptSetInput } from '../../shared/setInput'
+import { useSyncMobileFocus } from '../MobileInteractionProvider'
 
 interface WorkoutSetPanelProps {
   exerciseIndex: number
@@ -61,6 +62,7 @@ export default function WorkoutSetPanel({
   onGoToExercise,
   onFinish,
 }: WorkoutSetPanelProps) {
+  const syncMobileFocus = useSyncMobileFocus()
   const setNumber = setIndex + 1
   // A new set mounts fresh fields, so focus and a half-typed value never carry over to it.
   const setKey = set?.clientId ?? setIndex
@@ -124,6 +126,7 @@ export default function WorkoutSetPanel({
               onClick={() => {
                 // A focused field lets go; a keyboard user on this button stays on it for the next set.
                 if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+                syncMobileFocus()
                 onToggleSet(exerciseIndex, setIndex)
               }}
               aria-label={`Log set ${setNumber} for ${exerciseName}`}

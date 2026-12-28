@@ -255,14 +255,20 @@ export default function WorkoutDetailPage() {
     const isCurrent = () => !cancelled && version === confirmedVersion.current && useAuthStore.getState().user?.uid === uid
 
     getWorkout(id)
-      .then((nextWorkout) => {
+      .then((read) => {
         if (!isCurrent()) return
-        if (nextWorkout?.fromCache) {
+        if (!read) {
+          setWorkoutResource({ uid, workoutId: id, status: 'ready', workout: null })
+          useDashboardStore.getState().patchWorkout(uid, id, null)
+          return
+        }
+        const { fromCache, ...nextWorkout } = read
+        if (fromCache) {
           setWorkoutResource(current => ({ ...current, status: 'error', workout: current.workout ?? nextWorkout }))
           return
         }
         setWorkoutResource({ uid, workoutId: id, status: 'ready', workout: nextWorkout })
-        if (nextWorkout) useDashboardStore.getState().patchWorkout(uid, id, nextWorkout)
+        useDashboardStore.getState().patchWorkout(uid, id, nextWorkout, { confirmedRead: true })
       })
       .catch(() => {
         if (!isCurrent()) return

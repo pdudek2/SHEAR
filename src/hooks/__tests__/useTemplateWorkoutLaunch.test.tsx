@@ -7,12 +7,17 @@ import { TemplateLaunchConflictError } from '../../lib/templateLaunchService'
 import { WorkoutClosureError } from '../../lib/workoutClosureService'
 import type { WorkoutTemplate } from '../../lib/templateService'
 import type { ActiveWorkout } from '../../store/workoutStore'
+import type { ExerciseSession } from '../../lib/exerciseDetailService'
+import { resetUserCaches } from '../../lib/userCacheReset'
+import { useDashboardStore } from '../../store/dashboardStore'
+import { usePreviousSessions } from '../usePreviousSessions'
 import { useTemplateWorkoutLaunch } from '../useTemplateWorkoutLaunch'
 
 const mocks = vi.hoisted(() => ({
   active: null as ActiveWorkout | null,
   displaced: null as { uid: string } | null,
   getDocFromServer: vi.fn(),
+  getExerciseSessions: vi.fn(),
   getTemplates: vi.fn(),
   getTemplate: vi.fn(),
   createPersistedTemplateWorkout: vi.fn(),
@@ -35,7 +40,7 @@ vi.mock('../../store/workoutStore', async importOriginal => ({
 
 vi.mock('../../lib/firebase', () => ({ db: {} }))
 vi.mock('firebase/firestore', () => ({ doc: vi.fn(), getDocFromServer: mocks.getDocFromServer }))
-vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [] }))
+vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: mocks.getExerciseSessions }))
 vi.mock('../../lib/templateLaunchService', async importOriginal => ({
   ...await importOriginal<typeof import('../../lib/templateLaunchService')>(),
   beginTemplateLaunch: (uid: string, replaces: unknown) => ({
@@ -114,6 +119,8 @@ describe('useTemplateWorkoutLaunch', () => {
     mocks.displaced = null
     writeActiveSessionBackup('user-1', workout, { baseRevision: 'revision-1', unsynced: false })
     mocks.getDocFromServer.mockReset()
+    resetUserCaches()
+    mocks.getExerciseSessions.mockReset().mockResolvedValue([])
     mocks.getTemplate.mockReset().mockResolvedValue(template)
     mocks.getTemplates.mockReset().mockResolvedValue([template])
     mocks.createPersistedTemplateWorkout.mockReset()
@@ -166,6 +173,98 @@ describe('useTemplateWorkoutLaunch', () => {
     expect(mocks.navigate).toHaveBeenCalledWith('/workout/new', { state: { launched: true } })
     // Train keeps Starting… until the session page replaces it.
     expect(result.current.launchOperation?.status).toBe('pending')
+  })
+
+  describe('previous sets on the first frame of the started session', () => {
+    const squat = { exerciseId: 'squat', exerciseSource: 'global' as const }
+    const bench = { exerciseId: 'bench', exerciseSource: 'global' as const }
+    const last = { id: 's-1', startedAt: 5, bestSetWeight: 0, bestSetReps: 6, sets: [{ weight: 0, reps: 6 }] } as ExerciseSession
+    const pair: WorkoutTemplate = {
+      ...template, days: [{ ...template.days[0], exercises: [template.days[0].exercises[0], { ...template.days[0].exercises[0], ...bench }] }],
+    }
+
+    async function start(plan = template) {
+      mocks.getTemplate.mockResolvedValue(plan)
+      const launch = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+      await act(() => launch.result.current.requestTemplateLaunch(plan, 0, 'templates:template-a:primary'))
+      return launch
+    }
+
+    // The background read never answers here, so only what the start already knew can show.
+    function firstFrame(exercises = [squat], uid = 'user-1', sessionId = workout.sessionId) {
+      mocks.getExerciseSessions.mockReset().mockReturnValue(new Promise(() => undefined))
+      const view = renderHook(() => usePreviousSessions(uid, exercises, sessionId))
+      expect(mocks.getExerciseSessions).toHaveBeenCalledTimes(exercises.length)
+      const { sessions } = view.result.current
+      view.unmount()
+      return sessions
+    }
+
+    beforeEach(() => mocks.createPersistedTemplateWorkout.mockResolvedValue(workout))
+
+    it('shows the sets the start read, for this user, session and exercise only', async () => {
+      mocks.getExerciseSessions.mockImplementation(async (_uid, id) => id === 'squat' ? [last] : [])
+      await start(pair)
+
+      expect(firstFrame([squat, bench])).toEqual([last, null])
+      expect(firstFrame([{ ...squat, exerciseId: 'row' }])).toBeNull()
+      expect(firstFrame([squat], 'user-2')).toBeNull()
+      expect(firstFrame([squat], 'user-1', 'another-session')).toBeNull()
+      act(() => useDashboardStore.getState().invalidateWorkoutResults('user-1'))
+      expect(firstFrame()).toBeNull()
+    })
+
+    it('leaves an exercise the start could not read unknown', async () => {
+      mocks.getExerciseSessions.mockImplementation(async (_uid, id) => {
+        if (id === 'bench') throw new Error('offline')
+        return [last]
+      })
+      await start(pair)
+
+      expect(firstFrame([squat])).toEqual([last])
+      expect(firstFrame([bench])).toBeNull()
+      expect(firstFrame([squat, bench])).toBeNull()
+    })
+
+    it('drops the sets when history changed during the start or the user signed out after it', async () => {
+      mocks.getExerciseSessions.mockImplementationOnce(async () => {
+        useDashboardStore.getState().invalidateWorkoutResults('user-1')
+        return [last]
+      })
+      await start()
+      expect(firstFrame()).toBeNull()
+
+      mocks.getExerciseSessions.mockReset().mockResolvedValue([last])
+      await start()
+      resetUserCaches()
+      expect(firstFrame()).toBeNull()
+    })
+
+    it('shows nothing after a failed start and the read sets after its retry', async () => {
+      mocks.getExerciseSessions.mockResolvedValue([last])
+      mocks.createPersistedTemplateWorkout.mockReset().mockRejectedValueOnce(new Error('ack lost')).mockResolvedValue(workout)
+      const { result } = await start()
+      expect(firstFrame()).toBeNull()
+
+      await act(() => result.current.retryTemplateLaunch())
+      expect(firstFrame()).toEqual([last])
+    })
+
+    it('shows nothing when the screen is left before the start answers', async () => {
+      const saved = deferred<ActiveWorkout>()
+      const sent = deferred<void>()
+      mocks.getExerciseSessions.mockResolvedValue([last])
+      mocks.createPersistedTemplateWorkout.mockReset().mockImplementation(() => { sent.resolve(); return saved.promise })
+      const { result, unmount } = renderHook(() => useTemplateWorkoutLaunch('user-1'), { wrapper })
+      await act(async () => {
+        const requested = result.current.requestTemplateLaunch(template, 0, 'templates:template-a:primary')
+        await sent.promise
+        unmount()
+        saved.resolve(workout)
+        await requested
+      })
+      expect(firstFrame()).toBeNull()
+    })
   })
 
   it('opens the running plan without hydrating over edits already seen by the listener', async () => {

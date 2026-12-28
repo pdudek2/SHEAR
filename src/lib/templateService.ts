@@ -7,6 +7,7 @@ import {
   where,
 } from 'firebase/firestore'
 import type { ActiveWorkout, ExerciseSource } from '../store/workoutStore'
+import { useDashboardStore } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
 import { db } from './firebase'
 import { callAuthedApi } from './authedApi'
@@ -85,6 +86,7 @@ export async function getTemplate(id: string, serverOnly = false): Promise<(Work
 // A retried save reuses its operationId, so a lost response cannot create the plan twice.
 export async function createTemplate(uid: string, input: TemplateInput, operationId?: string): Promise<WorkoutTemplate> {
   const template = await saveTemplate(input, undefined, uid, operationId ? { operationId } : undefined)
+  useDashboardStore.getState().clearPlans(uid)
   useProfileStore.getState().activateCreatedPlan(uid, template.id)
   return template
 }
@@ -95,13 +97,14 @@ export async function updateTemplate(
   input: TemplateInput,
   guard?: { operationId: string; baseline: string },
 ): Promise<void> {
-  await saveTemplate(input, id, undefined, guard)
+  const saved = await saveTemplate(input, id, undefined, guard)
+  if (saved.userId) useDashboardStore.getState().clearPlans(saved.userId)
 }
 
 export async function deleteTemplate(target: WorkoutTemplate): Promise<WorkoutTemplate | null> {
   const ref = doc(db, 'templates', target.id)
   const baseline = templateFingerprint(target)
-  return runTransaction(db, async (transaction) => {
+  const changed = await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(ref)
     if (!snapshot.exists()) return null
     const current = normalizeTemplate(target.id, snapshot.data())
@@ -110,6 +113,8 @@ export async function deleteTemplate(target: WorkoutTemplate): Promise<WorkoutTe
     transaction.delete(ref)
     return null
   })
+  useDashboardStore.getState().clearPlans(target.userId)
+  return changed
 }
 
 function launchItems(exercises: TemplateExercise[], launch?: TemplateLaunch): { exercise: TemplateExercise; sets: number; weight?: number; reps?: number; group?: string }[] {

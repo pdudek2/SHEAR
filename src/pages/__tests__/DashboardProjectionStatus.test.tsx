@@ -220,6 +220,36 @@ describe('Dashboard workout projection status', () => {
     useWorkoutStore.getState().clearWorkout()
   })
 
+  it('does not speculatively fetch Today background images via Image() on mount when leaving or without a plan', () => {
+    const requestedSrcs: string[] = []
+    const OriginalImage = globalThis.Image
+    class TrackingImage {
+      set src(value: string) {
+        requestedSrcs.push(value)
+      }
+    }
+    vi.stubGlobal('Image', TrackingImage)
+    try {
+      mocks.getRecentWorkouts.mockReturnValueOnce(deferred<WorkoutSummary[]>().promise)
+      const { unmount } = render(<DashboardPage />)
+      unmount()
+      expect(requestedSrcs).toEqual([])
+    } finally {
+      vi.stubGlobal('Image', OriginalImage)
+    }
+  })
+
+  it('keeps TrainSubNav and Today skeleton shell mounted while the cold dashboard snapshot is loading', () => {
+    mocks.getRecentWorkouts.mockReturnValueOnce(deferred<WorkoutSummary[]>().promise)
+    render(<DashboardPage />)
+    const sections = screen.getByRole('navigation', { name: 'Train sections' })
+    expect(within(sections).getByRole('button', { name: 'Today' })).toHaveAttribute('aria-current', 'page')
+    expect(document.querySelector('.dashboard-page.today-page.today-skeleton')).not.toBeNull()
+    expect(document.querySelector('.today-skeleton-head')).not.toBeNull()
+    expect(screen.queryByText('Use your own plan')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start/ })).not.toBeInTheDocument()
+  })
+
   it('accepts a delayed same-account snapshot and keeps it cached on remount', async () => {
     const request = deferred<WorkoutSummary[]>()
     const workout = { ...pendingWorkout, materialized: true }
@@ -1467,5 +1497,55 @@ describe('Dashboard workout projection status', () => {
     expect(mocks.toastError).not.toHaveBeenCalled()
     expect(consoleError).not.toHaveBeenCalled()
     consoleError.mockRestore()
+  })
+
+  it('layers previous and initial Today room lights on data-light transitions without speculative image preloads', async () => {
+    const plan: WorkoutTemplate = {
+      id: 'plan-light',
+      userId: 'user-1',
+      name: 'Legs',
+      createdAt: 1,
+      updatedAt: 1,
+      days: [{
+        id: 'day-legs',
+        name: 'Legs',
+        exercises: [
+          { exerciseId: 'squat', exerciseSource: 'global', name: 'Squat', sets: 5, targetReps: 5, targetWeight: 100 },
+          { exerciseId: 'rdl', exerciseSource: 'global', name: 'Romanian Deadlift', sets: 4, targetReps: 8, targetWeight: 80 },
+          { exerciseId: 'leg-press', exerciseSource: 'global', name: 'Leg Press', sets: 4, targetReps: 10, targetWeight: 140 },
+          { exerciseId: 'leg-curl', exerciseSource: 'global', name: 'Leg Curl', sets: 4, targetReps: 12, targetWeight: 45 },
+          { exerciseId: 'calf-raise', exerciseSource: 'global', name: 'Calf Raise', sets: 4, targetReps: 15, targetWeight: 60 },
+        ],
+      }],
+    }
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    mocks.getTemplates.mockResolvedValue([plan])
+
+    render(<DashboardPage />)
+
+    const scale = await screen.findByRole('group', { name: 'Training time' })
+    const lightEl = () => document.querySelector<HTMLElement>('.today-light')!
+    const initialLight = lightEl().dataset.light
+    expect(initialLight).toBe('full')
+    expect(lightEl().dataset.prevLight).toBeUndefined()
+    expect(lightEl().dataset.baseLight).toBeUndefined()
+
+    const buttons = within(scale).getAllByRole('button')
+    fireEvent.click(buttons[2]!)
+    const midLight = lightEl().dataset.light
+    expect(midLight).not.toBe('full')
+    expect(lightEl().dataset.prevLight).toBe('full')
+    expect(lightEl().dataset.baseLight).toBeUndefined()
+
+    fireEvent.click(buttons[0]!)
+    const minLight = lightEl().dataset.light
+    expect(minLight).toBe('minimum')
+    expect(lightEl().dataset.prevLight).toBe(midLight)
+    expect(lightEl().dataset.baseLight).toBe('full')
+
+    fireEvent.click(buttons[buttons.length - 1]!)
+    expect(lightEl().dataset.light).toBe('full')
+    expect(lightEl().dataset.prevLight).toBe('minimum')
+    expect(lightEl().dataset.baseLight).toBeUndefined()
   })
 })

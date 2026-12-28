@@ -1,11 +1,12 @@
 import { useAuthStore } from '../store/authStore'
+import { useDashboardStore } from '../store/dashboardStore'
 import { useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
 import { clearActiveSessionBackup, readActiveSessionBackupRecord, writeActiveSessionBackup } from './activeSessionBackup'
 import { confirmedSessionRevision, sameBackup } from './activeSessionSaveQueue'
 import { ActiveSessionConflictError, claimActiveSession, loadActiveSessionFromServer, type ClaimedActiveSession } from './activeSessionService'
 import { discardWorkoutSession, WorkoutClosureError } from './workoutClosureService'
 import { clearWorkoutClosureIntent, readWorkoutClosureIntent, writeWorkoutClosureIntent } from './workoutClosureIntent'
-import { getExerciseSessions } from './exerciseDetailService'
+import { getExerciseSessions, type ExerciseSession } from './exerciseDetailService'
 import { auth } from './firebase'
 import {
   buildActiveWorkoutFromTemplate,
@@ -22,9 +23,13 @@ export class TemplateRecoveryError extends Error {
   }
 }
 
+// Null means the exercise was never logged; one that could not be read is missing.
+type LastSessions = Map<string, ExerciseSession | null>
+
 export interface TemplateWorkoutCandidate {
   workout: ActiveWorkout
   launch?: TemplateLaunch
+  lastSessions: { epoch: number; entries: LastSessions }
 }
 
 export class TemplateLaunchConflictError extends Error {
@@ -53,11 +58,7 @@ export async function templateReplacementTarget(uid: string, sessionId: string):
   return { session: local?.session ?? session, sessionRevision }
 }
 
-export async function loadTemplateExerciseHistory(
-  uid: string,
-  template: WorkoutTemplate,
-  dayIndex: number,
-): Promise<TemplateExerciseHistoryMap> {
+async function readLastSessions(uid: string, template: WorkoutTemplate, dayIndex: number): Promise<LastSessions> {
   const day = template.days[dayIndex] ?? template.days[0]
   const exercises = day?.exercises ?? []
   const uniqueExercises = Array.from(
@@ -75,17 +76,27 @@ export async function loadTemplateExerciseHistory(
         exercise.exerciseSource,
         1,
       )
-      if (!last || last.bestSetWeight <= 0) return null
-      return [
-        templateExerciseKey(exercise.exerciseId, exercise.exerciseSource),
-        { bestSetWeight: last.bestSetWeight, bestSetReps: last.bestSetReps },
-      ] as const
+      return [templateExerciseKey(exercise.exerciseId, exercise.exerciseSource), last ?? null] as const
     } catch {
       return null
     }
   }))
 
   return new Map(entries.filter((entry): entry is NonNullable<typeof entry> => entry !== null))
+}
+
+function startHistory(sessions: LastSessions): TemplateExerciseHistoryMap {
+  return new Map([...sessions].flatMap(([key, last]) => (
+    last && last.bestSetWeight > 0 ? [[key, { bestSetWeight: last.bestSetWeight, bestSetReps: last.bestSetReps }] as const] : []
+  )))
+}
+
+export async function loadTemplateExerciseHistory(
+  uid: string,
+  template: WorkoutTemplate,
+  dayIndex: number,
+): Promise<TemplateExerciseHistoryMap> {
+  return startHistory(await readLastSessions(uid, template, dayIndex))
 }
 
 export async function prepareTemplateWorkout(
@@ -96,11 +107,12 @@ export async function prepareTemplateWorkout(
   previous?: TemplateWorkoutCandidate,
 ): Promise<TemplateWorkoutCandidate> {
   if (previous && JSON.stringify(previous.launch) === JSON.stringify(launch)) return previous
-  const history = await loadTemplateExerciseHistory(uid, template, dayIndex)
-  const workout = buildActiveWorkoutFromTemplate(template, dayIndex, history, launch)
+  const epoch = useDashboardStore.getState().resultsEpoch
+  const entries = await readLastSessions(uid, template, dayIndex)
+  const workout = buildActiveWorkoutFromTemplate(template, dayIndex, startHistory(entries), launch)
   // Today can recalculate the time left, but an unanswered claim may already have started this session.
   if (previous) workout.sessionId = previous.workout.sessionId
-  return { workout, launch }
+  return { workout, launch, lastSessions: { epoch, entries } }
 }
 
 function pendingClosure(uid: string) {

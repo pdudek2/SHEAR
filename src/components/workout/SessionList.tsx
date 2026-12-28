@@ -100,10 +100,10 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
   onToggle: (exerciseIndex: number, setIndex: number) => void
   onRemove: (exerciseIndex: number) => void
   onRemoveSet: (exerciseIndex: number, setIndex: number) => void
-  onAddRound: (indices: number[]) => void
+  onAddRound: (indices: number[], button: HTMLButtonElement) => void
 }) {
   const members = indices.map((index) => session.exercises[index]!)
-  const { sessions, retry } = usePreviousSessions(userId, members)
+  const { sessions, retry } = usePreviousSessions(userId, members, session.sessionId)
   const references = indices.map((member, index) => setReference(sessions?.[index], sessions ? targets?.[member] : undefined, units))
   const labels = new Set(references.map(reference => reference.label))
   const column = labels.size === 1 ? references[0]!.label : labels.has('Target') ? 'Last / Target' : 'Last'
@@ -193,7 +193,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
       </div>
       <div className="workout-set-list">{items}</div>
       {retry && <HistoryRetry onRetry={retry} />}
-      <button type="button" className="workout-add-set" onClick={() => onAddRound(indices)}>
+      <button type="button" className="workout-add-set w-full" onClick={(event) => onAddRound(indices, event.currentTarget)}>
         <span className="inline-flex items-center justify-center gap-2"><Plus size={15} strokeWidth={2.4} />Add round</span>
       </button>
     </section>

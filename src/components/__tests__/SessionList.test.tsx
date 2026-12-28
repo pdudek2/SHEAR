@@ -54,7 +54,7 @@ describe('session list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More for Hip Abduction' }))
     expect(on.onRemove).toHaveBeenCalledWith(1)
     fireEvent.click(screen.getByRole('button', { name: /Add round/ }))
-    expect(on.onAddRound).toHaveBeenCalledWith([0, 1])
+    expect(on.onAddRound).toHaveBeenCalledWith([0, 1], screen.getByRole('button', { name: 'Add round' }))
   })
 
   it('keeps one desktop panel through the rounds, after the last set too, and follows the current set', () => {

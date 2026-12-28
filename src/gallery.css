@@ -113,18 +113,64 @@
   isolation: isolate;
   padding: var(--head-space) var(--rim) 0;
 }
+.today-page .train-head:has(.today-light) {
+  background-color: var(--surface-1);
+}
+.today-skeleton .today-skeleton-head {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-height: clamp(190px, 28dvh, 252px);
+  padding-bottom: 18px;
+  background: linear-gradient(var(--surface-1) 0%, color-mix(in srgb, var(--surface-1) 52%, var(--bg)) 78%, var(--bg) 100%);
+  border-bottom: 1px solid var(--border);
+}
+.today-skeleton .today-skeleton-scale {
+  margin-top: var(--time-gap);
+  border-radius: 10px;
+}
+.today-skeleton .skeleton-bone {
+  background: color-mix(in srgb, var(--surface-2) 72%, var(--bg));
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--surface-2) 72%, var(--bg)),
+    color-mix(in srgb, var(--border) 85%, var(--surface-2)),
+    color-mix(in srgb, var(--surface-2) 72%, var(--bg))
+  );
+  background-size: 200% 100%;
+  animation: progress-skeleton-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .today-skeleton .skeleton-bone {
+    animation: none;
+  }
+}
 .today-light, .first-today header::before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--surface-1) var(--room, none) center top / 100% 100% no-repeat;
+  background:
+    var(--room, none) center top / 100% 100% no-repeat,
+    var(--prev-room, none) center top / 100% 100% no-repeat,
+    var(--base-room, none) center top / 100% 100% no-repeat;
+}
+.first-today header::before {
+  background-color: var(--surface-1);
 }
 
 .today-light[data-light=full], .first-today { --room: url('./assets/today/full.webp'); }
 .today-light[data-light=short] { --room: url('./assets/today/short.webp'); }
 .today-light[data-light=brief] { --room: url('./assets/today/brief.webp'); }
 .today-light[data-light=minimum] { --room: url('./assets/today/minimum.webp'); }
+.today-light[data-prev-light=full] { --prev-room: url('./assets/today/full.webp'); }
+.today-light[data-prev-light=short] { --prev-room: url('./assets/today/short.webp'); }
+.today-light[data-prev-light=brief] { --prev-room: url('./assets/today/brief.webp'); }
+.today-light[data-prev-light=minimum] { --prev-room: url('./assets/today/minimum.webp'); }
+.today-light[data-base-light=full] { --base-room: url('./assets/today/full.webp'); }
+.today-light[data-base-light=short] { --base-room: url('./assets/today/short.webp'); }
+.today-light[data-base-light=brief] { --base-room: url('./assets/today/brief.webp'); }
+.today-light[data-base-light=minimum] { --base-room: url('./assets/today/minimum.webp'); }
 .today-summary, .today-mode {
   display: flex;
   align-items: baseline;

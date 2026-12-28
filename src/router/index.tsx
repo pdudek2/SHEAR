@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import {
   createBrowserRouter,
   createRoutesFromElements,
@@ -15,6 +15,8 @@ import { mayHaveSavedSession, prepareUserSession } from '../lib/auth'
 import { LoadingState } from '../components/ui'
 import WorkoutDetailSkeleton from '../components/workout/WorkoutDetailSkeleton'
 import { routeTitle } from '../lib/routeTitle'
+import { listenForUserScrollCancel } from '../lib/scrollCancel'
+import { PendingNavigationContext } from './pendingNavigation'
 import { RouteError } from './RouteError'
 import {
   loadChatPage,
@@ -34,6 +36,7 @@ import {
   loadRegisterPage,
   loadTemplateEditorPage,
   loadTemplatesPage,
+  loadedWorkoutDetailPage,
   loadWorkoutDetailPage,
   loadWorkoutPage,
 } from './pageLoaders'
@@ -48,6 +51,9 @@ async function loadAppLayout() {
   return { Component }
 }
 
+const lazyComponent = <T extends { default: ComponentType }>(loader: () => Promise<T>) =>
+  async () => ({ Component: (await loader()).default })
+
 const LandingPage = lazy(loadLandingPage)
 const PrivacyPage = lazy(loadPrivacyPage)
 const LoginPage = lazy(loadLoginPage)
@@ -55,15 +61,6 @@ const LogoutPage = lazy(loadLogoutPage)
 const RegisterPage = lazy(loadRegisterPage)
 const OnboardingPage = lazy(loadOnboardingPage)
 const WorkoutDetailPage = lazy(loadWorkoutDetailPage)
-const HistoryPage = lazy(loadHistoryPage)
-const HistoryImportPage = lazy(loadHistoryImportPage)
-const ProfilePage = lazy(loadProfilePage)
-const ExercisesPage = lazy(loadExercisesPage)
-const ExerciseDetailPage = lazy(loadExerciseDetailPage)
-const TemplatesPage = lazy(loadTemplatesPage)
-const TemplateEditorPage = lazy(loadTemplateEditorPage)
-const ProgressPage = lazy(loadProgressPage)
-const ChatPage = lazy(loadChatPage)
 const NotFoundPage = lazy(loadNotFoundPage)
 
 function AuthRedirect({ to }: { to: '/dashboard' | '/login' }) {
@@ -72,6 +69,17 @@ function AuthRedirect({ to }: { to: '/dashboard' | '/login' }) {
       <LoadingState message={to === '/dashboard' ? 'Loading profile...' : 'Checking session...'} />
       <Navigate to={to} replace />
     </>
+  )
+}
+
+function WorkoutDetailRoute() {
+  // lazy suspends on its first render even for loaded code, and React then holds the skeleton for 300 ms.
+  // The choice is kept for the visit: switching components would remount the page and drop an open edit.
+  const [Page] = useState(() => loadedWorkoutDetailPage() ?? WorkoutDetailPage)
+  return (
+    <Suspense fallback={<WorkoutDetailSkeleton />}>
+      <Page />
+    </Suspense>
   )
 }
 
@@ -120,7 +128,7 @@ function RouteScrollReset() {
     }
   }, [])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (hash) {
       window.requestAnimationFrame(() => {
         document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
@@ -135,13 +143,25 @@ function RouteScrollReset() {
     const top = previous?.key === key ? previous.top : 0
     window.scrollTo({ top, left: 0, behavior: 'auto' })
     if (!top || window.scrollY >= top) return
+    let cancelled = false
+    const cancel = () => {
+      cancelled = true
+      observer.disconnect()
+      stopListening()
+    }
     const observer = new ResizeObserver(() => {
+      if (cancelled) return
       if (document.documentElement.scrollHeight < top + window.innerHeight) return
       observer.disconnect()
+      stopListening()
       window.scrollTo({ top, behavior: 'auto' })
     })
+    const stopListening = listenForUserScrollCancel(cancel)
     observer.observe(document.body)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      stopListening()
+    }
   }, [pathname, hash])
 
   return null
@@ -154,12 +174,17 @@ function RouteDocumentTitle() {
 }
 
 function RootRoute() {
+  const current = useLocation()
+  const { state, location } = useNavigation()
+  const pending = state === 'loading' ? (location ?? null) : null
+  const pendingNav = useMemo(() => ({ current, pending }), [current, pending])
   return (
-    <>
+    <PendingNavigationContext.Provider value={pendingNav}>
       <RouteScrollReset />
       <RouteDocumentTitle />
+      {pending && <div className="route-loading-bar" role="progressbar" aria-label="Loading screen" />}
       <Outlet />
-    </>
+    </PendingNavigationContext.Provider>
   )
 }
 
@@ -183,23 +208,19 @@ const routes = createRoutesFromElements(
         <Route path="/onboarding" element={<OnboardingPage />} />
         <Route lazy={loadAppLayout}>
           <Route errorElement={<RouteError />}>
-            <Route path="/dashboard" lazy={async () => ({ Component: (await loadDashboardPage()).default })} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="/history/import" element={<HistoryImportPage />} />
-            <Route path="/progress" element={<ProgressPage />} />
-            <Route path="/templates" element={<TemplatesPage />} />
-            <Route path="/templates/new" element={<TemplateEditorPage />} />
-            <Route path="/templates/:id/edit" element={<TemplateEditorPage />} />
-            <Route path="/exercises" element={<ExercisesPage />} />
-            <Route path="/exercises/:source/:id" element={<ExerciseDetailPage />} />
-            <Route path="/chat" element={<ChatPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/workout/new" lazy={async () => ({ Component: (await loadWorkoutPage()).default })} />
-            <Route path="/workout/:id" element={
-              <Suspense fallback={<WorkoutDetailSkeleton />}>
-                <WorkoutDetailPage />
-              </Suspense>
-            } />
+            <Route path="/dashboard" lazy={lazyComponent(loadDashboardPage)} />
+            <Route path="/history" lazy={lazyComponent(loadHistoryPage)} />
+            <Route path="/history/import" lazy={lazyComponent(loadHistoryImportPage)} />
+            <Route path="/progress" lazy={lazyComponent(loadProgressPage)} />
+            <Route path="/templates" lazy={lazyComponent(loadTemplatesPage)} />
+            <Route path="/templates/new" lazy={lazyComponent(loadTemplateEditorPage)} />
+            <Route path="/templates/:id/edit" lazy={lazyComponent(loadTemplateEditorPage)} />
+            <Route path="/exercises" lazy={lazyComponent(loadExercisesPage)} />
+            <Route path="/exercises/:source/:id" lazy={lazyComponent(loadExerciseDetailPage)} />
+            <Route path="/chat" lazy={lazyComponent(loadChatPage)} />
+            <Route path="/profile" lazy={lazyComponent(loadProfilePage)} />
+            <Route path="/workout/new" lazy={lazyComponent(loadWorkoutPage)} />
+            <Route path="/workout/:id" element={<WorkoutDetailRoute />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

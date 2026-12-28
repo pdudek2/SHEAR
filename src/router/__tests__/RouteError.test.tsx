@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { createMemoryRouter, Outlet, RouterProvider, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reloadPage } from '../../lib/pageReload'
 import { RouteError } from '../RouteError'
@@ -82,6 +82,39 @@ describe('RouteError', () => {
   it('shows a general message and does not reload for other errors', () => {
     renderFailure('Cannot read properties of undefined')
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong on this screen. Try again.')
+    expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('catches chunk failures from React Router lazy routes inside the layout error boundary on navigation', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    function Start() {
+      const navigate = useNavigate()
+      return <button type="button" onClick={() => navigate('/history')}>Open History</button>
+    }
+    const router = createMemoryRouter([
+      {
+        path: '/',
+        element: <div data-testid="shell"><span>Shell</span><Outlet /></div>,
+        errorElement: <RouteError framed />,
+        children: [
+          {
+            errorElement: <RouteError />,
+            children: [
+              { path: 'dashboard', element: <Start /> },
+              {
+                path: 'history',
+                lazy: async () => { throw new Error(PAGE_CODE) },
+              },
+            ],
+          },
+        ],
+      },
+    ], { initialEntries: ['/dashboard'] })
+
+    render(<RouterProvider router={router} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open History' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this screen. Check your connection and try again.')
+    expect(screen.getByTestId('shell')).toBeInTheDocument()
     expect(reload).not.toHaveBeenCalled()
   })
 })

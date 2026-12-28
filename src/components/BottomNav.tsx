@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { navigateWithAppTransition } from '../lib/viewTransitions'
 import { readWorkoutResult } from '../lib/savedWorkoutView'
 import { preloadRouteByPath } from '../router/pageLoaders'
+import { selectNavRoute, usePendingNavigation } from '../router/pendingNavigation'
 import { useWorkoutStore } from '../store/workoutStore'
 import ActiveWorkoutReturnBar from './ActiveWorkoutReturnBar'
 import { useMobileInteraction } from './MobileInteractionProvider'
@@ -21,8 +21,9 @@ function NavBtn({ icon, label, active, onClick, preloadTo }: NavBtnProps) {
     <motion.button
       type="button"
       onClick={onClick}
-      onPointerEnter={() => { if (preloadTo) void preloadRouteByPath(preloadTo) }}
-      onFocus={() => { if (preloadTo) void preloadRouteByPath(preloadTo) }}
+      onPointerDown={() => { if (preloadTo) void preloadRouteByPath(preloadTo).catch(() => undefined) }}
+      onPointerEnter={() => { if (preloadTo) void preloadRouteByPath(preloadTo).catch(() => undefined) }}
+      onFocus={() => { if (preloadTo) void preloadRouteByPath(preloadTo).catch(() => undefined) }}
       className="bottom-nav-button mobile-touch-target flex flex-1 flex-col items-center justify-center gap-0.5"
       data-active={active}
       whileTap={{ scale: 0.88 }}
@@ -40,6 +41,7 @@ function NavBtn({ icon, label, active, onClick, preloadTo }: NavBtnProps) {
 export default function BottomNav() {
   const location = useLocation()
   const navigate = useNavigate()
+  const { pending } = usePendingNavigation()
   const { inputFocused } = useMobileInteraction()
   const hasActiveSession = useWorkoutStore((state) => state.active !== null)
   const navRef = useRef<HTMLElement>(null)
@@ -50,7 +52,7 @@ export default function BottomNav() {
   // The page that follows Finish belongs to Train and keeps the tabs; other workout pages hide them.
   const savedWorkout = workoutDetail && readWorkoutResult(location.state, decodePathPart(path.slice('/workout/'.length))) !== null
   const fromProgress = path.startsWith('/exercises/') && (location.state as { from?: unknown } | null)?.from === 'progress'
-  const go = (to: string) => navigateWithAppTransition(navigate, to)
+  const go = (to: string) => selectNavRoute(navigate, to, location, pending)
 
   // With no session /workout/new is a resting page, so the bar stays as the way out.
   const navHidden = (workoutActive && hasActiveSession) || (workoutDetail && !savedWorkout) || inputFocused

@@ -5,14 +5,42 @@ import type { TemplateExercise } from './workoutLaunch'
 
 export type ReadResult<T> = { data: T; fromCache: boolean }
 export type ReadState<T> = { status: 'loading' } | { status: 'error' } | ({ status: 'ready' } & ReadResult<T>)
+export type ScopedReadEntry<T> = { key: string; state: ReadState<T>; scope: string; refreshing?: boolean }
+
+export function retainMountedRead<T>(
+  held: ScopedReadEntry<T> | null,
+  key: string,
+  next: ReadState<T>,
+  scope: string,
+): ScopedReadEntry<T> {
+  if (next.status === 'loading' && held && held.key === key && held.state.status === 'ready' && held.scope === scope) {
+    return held.refreshing ? held : { ...held, refreshing: true }
+  }
+  return { key, state: next, scope, refreshing: next.status === 'loading' }
+}
+
+export function confirmedEntryData<T>(entry: ScopedReadEntry<T> | null, key: string, scope: string): T | null {
+  if (!entry || entry.key !== key || entry.scope !== scope || entry.refreshing || entry.state.status !== 'ready' || entry.state.fromCache) return null
+  return entry.state.data
+}
+
+export function entryRefreshing<T>(entry: ScopedReadEntry<T> | null, key: string, scope: string): boolean {
+  return !entry || entry.key !== key || entry.scope !== scope || entry.refreshing === true
+}
 
 // The last result of each read that opts in, by a key that holds the uid, so a screen opened again shows it at once
 // and refreshes behind it. A write that changes what these reads show forgets them all.
 const memory = new Map<string, ReadResult<unknown>>()
+const generationListeners = new Set<() => void>()
 let generation = 0
 export function forgetReads() {
   memory.clear()
   generation += 1
+  generationListeners.forEach((listener) => listener())
+}
+export function subscribeReadGeneration(listener: () => void) {
+  generationListeners.add(listener)
+  return () => { generationListeners.delete(listener) }
 }
 export function recallRead<T>(remember: string | undefined): ReadResult<T> | undefined {
   return remember === undefined ? undefined : memory.get(remember) as ReadResult<T> | undefined
@@ -41,8 +69,8 @@ export function startRead<T>(load: () => Promise<ReadResult<T>>, publish: (state
   return () => { active = false }
 }
 
-export function readStateForKey<T>(key: string, stored: { key: string; state: ReadState<T> } | null, remember?: string): ReadState<T> {
-  if (stored?.key === key) return stored.state
+export function readStateForKey<T>(key: string, stored: { key: string; state: ReadState<T>; scope?: string } | null, remember?: string, scope?: string): ReadState<T> {
+  if (stored?.key === key && (scope === undefined || stored.scope === scope)) return stored.state
   const last = recallRead<T>(remember)
   return last ? { status: 'ready', ...last } : { status: 'loading' }
 }
@@ -68,13 +96,27 @@ export async function groupHistory(reads: Promise<ReadResult<ExerciseHistory>>[]
   return { data, fromCache: data.some(read => read.status === 'ready' && read.fromCache) }
 }
 
-export function historyReference(state: ReadState<ExerciseHistory>, target: TemplateExercise | undefined, units: Units) {
-  if (state.status === 'loading') return { label: 'Last', value: () => '…' }
+// Not known yet whether the column is Last or Target, so it claims neither.
+const WAITING: ReturnType<typeof setReference> = { label: '', value: () => '…' }
+
+// `unlogged`: the start of this session confirmed the exercise was never logged. It only stands in for a read still on its way.
+export function historyReference(
+  state: ReadState<ExerciseHistory>, target: TemplateExercise | undefined, units: Units,
+  { unlogged = false, planPending = false }: { unlogged?: boolean; planPending?: boolean } = {},
+) {
   const history = state.status === 'ready' ? state.data : undefined
-  const confirmed = state.status === 'ready' && !state.fromCache
+  if ((state.status === 'loading' && !unlogged) || (planPending && !history?.sessions.length)) return WAITING
+  const confirmed = state.status === 'loading' || (state.status === 'ready' && !state.fromCache)
   const reference = setReference(history?.sessions[0] ?? (confirmed ? null : undefined), target, units)
   if (confirmed || reference.label === 'Target') return reference
   return { label: reference.label, value: (index: number) => history?.sets[index] ? reference.value(index) : '?' }
+}
+
+// A superset shares one header: Target waits until every column is settled, while a last session already read stays on screen.
+export function groupReference(all: ReturnType<typeof historyReference>[]) {
+  const references = all.includes(WAITING) ? all.map((reference) => reference.label === 'Target' ? WAITING : reference) : all
+  const labels = new Set(references.filter((reference) => reference !== WAITING).map((reference) => reference.label))
+  return { references, column: labels.size > 1 ? (labels.has('Target') ? 'Last / Target' : 'Last') : [...labels][0] ?? '' }
 }
 
 export type ExerciseMetadata = { id: string; name: string; category: string; equipment: string; muscles: string[] }

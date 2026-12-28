@@ -8,8 +8,8 @@ import type { WorkoutTemplate } from './workoutLaunch'
 
 export function usePlanTarget(uid: string, plans: WorkoutTemplate[]) {
   const local = useLocalActivePlan()
-  const home = useSessionRead(uid, useCallback(() => readHomeProfile(uid), [uid]))
-  const history = useSessionRead(uid, useCallback(() => readRecentWorkouts(uid, 50), [uid]))
+  const home = useSessionRead(uid, useCallback(() => readHomeProfile(uid), [uid]), true, { keepWhileRefreshing: true })
+  const history = useSessionRead(uid, useCallback(() => readRecentWorkouts(uid, 50), [uid]), true, { keepWhileRefreshing: true })
   const rows = history.state.status === 'ready' && !history.state.fromCache ? history.state.data : null
   const data = home.state.status === 'ready' ? home.state.data : null
   const active = newerActivePlan(data?.activePlan, local.uid === uid ? local.plan : null)
@@ -22,7 +22,8 @@ export function usePlanTarget(uid: string, plans: WorkoutTemplate[]) {
     })
   }
   const loading = home.state.status === 'loading' || history.state.status === 'loading'
+  const refreshing = home.refreshing || history.refreshing
   const cached = (home.state.status === 'ready' && home.state.fromCache) || (history.state.status === 'ready' && history.state.fromCache)
   const failed = home.state.status === 'error' || history.state.status === 'error'
-  return { target, history: rows, loading, failed, cached, retry: () => { home.retry(); history.retry() }, choose, units: data?.units ?? 'kg' }
+  return { target, history: rows, loading, refreshing, failed, cached, retry: () => { home.retry(); history.retry() }, choose, units: data?.units ?? 'kg' }
 }

@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { prepareTodayStart } from '../../src/shared/todayScale'
-import { entryDestination, savedCutShown, savedStart, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainTarget, trainNameSize, trainRowHeight, weightsKey, workoutVisit } from './trainFit'
+import { dashboardLiveView, entryDestination, finishTransitionView, isCompactTodayViewport, launchOpenDecision, plansViewPending, rowsToHide, savedCutShown, savedStart, shouldRetryActiveOnLaunch, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainHandoverView, trainTarget, trainNameSize, trainRowHeight, trainRowLabel, weightsKey, workoutVisit } from './trainFit'
 
 test('reloading the same workout is not a new visit, but leaving the screen is', () => {
   const startedAt = 100
@@ -163,4 +163,142 @@ test('Finish by starts the visible workout with the remaining minutes and reques
   assert.equal(start(30, grouped).status, 'review')
   assert.equal(start(1, recommend(1).launch).status, 'review')
   assert.equal(start(0).status, 'review')
+})
+
+test('launch skips restarting the active session listener only when it already holds the confirmed launched session and revision', () => {
+  const session = { sessionId: 'new-1', sessionRevision: 'r1', startedAt: 100, templateId: null, exercises: [] }
+  const confirmed = { status: 'ready' as const, session, stale: false, syncStatus: 'saved' as const }
+  assert.equal(shouldRetryActiveOnLaunch(confirmed, session), false)
+  assert.equal(shouldRetryActiveOnLaunch({ ...confirmed, stale: true }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch({ ...confirmed, syncStatus: 'local' }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch({ ...confirmed, syncStatus: 'conflict' }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch({ ...confirmed, rejectedEdits: [['weight', 'e1', 's1']] }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch(confirmed, { ...session, sessionRevision: 'r2' }), true)
+  assert.equal(shouldRetryActiveOnLaunch(confirmed, { ...session, sessionId: 'other-2' }), true)
+  assert.equal(shouldRetryActiveOnLaunch({ status: 'empty', session: null }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch({ status: 'loading', session: null }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch({ status: 'cache-miss', session: null }, session), true)
+  assert.equal(shouldRetryActiveOnLaunch({ status: 'error', session: null }, session), true)
+})
+
+test('initial Today compact-mode estimate avoids a layout jump on tall screens while staying compact on 393x852 phones', () => {
+  assert.equal(isCompactTodayViewport(null, 852, 40, 24), true)
+  assert.equal(isCompactTodayViewport(590, 852, 40, 24), true)
+  assert.equal(isCompactTodayViewport(null, 980, 40, 24), false)
+  assert.equal(isCompactTodayViewport(718, 980, 40, 24), false)
+})
+
+test('hand-over holds saved state steady during Starting and reveals saved start only after failure or restart', () => {
+  const empty = { status: 'empty' }
+  const ready = { status: 'ready' }
+  const starting = { active: empty, launch: 'starting', saved: false, blurred: false }
+
+  const midJournal = trainHandoverView(starting, { active: empty, launch: 'starting', saved: true, blurred: false }, true)
+  assert.equal(midJournal.handingOver, true)
+  assert.equal(midJournal.view.saved, false)
+
+  const claimed = trainHandoverView(midJournal.shown, { active: ready, launch: 'ready', saved: false, blurred: false }, true)
+  assert.equal(claimed.handingOver, true)
+  assert.equal(claimed.view.saved, false)
+  assert.equal(claimed.view.active, empty)
+
+  const failed = trainHandoverView(midJournal.shown, { active: empty, launch: 'retry', saved: true, blurred: false }, true)
+  assert.equal(failed.handingOver, false)
+  assert.equal(failed.view.saved, true)
+  assert.equal(failed.view.launch, 'retry')
+
+  const retrying = trainHandoverView(failed.shown, { active: empty, launch: 'starting', saved: true, blurred: false }, true)
+  assert.equal(retrying.view.saved, true)
+  const retryClaimed = trainHandoverView(retrying.shown, { active: ready, launch: 'ready', saved: false, blurred: false }, true)
+  assert.equal(retryClaimed.handingOver, true)
+  assert.equal(retryClaimed.view.saved, true)
+})
+
+test('launch handover opens on any post-retry state even when React batches past loading, cancels on navigation or account switch, and never hangs', () => {
+  const beforeEmpty = { status: 'empty' as const, session: null }
+  const beforeStale = { status: 'ready' as const, session: { sessionId: 's-new' } }
+  const pending = { uid: 'u1', path: '/dashboard', beforeState: beforeEmpty }
+  const session = (sessionId: string) => ({ status: 'ready' as const, session: { sessionId } })
+
+  assert.equal(launchOpenDecision(null, 'u1', '/dashboard', { status: 'loading', session: null }), 'idle')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', { status: 'loading', session: null }), 'wait')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', beforeEmpty), 'wait')
+  assert.equal(launchOpenDecision({ ...pending, beforeState: beforeStale }, 'u1', '/dashboard', beforeStale), 'wait')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', session('s-new')), 'open')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', session('s-other')), 'open')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', { status: 'empty', session: null }), 'open')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', { status: 'error', session: null }), 'open')
+  assert.equal(launchOpenDecision(pending, 'u1', '/dashboard', { status: 'cache-miss', session: null }), 'open')
+  assert.equal(launchOpenDecision(pending, 'u2', '/dashboard', session('s-new')), 'cancel')
+  assert.equal(launchOpenDecision(pending, 'u1', '/history', session('s-new')), 'cancel')
+})
+
+test('Plans waits for active target before rendering a non-empty list, while empty and error states render right away', () => {
+  assert.equal(plansViewPending('loading', 0, true), true)
+  assert.equal(plansViewPending('ready', 3, true), true)
+  assert.equal(plansViewPending('ready', 3, false), false)
+  assert.equal(plansViewPending('ready', 0, true), false)
+  assert.equal(plansViewPending('error', 0, true), false)
+})
+
+test('Today shows an active session immediately and keeps one steady skeleton while home or plans are loading without hiding errors', () => {
+  assert.deepEqual(dashboardLiveView('loading', true, false, 'plan-1', 'loading'), { showSkeleton: false, showContent: true, holdPlanLine: true })
+  assert.deepEqual(dashboardLiveView('loading', true, false, 'plan-1', 'ready'), { showSkeleton: false, showContent: true, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('loading', true, false, 'plan-1', 'error'), { showSkeleton: false, showContent: true, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('loading', true, false, null, 'loading'), { showSkeleton: false, showContent: true, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('loading', false, true, null, 'loading'), { showSkeleton: true, showContent: false, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('ready', false, true, null, 'loading'), { showSkeleton: true, showContent: false, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('ready', false, false, null, 'ready'), { showSkeleton: false, showContent: true, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('ready', false, false, null, 'error'), { showSkeleton: false, showContent: true, holdPlanLine: false })
+  assert.deepEqual(dashboardLiveView('error', false, true, null, 'loading'), { showSkeleton: false, showContent: false, holdPlanLine: false })
+})
+
+test('finish transition keeps the neutral result geometry for empty+submitting+finish and confirmed handoff without masking live session, discard, or errors', () => {
+  const handoff = { hasLiveSession: false, closureStatus: 'ready' as const, closureIntentAction: null, completedAction: 'finish' as const, hideSaved: true, activeStatus: 'ready' as const }
+  assert.equal(finishTransitionView(handoff), 'handoff')
+  assert.equal(finishTransitionView({ ...handoff, activeStatus: 'empty' }), 'handoff')
+  assert.equal(finishTransitionView({ ...handoff, closureStatus: 'submitting', closureIntentAction: 'finish', completedAction: null, hideSaved: false, activeStatus: 'empty' }), 'saving')
+  assert.equal(finishTransitionView({ ...handoff, hasLiveSession: true, closureStatus: 'submitting', closureIntentAction: 'finish', completedAction: null, hideSaved: false, activeStatus: 'ready' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, closureStatus: 'submitting', closureIntentAction: 'discard', completedAction: null, hideSaved: false, activeStatus: 'empty' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, closureStatus: 'submitting', closureIntentAction: 'finish', completedAction: null, hideSaved: false, activeStatus: 'loading' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, closureStatus: 'closure_unconfirmed' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, completedAction: 'discard' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, completedAction: null }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, hasLiveSession: true }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, hideSaved: false }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, activeStatus: 'error' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, activeStatus: 'cache-miss' }), 'none')
+  assert.equal(finishTransitionView({ ...handoff, activeStatus: 'loading' }), 'none')
+})
+
+test('Today hides as few rows as keep the names in sight from passing each other', () => {
+  // Exercises by letter in the order they stand, the cut ones after the line.
+  const hidden = (from: string, to: string, unseen = '') => {
+    const [was, now] = [from, to].map((list) => ({ order: list.replace('|', ''), cut: list.split('|')[1] ?? '' }))
+    const rows = [...now!.order].map((key) => ({ from: was!.order.indexOf(key), turned: was!.cut.includes(key) !== now!.cut.includes(key) }))
+    return rowsToHide(rows, [...now!.order].map((key) => unseen.includes(key))).flatMap((hide, at) => hide ? [now!.order[at]] : []).join('')
+  }
+  const [min14, min20, min30, min81] = ['S|RPCKHEB', 'SRPC|KHEB', 'SRPCKE|HB', 'SRPCKHEB']
+  assert.deepEqual([hidden(min81!, min14!), hidden(min14!, min20!), hidden(min20!, min81!)], ['', '', ''])
+  assert.deepEqual([hidden(min81!, min30!), hidden(min30!, min81!), hidden(min14!, min30!), hidden(min30!, min14!)], ['H', 'H', 'E', 'E'])
+  // While E is unseen H passes nobody in sight, so one name is gone and not two.
+  assert.equal(hidden(min30!, min81!, 'E'), 'E')
+
+  // Bench Press, Incline, Dumbbell Shoulder Press, Machine Shoulder Press, Row; a superset brings Row up to Incline.
+  assert.deepEqual([hidden('BIDR|M', 'BIRD|M'), hidden('BIRD|M', 'BIDR|M')], ['R', 'D'])
+  assert.equal(hidden('BIRD|M', 'BIDR|M', 'R'), 'R')
+  assert.equal(hidden('BIDMR', 'BIRD|M'), 'R')
+  // Hiding the row that passes the most, E, would take B and D as well.
+  assert.equal(hidden('ABDEF|C', 'AE|BCDF'), 'EC')
+})
+
+test('a row says its sets and group letter as they stand now, also back at the full day', () => {
+  const squat = { name: 'Squat', sets: '4 × 6', kg: '110 kg' }
+  const short = { ...squat, strong: '2', sets: ' × 6', countLabel: '2 of 4 sets, 6 reps' }
+  assert.equal(trainRowLabel(short, 'A'), 'A, Squat, 2 of 4 sets, 6 reps, 110 kg')
+  assert.equal(trainRowLabel(short), 'Squat, 2 of 4 sets, 6 reps, 110 kg')
+  assert.equal(trainRowLabel(squat), 'Squat, 4 × 6, 110 kg')
+  assert.equal(trainRowLabel({ ...squat, kg: null }, 'B'), 'B, Squat, 4 × 6')
+  assert.equal(trainRowLabel({ ...squat, note: 'Set 2 of 4' }), 'Squat, Set 2 of 4, 4 × 6, 110 kg')
+  assert.equal(trainRowLabel({ ...squat, state: 'done' }), 'Squat, 4 × 6, 110 kg, Done')
 })

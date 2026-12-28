@@ -3,6 +3,7 @@ import { db } from './firebase'
 import { stripWorkoutClientIds, type ActiveWorkout, type ExerciseSource } from '../store/workoutStore'
 import type { CompressionProposal, CompressionRecord } from '../shared/compressionRecord'
 import { normalizeSessionId } from './sessionIdentity'
+import { registerUserCacheReset } from './userCacheReset'
 
 export interface ActiveSessionSnapshot {
   session: ActiveWorkout | null
@@ -36,6 +37,12 @@ export function activeSessionRef(uid: string) {
   return doc(db, 'activeSessions', uid)
 }
 
+// Transactions bypass the listener: it can still deliver, as server-confirmed, the state our own save has just replaced.
+// Every write gets a new revision, so a replaced one, or its absence in an old document, never becomes current again.
+let replaced: { uid: string; sessionId: string; revisions: Set<string | null> } | null = null
+
+registerUserCacheReset(() => { replaced = null })
+
 export function subscribeToActiveSession(
   uid: string,
   onChange: (snapshot: ActiveSessionSnapshot) => void,
@@ -46,10 +53,14 @@ export function subscribeToActiveSession(
     { includeMetadataChanges: true },
     (snap) => {
       const data = snap.exists() ? snap.data() : null
+      const session = data ? parseSessionDoc(uid, data) : null
+      const sessionRevision = readSessionRevision(data)
+      const outdated = session !== null && replaced?.uid === uid && replaced.sessionId === session.sessionId
+        && replaced.revisions.has(sessionRevision)
       onChange({
-        session: data ? parseSessionDoc(uid, data) : null,
-        sessionRevision: readSessionRevision(data),
-        fromCache: snap.metadata.fromCache,
+        session,
+        sessionRevision,
+        fromCache: snap.metadata.fromCache || outdated,
         hasPendingWrites: snap.metadata.hasPendingWrites,
       })
     },
@@ -74,6 +85,11 @@ export async function saveActiveSession(
 ): Promise<SavedActiveSession> {
   const ref = activeSessionRef(uid)
   const sessionRevision = crypto.randomUUID()
+  if (replaced?.uid !== uid || replaced.sessionId !== workout.sessionId) {
+    replaced = { uid, sessionId: workout.sessionId, revisions: new Set() }
+  }
+  // Held from the start, so an answer that outlives its session or account writes to a set nobody reads.
+  const { revisions } = replaced
   let wrote = false
   await runTransaction(db, async (transaction) => {
     const snapshot = await transaction.get(ref)
@@ -94,6 +110,7 @@ export async function saveActiveSession(
     if (wrote && error && typeof error === 'object' && !(error instanceof ActiveSessionConflictError)) attemptedRevisions.set(error, sessionRevision)
     throw error
   })
+  for (const revision of [expectedRevision, ...ownRevisions]) revisions.add(revision)
   return { sessionRevision }
 }
 

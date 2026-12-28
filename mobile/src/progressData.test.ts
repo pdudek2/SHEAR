@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { aggregateStrengthProgression, progressView, summarizeAllExercises, type ProgressSessionLite, type RecordSummary } from '../../src/shared/progress'
 import { forgetReads, readGeneration } from './scopedRead'
-import { canReuseProgress, rememberProgress, loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, recentProgressRead, startProgressRead, type ProgressLoadResult } from './progressData'
+import { canReuseProgress, rememberProgress, rememberProgressRecent, recallProgressRecent, loadProgressData, mergeProgressSnapshot, parseProgressRecord, parseProgressSession, recentProgressRead, startProgressRead, type ProgressLoadResult } from './progressData'
 
 const now = new Date('2026-09-28T12:00:00Z').getTime()
 const session = (overrides: Partial<ProgressSessionLite> = {}): ProgressSessionLite => ({
@@ -251,4 +251,24 @@ test('shared calculations keep source-aware days, zero weights, boundaries, and 
   assert.equal(summary.previousWorkouts, 1)
   const strength = aggregateStrengthProgression([current, sameId, zero])
   assert.deepEqual(strength.series.map((item) => item.key).sort(), ['global:bench', 'user:bench'])
+})
+
+test('remembered Progress recent tiles stay account-scoped, day-scoped, and clear on failure or write', () => {
+  forgetReads()
+  const gen = readGeneration()
+  const tile = { workouts: [{ id: 'w1' }], goal: 3, at: now, firstWorkoutAt: now }
+  rememberProgressRecent('alice', tile, gen)
+  assert.deepEqual(recallProgressRecent('alice', now), tile)
+  assert.equal(recallProgressRecent('bob', now), null)
+  const nextDay = new Date(now).setHours(24, 0, 0, 0)
+  assert.equal(recallProgressRecent('alice', nextDay), null)
+
+  rememberProgressRecent('alice', null, gen)
+  assert.equal(recallProgressRecent('alice', now), null)
+
+  rememberProgressRecent('alice', tile, gen)
+  forgetReads()
+  assert.equal(recallProgressRecent('alice', now), null)
+  rememberProgressRecent('alice', tile, gen)
+  assert.equal(recallProgressRecent('alice', now), null)
 })

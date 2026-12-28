@@ -25,7 +25,7 @@ export function EntryScreen({ title, login, action, children }: Props) {
   return <KeyboardAwareScrollView bottomOffset={action ? 24 : login ? 120 : 165} keyboardShouldPersistTaps="handled"
     contentContainerStyle={[s.page, { paddingTop: insets.top + top, paddingBottom: short ? 14 : h * .042, paddingHorizontal: size.width <= 368 ? 19 : 24 }]}>
     {login && showLoginLight && <View pointerEvents="none" style={[s.light, { height: Math.max(190, Math.min(282, h * .33)) }]}>
-      <Image source={fullLight} resizeMode="stretch" style={s.image} />
+      <Image source={fullLight} fadeDuration={0} resizeMode="stretch" style={s.image} />
       <View style={[StyleSheet.absoluteFill, s.side]} />
       <View style={[StyleSheet.absoluteFill, s.fade]} />
     </View>}

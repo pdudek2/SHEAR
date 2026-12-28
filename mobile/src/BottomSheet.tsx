@@ -1,11 +1,12 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { AccessibilityInfo, Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { SHEET_DRAG_ELASTIC, SHEET_SPRING, shouldDismissSheet } from '../../src/shared/sheetMotion'
 import { Icon } from './icons'
 import { KeyboardLift } from './KeyboardLift'
 import { colors } from './theme'
+import { getReduceMotion, readReduceMotion } from './useReduceMotion'
 
 type Close = (after?: () => void) => void
 
@@ -45,15 +46,22 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
   // A short sheet rides the keyboard and keeps 12 px of its bottom padding above it; a tall one stays and its list makes room.
   const sheet = <Animated.View accessibilityViewIsModal onLayout={(event) => {
     const measured = event.nativeEvent.layout.height
+    if (measured <= 0) return
     const first = !motion.current.height
     motion.current.height = measured
-    setHeight(measured)
+    setHeight((current) => (current === measured ? current : measured))
     if (!first) return
     y.setValue(measured)
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
-      motion.current.reduced = reduced
+    const cached = getReduceMotion()
+    if (cached !== null) {
+      motion.current.reduced = cached
       moveTo(0, 0, onOpened)
-    })
+    } else {
+      void readReduceMotion().then((reduced) => {
+        motion.current.reduced = reduced
+        moveTo(0, 0, onOpened)
+      })
+    }
   }} style={[styles.sheet, tall ? { height: Math.min(screen * 0.82, maxHeight ?? screen) } : { paddingBottom: bottom }, { transform: [{ translateY: y }] }]}>
     <View {...drag.panHandlers} style={styles.grab}>
       <View style={styles.handle} />

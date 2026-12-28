@@ -1,6 +1,6 @@
 import BottomNavigation from '../src/BottomNavigation'
-import { useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, Image, useWindowDimensions, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { Image, useWindowDimensions, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
@@ -20,7 +20,8 @@ import { inspectPlanForDelete, reconcilePlanAction, type PlanAction } from '../s
 import { templateFingerprint } from '../../src/shared/templateFingerprint'
 import { useLaunchRuntime } from '../src/launchRuntime'
 import { useActiveRuntime, useAuthRuntime, useClosureRuntime } from '../src/runtime'
-import { readStateForKey, startRead, type ReadState } from '../src/scopedRead'
+import { entryRefreshing, readGeneration, readStateForKey, retainMountedRead, startRead, subscribeReadGeneration, type ScopedReadEntry } from '../src/scopedRead'
+import { plansViewPending } from '../src/trainFit'
 import type { WorkoutTemplate } from '../src/workoutLaunch'
 import { colors, primaryGradient } from '../src/theme'
 import { showDialog } from '../src/dialog'
@@ -55,26 +56,33 @@ function Plans({ uid }: { uid: string }) {
   const active = useActiveRuntime()
   const closure = useClosureRuntime()
   const launch = useLaunchRuntime()
-  const [stored, setStored] = useState<{ key: string; state: ReadState<WorkoutTemplate[]> } | null>(null)
+  const [stored, setStored] = useState<ScopedReadEntry<WorkoutTemplate[]> | null>(null)
   const [readAttempt, setReadAttempt] = useState(0)
   const [expanded, setExpanded] = useState<{ uid: string; id: string | null }>({ uid, id: null })
   const [planAction, setPlanAction] = useState<PlanAction | null>(null)
   const [moreTarget, setMoreTarget] = useState<WorkoutTemplate | null>(null)
   const [pasting, setPasting] = useState(false)
   const unavailable = launch.state.status === 'unavailable'
+  const generation = useSyncExternalStore(subscribeReadGeneration, readGeneration)
+  const plansScope = String(generation)
 
-  useFocusEffect(useCallback(() => startRead(() => readTemplates(uid), (state) => {
-    setStored({ key: uid, state })
-    if (state.status === 'ready') {
-      setExpanded((current) => ({ uid, id: current.uid === uid && state.data.some((plan) => plan.id === current.id) ? current.id : null }))
-      setPlanAction((current) => reconcilePlanAction(current, state.data, state.fromCache))
-    }
-  }), [uid, readAttempt, unavailable]))
+  useFocusEffect(useCallback(() => {
+    const scope = String(generation)
+    return startRead(() => readTemplates(uid), (state) => {
+      setStored((held) => retainMountedRead(held, uid, state, scope))
+      if (state.status === 'ready') {
+        setExpanded((current) => ({ uid, id: current.uid === uid && state.data.some((plan) => plan.id === current.id) ? current.id : null }))
+        setPlanAction((current) => reconcilePlanAction(current, state.data, state.fromCache))
+      }
+    })
+  }, [uid, readAttempt, unavailable, generation]))
 
-  const state = readStateForKey(uid, stored)
+  const state = readStateForKey(uid, stored, undefined, plansScope)
+  const plansRefreshing = entryRefreshing(stored, uid, plansScope)
   const plans = state.status === 'ready' ? state.data : []
-  const { target, choose, units } = usePlanTarget(uid, plans)
-  const { state: custom } = useSessionRead(uid, useCallback(() => readExerciseMetadata(uid), [uid]))
+  const { target, loading: targetLoading, refreshing: targetRefreshing, choose, units } = usePlanTarget(uid, plans)
+  const plansWaiting = plansViewPending(state.status, plans.length, targetLoading)
+  const { state: custom } = useSessionRead(uid, useCallback(() => readExerciseMetadata(uid), [uid]), true, { keepWhileRefreshing: true })
   const metadata = custom.status === 'ready' ? custom.data : []
   const featured = plans.find(p => p.id === target?.templateId)
   const [folded, fold] = useState(false)
@@ -83,7 +91,7 @@ function Plans({ uid }: { uid: string }) {
   const selected = plans.find(p => p.id === preview?.id)
   const day = selected?.days[preview?.index ?? -1]
   const starting = launch.state.status === 'starting'
-  const canStart = (active.state.status === 'empty' || active.state.status === 'ready') && closure.closure.status === 'ready' && launch.state.status === 'ready' && !planAction
+  const canStart = !plansRefreshing && (active.state.status === 'empty' || active.state.status === 'ready') && closure.closure.status === 'ready' && launch.state.status === 'ready' && !planAction
   const feedback = ['retry', 'unavailable', 'corrupt'].includes(launch.state.status)
   const feedbackPlan = plans.find((plan) => plan.id === launch.state.selection?.templateId)
   const retryRead = () => setReadAttempt((value) => value + 1)
@@ -138,13 +146,13 @@ function Plans({ uid }: { uid: string }) {
       {saved === '1' && <Text accessibilityLiveRegion="polite" style={styles.savedNotice}>Plan saved</Text>}
       {feedback && !feedbackPlan && launchFeedback}
       {launch.state.status === 'loading' && <Text style={styles.noticeCopy}>Checking workout start…</Text>}
-      {state.status === 'loading' && <View style={[styles.status, styles.loading]}><ActivityIndicator color={colors.accent} /><Text style={styles.copy}>Loading plans…</Text></View>}
+      {plansWaiting && <PlansSkeleton />}
       {state.status === 'error' && <View accessibilityRole="alert" style={styles.status}><Text style={styles.statusTitle}>Could not load plans</Text><Text style={[styles.copy, styles.statusCopy]}>Check your connection and try again.</Text><Pressable accessibilityRole="button" onPress={retryRead} style={styles.readRetry}><Text style={styles.readRetryText}>Try again</Text></Pressable></View>}
-      {state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cache}><Text style={styles.copy}>{plans.length ? 'Showing plans saved on this device. Starting requires a connection.' : 'Could not confirm your saved plans. This device has no copy to check offline.'}</Text><Pressable accessibilityRole="button" onPress={retryRead} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable></View>}
+      {!plansWaiting && state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cache}><Text style={styles.copy}>{plans.length ? 'Showing plans saved on this device. Starting requires a connection.' : 'Could not confirm your saved plans. This device has no copy to check offline.'}</Text><Pressable accessibilityRole="button" onPress={retryRead} style={styles.retry}><Text style={styles.actionText}>Try again</Text></Pressable></View>}
       {empty && <FirstPlan onPaste={() => setPasting(true)}
         onStarter={() => setStarterPreview(true)} onBuild={() => router.navigate('/templates/new')}
         onCoach={() => router.push({ pathname: '/coach', params: { mode: 'plan' } })} />}
-      {plans.length > 0 && [featured, undefined, ...plans.filter(p => p !== featured)].map((plan, position) => {
+      {!plansWaiting && plans.length > 0 && [featured, undefined, ...plans.filter(p => p !== featured)].map((plan, position) => {
         if (!plan) return !position ? null : <View key="shelf" style={[c.row,styles.shelf]}>
           <Text style={c.note}>{featured ? 'Other plans' : 'Plans'}</Text>
           <Action onPress={() => create(true)}><LineIcon name="plus" size={18}/><Text style={c.body}>New plan</Text></Action>
@@ -157,7 +165,7 @@ function Plans({ uid }: { uid: string }) {
         const visit = (index: number) => plan.days[index]!.exercises.length ? show({ id: plan.id, index }) : router.navigate(`/templates/${plan.id}/edit`)
         return <View key={plan.id} style={!main && c.line}>
           <View style={[c.row, main ? styles.hero : styles.book]}>
-            {main && <Image accessible={false} source={book} resizeMode="stretch" style={[styles.art, { width, height: 157 }]}/>}
+            {main && <Image accessible={false} fadeDuration={0} source={book} resizeMode="stretch" style={[styles.art, { width, height: 157 }]}/>}
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: single ? undefined : open }} style={c.grow}
               onPress={() => single ? visit(0) : main ? fold(!folded) : setExpanded({ uid, id: open ? null : plan.id })}>
               {main && <View style={styles.inline}><Text style={c.label}>Active plan</Text>{!single && arrow}</View>}
@@ -193,19 +201,50 @@ function Plans({ uid }: { uid: string }) {
         <Text style={[c.grow,styles.liftName]}>{r.name}</Text><Text style={c.label}>{r.sets} × {r.targetReps}</Text>
         <Text style={[c.note,styles.load]}>{planWeight(r.targetWeight,units)}</Text>
       </View>)}</ScrollView>
-      <View style={[c.row, { marginTop: 16 }]}><Action primary onPress={() => dismiss(() => { choose(selected,preview.index); router.navigate('/dashboard') })}>Open Today</Action></View>
+      <View style={[c.row, { marginTop: 16 }]}><Action primary disabled={plansRefreshing || targetRefreshing} onPress={() => dismiss(() => { choose(selected,preview.index); router.navigate('/dashboard') })}>Open Today</Action></View>
       <Action disabled={!canStart} onPress={() => dismiss(() => void launch.start({ kind: 'template', selection: { templateId: selected.id, dayIndex: preview.index }, snapshot: selected }))}>Start workout</Action>
     </>}</BottomSheet>}
   {moreTarget && <BottomSheet title={moreTarget.name} onClose={() => setMoreTarget(null)}>
     {(close) => <><Pressable accessibilityRole="button" disabled={!!planAction} style={styles.sheetRow} onPress={() => close(() => router.navigate(`/templates/${moreTarget.id}/edit`))}><Text style={c.body}>Edit plan</Text><LineIcon name="pencil" size={16}/></Pressable><Pressable accessibilityRole="button" onPress={() => { const plan = moreTarget; close(() => void readUnits(uid).catch(() => 'kg' as const).then((units) => Share.share({ title: plan.name, message: planToText({ name: plan.name, days: plan.days }, units) }))) }} style={styles.sheetRow}>
       <Text style={styles.sheetRowText}>Share plan</Text><LineIcon name="share" size={16} />
-    </Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Delete plan ${moreTarget.name}`} disabled={!!planAction} onPress={() => close(() => void askDelete(moreTarget))} style={styles.sheetRow}>
+    </Pressable><Pressable accessibilityRole="button" accessibilityLabel={`Delete plan ${moreTarget.name}`} disabled={!!planAction || plansRefreshing} onPress={() => close(() => void askDelete(moreTarget))} style={styles.sheetRow}>
       <Text style={styles.sheetRowQuiet}>Delete plan</Text><LineIcon name="trash" size={16} />
     </Pressable></>}
   </BottomSheet>}
   {pasting && <PastePlanSheet uid={uid} onClose={() => setPasting(false)} />}
   <BottomNavigation />
   </HeaderScreen>
+}
+
+function PlansSkeleton() {
+  return <View accessible accessibilityLabel="Loading plans…" accessibilityLiveRegion="polite" accessibilityState={{ busy: true }}>
+    <View style={[c.row, styles.hero, styles.skeletonHero]}>
+      <View style={c.grow}>
+        <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 78, height: 12, marginBottom: 10 }]} />
+        <View style={[styles.skeletonBar, { width: 204, height: 28, marginBottom: 12 }]} />
+        <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 126, height: 12 }]} />
+      </View>
+    </View>
+    {([108, 88] as const).map((nameWidth, index) => (
+      <View key={index} style={[c.row, styles.slot]}>
+        <View style={c.grow}>
+          <View style={[styles.skeletonBar, { width: nameWidth, height: 16, marginBottom: 8 }]} />
+          <View style={[styles.skeletonBar, styles.skeletonMuted, { width: index ? 118 : 134, height: 12 }]} />
+        </View>
+        <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 46, height: 14 }]} />
+      </View>
+    ))}
+    <View style={[c.row, styles.shelf, styles.skeletonShelf]}>
+      <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 76, height: 12 }]} />
+      <View style={[styles.skeletonBar, styles.skeletonMuted, { width: 72, height: 12 }]} />
+    </View>
+    {([140, 162] as const).map((nameWidth, index) => (
+      <View key={index} style={[c.line, styles.book, styles.skeletonBook]}>
+        <View style={[styles.skeletonBar, { width: nameWidth, height: 16, marginBottom: 8 }]} />
+        <View style={[styles.skeletonBar, styles.skeletonMuted, { width: index ? 112 : 86, height: 12 }]} />
+      </View>
+    ))}
+  </View>
 }
 
 function Icon({ kind, color }: { kind: 'up' | 'down' | 'edit'; color: string }) {
@@ -239,4 +278,9 @@ const styles = StyleSheet.create({
   retry: { minHeight: 44, justifyContent: 'center' }, actionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 13 },
   cache: { gap: 4, paddingVertical: 16 }, feedback: { gap: 4, paddingBottom: 16, paddingTop: 12 },
   activeCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5, lineHeight: 18, marginTop: 16 }, noticeCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12.5, marginTop: 12 },
+  skeletonHero: { backgroundColor: colors.surface },
+  skeletonShelf: { minHeight: 44 },
+  skeletonBook: { justifyContent: 'center' },
+  skeletonBar: { backgroundColor: colors.surfaceHigh, borderRadius: 6 },
+  skeletonMuted: { backgroundColor: colors.surfaceRaised },
 })

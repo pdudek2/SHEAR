@@ -93,7 +93,7 @@ function Library({ uid }: { uid: string }) {
       data={waiting || missing ? [] : list} keyExtractor={item => item.key} renderItem={({item}) => renderRow(item)}
       ListHeaderComponent={<View>
       <View style={[lib.hero,{ height:hero }]}>
-        <Image accessible={false} source={plates} resizeMode="stretch" style={{ position:'absolute', left:0, top:0,width,height:hero }}/>
+        <Image accessible={false} fadeDuration={0} source={plates} resizeMode="stretch" style={{ position:'absolute', left:0, top:0,width,height:hero }}/>
         <Text accessibilityRole="header" style={lib.title}>Library</Text>
         <Action disabled={catalog.state.status !== 'ready' || catalog.state.fromCache} onPress={() => setForm({ exercise:null })}>
           <LineIcon name="plus" size={18}/><Text style={c.label}>New exercise</Text>

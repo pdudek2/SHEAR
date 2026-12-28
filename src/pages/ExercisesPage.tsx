@@ -3,11 +3,12 @@ import { usePlanTarget } from '../hooks/usePlanTarget'
 import { getTemplates, type WorkoutTemplate } from '../lib/templateService'
 import BottomSheet from '../components/BottomSheet'
 import '../plans.css'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ChevronRight, Pencil, Plus, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
+import { useDashboardStore } from '../store/dashboardStore'
 import { exercises, type Category, type Equipment, type Exercise } from '../data/exercises'
 import {
   createUserExercise,
@@ -19,6 +20,7 @@ import { useUserExercises } from '../hooks/useUserExercises'
 import ConfirmDialog from '../components/ConfirmDialog'
 import CreateExerciseForm from '../components/CreateExerciseForm'
 import { CATEGORIES, CATEGORY_LABELS, EQUIPMENT_LABELS, EQUIPMENT_OPTIONS } from '../lib/exerciseFormOptions'
+import { listenForUserScrollCancel } from '../lib/scrollCancel'
 import { TrainSubNav } from '../components/TrainSubNav'
 
 interface ChipRowProps<T extends string> {
@@ -47,23 +49,40 @@ function ChipRow<T extends string>({ label, options, labels, active, onSelect }:
   )
 }
 
-type LibraryState = { uid: string; key: string; query: string; category: Category | 'all'; equipment: Equipment | 'all'; tab: LibraryTab; y: number }
-let previous: LibraryState | undefined
+function historyVisitKey(): string | undefined {
+  const state = window.history.state as { key?: unknown; usr?: { visitKey?: unknown } } | null
+  if (typeof state?.usr?.visitKey === 'string') return state.usr.visitKey
+  return typeof state?.key === 'string' ? state.key : undefined
+}
 
 export default function ExercisesPage() {
   const { user } = useAuthStore()
   const navigate = useNavigate()
-  const [saved] = useState(() => previous && previous.uid === user?.uid && previous.key === window.history.state?.key ? previous : null)
+  const [saved] = useState(() => {
+    const previous = useDashboardStore.getState().libraryState
+    const key = historyVisitKey()
+    return previous && key && previous.uid === user?.uid && previous.key === key ? previous : null
+  })
   const [query, setQuery] = useState(saved?.query ?? '')
   const [tab, switchTab] = useState<LibraryTab>(saved?.tab ?? 'All')
-  const [plans, setPlans] = useState<WorkoutTemplate[] | null>()
+  const [plans, setPlans] = useState<WorkoutTemplate[] | null | undefined>(() => {
+    const cached = useDashboardStore.getState().plans
+    return user && cached && cached.uid === user.uid ? cached.templates : undefined
+  })
   const [attempt, retry] = useState(0)
   const { target, history } = usePlanTarget(user?.uid, plans ?? [], attempt)
   const plan = plans?.find(t => t.id === target?.templateId)
   useEffect(() => {
     if (!user) return
     let current = true
-    void getTemplates(user.uid).then(data => { if (current) setPlans(data) }).catch(() => { if (current) setPlans(null) })
+    const plansEpoch = useDashboardStore.getState().plansEpoch
+    void getTemplates(user.uid)
+      .then((data) => {
+        if (!current) return
+        setPlans(data)
+        useDashboardStore.getState().setPlans(user.uid, data, plansEpoch)
+      })
+      .catch(() => { if (current) setPlans(null) })
     return () => { current = false }
   }, [user, attempt])
   const [category, setCategory] = useState<Category | 'all'>(saved?.category ?? 'all')
@@ -80,9 +99,21 @@ export default function ExercisesPage() {
   const [confirmDeleteExercise, setConfirmDeleteExercise] = useState<Exercise | null>(null)
   const currentUid = user?.uid ?? null
   const ready = history !== undefined && plans !== undefined && userExercisesState.status !== 'loading'
+  const pendingScrollRef = useRef<number | null>(saved ? saved.y : null)
+  const cancelPendingScroll = () => { pendingScrollRef.current = null }
+
+  useEffect(() => {
+    if (pendingScrollRef.current === null) return
+    return listenForUserScrollCancel(() => { pendingScrollRef.current = null })
+  }, [])
+
   useLayoutEffect(() => {
-    if (ready && saved) window.scrollTo(0,saved.y)
-  }, [saved,ready])
+    const targetY = pendingScrollRef.current
+    if (!ready || targetY === null) return
+    pendingScrollRef.current = null
+    if (window.scrollY > 0) return
+    window.scrollTo(0, targetY)
+  }, [ready])
   const [interactionUid, setInteractionUid] = useState(currentUid)
 
   if (interactionUid !== currentUid) {
@@ -168,7 +199,12 @@ export default function ExercisesPage() {
     const { source, key, ...exercise } = row
     return <article key={key} className="lib-item">
       <button aria-label={'Open exercise ' + row.name} onClick={() => {
-        if (user) previous = { uid:user.uid,key:window.history.state?.key,category,equipment,query,tab,y:window.scrollY }
+        const key = historyVisitKey()
+        if (user && key) {
+          useDashboardStore.getState().setLibraryState({
+            uid: user.uid, key, category, equipment, query, tab, y: window.scrollY,
+          })
+        }
         navigate('/exercises/' + source + '/' + row.id, { state: { from: 'library' } })
       }}>
         <span><strong>{row.name}</strong><small>{CATEGORY_LABELS[row.category]} · {EQUIPMENT_LABELS[row.equipment]}</small></span>
@@ -187,11 +223,11 @@ export default function ExercisesPage() {
             <button disabled={userExercisesState.status !== 'success'} onClick={openCreateForm}><Plus size={18}/> New exercise</button>
           </div>
           <div className="lib-search">
-            <Search size={20}/><input aria-label="Search exercises" type="search" placeholder="Search exercises" value={query} onChange={event => setQuery(event.target.value)}/>
-            {query && <button className="lib-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={17}/></button>}
-            <button aria-label="Filters" aria-expanded={filtersExpanded} onClick={() => setFiltersExpanded(true)}><SlidersHorizontal size={18}/>{activeFilterCount || null}</button>
+            <Search size={20}/><input aria-label="Search exercises" type="search" placeholder="Search exercises" value={query} onChange={event => { cancelPendingScroll(); setQuery(event.target.value) }}/>
+            {query && <button className="lib-clear" aria-label="Clear search" onClick={() => { cancelPendingScroll(); setQuery('') }}><X size={17}/></button>}
+            <button aria-label="Filters" aria-expanded={filtersExpanded} onClick={() => { cancelPendingScroll(); setFiltersExpanded(true) }}><SlidersHorizontal size={18}/>{activeFilterCount || null}</button>
           </div>
-          <div className="lib-tabs">{libraryTabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => switchTab(t)}>{t}{t === 'All' && <> <span>{userExercisesState.status === 'success' ? count : '—'}</span></>}</button>)}</div>
+          <div className="lib-tabs">{libraryTabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => { cancelPendingScroll(); switchTab(t) }}>{t}{t === 'All' && <> <span>{userExercisesState.status === 'success' ? count : '—'}</span></>}</button>)}</div>
           {userExercisesState.status === 'error' && <div role="alert"><strong>Could not load your exercises</strong><button onClick={handleRetryUserExercises}>Try again</button></div>}
           {recent.length > 0 && <section><h2>Recently used</h2>{recent.map(renderRow)}</section>}
           <section><h2>{tab === 'All' ? 'All exercises' : activeOnly ? plan?.name ?? 'Active plan' : 'Custom exercises'}</h2>

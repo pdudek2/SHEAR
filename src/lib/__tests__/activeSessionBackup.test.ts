@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { readActiveSessionBackup, writeActiveSessionBackup } from '../activeSessionBackup'
+import { hasActiveSessionBackup, readActiveSessionBackup, writeActiveSessionBackup } from '../activeSessionBackup'
 import { deriveLegacySessionId } from '../sessionIdentity'
 
 const uid = 'user-1'
@@ -40,5 +40,19 @@ describe('active session backup identity', () => {
       startedAt: 500,
       exercises: [],
     })
+  })
+
+  it('checks backup ownership read-only without deleting expired records', () => {
+    writeActiveSessionBackup(uid, {
+      sessionId: 'session-1',
+      startedAt: 500,
+      exercises: [],
+    })
+    expect(hasActiveSessionBackup(uid, 'session-1')).toBe(true)
+    expect(hasActiveSessionBackup(uid, 'other')).toBe(false)
+
+    vi.spyOn(Date, 'now').mockReturnValue(1_000 + 25 * 60 * 60 * 1000)
+    expect(hasActiveSessionBackup(uid, 'session-1')).toBe(false)
+    expect(window.localStorage.getItem(storageKey)).not.toBeNull()
   })
 })

@@ -67,7 +67,7 @@ export function ResultsOverview({ summary, units, days, week, exercises, open }:
         <Text style={s.count}>{count}</Text>
         <View style={s.group}><Text style={s.dim}>{label}</Text><Icon name="chevron-right" size={13} /></View>
       </Pressable>)}</View>
-    </> : rows.slice(0, 3).map(row => <LiftRow key={row.key} row={row} units={units} simple onPress={() => open(row)} />)}
+    </> : rows.slice(0, 3).map(row => <LiftRow key={row.key} row={row} units={units} simple onPress={open} />)}
     {sheet && <BottomSheet title={sheet === 'week' ? 'This week' : 'Avg. weekly volume'} onClose={() => show(null)}>
       {() => sheet === 'week' && week ? week.content : <Text style={s.dim}>{formatAverageBasis(summary)}</Text>}
     </BottomSheet>}

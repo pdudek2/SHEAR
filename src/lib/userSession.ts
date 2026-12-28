@@ -1,4 +1,5 @@
 import { retireDeadFirestoreTab } from './firestoreLease'
+import { resetUserCaches } from './userCacheReset'
 import { useDashboardStore } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
 import { useWorkoutStore } from '../store/workoutStore'
@@ -17,6 +18,7 @@ export function prepareProfile(uid: string) {
 }
 
 export function clearUserState() {
+  resetUserCaches()
   useWorkoutStore.getState().clearWorkout()
   useDashboardStore.getState().clearSnapshot()
   useProfileStore.getState().resetProfile()

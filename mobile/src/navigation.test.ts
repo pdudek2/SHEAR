@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { CommonActions, StackActions, StackRouter, type StackNavigationState, type ParamListBase } from 'expo-router/build/react-navigation/routers'
-import { addToPlanSteps, exerciseBack, headerNavigation, navigationSection, planEditorExit, planEditorOnStack, savedWorkoutTabNavigation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
+import { addToPlanSteps, exerciseBack, headerNavigation, navigationSection, planEditorExit, planEditorOnStack, savedWorkoutTabNavigation, screenAnimation, tabNavigation, tabSteps, trainSectionNavigation } from './navigation'
 
 test('child routes retain their navigation section and unknown routes do not invent one', () => {
   for (const path of ['/dashboard', '/templates', '/templates/new', '/templates/abc/edit', '/exercises', '/exercises/global/squat', '/exercises/user/squat']) assert.equal(navigationSection(path), 'Train')
@@ -19,9 +19,13 @@ test('tabs swap each other and Train pops back, so Back never replays the tab hi
   assert.deepEqual(tabSteps('/profile', 'Coach'), [
     { kind: 'dismissTo', href: '/dashboard' }, { kind: 'navigate', href: '/coach' },
   ])
-  // A child screen keeps its place under the next tab, as before.
   assert.deepEqual(tabNavigation('/templates', 'Coach'), { kind: 'navigate', href: '/coach' })
   assert.deepEqual(tabSteps('/templates', 'Coach'), [{ kind: 'navigate', href: '/coach' }])
+  for (const [path, tab] of [['/dashboard', 'Train'], ['/history', 'History'], ['/progress', 'Progress'], ['/coach', 'Coach']] as const) {
+    assert.deepEqual(tabSteps(path, tab), [])
+  }
+  assert.deepEqual(tabSteps('/templates', 'Train'), [{ kind: 'dismissTo', href: '/dashboard' }])
+  assert.deepEqual(tabSteps('/workout/abc', 'History'), [{ kind: 'navigate', href: '/history' }])
 })
 test('from the screen after Finish a tab goes through Train, so Back never returns to the result', () => {
   assert.deepEqual(savedWorkoutTabNavigation('Train'), [{ kind: 'dismissTo', href: '/dashboard' }])
@@ -88,4 +92,39 @@ test('leaving a plan editor keeps one Plans on the stack, so Back from Plans goe
   assert.deepEqual(leave(['templates/[id]/edit'], 'leave'), [['templates'], null])
   assert.deepEqual(leave(['dashboard', 'templates/new'], 'saved', 'dashboard'), [['dashboard'], null])
   assert.deepEqual(leave(['templates/new'], 'saved', 'dashboard'), [['dashboard'], null])
+})
+
+test('peer tabs, active session, and post-Finish result switch cleanly without sliding or cross-fading, while detail routes keep transitions unless reduced motion is on', () => {
+  for (const name of ['index', 'dashboard', 'history', 'progress', 'coach', 'templates', 'exercises/index']) {
+    assert.equal(screenAnimation(name, false), 'none')
+    assert.equal(screenAnimation(name, true), 'none')
+  }
+  assert.equal(screenAnimation('workout/[workoutId]', false, { saved: '1' }), 'none')
+  assert.equal(screenAnimation('workout/[workoutId]', true, { saved: '1' }), 'none')
+  assert.equal(screenAnimation('workout/[workoutId]', false, { from: 'history' }), 'default')
+  for (const detail of ['workout/[workoutId]', 'exercises/[source]/[id]', 'profile', 'templates/new', 'templates/[id]/edit']) {
+    assert.equal(screenAnimation(detail, false), 'default')
+    assert.equal(screenAnimation(detail, true), 'none')
+  }
+})
+
+test('tab switching and Back keep tabs flat over Today and never stack repeated tabs', () => {
+  type State = StackNavigationState<ParamListBase>
+  const router = StackRouter({})
+  const options = { routeNames: ['dashboard', 'history', 'progress', 'coach', 'templates', 'exercises/index'], routeParamList: {}, routeGetIdList: {} }
+  const routeName = (href: string) => href === '/exercises' ? 'exercises/index' : href.slice(1)
+  const apply = (state: State, steps: ReturnType<typeof tabSteps>) => steps.reduce<State>((current, step) => {
+    const name = routeName(step.href)
+    const action = step.kind === 'dismissTo' ? StackActions.popTo(name) : step.kind === 'replace' ? StackActions.replace(name) : CommonActions.navigate(name)
+    return (router.getStateForAction(current, action, options) as State | null) ?? current
+  }, state)
+  let stack = router.getRehydratedState({ routes: [{ name: 'dashboard' }] }, options) as State
+  stack = apply(stack, tabSteps('/dashboard', 'History'))
+  stack = apply(stack, tabSteps('/history', 'History'))
+  stack = apply(stack, tabSteps('/history', 'Progress'))
+  stack = apply(stack, tabSteps('/progress', 'Coach'))
+  assert.deepEqual(stack.routes.map((r) => r.name), ['dashboard', 'coach'])
+  const afterBack = router.getStateForAction(stack, CommonActions.goBack(), options) as State
+  assert.deepEqual(afterBack.routes.map((r) => r.name), ['dashboard'])
+  assert.equal(router.getStateForAction(afterBack, CommonActions.goBack(), options), null)
 })

@@ -31,7 +31,7 @@ export function FirstPlan({ onPaste, onStarter, onBuild, ...screen }: PlanRoutes
   const title = today ? (screen.name ? `Hi, ${screen.name}` : 'Hi') : 'Your first plan'
   return <View>
     <View style={styles.hero}>
-      <Image source={fullLight} resizeMode="stretch" style={styles.light} />
+      <Image source={fullLight} fadeDuration={0} resizeMode="stretch" style={styles.light} />
       <View style={[StyleSheet.absoluteFill, styles.fade]} />
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
       {today && <Text style={[styles.copy, { fontSize: 16, color: colors.secondary }]}>How do you want to start?</Text>}

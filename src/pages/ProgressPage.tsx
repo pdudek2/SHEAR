@@ -1,9 +1,9 @@
 import { MuscleResults } from '../components/MuscleResults'
 import { getMuscleLabel } from '../lib/exerciseLabels'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowLeft } from 'lucide-react'
-import { Button } from '../components/ui'
+import { Bone, Button, PageSkeleton } from '../components/ui'
 import { ResultsOverview } from '../components/ResultsOverview'
 import { LiftList, LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
@@ -11,8 +11,10 @@ import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
 import { progressDay, progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
+import { useDashboardStore } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
+import { listenForUserScrollCancel } from '../lib/scrollCancel'
 import { calcVolume, type WorkoutSummary } from '../lib/workoutService'
 import { weekMeasure } from '../shared/week'
 
@@ -30,23 +32,13 @@ interface ProgressSnapshot {
 
 function ProgressLoadingSkeleton() {
   return (
-    <>
-      <span className="progress-visually-hidden" role="status">Loading progress</span>
-      <section className="progress-board progress-skeleton-board" aria-hidden="true">
-        <div className="progress-skeleton-head">
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="progress-skeleton-summary">
-          {Array.from({ length: 4 }).map((_, index) => <span key={index} />)}
-        </div>
-      </section>
-      <div className="progress-analysis-grid progress-skeleton-analysis" aria-hidden="true">
-        <div className="progress-panel progress-skeleton-chart" />
-        <div className="progress-panel progress-skeleton-chart" />
+    <PageSkeleton label="Loading progress" className="result-body">
+      <div className="result-overview" style={{ display: 'grid', gap: '1rem', paddingTop: '0.75rem' }}>
+        <Bone height="4.5rem" style={{ borderRadius: 'var(--radius-lg)' }} />
+        <Bone height="3.25rem" style={{ borderRadius: 'var(--radius-lg)' }} />
+        <Bone height="3.25rem" style={{ borderRadius: 'var(--radius-lg)' }} />
       </div>
-    </>
+    </PageSkeleton>
   )
 }
 
@@ -58,15 +50,21 @@ export default function ProgressPage() {
 function ProgressContent({ userId }: { userId: string | undefined }) {
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const weeklyGoal = useProfileStore((state) => state.profile?.weeklyGoal ?? 3)
+  const [cachedProgress] = useState(() => {
+    const cached = useDashboardStore.getState().progress
+    return cached && cached.uid === userId && cached.day === progressDay() ? cached : null
+  })
   // Null until the latest workouts are read, and again when that read fails: no tiles then, not an empty week.
-  const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number; firstWorkoutAt: number | null } | null>(null)
+  const [recent, setRecent] = useState<{ workouts: WorkoutSummary[]; at: number; firstWorkoutAt: number | null } | null>(
+    () => cachedProgress?.recent ?? null,
+  )
   const saved = window.history.state?.usr?.results
   const returning = saved?.uid === userId ? saved : null
   const [rangeDays, setRangeDays] = useState<number>(returning?.rangeDays ?? 90)
   const [request, setRequest] = useState<{ days: number } | null>({ days: rangeDays })
   const requestedDay = useRef('')
-  const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [snapshot, setSnapshot] = useState<ProgressSnapshot | null>(() => cachedProgress?.snapshot ?? null)
+  const [loading, setLoading] = useState(!cachedProgress)
   const refreshing = request !== null
   const coveredDays = snapshot?.rangeDays ?? 0
   const fetchedAt = snapshot?.fetchedAt ?? 0
@@ -139,9 +137,16 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     return () => window.removeEventListener('popstate', restore)
   }, [userId, selectRange])
   useEffect(() => {
+    if (scroll.current === null) return
+    return listenForUserScrollCancel(() => { scroll.current = null })
+  }, [view])
+
+  useLayoutEffect(() => {
     if (loading || (refreshing && !hasSessionSnapshot) || scroll.current === null) return
-    window.scrollTo(0, scroll.current)
+    const targetY = scroll.current
     scroll.current = null
+    if (targetY > 0 && window.scrollY > 0) return
+    window.scrollTo(0, targetY)
   }, [loading, refreshing, hasSessionSnapshot, view])
 
   function handleRangeChange(days: number) {
@@ -157,7 +162,9 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   useEffect(() => {
     if (!userId || !request) return
 
-    requestedDay.current = progressDay()
+    const day = progressDay()
+    requestedDay.current = day
+    const resultsEpoch = useDashboardStore.getState().resultsEpoch
     const controller = new AbortController()
     const { signal } = controller
     loadProgressData(userId, request.days, signal)
@@ -171,37 +178,60 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
           console.error('[ProgressPage] records load failed', result.records.error)
         }
 
-        setSnapshot((previous) => {
-          let next = previous
+        const nextRecent = result.recentWorkouts
+          ? { workouts: result.recentWorkouts, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt }
+          : null
 
-          if (result.sessions.status === 'success') {
-            next = {
-              rangeDays: request.days,
-              sessions: result.sessions.value.sessions,
-              omittedAt: result.sessions.value.omittedAt,
-              firstWorkoutAt: result.firstWorkoutAt,
-              records: next?.records ?? [],
-              fetchedAt: result.fetchedAt,
-            }
+        if (result.sessions.status === 'success' && result.records.status === 'success') {
+          const freshSnapshot: ProgressSnapshot = {
+            rangeDays: request.days,
+            sessions: result.sessions.value.sessions,
+            omittedAt: result.sessions.value.omittedAt,
+            firstWorkoutAt: result.firstWorkoutAt,
+            records: result.records.value.records,
+            fetchedAt: result.fetchedAt,
           }
-
-          if (result.records.status === 'success') {
-            next = {
-              rangeDays: next?.rangeDays ?? 0,
-              sessions: next?.sessions ?? [],
-              omittedAt: next?.omittedAt ?? null,
-              firstWorkoutAt: next?.firstWorkoutAt ?? null,
-              records: result.records.value.records,
-              fetchedAt: next?.fetchedAt ?? 0,
-            }
+          setSnapshot(freshSnapshot)
+          if (result.freshness === 'fresh') {
+            useDashboardStore.getState().setProgress(userId, {
+              day,
+              snapshot: freshSnapshot,
+              recent: nextRecent,
+            }, resultsEpoch)
           }
+        } else {
+          setSnapshot((previous) => {
+            let next = previous
 
-          return next
-        })
+            if (result.sessions.status === 'success') {
+              next = {
+                rangeDays: request.days,
+                sessions: result.sessions.value.sessions,
+                omittedAt: result.sessions.value.omittedAt,
+                firstWorkoutAt: result.firstWorkoutAt,
+                records: next?.records ?? [],
+                fetchedAt: result.fetchedAt,
+              }
+            }
+
+            if (result.records.status === 'success') {
+              next = {
+                rangeDays: next?.rangeDays ?? 0,
+                sessions: next?.sessions ?? [],
+                omittedAt: next?.omittedAt ?? null,
+                firstWorkoutAt: next?.firstWorkoutAt ?? null,
+                records: result.records.value.records,
+                fetchedAt: next?.fetchedAt ?? 0,
+              }
+            }
+
+            return next
+          })
+        }
         setSessionsError(result.sessions.status === 'error')
         setRecordsError(result.records.status === 'error')
         setFreshness(result.freshness)
-        setRecent(result.recentWorkouts && { workouts: result.recentWorkouts, at: result.fetchedAt, firstWorkoutAt: result.firstWorkoutAt })
+        setRecent(nextRecent)
       })
       .catch((error) => {
         if (signal.aborted) return
@@ -233,6 +263,10 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
   }
   const issues = [...retryableIssues, ...limitNotices]
   const detail = !!(view.exercise || view.muscle)
+  const initialLoad = loading && !snapshot
+  const showHero = initialLoad
+    ? !detail
+    : !selected && !(view.muscle && !view.exercise && content === 'results')
   function back() {
     remember()
     navigate(-1)
@@ -244,17 +278,19 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
       data-testid="progress-page"
       aria-busy={loading || refreshing}
     >
-      {loading && !snapshot ? <ProgressLoadingSkeleton /> : <>
-        <nav className="progress-nav" data-detail={detail} aria-label="Progress sections">
-          {detail ? <button className="results-back" onClick={back}><ArrowLeft size={20} />{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</button> : sections.map(section =>
-            <button key={section} aria-current={section === view.section ? 'location' : undefined}
-              onClick={() => { scroll.current = 0; update({ section }) }}>{section}</button>)}
-        </nav>
-        {!selected && !(view.muscle && !view.exercise && content === 'results') && <header className="result-hero" data-section={view.section}>
+      <nav className="progress-nav" data-detail={detail} aria-label="Progress sections">
+        {detail ? <button className="results-back" onClick={back}><ArrowLeft size={20} />{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</button> : sections.map(section =>
+          <button key={section} aria-current={section === view.section ? 'location' : undefined}
+            onClick={() => { scroll.current = 0; update({ section }) }}>{section}</button>)}
+      </nav>
+      {showHero && (
+        <header className="result-hero" data-section={view.section}>
           <h1>{view.section === 'Overview' ? 'Progress' : view.section === 'Exercises' ? 'Best sets' : 'Weekly sets'}</h1>
           {range}
-          {hasUsableData && !hasSessionSnapshot && <p>{refreshing ? 'Loading progress' : 'Workout data is temporarily unavailable.'}</p>}
-        </header>}
+          {!initialLoad && hasUsableData && !hasSessionSnapshot && <p>{refreshing ? 'Loading progress' : 'Workout data is temporarily unavailable.'}</p>}
+        </header>
+      )}
+      {initialLoad ? <ProgressLoadingSkeleton /> : <>
 
         {issues.length > 0 && (
           <div className="progress-data-notice" role={hasUsableData ? 'status' : 'alert'}>

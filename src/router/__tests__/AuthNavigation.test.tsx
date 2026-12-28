@@ -20,6 +20,8 @@ const chunks = vi.hoisted(() => ({
   session: vi.fn(),
   dashboard: vi.fn(),
   logout: vi.fn(),
+  workoutDetail: vi.fn(),
+  loadedWorkoutDetail: vi.fn(),
   saveProfile: vi.fn(),
   signOut: vi.fn(async () => {
     const { useAuthStore } = await import('../../store/authStore')
@@ -46,6 +48,30 @@ vi.mock('../pageLoaders', async (importOriginal) => ({
     await chunks.logout()
     return import('../../pages/LogoutPage')
   },
+  loadWorkoutPage: async () => {
+    const { useNavigate } = await import('react-router-dom')
+    return {
+      default: function MockWorkoutPage() {
+        const navigate = useNavigate()
+        return (
+          <button
+            type="button"
+            onClick={() => navigate('/workout/phase-1-recovery', {
+              replace: true,
+              state: { workoutResult: { workoutId: 'phase-1-recovery', status: 'materialized' } },
+            })}
+          >
+            Finish
+          </button>
+        )
+      },
+    }
+  },
+  loadWorkoutDetailPage: async () => {
+    await chunks.workoutDetail()
+    return { default: () => <h1>Workout saved</h1> }
+  },
+  loadedWorkoutDetailPage: () => chunks.loadedWorkoutDetail() ?? null,
 }))
 
 function hold(chunk: Mock) {
@@ -274,4 +300,40 @@ it('signs out from onboarding without a saved profile', async () => {
   await act(() => vi.dynamicImportSettled())
   expect(chunks.signOut).toHaveBeenCalledTimes(1)
   expect(window.location.pathname).toBe('/login')
+})
+
+it('commits /workout/:id URL immediately after Finish with WorkoutDetailSkeleton even while WorkoutDetailPage chunk is held', async () => {
+  const detailChunk = hold(chunks.workoutDetail)
+  await open('/workout/new', 'A')
+  fireEvent.click(await screen.findByRole('button', { name: 'Finish' }))
+
+  expect(window.location.pathname).toBe('/workout/phase-1-recovery')
+  const loading = document.querySelector('[data-recap="loading"]')
+  expect(loading).not.toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading summary…')
+
+  await act(async () => detailChunk.release())
+  expect(await screen.findByRole('heading', { name: 'Workout saved' })).toBeInTheDocument()
+})
+
+it('opens /workout/:id without a skeleton once its code is loaded', async () => {
+  chunks.loadedWorkoutDetail.mockReturnValue(() => <h1>Loaded page</h1>)
+  await open('/workout/new', 'A')
+  fireEvent.click(await screen.findByRole('button', { name: 'Finish' }))
+  expect(window.location.pathname).toBe('/workout/phase-1-recovery')
+  expect(screen.getByRole('heading', { name: 'Loaded page' })).toBeInTheDocument()
+  expect(document.querySelector('[data-recap]')).toBeNull()
+})
+
+it('shows archive WorkoutDetailSkeleton on direct /workout/:id load and recovers chunk failures through RouteError', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const detailChunk = hold(chunks.workoutDetail)
+  await open('/workout/phase-1-recovery', 'A')
+
+  expect(window.location.pathname).toBe('/workout/phase-1-recovery')
+  expect(document.querySelector('[data-recap="archive-loading"]')).not.toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading workout...')
+
+  await act(async () => detailChunk.fail(new Error('Failed to fetch dynamically imported module: /assets/WorkoutDetailPage-abc12345.js')))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this screen.')
 })

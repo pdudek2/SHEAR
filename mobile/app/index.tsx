@@ -12,7 +12,6 @@ import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Linking,
   Image,
-  AccessibilityInfo,
   Animated,
   Easing,
   ActivityIndicator,
@@ -49,10 +48,13 @@ import {
 } from '../src/session'
 import { workoutScrollTarget } from '../../src/shared/workoutViewport'
 import { useSessionRead } from '../src/useSessionRead'
-import { entryDestination, workoutVisit, type WorkoutPicker } from '../src/trainFit'
+import { addedSetReveal, entryDestination, finishTransitionView, offsetAfterLayout, rowHiddenAfterReveal, workoutVisit, type WorkoutPicker } from '../src/trainFit'
+import { WorkoutResultSkeleton } from '../src/WorkoutResultSkeleton'
+import { getReduceMotion, readReduceMotion } from '../src/useReduceMotion'
 import { hasRejectedSetValue, type EditTarget } from '../src/activeSessionController'
 import { emptySessionView, type ClosureChoice, type ClosureState } from '../src/workoutClosure'
-import { groupHistory, historyAction, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
+import { startPlan, unloggedAtStart } from '../src/startFacts'
+import { groupHistory, groupReference, historyAction, historyReference, type ExerciseHistory, type ReadState } from '../src/scopedRead'
 import { exerciseHasEnteredSets, MAX_SESSION_EXERCISES, setDoneError } from '../src/setMutations'
 import {
   reconcileSetInputSubmissions,
@@ -343,7 +345,7 @@ interface EditingActions {
   prefillSets(exerciseId: string, weightKg: number, reps: number): void
   prefillWeights(exerciseId: string, weightKg: number): void
   setDone(exerciseId: string, setId: string, done: boolean): void
-  addSet(exerciseId: string): void
+  addSets(exerciseIds: string[], button: View | null): void
   removeSet(exerciseId: string, set: WorkoutExercise['sets'][number]): void
   addExercise(exerciseId: string, name: string, source: ExerciseSource): string
   removeExercise(exerciseId: string): void
@@ -362,14 +364,18 @@ function SheetAddExercise({ session, onPress }: { session: ActiveWorkout; onPres
 }
 
 function SetTick({ draw }: { draw: boolean }) {
-  const [progress] = useState(() => new Animated.Value(draw ? 0 : 1))
+  const [progress] = useState(() => new Animated.Value(!draw || getReduceMotion() === true ? 1 : 0))
   useEffect(() => {
     if (!draw) return
+    const cached = getReduceMotion()
+    if (cached === true) { progress.setValue(1); return }
+    const start = () => Animated.timing(progress, { toValue: 1, duration: 360, easing: Easing.bezier(0.33, 1, 0.68, 1), useNativeDriver: false }).start()
+    if (cached === false) { start(); return }
     let active = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+    void readReduceMotion().then((reduced) => {
       if (!active) return
       if (reduced) progress.setValue(1)
-      else Animated.timing(progress, { toValue: 1, duration: 360, easing: Easing.bezier(0.33, 1, 0.68, 1), useNativeDriver: false }).start()
+      else start()
     })
     return () => { active = false }
   }, [draw, progress])
@@ -391,13 +397,17 @@ function Delayed({ ms, children }: { ms: number; children: React.ReactNode }) {
 }
 
 function FadeIn({ children }: { children: React.ReactNode }) {
-  const [opacity] = useState(() => new Animated.Value(0))
+  const [opacity] = useState(() => new Animated.Value(getReduceMotion() === true ? 1 : 0))
   useEffect(() => {
+    const cached = getReduceMotion()
+    if (cached === true) { opacity.setValue(1); return }
+    const start = () => Animated.timing(opacity, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start()
+    if (cached === false) { start(); return }
     let active = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((reduced) => {
+    void readReduceMotion().then((reduced) => {
       if (!active) return
       if (reduced) opacity.setValue(1)
-      else Animated.timing(opacity, { toValue: 1, duration: 180, easing: Easing.out(Easing.quad), useNativeDriver: true }).start()
+      else start()
     })
     return () => { active = false }
   }, [opacity])
@@ -445,11 +455,12 @@ function HistoryStatus({ reads, retry }: { reads: ReadState<ExerciseHistory>[]; 
   </Pressable>
 }
 
-function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSet, drawnSetId, editing, rowRef, onRowLayout }: {
-  history: HistoryRead; exercise: WorkoutExercise; target?: TemplateExercise; units: Units; panelSet: number; onSelectSet: (setId: string) => void; drawnSetId: string | null; editing: EditingActions
+function ExerciseLedger({ history, exercise, units, target, unlogged, planPending, panelSet, onSelectSet, drawnSetId, editing, rowRef, onRowLayout }: {
+  history: HistoryRead; exercise: WorkoutExercise; target?: TemplateExercise; unlogged: boolean; planPending: boolean; units: Units; panelSet: number; onSelectSet: (setId: string) => void; drawnSetId: string | null; editing: EditingActions
   rowRef: React.Ref<View>; onRowLayout: () => void
 }) {
-  const reference = historyReference(history.state, target, units)
+  const reference = historyReference(history.state, target, units, { unlogged, planPending })
+  const addButton = useRef<View>(null)
   return <View style={styles.exerciseCard}>
     <View>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.setGrid, styles.setHeaderGrid]}>
@@ -468,7 +479,7 @@ function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSe
             {set.done && !current ? <SetTick draw={drawnSetId === set.clientId} />
               : <Text style={[styles.setToggle, current && styles.setToggleCurrent]}>{index + 1}</Text>}
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Edit set ${index + 1}: ${reference.label} ${previousText}, today ${setPairSpokenLabel(set, units)}`} accessibilityState={{ selected: current }}
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit set ${index + 1}: ${`${reference.label} ${previousText}`.trim()}, today ${setPairSpokenLabel(set, units)}`} accessibilityState={{ selected: current }}
             onPress={() => onSelectSet(set.clientId)} style={styles.setValues}>
             <Text numberOfLines={1} style={[styles.setCellMuted, styles.setValue]}>{previousText}</Text>
             <Text numberOfLines={1} style={[styles.setToday, styles.setValue, set.done && styles.setTodayDone, current && styles.setTodayCurrent]}>{today}</Text>
@@ -479,7 +490,7 @@ function ExerciseLedger({ history, exercise, units, target, panelSet, onSelectSe
         </View>
       })}
       <HistoryStatus reads={[history.state]} retry={history.retry} />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Add set to ${exercise.name}`} onPress={() => editing.addSet(exercise.clientId)}
+      <Pressable ref={addButton} accessibilityRole="button" accessibilityLabel={`Add set to ${exercise.name}`} onPress={() => editing.addSets([exercise.clientId], addButton.current)}
         style={({ pressed }) => [styles.addSetButton, pressed && styles.setStepperPressed]}><View style={styles.addSetContent}>
           <Svg width={15} height={15} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={colors.muted} strokeWidth={2.4} strokeLinecap="round" /></Svg>
           <Text style={styles.addSetText}>Add set</Text>
@@ -512,10 +523,10 @@ function CollapsedExercise({ exercise, units, onPress }: { exercise: WorkoutExer
 
 const MEMBER_LETTERS = 'ABCDEF'
 // A pair or circuit as one block: its members once, then every set in the order it is done, round by round.
-function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, editing, drawnSetId, onSelect, onRemove, sessionKey, targets, onCurrentRow, rowRef }: {
+function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, editing, drawnSetId, onSelect, onRemove, sessionKey, targets, planPending, onCurrentRow, rowRef }: {
   uid: string; session: ActiveWorkout; indices: number[]; currentIndex: number; panelSet: number; units: Units; editing: EditingActions; drawnSetId: string | null
   onSelect: (exerciseId: string, setId: string) => void; onRemove: (exercise: WorkoutExercise) => void; sessionKey: string
-  targets: (TemplateExercise | undefined)[]; onCurrentRow: (event: LayoutChangeEvent) => void; rowRef: React.Ref<View>
+  targets: (TemplateExercise | undefined)[]; planPending: boolean; onCurrentRow: (event: LayoutChangeEvent) => void; rowRef: React.Ref<View>
 }) {
   const members = indices.map((index) => session.exercises[index]!)
   const memberKey = members.map((member) => `${member.exerciseSource}:${member.exerciseId}`).join('|')
@@ -523,15 +534,15 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
     return groupHistory(members.map(member => readExerciseHistory(uid, member.exerciseId, member.exerciseSource)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, memberKey])
-  const { state, retry } = useSessionRead(JSON.stringify(['group-history', uid, sessionKey, indices, memberKey]), loadHistory)
+  const { state, retry } = useSessionRead(JSON.stringify(['group-history', uid, sessionKey, indices, memberKey]), loadHistory, true, { keepWhileRefreshing: true })
   const histories = state.status === 'ready' ? state.data : indices.map(() => state)
   const rows = roundRows(session.exercises, indices)
   const roles = sessionRoles(session.exercises)
   const rest = groupRestSec(indices.map((index) => roles[index] ?? 'compound'), session.compression?.shortRest === true, false)
   const letter = (index: number) => MEMBER_LETTERS[indices.indexOf(index)] ?? '?'
-  const references = indices.map((member, i) => historyReference(histories[i]!, targets[member], units))
-  const labels = new Set(references.map(reference => reference.label))
-  const column = labels.size === 1 ? references[0]!.label : labels.has('Target') ? 'Last / Target' : 'Last'
+  const { references, column } = groupReference(indices.map((member, i) => historyReference(histories[i]!, targets[member], units,
+    { unlogged: unloggedAtStart(uid, session.sessionId, members[i]!), planPending })))
+  const addButton = useRef<View>(null)
   return <View accessibilityLabel={members.length === 2 ? 'Superset' : 'Circuit'} style={styles.group}>
     {members.map((member, position) => indices[position] !== currentIndex && <View key={member.clientId} style={styles.groupMember}>
       <Text style={styles.groupLetter}>{MEMBER_LETTERS[position]}</Text>
@@ -560,7 +571,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
             onPress={() => editing.setDone(exercise.clientId, set.clientId, !set.done)} style={[styles.setToggleColumn, styles.setTouchTarget]}>
             {set.done && !current ? <View style={styles.pairDone}><Text style={styles.pairDoneLabel}>{label}</Text><SetTick draw={drawnSetId === set.clientId} /></View> : <Text style={[styles.setToggle, current && styles.setToggleCurrent]}>{label}</Text>}
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: current }} accessibilityLabel={`${label}, ${exercise.name}: ${reference.label} ${previous}, today ${setPairSpokenLabel(set, units)}${set.done ? ', logged' : ''}`}
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: current }} accessibilityLabel={`${label}, ${exercise.name}: ${`${reference.label} ${previous}`.trim()}, today ${setPairSpokenLabel(set, units)}${set.done ? ', logged' : ''}`}
             onPress={() => onSelect(exercise.clientId, set.clientId)} style={styles.setValues}>
             <Text numberOfLines={1} style={[styles.setCellMuted, styles.setValue]}>{previous}</Text>
             <Text numberOfLines={1} style={[styles.setToday, styles.setValue, set.done && styles.setTodayDone, current && styles.setTodayCurrent]}>{setPairLabel(set, units)}</Text>
@@ -574,7 +585,7 @@ function GroupBlock({ uid, session, indices, currentIndex, panelSet, units, edit
       </View>
     })}
     <HistoryStatus reads={histories} retry={retry} />
-    <Pressable accessibilityRole="button" onPress={() => members.forEach((member) => editing.addSet(member.clientId))}
+    <Pressable ref={addButton} accessibilityRole="button" onPress={() => editing.addSets(members.map((member) => member.clientId), addButton.current)}
       style={({ pressed }) => [styles.addSetButton, pressed && styles.setStepperPressed]}><View style={styles.addSetContent}>
         <Svg width={15} height={15} viewBox="0 0 24 24"><Path d="M12 5v14M5 12h14" fill="none" stroke={colors.muted} strokeWidth={2.4} strokeLinecap="round" /></Svg>
         <Text style={styles.addSetText}>Add round</Text>
@@ -604,13 +615,13 @@ function PlanDay({ uid, exercises, units }: { uid: string; exercises: TemplateEx
 
 const panelBottom = 14
 
-function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, bodyHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplaced, drawnSetId, targets }: {
+function WorkoutLedger({ uid, session, units, sessionKey, history, editing, currentIndex, panelSet, onGoTo, onSelectSet, onSelectMemberSet, onCurrentLayout, bodyHeight, blockRef, rowRef, onRemoveExercise, picking, onPicking, replacing, onReplaced, drawnSetId, targets, planPending }: {
   uid: string; session: ActiveWorkout; units: Units; sessionKey: string; history: HistoryRead; editing: EditingActions; currentIndex: number; panelSet: number
   onGoTo: (id: string) => void; onSelectSet: (setId: string) => void; onSelectMemberSet: (exerciseId: string, setId: string) => void; onCurrentLayout: () => void
   bodyHeight: number; blockRef: React.Ref<View>; rowRef: React.Ref<View>
   onRemoveExercise: (exercise: WorkoutExercise) => void; picking: boolean; onPicking: (picking: boolean) => void; drawnSetId: string | null
   replacing: WorkoutExercise | null; onReplaced: (exerciseId: string, replacementId: string) => void
-  targets: (TemplateExercise | undefined)[]
+  targets: (TemplateExercise | undefined)[]; planPending: boolean
 }) {
   // Android clamps the offset before onLayout, including each frame of keyboard dismissal.
   const shortestPanel = styles.panel.paddingTop + styles.panelStatus.minHeight + styles.panelAction.minHeight
@@ -699,13 +710,13 @@ function WorkoutLedger({ uid, session, units, sessionKey, history, editing, curr
     if (block.kind === 'group') return <View key={block.group} ref={blockRef} collapsable={false} onLayout={onCurrentLayout}>
       <GroupBlock uid={uid} session={session} indices={block.indices} currentIndex={currentIndex} panelSet={panelSet} units={units} editing={editing}
         drawnSetId={drawnSetId} onSelect={onSelectMemberSet} onRemove={onRemoveExercise} sessionKey={sessionKey} onCurrentRow={onCurrentLayout} rowRef={rowRef}
-        targets={targets} /></View>
+        targets={targets} planPending={planPending} /></View>
     const exercise = session.exercises[block.index]!
     const id = exerciseIdentity(exercise, block.index)
     return block.index === currentIndex
-      ? <View key={id} ref={blockRef} collapsable={false} onLayout={onCurrentLayout}><FadeIn><ExerciseLedger history={history} exercise={exercise} units={units} panelSet={panelSet} onSelectSet={onSelectSet}
-        target={targets[block.index]}
-        editing={editing} drawnSetId={drawnSetId} rowRef={rowRef} onRowLayout={onCurrentLayout} /></FadeIn></View>
+      ? <View key={id} ref={blockRef} collapsable={false} onLayout={onCurrentLayout}><ExerciseLedger history={history} exercise={exercise} units={units} panelSet={panelSet} onSelectSet={onSelectSet}
+        target={targets[block.index]} unlogged={unloggedAtStart(uid, session.sessionId, exercise)} planPending={planPending}
+        editing={editing} drawnSetId={drawnSetId} rowRef={rowRef} onRowLayout={onCurrentLayout} /></View>
       : <CollapsedExercise key={id} exercise={exercise} units={units} onPress={() => onGoTo(id)} />
   })
   return <View style={styles.exerciseStack} onLayout={onCurrentLayout}>
@@ -840,6 +851,24 @@ function ClosureNotice({ closure, savingInButton, onRetry, onDismiss, onSignIn }
   </View>
 }
 
+// Fabric measures synchronously, also in a layout effect, where it already sees the commit in progress.
+function boxIn(view: View, content: View): { y: number; height: number } | null {
+  const boxes: { y: number; height: number }[] = []
+  view.measureLayout(content, (_x, y, _w, height) => boxes.push({ y, height }))
+  return boxes[0] ?? null
+}
+function heightOf(view: Pick<View, 'measure'>): number {
+  let measured = 0
+  view.measure((_x, _y, _w, height) => { measured = height })
+  return measured
+}
+
+// Android runs scrollTo before it mounts the same commit, so it would stop at the old end of the list. Moving this first child
+// makes the list scroll by the same distance after the new rows are laid out, in the same frame. It reaches the end of the
+// content, so it stays the view Android anchors to however far up it has moved.
+const scrollWithAnchor = { minIndexForVisible: 0 }
+const ScrollAnchor = ({ top }: { top: number }) => <View pointerEvents="none" style={[styles.scrollAnchor, { top }]} />
+
 function guardClosureInteraction<Args extends unknown[]>(canEdit: () => boolean, action: (...args: Args) => void): (...args: Args) => void
 function guardClosureInteraction<Args extends unknown[], Result>(canEdit: () => boolean, action: (...args: Args) => Result, blockedResult: Result): (...args: Args) => Result
 function guardClosureInteraction<Args extends unknown[], Result>(canEdit: () => boolean, action: (...args: Args) => Result, blockedResult?: Result) {
@@ -871,11 +900,22 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const currentRow = useRef<View>(null)
   const content = useRef<View>(null!)
   const [bodyHeight, setBodyHeight] = useState(0)
-  const [viewportHeight, setViewportHeight] = useState(0)
+  const viewportHeight = useRef(0)
   const keyboardHeight = useKeyboardState(keyboard => keyboard.isVisible ? keyboard.height : 0)
+  const keyboardHeightRef = useRef(keyboardHeight)
+  keyboardHeightRef.current = keyboardHeight
   const freeScrollBlock = useRef<View | null>(null)
   const scrolledAway = useRef<View | null>(null)
   const [hiddenRow, setHiddenRow] = useState<string | null>(null)
+  const hiddenRowRef = useRef<string | null>(null)
+  const revealFrame = useRef<number | null>(null)
+  const adding = useRef<{ button: View; block: View | null } | null>(null)
+  const [addDone, setAddDone] = useState<object | null>(null)
+  const [pushed, setPushed] = useState(0)
+  // Where Add set left the list; it stays there until the current set or the height of the list changes.
+  const addHold = useRef<{ row: View; viewport: number } | null>(null)
+  const openedKey = useRef<string | null>(null)
+  const contentHeight = useRef(0)
   const isFocused = useIsFocused()
   const router = useRouter()
   const active = useActiveRuntime()
@@ -898,6 +938,8 @@ function SessionScreen({ user }: { user: AuthUser }) {
   useFocusEffect(useCallback(() => () => {
     freeScrollBlock.current = null
     scrolledAway.current = null
+    adding.current = null
+    addHold.current = null
     requestCut(null)
   }, []))
   const [finishPrompt, setFinishPrompt] = useState<ActiveWorkout | null>(null)
@@ -942,11 +984,12 @@ function SessionScreen({ user }: { user: AuthUser }) {
 
   const session = state.status === 'ready' ? state.session : null
   const userExercises = useUserExerciseMeta(user.uid, session)
-  if (session) {
+  useLayoutEffect(() => {
+    if (!session) return
     const next = reconcileRest(getRest(), restChecked, session, sessionRoles(session.exercises), session.compression?.shortRest === true, Date.now())
     restChecked = next.checked
     if (next.rest !== getRest()) changeRest(next.rest)
-  }
+  }, [session])
   // Decided when the session or the screen comes into view, so a long workout is not interrupted mid-set.
   const sessionId = session?.sessionId
   const focusedVisit = isFocused ? currentVisit : null
@@ -1096,23 +1139,26 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const sessionKey = state.status === 'ready' ? `${state.session.sessionId}:${state.stale}` : ''
   const templateId = state.status === 'ready' ? state.session.templateId : null
   const loadTemplates = useCallback(() => readTemplates(user.uid), [user.uid])
-  const templates = useSessionRead(JSON.stringify(['templates', user.uid, sessionKey]), loadTemplates, Boolean(templateId))
-  const sessionPlan = templateId && templates.state.status === 'ready' ? templates.state.data.find(({ id }) => id === templateId) ?? null : null
+  const templates = useSessionRead(JSON.stringify(['templates', user.uid, sessionKey]), loadTemplates, Boolean(templateId), { keepWhileRefreshing: true })
+  const savedPlan = templateId && templates.state.status === 'ready' ? templates.state.data.find(({ id }) => id === templateId) ?? null : null
+  // The start has just confirmed its plan, so Plan and Target need not wait for the plans to be read again.
+  const sessionPlan = state.status === 'ready' && templateId && templates.state.status !== 'ready' ? startPlan(user.uid, state.session.sessionId) : savedPlan
   const planDayAt = sessionPlan && state.status === 'ready' ? planDayIndex(sessionPlan, state.session.planDayId) : -1
   // Read here, not in the ledger, so Log set can compare with the last session.
   const sourceDay = sessionPlan?.days[planDayAt]?.exercises
   const targets = useMemo(() => liveSession && sourceDay?.length
     ? planPositions(sourceDay, liveSession.exercises).map(index => sourceDay[index]) : [], [liveSession, sourceDay])
-  const loadReadiness = useCallback(() => readReadiness(user.uid, todayKey()), [user.uid])
-  const readiness = useSessionRead(JSON.stringify(['readiness', user.uid, sessionKey]), loadReadiness, !!liveSession)
+  const readinessDay = todayKey()
+  const loadReadiness = useCallback(() => readReadiness(user.uid, readinessDay), [user.uid, readinessDay])
+  const readiness = useSessionRead(JSON.stringify(['readiness', user.uid, sessionKey, readinessDay]), loadReadiness, !!liveSession, { keepWhileRefreshing: true })
   const lowReadiness = readiness.state.status === 'ready' && readiness.state.data !== null && computeReadinessScore(readiness.state.data).tone === 'low'
   const metadata = panelExercise?.exerciseSource === 'global' ? exerciseCatalog.find(({ id }) => id === panelExercise.exerciseId)
     : userExercises?.get(`user:${panelExercise?.exerciseId}`)
   const target = !panelExercise || readiness.state.status === 'loading' || (templateId && templates.state.status === 'loading')
-    ? undefined : planTarget(sessionPlan, panelExercise.exerciseId, panelExercise.exerciseSource, liveSession?.planDayId)
+    ? undefined : planTarget(savedPlan, panelExercise.exerciseId, panelExercise.exerciseSource, liveSession?.planDayId)
   const historyId = panelExercise?.exerciseId ?? '', historySource = panelExercise?.exerciseSource ?? 'global'
   const loadHistory = useCallback(() => readExerciseHistory(user.uid, historyId, historySource), [user.uid, historyId, historySource])
-  const history = useSessionRead(JSON.stringify([user.uid, sessionKey, historySource, historyId]), loadHistory, Boolean(historyId))
+  const history = useSessionRead(JSON.stringify([user.uid, sessionKey, historySource, historyId]), loadHistory, Boolean(historyId), { keepWhileRefreshing: true })
   const currentSetIndex = panelExercise ? panelSetIndex(panelExercise.sets, selectedSet?.exerciseId === currentId ? selectedSet?.setId ?? null : null) : -1
   const nextExerciseIndex = liveSession ? upNextQueue(liveSession.exercises, panelIndex)[0] ?? -1 : -1
   const panelGroup = liveSession && panelExercise && typeof panelExercise.group === 'string' ? sessionBlocks(liveSession.exercises).find((block) => block.kind === 'group' && block.indices.includes(panelIndex)) : undefined
@@ -1123,39 +1169,116 @@ function SessionScreen({ user }: { user: AuthUser }) {
     : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
   const backTo = back && backLabel(back.setIndex, panelGroup?.kind === 'group' ? MEMBER_LETTERS[panelGroup.indices.indexOf(back.exerciseIndex)] ?? '' : null)
   const rowKey = panelExercise?.sets[currentSetIndex] ? `${panelExercise.clientId}:${panelExercise.sets[currentSetIndex]!.clientId}` : null
-  const checkRow = useCallback((reveal: boolean, blockY?: number) => {
+  // Moves the list in the frame that shows the commit in progress.
+  const scrollWithLayout = useCallback((y: number) => {
+    const distance = y - scrollY.current
+    scrollY.current = y
+    setPushed((current) => current + distance)
+  }, [])
+  // Android runs a scrollTo sent before that frame first and then adds the anchor's move to it, so a list already on its way gets none.
+  const scrollTo = useCallback((y: number) => { if (y !== scrollY.current) scroll.current?.scrollTo({ y, animated: false }) }, [])
+  const checkRow = useCallback((reveal: boolean, blockY?: number, move = scrollTo) => {
     const row = currentRow.current
     const block = currentBlock.current
     const inner = content.current
-    if (!block || !inner || !viewportHeight) return
+    const vh = viewportHeight.current
+    if (!block || !inner || !vh) return
     if (!row) {
-      if (blockY !== undefined) scroll.current?.scrollTo({ y: blockY, animated: false })
+      if (blockY !== undefined) move(blockY)
       return
     }
+    const hold = addHold.current
+    const held = hold?.row === row && Math.abs(hold.viewport - vh) < 1
+    if (reveal && !held) addHold.current = null
     row.measureLayout(inner, (_x, y, _w, height) => {
       if (height <= 0 || currentRow.current !== row) return
       const offset = scrollY.current
-      const hidden = y + height <= offset || y >= offset + viewportHeight
-      if (!reveal && freeScrollBlock.current === block) scrolledAway.current = hidden ? row : null
-      if (reveal && scrolledAway.current !== row) {
-        const target = workoutScrollTarget(offset, viewportHeight, y, height, blockY)
+      const offScreen = y + height <= offset || y >= offset + vh
+      if (!reveal && freeScrollBlock.current === block) scrolledAway.current = offScreen ? row : null
+      let scrolledTo: number | null = null
+      if (reveal && !held && scrolledAway.current !== row) {
+        const target = workoutScrollTarget(offset, vh, y, height, blockY)
         if (target !== null) {
-          if (target !== blockY && !keyboardHeight) freeScrollBlock.current = block
-          scroll.current?.scrollTo({ y: target, animated: false })
+          if (target !== blockY && !keyboardHeightRef.current) freeScrollBlock.current = block
+          move(target)
+          scrolledTo = target
         }
       }
-      setHiddenRow(hidden ? rowKey : null)
+      const nextHidden = rowHiddenAfterReveal(offset, vh, y, height, scrolledTo) ? rowKey : null
+      if (hiddenRowRef.current !== nextHidden) {
+        hiddenRowRef.current = nextHidden
+        setHiddenRow(nextHidden)
+      }
     })
-  }, [rowKey, viewportHeight, keyboardHeight])
+  }, [rowKey, scrollTo])
+  const checkRowRef = useRef(checkRow)
+  checkRowRef.current = checkRow
+  const cancelReveal = useCallback(() => {
+    if (revealFrame.current !== null) {
+      cancelAnimationFrame(revealFrame.current)
+      revealFrame.current = null
+    }
+  }, [])
   const revealCurrent = useCallback(() => {
-    const block = currentBlock.current
-    if (!block || !content.current) return
-    if (freeScrollBlock.current === block) return checkRow(true)
-    block.measureLayout(content.current, (_x, y) => {
-      if (currentBlock.current === block) checkRow(true, y)
+    if (revealFrame.current !== null) return
+    revealFrame.current = requestAnimationFrame(() => {
+      revealFrame.current = null
+      const block = currentBlock.current
+      if (!block || !content.current) return
+      if (freeScrollBlock.current === block) return checkRowRef.current(true)
+      block.measureLayout(content.current, (_x, y) => {
+        if (currentBlock.current === block) checkRowRef.current(true, y)
+      })
     })
-  }, [checkRow])
-  useFocusEffect(revealCurrent)
+  }, [])
+  useEffect(() => {
+    if (isFocused) revealCurrent()
+    else cancelReveal()
+    return cancelReveal
+  }, [isFocused, rowKey, revealCurrent, cancelReveal])
+  // Another set or exercise opens in place in its first frame. A screen that is still being laid out or comes back waits for the frame above.
+  useLayoutEffect(() => {
+    const key = rowKey ?? currentId
+    const opened = openedKey.current !== key
+    openedKey.current = key
+    const inner = content.current
+    const block = currentBlock.current
+    const list = scroll.current?.getNativeScrollRef()
+    if (!opened || !isFocused || !viewportHeight.current || !inner || !list || !block || adding.current?.block === block) return
+    const box = boxIn(block, inner)
+    const viewport = heightOf(list)
+    if (!box || !viewport) return
+    viewportHeight.current = viewport
+    scrollY.current = offsetAfterLayout(scrollY.current, viewport, contentHeight.current, heightOf(inner))
+    checkRow(true, freeScrollBlock.current === block ? undefined : box.y, scrollWithLayout)
+  }, [isFocused, currentId, rowKey, checkRow, scrollWithLayout])
+  // Runs in every commit in which an Add set or Add round changes the rows or the panel, so the button never leaves the screen between the new rows and the scroll.
+  useLayoutEffect(() => {
+    const add = adding.current
+    if (add === addDone) adding.current = null
+    const inner = content.current
+    const block = currentBlock.current
+    const list = scroll.current?.getNativeScrollRef()
+    if (!add || !inner || !list || block !== add.block) return
+    const row = currentRow.current
+    const button = boxIn(add.button, inner)
+    const rowBox = row ? boxIn(row, inner) : null
+    const viewport = heightOf(list)
+    if (!button || !viewport) return
+    const { nameRow, scrollTo } = addedSetReveal(scrollY.current, viewport, button, rowBox, hiddenRow === rowKey)
+    if (nameRow) {
+      // The name makes the panel taller, so its own commit measures again.
+      adding.current = add
+      hiddenRowRef.current = rowKey
+      setHiddenRow(rowKey)
+      return
+    }
+    viewportHeight.current = viewport
+    addHold.current = row && { row, viewport }
+    if (scrollTo === null) return
+    if (!keyboardHeightRef.current) freeScrollBlock.current = block
+    scrollWithLayout(scrollTo)
+  }, [liveSession, rest, hiddenRow, rowKey, addDone, scrollWithLayout])
   const currentRest = rest && rest.sessionId === liveSession?.sessionId ? rest : null
   const toggleSet = guardClosureInteraction(canEditCurrentSession, async (exerciseId: string, setId: string, done: boolean, confirmed = false) => {
     // The field may still show the refused value, so logging would store another one.
@@ -1234,7 +1357,13 @@ function SessionScreen({ user }: { user: AuthUser }) {
     prefillSets: guardClosureInteraction(canEditCurrentSession, prefillSets),
     prefillWeights: guardClosureInteraction(canEditCurrentSession, prefillWeights),
     setDone: toggleSet,
-    addSet: guardClosureInteraction(canEditCurrentSession, (exerciseId: string) => { resumeRest(); addSet(exerciseId) }),
+    addSets: guardClosureInteraction(canEditCurrentSession, async (exerciseIds: string[], button: View | null) => {
+      const add = button && { button, block: currentBlock.current }
+      adding.current = add
+      resumeRest()
+      await Promise.all(exerciseIds.map((id) => addSet(id)))
+      setAddDone(add)
+    }),
     removeSet: (exerciseId, set) => {
       const remove = guardClosureInteraction(canEditCurrentSession, () => removeSet(exerciseId, set.clientId))
       if (!set.done && !set.weight.trim() && !set.reps.trim()) return remove()
@@ -1276,12 +1405,22 @@ function SessionScreen({ user }: { user: AuthUser }) {
   const syncLine = state.status === 'ready' && !rejectedEdits && (state.syncStatus === 'saving' || (state.syncStatus === 'local' && !state.stale)) &&
     <Text accessibilityLiveRegion="polite" style={styles.syncInline}>{state.syncStatus === 'saving' ? 'Syncing…' : 'Saved on device'}</Text>
   const selectSet = (setId: string) => { if (currentId) setSelectedSet({ exerciseId: currentId, setId }) }
+  const closureActionable = closure.status !== 'ready' && closure.status !== 'loading' && closure.status !== 'submitting'
+  const finishTransition = finishTransitionView({
+    hasLiveSession: !!liveSession,
+    closureStatus: closure.status,
+    closureIntentAction: closure.status === 'submitting' ? closure.intent.action : null,
+    completedAction: completed?.action ?? null,
+    hideSaved,
+    activeStatus: state.status,
+  })
+  const hideChrome = !liveSession && !closureActionable && (state.status === 'loading' || enteringTrain || hideSaved || finishTransition !== 'none')
 
   return (
-    <HeaderScreen pointerEvents={isFocused ? 'auto' : 'none'} barColor={liveSession ? colors.background : colors.surface}>
+    <HeaderScreen pointerEvents={isFocused ? 'auto' : 'none'} barColor={finishTransition !== 'none' ? colors.surface : liveSession || hideChrome ? colors.background : colors.surface}>
       {state.status === 'ready' && !sessionClosed && !resumePrompt ? (
         <View style={styles.lifecycleBar}>
-          <Image source={sessionLight} resizeMode="stretch" style={styles.beam} />
+          <Image source={sessionLight} fadeDuration={0} resizeMode="stretch" style={styles.beam} />
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.headerFade]} />
           <View style={[styles.lifecycleBarInner, compact && styles.compactBar]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to Train" accessibilityHint="Your workout keeps running" onPress={() => router.navigate('/dashboard')} style={styles.backButton}>
@@ -1304,7 +1443,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
             <MoreButton label={`More for ${panelExercise.name}`} onPress={() => exerciseMore(panelExercise)} />
           </View>}
         </View>
-      ) : (
+      ) : hideChrome ? null : (
         <HistoryHeader />
       )}
       {state.status === 'ready' && liveSession && <>
@@ -1333,16 +1472,24 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </View> : syncLine}
         </View>
       </>}
-      <View style={styles.flex} onLayout={({ nativeEvent }) => setBodyHeight(nativeEvent.layout.height)}>
+      <View style={styles.flex} onLayout={({ nativeEvent }) => setBodyHeight((current) => (current === nativeEvent.layout.height ? current : nativeEvent.layout.height))}>
       <ScrollView style={styles.flex}
         ref={scroll} innerViewRef={content}
         contentContainerStyle={[styles.sessionContent, panelVisible ? styles.sessionContentPanel : !liveSession && { paddingBottom: 32 }]}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
-        onScrollBeginDrag={() => { freeScrollBlock.current = currentBlock.current }}
+        maintainVisibleContentPosition={scrollWithAnchor}
+        onContentSizeChange={(_width, height) => { contentHeight.current = height }}
+        onScrollBeginDrag={() => { cancelReveal(); adding.current = null; addHold.current = null; freeScrollBlock.current = currentBlock.current }}
         onScroll={(event) => { scrollY.current = event.nativeEvent.contentOffset.y; checkRow(false) }}
-        onLayout={({ nativeEvent }) => setViewportHeight(nativeEvent.layout.height)}
+        onLayout={({ nativeEvent }) => {
+          const next = nativeEvent.layout.height
+          if (viewportHeight.current === next) return
+          viewportHeight.current = next
+          revealCurrent()
+        }}
       >
+      <ScrollAnchor top={pushed} />
       {logoutError && <Text accessibilityLiveRegion="polite" style={styles.logoutError}>{logoutError}</Text>}
 
       {state.status === 'loading' && (
@@ -1362,12 +1509,14 @@ function SessionScreen({ user }: { user: AuthUser }) {
 
       {!liveSession && closureNotice}
 
-      {emptyView === 'saving' && closure.status === 'submitting' && (
+      {emptyView === 'saving' && closure.status === 'submitting' && finishTransition === 'none' && (
         <View accessibilityLiveRegion="polite" style={styles.centerState}>
           <ActivityIndicator color={colors.accent} />
           <Text accessibilityRole="header" style={styles.stateTitle}>{closure.intent.action === 'finish' ? 'Saving workout…' : 'Discarding workout…'}</Text>
         </View>
       )}
+
+      {finishTransition !== 'none' && <WorkoutResultSkeleton padded status={finishTransition === 'saving' ? 'Saving workout…' : undefined} />}
 
       {emptyView === 'empty' && !enteringTrain && !hideSaved && (
         <View style={styles.centerState}>
@@ -1411,7 +1560,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
         <View pointerEvents={sessionLocked ? 'none' : 'auto'}>
           <WorkoutLedger key={liveSession.sessionId} uid={user.uid} session={liveSession} units={state.units} sessionKey={sessionKey} history={history} currentIndex={panelIndex} panelSet={currentSetIndex}
             onGoTo={goToExercise} onSelectSet={selectSet} onSelectMemberSet={selectMemberSet} onCurrentLayout={revealCurrent} bodyHeight={bodyHeight} blockRef={currentBlock} rowRef={currentRow} onRemoveExercise={exerciseMore} picking={picking}
-            onPicking={open => setPicker(open ? { sessionId: liveSession.sessionId } : null)} targets={targets} replacing={replacing}
+            onPicking={open => setPicker(open ? { sessionId: liveSession.sessionId } : null)} targets={targets} planPending={!!templateId && templates.state.status === 'loading' && !sessionPlan} replacing={replacing}
             onReplaced={(exerciseId, replacementId) => setManualExercise((current) => current?.id === exerciseId ? { ...current, id: replacementId } : current)} drawnSetId={lastLogged?.draw ? lastLogged.setId : null} editing={panelEditing} />
         </View>
       )}
@@ -1486,7 +1635,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
           </Pressable>
         </>}
       </BottomSheet>}
-      {!liveSession && <BottomNavigation />}
+      {!liveSession && !hideChrome && <BottomNavigation />}
     </HeaderScreen>
   )
 }
@@ -1614,6 +1763,7 @@ const styles = StyleSheet.create({
   syncCopy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 17, marginTop: 2 },
   syncAction: { justifyContent: 'center', minHeight: 44, minWidth: 44 },
   syncActionText: { color: colors.accentText, fontFamily: 'InstrumentSans_700Bold', fontSize: 12 },
+  scrollAnchor: { bottom: 0, left: 0, position: 'absolute', width: 1 },
   exerciseStack: { paddingHorizontal: 20, paddingTop: 4 },
   exerciseCard: { paddingBottom: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   exerciseHeadRow: { alignItems: 'center', flexDirection: 'row', gap: 6, paddingHorizontal: 20, paddingBottom: 7 },

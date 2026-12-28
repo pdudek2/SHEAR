@@ -34,6 +34,7 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
   const navigate = useNavigate()
   const location = useLocation()
   const [account, setAccount] = useState(false)
+  const [sectionSwitched, setSectionSwitched] = useState(false)
   const [nameDraft, setNameDraft] = useState<string | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const { profile, setProfile } = useProfileStore()
@@ -128,12 +129,13 @@ function ProfileSettings({ uid, email }: { uid: string; email: string | null }) 
 
   function changeSection(next: boolean) {
     if (account === next) return
+    setSectionSwitched(true)
     setAccount(next)
     window.scrollTo(0, 0)
   }
 
   return (
-    <div className="settings-page">
+    <div className="settings-page" data-switched={sectionSwitched ? 'true' : undefined}>
       <header className="settings-bar">
         <button type="button" className="settings-back" aria-label="Back" onClick={() => location.state?.returnTo ? navigate(-1) : navigate('/dashboard')}>
           <ChevronLeft size={24} strokeWidth={1.75} />

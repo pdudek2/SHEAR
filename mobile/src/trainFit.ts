@@ -1,5 +1,6 @@
 import type { ActiveSessionState } from './activeSessionController'
 import type { ClosureState } from './workoutClosure'
+import { shouldOpenLaunchResult } from './workoutLaunch'
 import { sessionBlocks } from '../../src/shared/compression'
 import { sessionVisit, type SessionVisit } from '../../src/shared/sessionDuration'
 
@@ -36,6 +37,31 @@ export function trainRowHeight(rows: number, kept: number, space: number | null)
 // With the kept rows at 48 px the struck ones, which are not tapped, give up to 6 px each before the list scrolls.
 export function trainCutRowHeight(kept: number, cut: number, space: number | null): number {
   return space === null ? 44 : Math.min(44, Math.max(38, Math.floor((space - 10 - kept * 48) / Math.max(1, cut))))
+}
+
+// The fewest Today rows to take out of sight so that no two names in sight pass each other, in their new order: all but the
+// longest run that keeps its old order, with as few rows that change sides as it can. An unseen row stays unseen.
+export function rowsToHide(rows: readonly { from: number; turned: boolean }[], unseen: readonly boolean[]): boolean[] {
+  'worklet'
+  const hidden = rows.map(() => true)
+  const best = rows.map(() => 0)
+  const before = rows.map(() => -1)
+  let last = -1
+  rows.forEach((row, to) => {
+    if (unseen[to]) return
+    for (let at = 0; at < to; at += 1) {
+      if (!unseen[at] && rows[at]!.from < row.from && best[at]! >= best[to]!) { best[to] = best[at]!; before[to] = at }
+    }
+    best[to] = best[to]! + rows.length + (row.turned ? 1 : 2)
+    if (last < 0 || best[to]! >= best[last]!) last = to
+  })
+  for (; last >= 0; last = before[last]!) hidden[last] = false
+  return hidden
+}
+
+// A row's button always says its label in full: React Native on Android keeps the old description once a label is dropped.
+export function trainRowLabel(row: { name: string; note?: string; strong?: string; sets: string; countLabel?: string; kg: string | null; state?: 'done' | 'cut' }, letter?: string): string {
+  return [letter, row.name, row.note, row.countLabel ?? `${row.strong ?? ''}${row.sets}`, row.kg, row.state === 'done' && 'Done'].filter(Boolean).join(', ')
 }
 
 export const trainNameSize = (rows: number) => Math.min(19, Math.max(16, 19 - (rows - 5)))
@@ -96,3 +122,132 @@ export function savedStart(day: { exerciseId: string; exerciseSource: string }[]
 export const savedCutShown = (launch: { saved?: boolean; budgetMin?: number | null } | undefined, budgetMin: number | null) => (
   !launch?.saved || launch.budgetMin === undefined || launch.budgetMin === budgetMin
 )
+
+export type TrainHandoverView<A, L extends string = string> = { active: A; launch: L; saved: boolean; blurred: boolean }
+
+// Keeps the pre-Start layout steady across journal save and claim until Train blurs or launch fails.
+export function trainHandoverView<A extends { status: string }, L extends string>(
+  shown: TrainHandoverView<A, L>,
+  live: TrainHandoverView<A, L>,
+  isFocused: boolean,
+): { shown: TrainHandoverView<A, L>; view: TrainHandoverView<A, L>; handingOver: boolean } {
+  const launchFailed = live.launch === 'retry' || live.launch === 'unavailable' || live.launch === 'corrupt'
+  const handingOver = shown.launch === 'starting' && !launchFailed && (live.launch === 'starting' || live.active.status !== 'empty')
+  const nextShown = !isFocused
+    ? (shown.blurred ? shown : { ...shown, blurred: true })
+    : (shown.blurred || (!handingOver && (shown.active !== live.active || shown.launch !== live.launch || shown.saved !== live.saved)) ? live : shown)
+  return { shown: nextShown, view: !isFocused || handingOver ? shown : live, handingOver }
+}
+
+// Skip restarting the activeSessions listener only when it already holds the server-confirmed launched session and revision.
+export function shouldRetryActiveOnLaunch(
+  activeState: Pick<ActiveSessionState, 'status' | 'session'> & { stale?: boolean; syncStatus?: string; rejectedEdits?: readonly unknown[] },
+  launched: { sessionId: string; sessionRevision: string | null },
+): boolean {
+  return !(
+    activeState.status === 'ready'
+    && !activeState.stale
+    && activeState.syncStatus === 'saved'
+    && !activeState.rejectedEdits
+    && activeState.session?.sessionId === launched.sessionId
+    && activeState.session?.sessionRevision === launched.sessionRevision
+  )
+}
+
+// Chrome outside Today's ScrollView: header (64) + dock (74) + tab bar (60) = 198.
+const TODAY_CHROME_HEIGHT = 198
+export function isCompactTodayViewport(
+  measuredViewport: number | null,
+  windowHeight: number,
+  topInset: number,
+  bottomInset: number,
+): boolean {
+  const viewport = measuredViewport ?? Math.max(0, windowHeight - topInset - bottomInset - TODAY_CHROME_HEIGHT)
+  return viewport < 680
+}
+
+// Checks off-screen visibility against the scroll offset that reveal just targeted, preventing a 1-frame SetPanel bounce.
+export function rowHiddenAfterReveal(
+  offset: number,
+  viewportHeight: number,
+  rowY: number,
+  rowHeight: number,
+  scrolledTo: number | null,
+): boolean {
+  const effectiveOffset = scrolledTo ?? offset
+  return rowY + rowHeight <= effectiveOffset || rowY >= effectiveOffset + viewportHeight
+}
+
+// Android sizes the list before its content, and each of the two pulls it back to the end of the content of that moment;
+// only then does the anchor move it.
+export function offsetAfterLayout(offset: number, viewportHeight: number, previousContentHeight: number, contentHeight: number): number {
+  return Math.max(0, Math.min(offset, previousContentHeight - viewportHeight, contentHeight - viewportHeight))
+}
+
+// How far the list moves after Add set or Add round: only until the button clears the set panel, and nothing when it already does.
+// A current set that would leave the screen is named in the panel first, because that line makes the panel taller.
+export function addedSetReveal(
+  offset: number, viewportHeight: number, button: { y: number; height: number }, row: { y: number; height: number } | null, rowNamed: boolean,
+): { nameRow: boolean; scrollTo: number | null } {
+  const target = Math.ceil(button.y + button.height - viewportHeight)
+  if (target <= offset) return { nameRow: false, scrollTo: null }
+  const nameRow = !!row && !rowNamed && rowHiddenAfterReveal(offset, viewportHeight, row.y, row.height, target)
+  return { nameRow, scrollTo: nameRow ? null : target }
+}
+
+export type PendingLaunchOpen = { uid: string; path: string; beforeState: object }
+
+// Defers dismissTo('/') while active.retry() reloads the launched session so Today stays on Starting instead of flashing an empty screen.
+export function launchOpenDecision(
+  pending: PendingLaunchOpen | null,
+  uid: string,
+  pathname: string,
+  activeState: { status: ActiveSessionState['status']; session: { sessionId: string } | null },
+): 'idle' | 'cancel' | 'wait' | 'open' {
+  if (!pending) return 'idle'
+  if (pending.uid !== uid || !shouldOpenLaunchResult(pending.path, pathname)) return 'cancel'
+  if (activeState.status === 'loading' || activeState === pending.beforeState) return 'wait'
+  return 'open'
+}
+
+export function plansViewPending(plansStatus: 'loading' | 'ready' | 'error', planCount: number, targetLoading: boolean): boolean {
+  return plansStatus === 'loading' || (plansStatus === 'ready' && planCount > 0 && targetLoading)
+}
+
+export function dashboardLiveView(
+  homeStatus: 'loading' | 'ready' | 'error',
+  hasSession: boolean,
+  plansPending: boolean,
+  sessionTemplateId: string | null,
+  templatesStatus: 'loading' | 'ready' | 'error',
+): { showSkeleton: boolean; showContent: boolean; holdPlanLine: boolean } {
+  const showSkeleton = !hasSession && (homeStatus === 'loading' || (homeStatus === 'ready' && plansPending))
+  return {
+    showSkeleton,
+    showContent: hasSession || (homeStatus === 'ready' && !plansPending),
+    holdPlanLine: hasSession && sessionTemplateId !== null && templatesStatus === 'loading',
+  }
+}
+
+export function finishTransitionView(params: {
+  hasLiveSession: boolean
+  closureStatus: ClosureState['status']
+  closureIntentAction: 'finish' | 'discard' | null
+  completedAction: 'finish' | 'discard' | null
+  hideSaved: boolean
+  activeStatus: ActiveSessionState['status']
+}): 'none' | 'saving' | 'handoff' {
+  if (params.hasLiveSession) return 'none'
+  if (params.closureStatus === 'submitting' && params.closureIntentAction === 'finish' && params.activeStatus === 'empty') {
+    return 'saving'
+  }
+  if (
+    params.closureStatus === 'ready'
+    && params.completedAction === 'finish'
+    && params.hideSaved
+    && (params.activeStatus === 'ready' || params.activeStatus === 'empty')
+  ) {
+    return 'handoff'
+  }
+  return 'none'
+}

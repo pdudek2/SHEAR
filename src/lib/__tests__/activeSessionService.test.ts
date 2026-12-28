@@ -17,6 +17,7 @@ import {
   saveActiveSession,
 } from '../activeSessionService'
 import { deriveLegacySessionId } from '../sessionIdentity'
+import { resetUserCaches } from '../userCacheReset'
 import type { ActiveWorkout } from '../../store/workoutStore'
 import type { LoadedActiveSession } from '../activeSessionService'
 
@@ -333,5 +334,72 @@ describe('active session hydration', () => {
       { weight: '80', reps: '5', done: true, completedAt: 900 },
       { weight: '80', reps: '5', done: false },
     ])
+  })
+})
+
+describe('snapshots that arrive after this client\'s own save', () => {
+  const base = 'revision-base'
+  const lostAnswer = 'revision-lost'
+
+  // Whether the listener passes the given server snapshot on as the current server state.
+  async function trusted(uid: string, data?: { sessionId: string; sessionRevision?: string }) {
+    const { onSnapshot } = await import('firebase/firestore')
+    const { subscribeToActiveSession } = await import('../activeSessionService')
+    const onChange = vi.fn()
+    subscribeToActiveSession(uid, onChange)
+    const onNext = vi.mocked(onSnapshot).mock.lastCall![2] as unknown as (snapshot: unknown) => void
+    onNext({
+      ...sessionSnapshot(data && { startedAt: 123, exercises: [], ...data }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    })
+    return !onChange.mock.lastCall![0].fromCache
+  }
+  const stored = (sessionRevision?: string, sessionId = 'session-1') => ({ sessionId, ...(sessionRevision ? { sessionRevision } : {}) })
+  const save = (uid: string, sessionId: string, expected: string | null, own: string[] = []) => {
+    transactionGet.mockResolvedValue(sessionSnapshot(stored(own[0] ?? expected ?? undefined, sessionId)))
+    return saveActiveSession(uid, { ...workout, sessionId }, expected, own)
+  }
+
+  beforeEach(resetUserCaches)
+
+  it('distrusts only the revisions a confirmed save replaced, in the same session of the same account', async () => {
+    transactionGet.mockResolvedValue(sessionSnapshot(stored('another-device')))
+    await expect(saveActiveSession('user-1', workout, base, [lostAnswer])).rejects.toBeInstanceOf(ActiveSessionConflictError)
+    expect(await trusted('user-1', stored(base))).toBe(true)
+
+    const { sessionRevision } = await save('user-1', 'session-1', base, [lostAnswer])
+    expect(await trusted('user-1', stored(base))).toBe(false)
+    expect(await trusted('user-1', stored(lostAnswer))).toBe(false)
+
+    expect(await trusted('user-1', stored(sessionRevision))).toBe(true)
+    expect(await trusted('user-1', stored('another-device'))).toBe(true)
+    expect(await trusted('user-1', stored(base, 'session-2'))).toBe(true)
+    expect(await trusted('user-2', stored(base))).toBe(true)
+  })
+
+  it('distrusts the copy without a revision once a save gave it one, but never the absence of a session', async () => {
+    expect(await trusted('user-1', stored())).toBe(true)
+    await save('user-1', 'session-1', null)
+    expect(await trusted('user-1', stored())).toBe(false)
+    expect(await trusted('user-1')).toBe(true)
+  })
+
+  it('forgets a session once another one is saved or the account signs out, also for an answer that comes later', async () => {
+    let answer!: () => void
+    const held = new Promise<void>((resolve) => { answer = resolve })
+    vi.mocked(runTransaction).mockImplementationOnce(async (_db, update) => {
+      await update({ get: transactionGet, set: transactionSet } as never)
+      await held
+    })
+    const late = save('user-1', 'session-1', base)
+    await save('user-1', 'session-2', 'revision-two')
+    answer()
+    await late
+    expect(await trusted('user-1', stored(base))).toBe(true)
+    expect(await trusted('user-1', stored(base, 'session-2'))).toBe(true)
+    expect(await trusted('user-1', stored('revision-two', 'session-2'))).toBe(false)
+
+    resetUserCaches()
+    expect(await trusted('user-1', stored('revision-two', 'session-2'))).toBe(true)
   })
 })

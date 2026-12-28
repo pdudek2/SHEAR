@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Exercise } from '../data/exercises'
+import { registerUserCacheReset } from '../lib/userCacheReset'
 import { getUserExercises } from '../lib/userExercisesService'
 import type { DataState } from '../types/dataState'
 
@@ -20,6 +21,10 @@ export interface UseUserExercisesResult {
 
 // The last list per account, so a screen opened again starts from it instead of inserting it after the read.
 const lastLoaded = new Map<string, Exercise[]>()
+export function clearUserExercisesCache() {
+  lastLoaded.clear()
+}
+registerUserCacheReset(clearUserExercisesCache)
 const initialState = (uid: string | null): DataState<Exercise[]> => {
   const cached = uid ? lastLoaded.get(uid) : undefined
   return cached ? { status: 'success', data: cached } : { status: 'loading' }

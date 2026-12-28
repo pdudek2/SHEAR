@@ -36,7 +36,9 @@ async function signUpFresh(page: Page, request: import('@playwright/test').APIRe
 }
 
 async function chooseFile(page: Page, name: string, text: string) {
-  await page.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') })
+  const input = page.locator('input[type=file]')
+  await expect(input).toBeEnabled()
+  await input.setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text, 'utf8') })
 }
 
 test.describe('History import', () => {

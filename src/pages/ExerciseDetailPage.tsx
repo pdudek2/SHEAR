@@ -41,6 +41,15 @@ function historyPart<T>(result: PromiseSettledResult<{ data: T; fromCache: boole
   return { data: result.value.data, issue: null }
 }
 
+function ExerciseDetailBodySkeleton() {
+  return (
+    <PageSkeleton label="Loading exercise..." className="lift-detail-loading">
+      <Bone width="min(14rem, 55%)" height="1.25rem" />
+      <Bone height="14rem" style={{ borderRadius: 'var(--radius-xl)' }} />
+    </PageSkeleton>
+  )
+}
+
 function ExerciseDetailLoadingSkeleton() {
   return (
     <PageSkeleton label="Loading exercise..." className="exercise-detail-page">
@@ -159,6 +168,21 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
     if (metadataError) userCatalog.retry()
   }
 
+  const categoryLabel = exercise?.category
+    ? EXERCISE_CATEGORY_LABELS[exercise.category] ?? exercise.category
+    : null
+  const taxonomy = Array.from(new Set([
+    categoryLabel,
+    exercise?.equipment ? getEquipmentLabel(exercise.equipment) : null,
+    exerciseSource === 'user' ? 'Custom' : null,
+  ].filter((label): label is string => Boolean(label))))
+  const muscleLabels = Array.from(new Set(
+    (exercise?.muscles ?? [])
+      .map(getMuscleLabel)
+      .filter((label) => label !== categoryLabel),
+  ))
+  const subtitle = [...taxonomy, ...muscleLabels].join(' · ')
+
   const back = <button aria-label="Back" onClick={goBack}><ArrowLeft size={20}/> {today ? 'Today' : 'Library'}</button>
   const detailClass = embedded ? 'lib-detail lib-embedded' : 'lib-detail'
   const pending = (!skipHistoryLoad && initialLoading) || (userCatalogLoading && !hasHistory)
@@ -166,7 +190,15 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
     return (
       <div className={detailClass}>
         {!embedded && <header className="pe-line">{back}</header>}
-        {pending ? <ExerciseDetailLoadingSkeleton /> : (
+        {pending ? (
+          exercise ? (
+            <div className="lift-detail">
+              <h1>{exercise.name}</h1>
+              <p>{subtitle}</p>
+              <ExerciseDetailBodySkeleton />
+            </div>
+          ) : <ExerciseDetailLoadingSkeleton />
+        ) : (
           <div className="surface-panel mx-auto max-w-lg rounded-[var(--radius-xl)] p-6 text-center">
             <p className="text-lg font-semibold text-white">Could not load exercise</p>
             <p className="mt-2 text-sm leading-6" style={{ color: 'var(--muted)' }}>
@@ -198,19 +230,6 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
     )
   }
 
-  const categoryLabel = exercise?.category
-    ? EXERCISE_CATEGORY_LABELS[exercise.category] ?? exercise.category
-    : null
-  const taxonomy = Array.from(new Set([
-    categoryLabel,
-    exercise?.equipment ? getEquipmentLabel(exercise.equipment) : null,
-    exerciseSource === 'user' ? 'Custom' : null,
-  ].filter((label): label is string => Boolean(label))))
-  const muscleLabels = Array.from(new Set(
-    (exercise?.muscles ?? [])
-      .map(getMuscleLabel)
-      .filter((label) => label !== categoryLabel),
-  ))
   const issues: string[] = []
   if (sessionsIssue === 'cached') issues.push(recordIssue === 'cached'
     ? 'Showing sessions and the record saved on this device. Some sessions may be missing.'
@@ -251,7 +270,7 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
           window.history.replaceState({ ...state, usr: { ...state?.usr, lift: { uid,source,id,days: rangeDays,view,top:window.scrollY } } }, '')
           navigate('/workout/' + workoutId, { state: { from: 'exercise' } })
         }}/> : <div className="lift-detail">
-          <h1>{name}</h1><p>{[...taxonomy,...muscleLabels].join(' · ')}</p>
+          <h1>{name}</h1><p>{subtitle}</p>
           {sessions.length > 0 && range}
           {sessionsIssue && sessions.length > 0 && <h2 className="lib-empty">Saved sessions fall outside this period</h2>}
           {!sessionsIssue && <h2 className="lib-empty">{sessions.length ? 'No sessions in this period' : record ? 'No sessions available' : 'No history yet'}</h2>}

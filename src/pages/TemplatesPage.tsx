@@ -17,6 +17,7 @@ import { Bone, PageSkeleton } from '../components/ui'
 import PlanLoadError from '../components/PlanLoadError'
 import { useTemplateWorkoutLaunch } from '../hooks/useTemplateWorkoutLaunch'
 import { useAuthStore } from '../store/authStore'
+import { useDashboardStore } from '../store/dashboardStore'
 import {
   deleteTemplate,
   getTemplates,
@@ -98,8 +99,12 @@ export default function TemplatesPage() {
     dismissTemplateLaunchError,
   } = useTemplateWorkoutLaunch(user?.uid)
 
-  const [templates, setTemplates] = useState<WorkoutTemplate[]>([])
-  const [loading, setLoading] = useState(true)
+  const [cachedPlans] = useState(() => {
+    const plans = useDashboardStore.getState().plans
+    return user && plans && plans.uid === user.uid ? plans : null
+  })
+  const [templates, setTemplates] = useState<WorkoutTemplate[]>(() => cachedPlans?.templates ?? [])
+  const [loading, setLoading] = useState(!cachedPlans)
   const [error, setError] = useState(false)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<WorkoutTemplate | null>(null)
@@ -107,16 +112,22 @@ export default function TemplatesPage() {
   const [deleteOperation, setDeleteOperation] = useState<TemplateDeleteOperation | null>(null)
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null)
   const [pasting, setPasting] = useState(false)
-  const starter = useStarterPlan((created) => setTemplates((prev) => [created, ...prev]))
+  const starter = useStarterPlan((created) => setTemplates((prev) => {
+    const next = [created, ...prev]
+    if (user) useDashboardStore.getState().setPlans(user.uid, next)
+    return next
+  }))
 
   useEffect(() => {
     if (!user) return
     let cancelled = false
+    const plansEpoch = useDashboardStore.getState().plansEpoch
 
     getTemplates(user.uid)
       .then((nextTemplates) => {
         if (cancelled) return
         setTemplates(nextTemplates)
+        useDashboardStore.getState().setPlans(user.uid, nextTemplates, plansEpoch)
         setError(false)
       })
       .catch(() => {
@@ -136,7 +147,7 @@ export default function TemplatesPage() {
   function handleRetryLoad() {
     if (exerciseState.status === 'error') retryExercises()
     setError(false)
-    setLoading(true)
+    if (templates.length === 0) setLoading(true)
     setLoadAttempt((value) => value + 1)
   }
 
@@ -157,11 +168,19 @@ export default function TemplatesPage() {
       const changed = await deleteTemplate(target)
       setDeleteOperation(null)
       if (changed) {
-        setTemplates((prev) => prev.map((plan) => plan.id === target.id ? changed : plan))
+        setTemplates((prev) => {
+          const next = prev.map((plan) => (plan.id === target.id ? changed : plan))
+          if (user) useDashboardStore.getState().setPlans(user.uid, next)
+          return next
+        })
         toast.error('Plan changed. Review it before deleting.')
         return
       }
-      setTemplates((prev) => prev.filter((template) => template.id !== target.id))
+      setTemplates((prev) => {
+        const next = prev.filter((template) => template.id !== target.id)
+        if (user) useDashboardStore.getState().setPlans(user.uid, next)
+        return next
+      })
       toast.success('Plan deleted')
     } catch {
       setDeleteOperation({ target, status: 'error' })
@@ -196,7 +215,7 @@ export default function TemplatesPage() {
         <TrainSubNav current="/templates" />
         {(templates.length > 0 || error) && <h1 className="sr-only">Plans</h1>}
         {!error && <span className="sr-only" aria-label="Plan summary">{templates.length} {pluralize(templates.length, 'plan', 'plans')}</span>}
-        {error ? (
+        {error && templates.length === 0 ? (
           <div className="pl-list">
             <PlanLoadError message="Could not load plans" onRetry={handleRetryLoad} />
           </div>
@@ -210,6 +229,13 @@ export default function TemplatesPage() {
           </section>
         ) : (
           <div className="pl-list">
+            {error && (
+              <ActionFeedback
+                status="error"
+                message="Could not refresh plans."
+                onRetry={handleRetryLoad}
+              />
+            )}
             {[active, undefined, ...others].map((template, position) => {
               if (!template) return position === 0 ? null : <div key="shelf" className="pl-shelf">
                 <span>{active ? 'Other plans' : 'Plans'}</span>

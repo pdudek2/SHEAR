@@ -53,6 +53,8 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
     read: op => readWorkoutMutation(uid, workoutId, op), send: op => sendWorkoutMutation(uid, op).finally(forgetReads) }))
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot)
   const draft = state.draft
+  // Not state.busy: the first frame comes before the read starts.
+  const loading = !draft && state.error === null
   const [labelPicker, setLabelPicker] = useState(false)
   const [picking, setPicking] = useState(false), [dialog, setDialog] = useState<Dialog | null>(null)
   const focus = useRef<object | null>(null), navigated = useRef(false), initialDelete = useRef(deleting)
@@ -130,12 +132,12 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
       <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.remove} onPress={() => leave(back)}><Icon name="chevron-left" size={20} /></Pressable>
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={styles.title}>{deletingWorkout ? 'Workout deletion' : 'Edit workout'}</Text>
-        {draft && <Text style={styles.date}>{formatSavedWorkoutDate(draft.startedAt)}</Text>}
+        <Text style={styles.date}>{draft ? formatSavedWorkoutDate(draft.startedAt) : ' '}</Text>
       </View>
     </HistoryHeader>
     <ActiveWorkoutReturnBar top onRequestExit={leave} />
     <View style={styles.screen}>
-      {!draft && state.busy && <ActivityIndicator color={colors.accentText} />}
+      {loading && <View style={[StyleSheet.absoluteFill, styles.loading]}><ActivityIndicator color={colors.accentText} /><Text style={styles.muted}>Loading workout…</Text></View>}
       <KeyboardAwareScrollView bottomOffset={16} stickyHeaderIndices={draft?.exercises.map((_, i) => 2 * i + 1)}
         keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {draft && <View style={styles.session}>
@@ -191,7 +193,7 @@ function Editor({ uid, workoutId, deleting }: { uid: string; workoutId: string; 
                   else void controller.submit('update')
                 }} />
                 <Action title={pending ? 'Back to history' : 'Cancel'} disabled={disabled} onPress={() => leave(() => back(!!pending))} />
-              </> : <Action title="Try again" disabled={disabled} onPress={() => void controller.open()} />}
+              </> : !loading && <Action title="Try again" disabled={disabled} onPress={() => void controller.open()} />}
         </View>
       </View>
     </View>
@@ -214,6 +216,7 @@ function Action({ title, onPress, disabled, primary }: { title: string; onPress:
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
   content: { paddingHorizontal: 20, paddingBottom: 16 },
+  loading: { alignItems: 'center', justifyContent: 'center', gap: 12 },
   heading: { flexShrink: 1 },
   date: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13 },
   title: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold', fontSize: 24, letterSpacing: -.65 },

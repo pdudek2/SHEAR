@@ -25,6 +25,7 @@ import { BrandMark, Icon } from '../../src/icons'
 import { WorkoutSteps } from '../../src/WorkoutSteps'
 import { BottomSheet } from '../../src/BottomSheet'
 import { SetProgress } from '../../src/SetProgress'
+import { WorkoutResultSkeleton } from '../../src/WorkoutResultSkeleton'
 import BottomNavigation from '../../src/BottomNavigation'
 import { pluralize } from '../../../src/lib/pluralize'
 
@@ -104,7 +105,9 @@ export default function SavedWorkoutScreen() {
         <WorkoutDraftRecovery uid={user.uid} workoutId={workoutId} />
 
 
-        {validWorkoutId && workoutRead.state.status === 'loading' && <View style={styles.feedbackRow}><ActivityIndicator color={colors.accent} /><Text style={styles.statusText}>Loading workout…</Text></View>}
+        {validWorkoutId && workoutRead.state.status === 'loading' && (resultIsValid
+          ? <WorkoutResultSkeleton />
+          : <View style={styles.feedbackRow}><ActivityIndicator color={colors.accent} /><Text style={styles.statusText}>Loading workout…</Text></View>)}
         {!validWorkoutId && <View style={styles.emptyState}><Text style={styles.statusText}>Workout not found.</Text></View>}
         {workoutRead.state.status === 'error' && <View accessibilityRole="alert" style={styles.notice}>
           <Text style={styles.noticeTitle}>{resultIsValid ? 'Workout saved, but its summary could not load.' : 'Could not load workout.'}</Text>
@@ -128,7 +131,7 @@ export default function SavedWorkoutScreen() {
 
         {workout && <>
             <View style={[styles.hero, !resultIsValid && styles.archive]}>
-              <Image source={resultIsValid ? galleryLight : archiveLight} style={resultIsValid ? styles.room : [styles.archiveRoom, { width }]} resizeMode={resultIsValid ? 'cover' : 'stretch'} />
+              <Image source={resultIsValid ? galleryLight : archiveLight} fadeDuration={0} style={resultIsValid ? styles.room : [styles.archiveRoom, { width }]} resizeMode={resultIsValid ? 'cover' : 'stretch'} />
               <View style={[StyleSheet.absoluteFill, resultIsValid ? styles.fade : styles.archiveFade]} />
               {resultIsValid && <View style={styles.byline}><BrandMark width={23} /><Text style={styles.date}>{formatSavedWorkoutDate(workout.startedAt)}</Text></View>}
               <Text style={styles.complete}>{resultIsValid ? 'Workout complete' : formatSavedWorkoutDate(workout.startedAt) + (focusLabel ? ' · ' + focusLabel : '')}</Text>

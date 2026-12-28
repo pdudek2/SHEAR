@@ -6,7 +6,7 @@ import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { buildProgression, progressionHintLabel } from '../../src/shared/progression'
 import { shouldDismissSheet } from '../../src/shared/sheetMotion'
-import { groupHistory, historyAction, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
+import { groupHistory, groupReference, historyAction, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 test('shared rules keep Max, focus and history faithful beyond the screenshot fixture', () => {
@@ -144,6 +144,43 @@ test('a failed or cache-only empty history leaves the plan target readable', asy
   }
   assert.equal(historyReference({ status: 'loading' }, target, 'kg').value(0), '…')
   assert.equal(historyReference({ status: 'ready', data: empty, fromCache: false }, undefined, 'kg').value(0), '—')
+})
+
+test('the reference column names Last or Target only once that is settled', () => {
+  const target = { exerciseId: 'rdl', exerciseSource: 'user' as const, name: 'RDL', targetWeight: 80, targetReps: 8, sets: 2 }
+  const logged = parseExerciseHistory([{ userId: 'a', exerciseId: 'rdl', exerciseSource: 'user', sets: [{ weight: 65, reps: 6 }] }], 'a', 'rdl', 'user')
+  const read = (data: typeof logged, fromCache = false) => ({ status: 'ready' as const, data, fromCache })
+  const none = parseExerciseHistory([], 'a', 'rdl', 'user')
+  const shown = ({ label, value }: ReturnType<typeof historyReference>) => [label, value(0)]
+  const waiting = ['', '…']
+
+  assert.deepEqual(shown(historyReference({ status: 'loading' }, target, 'kg')), waiting)
+  assert.deepEqual(shown(historyReference({ status: 'loading' }, target, 'kg', { unlogged: true })), ['Target', '80 × 8'])
+  // The start's word yields to the session's own read.
+  assert.deepEqual(shown(historyReference(read(logged), target, 'kg', { unlogged: true })), ['Last', '65 × 6'])
+  assert.deepEqual(shown(historyReference(read(none, true), { ...target, targetWeight: 0, targetReps: 0 }, 'kg', { unlogged: true })), ['Last', '?'])
+
+  // No session to show and a plan still on its way: the column may yet become Target.
+  for (const state of [read(none), read(none, true), { status: 'error' as const }]) {
+    assert.deepEqual(shown(historyReference(state, undefined, 'kg', { planPending: true })), waiting)
+    assert.deepEqual(shown(historyReference(state, target, 'kg')), ['Target', '80 × 8'])
+  }
+  assert.deepEqual(shown(historyReference({ status: 'loading' }, undefined, 'kg', { unlogged: true, planPending: true })), waiting)
+  assert.deepEqual(shown(historyReference(read(logged), undefined, 'kg', { planPending: true })), ['Last', '65 × 6'])
+
+  // A superset shares one header, so it settles as a whole.
+  const known = historyReference({ status: 'loading' }, target, 'kg', { unlogged: true })
+  const unknown = historyReference({ status: 'loading' }, target, 'kg')
+  const last = historyReference(read(logged), target, 'kg')
+  const group = (...references: ReturnType<typeof historyReference>[]) => {
+    const settled = groupReference(references)
+    return [settled.column, ...settled.references.map((reference) => reference.value(0))]
+  }
+  assert.deepEqual(group(known, unknown), ['', '…', '…'])
+  assert.deepEqual(group(known, known), ['Target', '80 × 8', '80 × 8'])
+  assert.deepEqual(group(known, last), ['Last / Target', '80 × 8', '65 × 6'])
+  // Plans can take long to answer after being offline; the last session already read does not wait for them.
+  assert.deepEqual(group(historyReference(read(none), undefined, 'kg', { planPending: true }), last), ['Last', '…', '65 × 6'])
 })
 
 test('a sheet closes on a long or fast pull and springs back otherwise', () => {

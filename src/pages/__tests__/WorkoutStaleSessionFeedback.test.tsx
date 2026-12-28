@@ -4,9 +4,12 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ActiveWorkout } from '../../store/workoutStore'
+import { clearPreviousSessionsCache } from '../../hooks/usePreviousSessions'
+import { clearSessionProgressionCache } from '../../hooks/useSessionProgression'
 import { readProgressionSessions } from '../../lib/overloadService'
 import type { ProgressionSession } from '../../shared/progression'
 import { clearWorkoutClosureIntent, writeWorkoutClosureIntent, type WorkoutClosureIntent } from '../../lib/workoutClosureIntent'
+import { clearActiveSessionBackup, writeActiveSessionBackup } from '../../lib/activeSessionBackup'
 import WorkoutPage from '../WorkoutPage'
 import { WorkoutClosureError } from '../../lib/workoutClosureService'
 
@@ -148,6 +151,7 @@ vi.mock('../../lib/templateService', () => ({
 vi.mock('../../hooks/useMediaQuery', () => ({ useMediaQuery: () => mocks.desktop }))
 vi.mock('../../components/MobileInteractionProvider', () => ({
   useMobileInteraction: () => ({ compactFixedUi: false, visualViewportHeight: 844 }),
+  useSyncMobileFocus: () => () => undefined,
 }))
 vi.mock('../../router/pageLoaders', () => ({
   preloadRouteByPath: vi.fn(),
@@ -219,6 +223,8 @@ function WorkoutResultRoute() {
 
 describe('WorkoutPage stale-session feedback', () => {
   beforeEach(() => {
+    clearPreviousSessionsCache()
+    clearSessionProgressionCache()
     mocks.addExercise.mockReset()
     mocks.removeExercise.mockReset()
     mocks.activeSessionSyncStatus = 'idle'
@@ -513,6 +519,46 @@ describe('WorkoutPage stale-session feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     expect(mocks.reloadAuthentication).toHaveBeenCalledOnce()
+  })
+
+  it('keeps an owned non-stale resumed session visible (inert) instead of flashing the skeleton while confirming', () => {
+    localStorage.clear()
+    const session: ActiveWorkout = {
+      sessionId: 'owned-resume',
+      startedAt: Date.now() - 60_000,
+      label: 'Push',
+      exercises: [{
+        clientId: 'ex-1',
+        exerciseId: 'bench-press',
+        exerciseSource: 'global',
+        name: 'Bench Press',
+        sets: [{ clientId: 's-1', weight: '80', reps: '8', done: false }],
+      }],
+    }
+    writeActiveSessionBackup('user-1', session, { baseRevision: 'rev-1', unsynced: false })
+    mocks.active = session
+    mocks.ready = false
+    mocks.staleSession = null
+    mocks.activeSessionSyncStatus = 'idle'
+    mocks.closureState = 'idle'
+
+    const first = renderStaleSessionPage()
+    expect(screen.queryByText('Preparing workout...')).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Active session: Push' })).toBeInTheDocument()
+    expect(document.querySelector('[inert]')).not.toBeNull()
+    first.unmount()
+
+    clearActiveSessionBackup('user-1', 'owned-resume')
+    const second = renderStaleSessionPage()
+    expect(screen.getByText('Preparing workout...')).toBeInTheDocument()
+    second.unmount()
+
+    const stale = { ...session, startedAt: Date.now() - 24 * 60 * 60 * 1000 }
+    writeActiveSessionBackup('user-1', stale, { baseRevision: 'rev-1', unsynced: false })
+    mocks.active = stale
+    renderStaleSessionPage()
+    expect(screen.getByText('Preparing workout...')).toBeInTheDocument()
+    clearActiveSessionBackup('user-1', 'owned-resume')
   })
 
   it('does not show feedback for an ignored continuation', async () => {

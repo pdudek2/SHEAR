@@ -1,9 +1,9 @@
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, type NavigateOptions } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ArrowLeft, Dumbbell, Flame, History, MessageSquare, TrendingUp, User } from 'lucide-react'
 import BrandMark from './BrandMark'
-import { navigateWithAppTransition } from '../lib/viewTransitions'
 import { preloadRouteByPath } from '../router/pageLoaders'
+import { selectNavRoute, usePendingNavigation } from '../router/pendingNavigation'
 import { useAuthStore } from '../store/authStore'
 import { useDashboardStore } from '../store/dashboardStore'
 import { useWorkoutStore } from '../store/workoutStore'
@@ -31,6 +31,7 @@ const NAV_ITEMS: Array<{
 export default function TopNav({ current, streak: streakProp }: TopNavProps) {
   const navigate = useNavigate()
   const location = useLocation()
+  const { pending } = usePendingNavigation()
   const path = location.pathname
   const { user } = useAuthStore()
   const storeStreak = useDashboardStore((s) => s.uid === user?.uid ? s.streak : 0)
@@ -42,7 +43,7 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
   const isActive = (item: (typeof NAV_ITEMS)[number]) =>
     fromProgress ? item.key === 'progress' : item.match ? item.match(path) : path === item.to
 
-  const go = (to: string) => navigateWithAppTransition(navigate, to)
+  const go = (to: string, options?: NavigateOptions) => selectNavRoute(navigate, to, location, pending, options)
 
   return (
     <header className="top-nav">
@@ -74,8 +75,9 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
                 className="top-nav-link"
                 data-active={active}
                 onClick={() => go(item.to)}
-                onPointerEnter={() => { void preloadRouteByPath(item.to) }}
-                onFocus={() => { void preloadRouteByPath(item.to) }}
+                onPointerDown={() => { void preloadRouteByPath(item.to).catch(() => undefined) }}
+                onPointerEnter={() => { void preloadRouteByPath(item.to).catch(() => undefined) }}
+                onFocus={() => { void preloadRouteByPath(item.to).catch(() => undefined) }}
                 aria-current={active ? 'page' : undefined}
               >
                 <Icon size={15} strokeWidth={2} />
@@ -91,8 +93,8 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
               type="button"
               className="streak-pill mobile-touch-target"
               onClick={() => go('/progress')}
-              onPointerEnter={() => { void preloadRouteByPath('/progress') }}
-              onFocus={() => { void preloadRouteByPath('/progress') }}
+              onPointerEnter={() => { void preloadRouteByPath('/progress').catch(() => undefined) }}
+              onFocus={() => { void preloadRouteByPath('/progress').catch(() => undefined) }}
               whileTap={{ scale: 0.96 }}
               title={`Streak ${streak} ${streak === 1 ? 'day' : 'days'} — view progress`}
               aria-label={`Workout streak ${streak} ${streak === 1 ? 'day' : 'days'}`}
@@ -106,8 +108,8 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
             type="button"
             className="top-nav-cta"
             onClick={() => go('/workout/new')}
-            onPointerEnter={() => { void preloadRouteByPath('/workout/new') }}
-            onFocus={() => { void preloadRouteByPath('/workout/new') }}
+            onPointerEnter={() => { void preloadRouteByPath('/workout/new').catch(() => undefined) }}
+            onFocus={() => { void preloadRouteByPath('/workout/new').catch(() => undefined) }}
             whileTap={{ scale: 0.97 }}
           >
             <span>{review ? 'Review local changes' : 'Resume workout'}</span>
@@ -116,9 +118,10 @@ export default function TopNav({ current, streak: streakProp }: TopNavProps) {
           <button
             type="button"
             className="top-nav-icon-btn inline-flex"
-            onClick={() => { if (current !== 'profile') navigateWithAppTransition(navigate, '/profile', { state: { returnTo: path, fromKey: location.key, scrollY: window.scrollY } }) }}
-            onPointerEnter={() => { void preloadRouteByPath('/profile') }}
-            onFocus={() => { void preloadRouteByPath('/profile') }}
+            onClick={() => go('/profile', { state: { returnTo: path, fromKey: location.key, scrollY: window.scrollY } })}
+            onPointerDown={() => { void preloadRouteByPath('/profile').catch(() => undefined) }}
+            onPointerEnter={() => { void preloadRouteByPath('/profile').catch(() => undefined) }}
+            onFocus={() => { void preloadRouteByPath('/profile').catch(() => undefined) }}
             data-active={current === 'profile'}
             aria-current={current === 'profile' ? 'page' : undefined}
             aria-label="Profile"

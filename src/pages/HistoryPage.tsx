@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useDashboardStore, type HistoryFilters } from '../store/dashboardStore'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronRight, Search, X } from 'lucide-react'
@@ -21,12 +21,22 @@ import {
 import { ResultPicker } from '../components/ResultPicker'
 import { deriveWorkout, filterWorkouts, groupWorkoutsByMonth, historyPeriods, savedBest } from '../shared/workoutHistory'
 import { formatWorkoutDuration, hasRecordedDuration } from '../lib/sessionDuration'
+import { listenForUserScrollCancel } from '../lib/scrollCancel'
+import { loadWorkoutDetailPage } from '../router/pageLoaders'
+import { locationVisitKey } from '../router/pendingNavigation'
+
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 
 function HistoryLoadingSkeleton() {
-  return <PageSkeleton label="Loading history..." className="archive workbench-page">
-    <header className="archive-hero"><h1>History</h1></header>
-    {[1, 2, 3].map(key => <Bone key={key} width="70%" height="2rem" style={{ margin: '2rem 0' }} />)}
-  </PageSkeleton>
+  return (
+    <>
+      <div className="history-nav" aria-hidden="true" />
+      <PageSkeleton label="Loading history..." className="archive workbench-page">
+        <header className="archive-hero"><h1>History</h1></header>
+        {[1, 2, 3].map(key => <Bone key={key} width="70%" height="2rem" style={{ margin: '2rem 0' }} />)}
+      </PageSkeleton>
+    </>
+  )
 }
 
 export default function HistoryPage() {
@@ -38,19 +48,33 @@ function AccountHistory() {
   const { user } = useAuthStore()
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const navigate = useNavigate()
-  const [loading, setLoading] = useState(true)
-  const [workouts, setWorkouts] = useState<WorkoutSummary[]>([])
-  const visit = useLocation().key
+  const [cachedHistory] = useState(() => {
+    const cached = useDashboardStore.getState().history
+    return user && cached && cached.uid === user.uid ? cached : null
+  })
+  const [loading, setLoading] = useState(!cachedHistory)
+  const [workouts, setWorkouts] = useState<WorkoutSummary[]>(() => cachedHistory?.workouts ?? [])
+  const visit = locationVisitKey(useLocation())
   const [filters, setFilters] = useState<HistoryFilters>(() => {
     const saved = useDashboardStore.getState().historyFilters
     return saved?.uid === user?.uid && saved?.visit === visit
       ? saved.filters : { rangePreset: '90', searchOpen: false, searchText: '', activeCategory: null }
   })
   const { rangePreset, searchOpen, searchText, activeCategory } = filters
+  const savedScroll = window.history.state?.usr?.historyScroll
+  const pendingScrollRef = useRef<number | null>(
+    savedScroll && savedScroll.uid === user?.uid && typeof savedScroll.y === 'number' ? savedScroll.y : null,
+  )
   function changeFilters(patch: Partial<HistoryFilters>) {
+    pendingScrollRef.current = null
     const next = { ...filters, ...patch }
     setFilters(next)
     if (user) useDashboardStore.setState({ historyFilters: { uid: user.uid, visit, filters: next } })
+  }
+  function rememberScroll() {
+    if (!user) return
+    const state = window.history.state
+    window.history.replaceState({ ...state, usr: { ...state?.usr, historyScroll: { uid: user.uid, y: window.scrollY } } }, '')
   }
   const input = useRef<HTMLInputElement>(null)
   function closeSearch() {
@@ -65,9 +89,28 @@ function AccountHistory() {
     exercises: userExercises,
     retry: retryUserExercises,
   } = useUserExercises(user?.uid ?? null)
-  const [historyTruncated, setHistoryTruncated] = useState(false)
+  const [historyTruncated, setHistoryTruncated] = useState(() => cachedHistory?.truncated ?? false)
   const historyMountedRef = useRef(false)
   const historyRequestRef = useRef(0)
+
+  useEffect(() => {
+    if (pendingScrollRef.current === null) return
+    return listenForUserScrollCancel(() => { pendingScrollRef.current = null })
+  }, [])
+
+  useLayoutEffect(() => {
+    const targetY = pendingScrollRef.current
+    if (loading || targetY === null) return
+    pendingScrollRef.current = null
+    const state = window.history.state
+    if (state?.usr?.historyScroll) {
+      const nextUsr = { ...state.usr }
+      delete nextUsr.historyScroll
+      window.history.replaceState({ ...state, usr: nextUsr }, '')
+    }
+    if (window.scrollY > 0) return
+    window.scrollTo(0, targetY)
+  }, [loading])
 
   useEffect(() => {
     historyMountedRef.current = true
@@ -82,7 +125,8 @@ function AccountHistory() {
     const requestId = ++historyRequestRef.current
     if (!user) return
 
-    setLoading(true)
+    const resultsEpoch = useDashboardStore.getState().resultsEpoch
+    if (!cachedHistory) setLoading(true)
     setHistoryIssue(null)
 
     try {
@@ -93,6 +137,12 @@ function AccountHistory() {
       setWorkouts(history.workouts)
       setHistoryTruncated(history.truncated)
       setRangeAnchorMs(Date.now())
+      if (!history.fromCache) {
+        useDashboardStore.getState().setHistory(user.uid, {
+          workouts: history.workouts,
+          truncated: history.truncated,
+        }, resultsEpoch)
+      }
     } catch (err) {
       if (!historyMountedRef.current || requestId !== historyRequestRef.current) return
       console.error('[HistoryPage] load failed', err)
@@ -102,11 +152,16 @@ function AccountHistory() {
         setLoading(false)
       }
     }
-  }, [user])
+  }, [cachedHistory, user])
 
   useEffect(() => {
     void loadHistory()
   }, [loadHistory])
+
+  const listShown = !loading && workouts.length > 0
+  useEffect(() => {
+    if (listShown && navigator.onLine) void loadWorkoutDetailPage().catch(() => undefined)
+  }, [listShown])
 
   useEffect(() => {
     setRangeAnchorMs(Date.now())
@@ -289,16 +344,20 @@ function AccountHistory() {
                   </div>
                   <div className="archive-list">
                     {group.workouts.map(({ workout, totalSets, totalVolume, matches }) => {
+                      const started = new Date(workout.startedAt)
                       return (
                         <button
                           key={workout.id}
                           type="button"
-                          onClick={() => navigate(`/workout/${workout.id}`, { state: { workoutPreview: workout, previewUid: user?.uid } })}
+                          onClick={() => {
+                            rememberScroll()
+                            navigate(`/workout/${workout.id}`, { state: { workoutPreview: workout, previewUid: user?.uid } })
+                          }}
                           className="history-workout-row"
                         >
                           <span className="archive-date">
-                            <small>{new Date(workout.startedAt).toLocaleDateString('en-US', { weekday: 'short' })}</small>
-                            <b>{new Date(workout.startedAt).getDate()}</b>
+                            <small>{SHORT_WEEKDAYS[started.getDay()]}</small>
+                            <b>{started.getDate()}</b>
                           </span>
                           <div className="archive-info">
                             <div>
@@ -325,7 +384,10 @@ function AccountHistory() {
           <HistoryCalendarSheet
             key="history-calendar"
             workouts={workouts}
-            onOpenWorkout={(workoutId) => navigate(`/workout/${workoutId}`)}
+            onOpenWorkout={(workoutId) => {
+              rememberScroll()
+              navigate(`/workout/${workoutId}`)
+            }}
             onClose={() => setCalendarOpen(false)}
           />
         )}

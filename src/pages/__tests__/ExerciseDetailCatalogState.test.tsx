@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { clearUserExercisesCache } from '../../hooks/useUserExercises'
 import ExerciseDetailPage, { ExerciseDetail } from '../ExerciseDetailPage'
 
 const mocks = vi.hoisted(() => ({
@@ -73,6 +74,7 @@ vi.mock('framer-motion', () => ({
 }))
 
 beforeEach(() => {
+  clearUserExercisesCache()
   mocks.user.uid = 'user-1'
   mocks.cachedSessions = false
   mocks.cachedRecord = false
@@ -497,4 +499,115 @@ it('only shows an empty exercise after the server confirms the missing history',
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start workout' })).not.toBeInTheDocument()
   expect(mocks.navigate).not.toHaveBeenCalled()
+})
+
+it('renders the real global exercise header immediately on first frame while history is still pending, without premature empty state', async () => {
+  mocks.params.source = 'global'
+  mocks.params.id = 'hip-thrust'
+  let resolveSessions!: (rows: unknown[]) => void
+  let resolveRecord!: (row: unknown) => void
+  mocks.getExerciseSessions.mockReturnValue(new Promise((resolve) => { resolveSessions = resolve }))
+  mocks.getExerciseRecord.mockReturnValue(new Promise((resolve) => { resolveRecord = resolve }))
+
+  const { container } = render(<ExerciseDetailPage />)
+
+  expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Hip Thrust' })).toBeInTheDocument()
+  expect(screen.getByText('Legs · Barbell · Glutes · Hamstrings')).toBeInTheDocument()
+  expect(container.querySelector('.lift-detail')).not.toBeNull()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading exercise...')
+  expect(screen.queryByText(/No history|No sessions|Similar exercises/i)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add to plan' })).not.toBeInTheDocument()
+
+  await act(async () => {
+    resolveSessions([])
+    resolveRecord(null)
+  })
+
+  expect(await screen.findByText('No history yet')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Hip Thrust' })).toBeInTheDocument()
+  expect(screen.getByText('Legs · Barbell · Glutes · Hamstrings')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add to plan' })).toBeInTheDocument()
+})
+
+it('renders the real known header while loading in embedded mode and still transitions cleanly to error state on failure', async () => {
+  let rejectSessions!: (error: Error) => void
+  let rejectRecord!: (error: Error) => void
+  mocks.getExerciseSessions.mockReturnValue(new Promise((_, reject) => { rejectSessions = reject }))
+  mocks.getExerciseRecord.mockReturnValue(new Promise((_, reject) => { rejectRecord = reject }))
+
+  const { container } = render(<ExerciseDetail source="global" id="hip-thrust" onBack={mocks.navigate} />)
+
+  expect(container.querySelector('.lib-detail.lib-embedded .lift-detail')).not.toBeNull()
+  expect(screen.getByRole('heading', { level: 1, name: 'Hip Thrust' })).toBeInTheDocument()
+  expect(screen.getByText('Legs · Barbell · Glutes · Hamstrings')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading exercise...')
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/No history|Similar exercises/i)).not.toBeInTheDocument()
+
+  await act(async () => {
+    rejectSessions(new Error('offline'))
+    rejectRecord(new Error('offline'))
+  })
+
+  expect(await screen.findByText('Could not load exercise')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+})
+
+it('shows a warm custom exercise header only for its owning account while history loads', async () => {
+  mocks.params.source = 'user'
+  mocks.params.id = 'custom-row'
+  const customRow = {
+    id: 'custom-row',
+    name: 'Wiosłowanie custom',
+    category: 'back',
+    equipment: 'cable',
+    muscles: ['back'],
+  }
+
+  let resolveColdCatalog!: (rows: typeof customRow[]) => void
+  let resolveColdSessions!: (rows: unknown[]) => void
+  let resolveColdRecord!: (row: unknown) => void
+  mocks.getUserExercises.mockReturnValueOnce(new Promise((resolve) => { resolveColdCatalog = resolve }))
+  mocks.getExerciseSessions.mockReturnValueOnce(new Promise((resolve) => { resolveColdSessions = resolve }))
+  mocks.getExerciseRecord.mockReturnValueOnce(new Promise((resolve) => { resolveColdRecord = resolve }))
+
+  const first = render(<ExerciseDetailPage />)
+  expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading exercise...')
+
+  await act(async () => {
+    resolveColdCatalog([customRow])
+    resolveColdSessions([])
+    resolveColdRecord(null)
+  })
+  expect(await screen.findByRole('heading', { level: 1, name: 'Wiosłowanie custom' })).toBeInTheDocument()
+  first.unmount()
+
+  let resolveWarmSessions!: (rows: unknown[]) => void
+  let resolveWarmRecord!: (row: unknown) => void
+  mocks.getUserExercises.mockReturnValueOnce(new Promise(() => undefined))
+  mocks.getExerciseSessions.mockReturnValueOnce(new Promise((resolve) => { resolveWarmSessions = resolve }))
+  mocks.getExerciseRecord.mockReturnValueOnce(new Promise((resolve) => { resolveWarmRecord = resolve }))
+
+  const warm = render(<ExerciseDetailPage />)
+  expect(screen.getByRole('heading', { level: 1, name: 'Wiosłowanie custom' })).toBeInTheDocument()
+  expect(screen.getByText('Back · Cable · Custom')).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading exercise...')
+  expect(screen.queryByText(/No history/i)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Edit exercise' })).not.toBeInTheDocument()
+
+  mocks.user = { uid: 'user-2' }
+  mocks.getUserExercises.mockReturnValueOnce(new Promise(() => undefined))
+  mocks.getExerciseSessions.mockReturnValueOnce(new Promise(() => undefined))
+  mocks.getExerciseRecord.mockReturnValueOnce(new Promise(() => undefined))
+  warm.rerender(<ExerciseDetailPage />)
+
+  expect(screen.queryByRole('heading', { name: 'Wiosłowanie custom' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Back · Cable · Custom')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Loading exercise...')
+
+  resolveWarmSessions([])
+  resolveWarmRecord(null)
+  warm.unmount()
 })

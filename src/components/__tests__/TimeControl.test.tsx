@@ -68,6 +68,33 @@ describe('TrainTimeControl', () => {
     fireEvent.click(screen.getByText('Apply'))
     expect(onPick).toHaveBeenCalledWith({ kind: 'left', min: 7 }, false)
   })
+
+  it('captures pointer once on drag and keeps keyboard activation working right after dragging', () => {
+    const onPick = vi.fn()
+    render(<TrainTimeControl today={today()} minimum={14} usual={54} full={54} selected={54} now={NOW} pick={null} grouped={false} canMerge={false}
+      onPick={onPick} />)
+    const group = screen.getByRole('group', { name: 'Training time' })
+    const setPointerCapture = vi.fn()
+    Object.defineProperty(group, 'setPointerCapture', { value: setPointerCapture, configurable: true })
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({
+      left: 0, right: 400, top: 0, bottom: 56, width: 400, height: 56, x: 0, y: 0, toJSON: () => ({}),
+    })
+
+    fireEvent.pointerDown(group, { button: 0, isPrimary: true, clientX: 350, pointerId: 1 })
+    fireEvent.pointerMove(group, { isPrimary: true, clientX: 220, pointerId: 1 })
+    fireEvent.pointerMove(group, { isPrimary: true, clientX: 20, pointerId: 1 })
+    fireEvent.pointerUp(group, { isPrimary: true, clientX: 20, pointerId: 1 })
+
+    expect(setPointerCapture).toHaveBeenCalledTimes(1)
+    expect(onPick).toHaveBeenLastCalledWith({ kind: 'left', min: 14 })
+
+    // Touch drag produces no button click; keyboard Enter (detail === 0) on another stop must work immediately.
+    onPick.mockClear()
+    const thirty = screen.getByRole('button', { name: 'Select 30 minutes' })
+    thirty.focus()
+    fireEvent.click(thirty, { detail: 0 })
+    expect(onPick).toHaveBeenCalledWith({ kind: 'left', min: 30 })
+  })
 })
 
 describe('SessionCutSheet', () => {

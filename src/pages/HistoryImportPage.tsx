@@ -14,6 +14,7 @@ import { importHistory, undoHistoryImport, type ImportRun } from '../lib/history
 import type { ExerciseRef } from '../shared/exerciseMatch'
 import { historyNames, importRequestWorkouts, localDay, readHistoryCsv, startedAtOf, type ImportWorkout, type ParsedHistory } from '../shared/historyCsv'
 import { useAuthStore } from '../store/authStore'
+import { useDashboardStore } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
 import type { UserExerciseInput } from '../lib/userExercisesService'
 
@@ -102,6 +103,7 @@ function ImportReview({ uid }: { uid: string }) {
   async function runImport() {
     if (!file || busy || open || !requests.length) return
     const result = await importHistory(uid, file.importId, requests, run, (done, total) => setPhase({ kind: 'importing', done, total }))
+    if (result.run.size > run.size) useDashboardStore.getState().invalidateWorkoutResults(uid)
     setRun(result.run)
     setPhase(result.phase)
     if (result.phase.kind === 'done') window.scrollTo({ top: 0 })
@@ -110,6 +112,7 @@ function ImportReview({ uid }: { uid: string }) {
   async function undo() {
     if (!file || busy || !run.size) return
     const { left, keptEdited } = await undoHistoryImport(uid, file.importId, run, (done, total) => setPhase({ kind: 'undoing', done, total }))
+    if (left.size < run.size) useDashboardStore.getState().invalidateWorkoutResults(uid)
     const totalKept = keptEdited + (phase.kind === 'undoFailed' ? phase.keptEdited : 0)
     setRun(left)
     setPhase(left.size ? { kind: 'undoFailed', left: left.size, keptEdited: totalKept } : { kind: 'undone', keptEdited: totalKept })

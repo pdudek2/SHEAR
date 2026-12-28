@@ -198,6 +198,82 @@ describe('WorkoutDetailPage delete action', () => {
     expect(await screen.findByText('Dashboard home')).toBeInTheDocument()
   })
 
+  it('keeps warm Progress when viewing an identical confirmed materialized workout, and invalidates if the server copy differs', async () => {
+    const store = useDashboardStore.getState()
+    store.setSnapshot('user-1', { workouts: [workout], streak: 1 })
+    store.setHistory('user-1', { workouts: [workout], truncated: false })
+    store.setProgress('user-1', {
+      day: '2026-12-27',
+      snapshot: { rangeDays: 90, sessions: [], omittedAt: null, firstWorkoutAt: workout.startedAt, records: [], fetchedAt: workout.finishedAt },
+      recent: { workouts: [workout], at: workout.finishedAt, firstWorkoutAt: workout.startedAt },
+    })
+
+    mocks.getWorkout.mockResolvedValueOnce({ ...workout, fromCache: false })
+    const first = renderPage([{ pathname: '/workout/workout-1', state: { workoutPreview: workout, previewUid: 'user-1' } }])
+    await act(async () => { await mocks.getWorkout.mock.results[0]!.value })
+
+    expect(useDashboardStore.getState().progress).not.toBeNull()
+    first.unmount()
+
+    const editedOnOtherDevice: WorkoutSummary = {
+      ...workout,
+      exercises: [{ ...workout.exercises[0]!, sets: [{ weight: 85, reps: 5 }] }],
+    }
+    mocks.getWorkout.mockResolvedValueOnce({ ...editedOnOtherDevice, fromCache: false })
+    renderPage([{ pathname: '/workout/workout-1', state: { workoutPreview: workout, previewUid: 'user-1' } }])
+    await act(async () => { await mocks.getWorkout.mock.results[1]!.value })
+
+    expect(useDashboardStore.getState().progress).toBeNull()
+    expect(useDashboardStore.getState().history?.workouts[0]?.exercises[0]?.sets[0]?.weight).toBe(85)
+  })
+
+  it('drops a workout from warm results only once the server confirms to the current page and account that it is gone', async () => {
+    const other: WorkoutSummary = { ...workout, id: 'workout-2' }
+    const seed = () => {
+      const store = useDashboardStore.getState()
+      store.setSnapshot('user-1', { workouts: [workout, other], streak: 1 })
+      store.setHistory('user-1', { workouts: [workout, other], truncated: false })
+      store.setProgress('user-1', {
+        day: '2026-12-27',
+        snapshot: { rangeDays: 90, sessions: [], omittedAt: null, firstWorkoutAt: workout.startedAt, records: [], fetchedAt: workout.finishedAt },
+        recent: { workouts: [workout, other], at: workout.finishedAt, firstWorkoutAt: workout.startedAt },
+      })
+    }
+    const ids = () => useDashboardStore.getState().history?.workouts.map((item) => item.id)
+    const openPreview = () => renderPage([{ pathname: '/workout/workout-1', state: { workoutPreview: workout, previewUid: 'user-1' } }])
+    seed()
+
+    mocks.getWorkout.mockRejectedValueOnce(new Error('No connection.'))
+    const failed = openPreview()
+    await act(async () => { await mocks.getWorkout.mock.results.at(-1)!.value.catch(() => undefined) })
+    failed.unmount()
+
+    const lateRead = deferred<null>()
+    mocks.getWorkout.mockReturnValueOnce(lateRead.promise)
+    openPreview().unmount()
+    await act(async () => lateRead.resolve(null))
+
+    const otherAccountRead = deferred<null>()
+    mocks.getWorkout.mockReturnValueOnce(otherAccountRead.promise)
+    const switched = openPreview()
+    await act(async () => {
+      useAuthStore.setState({ user: { uid: 'user-2' } as never })
+      otherAccountRead.resolve(null)
+    })
+    switched.unmount()
+    useAuthStore.setState({ user: { uid: 'user-1' } as never })
+
+    expect(ids()).toEqual(['workout-1', 'workout-2'])
+    expect(useDashboardStore.getState().progress).not.toBeNull()
+
+    mocks.getWorkout.mockResolvedValueOnce(null)
+    openPreview()
+    expect(await screen.findByText('Workout not found.')).toBeInTheDocument()
+    expect(ids()).toEqual(['workout-2'])
+    expect(useDashboardStore.getState().workouts.map((item) => item.id)).toEqual(['workout-2'])
+    expect(useDashboardStore.getState().progress).toBeNull()
+  })
+
   it('shows truthful syncing feedback from the saved workout projection state', async () => {
     mocks.getWorkout.mockResolvedValueOnce({ ...workout, materialized: false })
     renderPage([{

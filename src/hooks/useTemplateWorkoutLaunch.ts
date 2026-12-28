@@ -19,6 +19,7 @@ import {
 } from '../lib/templateService'
 import { stripWorkoutClientIds, useWorkoutStore } from '../store/workoutStore'
 import { preloadRouteByPath } from '../router/pageLoaders'
+import { seedPreviousSessions } from './usePreviousSessions'
 
 export interface TemplateLaunchTarget {
   template: WorkoutTemplate
@@ -158,6 +159,7 @@ export function useTemplateWorkoutLaunch(
       await pageReady
       if (!isCurrentLaunch(generation)) return
       attempt.assertCurrent(workout.sessionId)
+      seedPreviousSessions(uid, workout.sessionId, candidate.lastSessions.epoch, candidate.lastSessions.entries)
       // The operation stays pending until this screen goes, so it keeps showing Starting… instead of the running workout.
       if (useWorkoutStore.getState().active?.sessionId !== workout.sessionId) hydrateFromDoc(workout)
       navigate('/workout/new', { state: { launched: true } })

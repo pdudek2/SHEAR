@@ -29,7 +29,17 @@ const planEditor = (path: string) => path === '/templates/new' || /^\/templates\
 // A plan editor is only ever the top of the stack: leaving it for another tab, Progress or Profile goes through Train,
 // so no screen that can open a plan (Add to plan, Coach's plans) ever sits above an editor.
 export function tabSteps(path: string, tab: NavigationTab): NavigationStep[] {
+  if (path === TAB_ROUTES[tab]) return []
   return path === '/profile' || planEditor(path) ? savedWorkoutTabNavigation(tab) : [tabNavigation(path, tab)]
+}
+
+const INSTANT_SCREENS = new Set(['index', 'dashboard', 'history', 'progress', 'coach', 'templates', 'exercises/index'])
+
+// Peer tabs, the active session, and the post-Finish result switch cleanly without sliding chrome or overlapping text;
+// archive and drill-in screens keep the platform transition unless reduced motion is on.
+export function screenAnimation(routeName: string, reduced: boolean | null, params?: Record<string, unknown>): 'none' | 'default' {
+  if (reduced || INSTANT_SCREENS.has(routeName) || (routeName === 'workout/[workoutId]' && params?.saved === '1')) return 'none'
+  return 'default'
 }
 export function headerNavigation(path: string, action: 'progress' | 'profile'): NavigationStep[] {
   const step = { kind: 'navigate' as const, href: action === 'progress' ? '/progress' : '/profile' }

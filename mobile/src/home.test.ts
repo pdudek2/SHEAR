@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { canShowHomeSummary, parseHomeProfile } from './home'
-import { forgetReads, readStateForKey, startRead, type ReadState } from './scopedRead'
+import { confirmedEntryData, entryRefreshing, forgetReads, readGeneration, readStateForKey, retainMountedRead, startRead, subscribeReadGeneration, type ReadState, type ScopedReadEntry } from './scopedRead'
 import { parseSavedWorkout, type SavedWorkout } from './history'
 import { activePlanDay } from '../../src/shared/activePlan'
 
@@ -90,5 +90,62 @@ test('a plan start whose profile write was lost is recovered from its saved work
   const repaired = activePlanDay(plans, [finished], profile.activePlan, profile.createdAt)
   assert.deepEqual(repaired, { target: { templateId: 'plan-b', dayIndex: 1 }, next: { templateId: 'plan-b', dayId: null, setAt: 100 }, changed: true })
   assert.equal(activePlanDay(plans, [finished], repaired.next, profile.createdAt).changed, false)
+})
+
+test('a mounted refresh keeps display data until settled while never treating held or out-of-scope data as server-confirmed', () => {
+  forgetReads()
+  const scope = `${readGeneration()}:0:`
+  const plansScope = `${readGeneration()}:0`
+  const ready: ScopedReadEntry<number> = { key: 'home:alice', state: { status: 'ready', data: 1, fromCache: false }, scope, refreshing: false }
+  const held = retainMountedRead(ready, 'home:alice', { status: 'loading' }, scope)
+  assert.equal(held.state, ready.state)
+  assert.equal(held.refreshing, true)
+  assert.equal(entryRefreshing(held, 'home:alice', scope), true)
+  assert.equal(confirmedEntryData(held, 'home:alice', scope), null)
+
+  const settled = retainMountedRead(held, 'home:alice', { status: 'ready', data: 2, fromCache: false }, scope)
+  assert.equal(entryRefreshing(settled, 'home:alice', scope), false)
+  assert.equal(confirmedEntryData(settled, 'home:alice', scope), 2)
+
+  const cached = retainMountedRead(held, 'home:alice', { status: 'ready', data: 1, fromCache: true }, scope)
+  assert.equal(entryRefreshing(cached, 'home:alice', scope), false)
+  assert.equal(confirmedEntryData(cached, 'home:alice', scope), null)
+  assert.equal(retainMountedRead(held, 'home:alice', { status: 'error' }, scope).state.status, 'error')
+  assert.equal(retainMountedRead(ready, 'home:bob', { status: 'loading' }, scope).state.status, 'loading')
+
+  const plansReady: ScopedReadEntry<string> = { key: 'alice', state: { status: 'ready', data: 'v1', fromCache: false }, scope: plansScope, refreshing: false }
+  const homeRefreshing = retainMountedRead(ready, 'home:alice', { status: 'loading' }, scope)
+  const plansNew = retainMountedRead(plansReady, 'alice', { status: 'ready', data: 'v2', fromCache: false }, plansScope)
+  assert.equal(confirmedEntryData(homeRefreshing, 'home:alice', scope), null)
+  assert.equal(confirmedEntryData(plansNew, 'alice', plansScope), 'v2')
+
+  const homeNew = retainMountedRead(ready, 'home:alice', { status: 'ready', data: 3, fromCache: false }, scope)
+  const plansRefreshing = retainMountedRead(plansReady, 'alice', { status: 'loading' }, plansScope)
+  assert.equal(confirmedEntryData(homeNew, 'home:alice', scope), 3)
+  assert.equal(confirmedEntryData(plansRefreshing, 'alice', plansScope), null)
+
+  const epochMoved = `${readGeneration()}:1:`
+  assert.equal(confirmedEntryData(homeNew, 'home:alice', epochMoved), null)
+  assert.equal(entryRefreshing(homeNew, 'home:alice', epochMoved), true)
+  assert.equal(readStateForKey('home:alice', homeNew, undefined, scope).status, 'ready')
+  assert.equal(readStateForKey('home:alice', homeNew, undefined, epochMoved).status, 'loading')
+  assert.equal(retainMountedRead(homeNew, 'home:alice', { status: 'loading' }, epochMoved).state.status, 'loading')
+
+  const completionMoved = `${readGeneration()}:0:finish:w1`
+  assert.equal(confirmedEntryData(homeNew, 'home:alice', completionMoved), null)
+  assert.equal(readStateForKey('home:alice', homeNew, undefined, completionMoved).status, 'loading')
+  assert.equal(retainMountedRead(homeNew, 'home:alice', { status: 'loading' }, completionMoved).state.status, 'loading')
+
+  let generationTicks = 0
+  const unsubscribe = subscribeReadGeneration(() => { generationTicks += 1 })
+  forgetReads()
+  assert.equal(generationTicks, 1)
+  unsubscribe()
+  const nextScope = `${readGeneration()}:0:`
+  assert.equal(confirmedEntryData(homeNew, 'home:alice', nextScope), null)
+  assert.equal(readStateForKey('home:alice', homeNew, undefined, nextScope).status, 'loading')
+  assert.equal(retainMountedRead(ready, 'home:alice', { status: 'loading' }, nextScope).state.status, 'loading')
+  const failed: ScopedReadEntry<number> = { key: 'home:alice', state: { status: 'error' }, scope: nextScope, refreshing: false }
+  assert.equal(retainMountedRead(failed, 'home:alice', { status: 'loading' }, nextScope).state.status, 'loading')
 })
 
