@@ -612,14 +612,19 @@ export default function DashboardPage() {
   const full = baseRecommendations?.full ?? 0
   const selectedMin = budgetMin ?? (choice.fullSets ? full : usual)
   const tooShort = passed || todayPlan?.compression.fits === false
-  function chooseTime(asked: CutPick, keepSeparate: boolean) {
+  function chooseTime(asked: CutPick, keepSeparate: boolean, from: TodayChoice = choice) {
     const now = Date.now()
-    const { pick, fullSets } = asked === null || asked === choice.pick ? choice : todayPick(asked, now, usual, full)
+    const { pick, fullSets } = asked === null || asked === from.pick ? from : todayPick(asked, now, usual, full)
     const straight = keepSeparate || !merges(pick, fullSets, now)
     const budget = pickBudget(pick, now)
     setClock(now)
     captureRows()
-    setTodayChoice({ key: dayKey, pick, straight, fullSets, proposals: [...choice.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets, now), budget) }].slice(-12) })
+    setTodayChoice({ key: dayKey, pick, straight, fullSets, proposals: [...from.proposals, { budgetMin: budget, mode: proposalMode(planToday(budget, straight, fullSets, now), budget) }].slice(-12) })
+  }
+  function returnTo(from: TodayChoice) {
+    setClock(Date.now())
+    captureRows()
+    setTodayChoice(from)
   }
   function startToday(action: 'start' | 'retry' | 'confirm' = 'start') {
     const at = Date.now()
@@ -859,10 +864,10 @@ export default function DashboardPage() {
                 {todayControls && (
                   <>
                     {(doneToday || weekClosed) && <h2 className="train-next-head"><span>Next</span> {quickTemplateDayName}</h2>}
-                    <TrainTimeControl key={dayKey} today={todayPlan} pick={choice.pick} now={clock} minimum={minimum}
+                    <TrainTimeControl key={dayKey} today={todayPlan} choice={choice} now={clock} minimum={minimum}
                       usual={usual} full={full} selected={selectedMin}
-                      grouped={!choice.straight} canMerge={canMerge}
-                      onPick={(pick, grouped = !choice.straight) => chooseTime(pick, !grouped)} />
+                      canMerge={canMerge} disabled={skipping || starting} onBack={returnTo}
+                      onPick={(pick, grouped, from = choice) => chooseTime(pick, grouped === undefined ? from.straight : !grouped, from)} />
                   </>
                 )}
               </header>

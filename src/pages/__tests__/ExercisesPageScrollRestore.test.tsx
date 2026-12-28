@@ -43,7 +43,8 @@ vi.mock('react-router-dom', async () => {
 })
 
 vi.mock('framer-motion', () => ({
-  useDragControls: () => ({ start: () => undefined }),
+  useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+  useTransform: () => undefined,
   useIsPresent: () => true,
   useReducedMotion: () => true,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -51,7 +52,7 @@ vi.mock('framer-motion', () => ({
     get: (target: Record<string, unknown>, tag: string | symbol) => {
       if (typeof tag !== 'string') return undefined
       return target[tag] ??= ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-        for (const key of Object.keys(props)) if (/^(initial|animate|exit|transition|layout|while|drag|onDrag)/.test(key)) delete props[key]
+        for (const key of Object.keys(props)) if (/^(initial|animate|exit|transition|layout|while)/.test(key)) delete props[key]
         return createElement(tag, props, children)
       }
     },

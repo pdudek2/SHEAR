@@ -1,10 +1,10 @@
-import { useId, useRef, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { motion, useDragControls, useIsPresent, useReducedMotion } from 'framer-motion'
+import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
-import { useMediaQuery } from '../hooks/useMediaQuery'
-import { EASE, FADE, RISE, SHEET_DRAG_ELASTIC, SPRING, shouldDismissSheet } from '../shared/motion'
+import { useSheetPose } from '../hooks/useSheetPose'
+import { EASE, FADE, flingSpeed, omegaOf, returnSpeed, SHEET_DRAG_ELASTIC, SPRING, shouldDismissSheet } from '../shared/motion'
 
 interface BottomSheetProps {
   title: string
@@ -19,28 +19,56 @@ interface BottomSheetProps {
 export default function BottomSheet({ title, description, onClose, tall = false, suspended = false, initialFocusRef, children }: BottomSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  const drag = useDragControls()
-  const centred = useMediaQuery('(min-width: 1024px)')
-  const hidden = centred ? { opacity: 0, y: RISE } : { y: '100%' }
-  const reduced = useReducedMotion()
-  const transition = reduced
-    ? { duration: 0 }
-    : centred ? { duration: FADE.in, ease: EASE.out } : { type: 'spring' as const, ...SPRING.sheet }
-
+  const { centred, reduced, hidden, transition } = useSheetPose(1024)
   const present = useIsPresent()
+  const y = useMotionValue<number | string>(centred || reduced ? 0 : '100%')
+  const height = () => panelRef.current?.getBoundingClientRect().height || 1
+  const inPixels = (at: number | string) => typeof at === 'number' ? at : parseFloat(at) / 100 * height()
+  // On a phone the page dims with the sheet's place, so it follows the finger too.
+  const dim = useTransform(y, (at) => Math.max(0, Math.min(1, 1 - (typeof at === 'number' ? at / height() : parseFloat(at) / 100))))
+  const drag = useRef<{ pointer: number; from: number; track: { t: number; y: number }[] } | null>(null)
 
-  useDialogA11y({ containerRef: panelRef, onClose, initialFocusRef, active: present && !suspended })
+  // Framer turns a move between 0 and a percentage into text and misreads its speed, so the sheet runs in pixels.
+  useLayoutEffect(() => { y.jump(inPixels(y.get()), false) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function grab(event: PointerEvent<HTMLElement>) {
+    if (centred || event.button !== 0 || !event.isPrimary) return
+    const from = inPixels(y.get())
+    y.jump(from)
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { pointer: event.pointerId, from, track: [{ t: event.timeStamp, y: event.clientY }] }
+  }
+  function pull(event: PointerEvent<HTMLElement>) {
+    const held = drag.current
+    if (!held || !present || event.pointerId !== held.pointer) return
+    held.track.push({ t: event.timeStamp, y: event.clientY })
+    y.set(Math.max(0, held.from + (event.clientY - held.track[0]!.y) * SHEET_DRAG_ELASTIC))
+  }
+  function release(event: PointerEvent<HTMLElement>, cancelled = false) {
+    const held = drag.current
+    if (!held || event.pointerId !== held.pointer) return
+    drag.current = null
+    if (!present) return
+    held.track.push({ t: event.timeStamp, y: event.clientY })
+    const speed = cancelled ? 0 : flingSpeed(held.track)
+    // The owner may refuse to close; if it agrees, the exit takes over from here at this speed.
+    animate(y, 0, { ...transition, velocity: returnSpeed(inPixels(y.get()), speed * SHEET_DRAG_ELASTIC, omegaOf(SPRING.sheet)) })
+    if (!cancelled && shouldDismissSheet(event.clientY - held.track[0]!.y, speed)) onClose()
+  }
+
+  useDialogA11y({ containerRef: panelRef, onClose, initialFocusRef, active: present, suspended })
 
   return createPortal(
     <div className="bottom-sheet-layer" inert={!present || suspended || undefined} aria-hidden={!present || undefined}>
-      <motion.div
+      {centred || reduced ? <motion.div
+        key="fade"
         className="bottom-sheet-scrim"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: FADE.in, ease: EASE.out }}
         onClick={onClose}
-      />
+      /> : <motion.div key="follow" className="bottom-sheet-scrim" style={{ opacity: dim }} onClick={onClose} />}
       <motion.div
         ref={panelRef}
         className="bottom-sheet"
@@ -51,17 +79,12 @@ export default function BottomSheet({ title, description, onClose, tall = false,
         tabIndex={-1}
         initial={hidden}
         animate={{ opacity: 1, y: 0 }}
-        exit={hidden}
+        variants={{ away: () => centred ? hidden : { y: height() } }}
+        exit="away"
         transition={transition}
-        drag={centred ? false : 'y'}
-        dragControls={drag}
-        dragListener={false}
-        dragConstraints={{ top: 0, bottom: 0 }}
-        dragElastic={{ top: 0, bottom: SHEET_DRAG_ELASTIC }}
-        dragMomentum={false}
-        onDragEnd={(_, info) => { if (shouldDismissSheet(info.offset.y, info.velocity.y)) onClose() }}
+        style={{ y }}
       >
-        <div className="bottom-sheet-grab" onPointerDown={(event) => drag.start(event)}>
+        <div className="bottom-sheet-grab" onPointerDown={grab} onPointerMove={pull} onPointerUp={(event) => release(event)} onPointerCancel={(event) => release(event, true)}>
           <h2 id={titleId}>{title}</h2>
           {description && <p>{description}</p>}
         </div>

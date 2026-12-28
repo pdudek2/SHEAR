@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import type { RefObject } from 'react'
 
 const FOCUSABLE_SELECTOR = [
@@ -25,6 +25,8 @@ interface UseDialogA11yOptions {
   initialFocusRef?: RefObject<HTMLElement | null>
   /** False while a dialog animates out: it releases keys, scroll and focus before it unmounts. */
   active?: boolean
+  /** Another dialog is over this one; the field in use gets focus back after it. */
+  suspended?: boolean
 }
 
 export function useDialogA11y({
@@ -32,17 +34,19 @@ export function useDialogA11y({
   onClose,
   initialFocusRef,
   active = true,
+  suspended = false,
 }: UseDialogA11yOptions) {
   const closeDialog = useEffectEvent(onClose)
+  const opener = useRef<HTMLElement | null>(null)
+  const resume = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     const dialog = containerRef.current
-    if (!dialog || !active) return
+    // Opened again on its way out, a dialog starts over instead of on the button that closed it.
+    if (!active) resume.current = null
+    if (!dialog || !active || suspended) return
     const dialogElement: HTMLElement = dialog
 
-    const previousActiveElement = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null
     if (scrollLocks === 0) unlockedOverflow = document.body.style.overflow
     scrollLocks += 1
     document.body.style.overflow = 'hidden'
@@ -53,7 +57,12 @@ export function useDialogA11y({
       ;(preferred ?? fallback)?.focus()
     }
 
-    focusInitialElement()
+    if (resume.current?.isConnected) resume.current.focus()
+    else {
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      focusInitialElement()
+    }
+    resume.current = null
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
@@ -83,7 +92,7 @@ export function useDialogA11y({
         return
       }
 
-      if (activeElement === last) {
+      if (activeElement === last || !dialogElement.contains(activeElement)) {
         event.preventDefault()
         first.focus()
       }
@@ -95,8 +104,9 @@ export function useDialogA11y({
       document.removeEventListener('keydown', handleKeyDown)
       scrollLocks -= 1
       if (scrollLocks === 0) document.body.style.overflow = unlockedOverflow
-      const focusLeftBehind = !document.activeElement || document.activeElement === document.body || dialogElement.contains(document.activeElement)
-      if (focusLeftBehind) previousActiveElement?.focus?.()
+      const focused = document.activeElement
+      if (focused instanceof HTMLElement && dialogElement.contains(focused)) resume.current = focused
+      if (!focused || focused === document.body || resume.current) opener.current?.focus?.()
     }
-  }, [containerRef, initialFocusRef, active])
+  }, [containerRef, initialFocusRef, active, suspended])
 }

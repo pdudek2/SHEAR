@@ -141,8 +141,13 @@ describe('Active tab retap preserves location.key without blocking sub-screen ex
 
     fireEvent.click(screen.getByRole('button', { name: trigger }))
     expect(screen.getByTestId('nav-state')).toHaveTextContent(`loading:${targetPath}`)
+    // The tapped tab lights up at once; the page it names is still the old one.
+    expect(screen.getByRole('button', { name: trigger })).toHaveAttribute('data-active', 'true')
+    expect(screen.getByRole('button', { name: cancelWith })).toHaveAttribute('data-active', 'false')
+    expect(screen.getByRole('button', { name: cancelWith })).toHaveAttribute('aria-current', 'page')
 
     fireEvent.click(screen.getByRole('button', { name: cancelWith }))
+    expect(screen.getByRole('button', { name: cancelWith })).toHaveAttribute('data-active', 'true')
     expect(screen.getByTestId('nav-state')).toHaveTextContent('idle')
 
     await act(async () => {

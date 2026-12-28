@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { starterPlanInput, importPlanText } from '../shared/planImport'
@@ -17,19 +18,21 @@ export function StarterChoice({ starter }: { starter: ReturnType<typeof useStart
       <button className="first-route" onClick={() => setPreview(true)} aria-haspopup="dialog">
         <span>Try a starter plan<small>{plan.name} · {plan.days.length} days</small></span><ChevronRight size={18} />
       </button>
-      {preview && <BottomSheet title={plan.name} onClose={() => { if (!starter.saving) setPreview(false) }}>
-        <nav className="review-days" aria-label="Starter days">
-          {plan.days.map((day, i) => <button key={i} aria-current={i === index ? 'page' : undefined} onClick={() => setIndex(i)}>{day.name}</button>)}
-        </nav>
-        {plan.days[index]!.exercises.map(exercise => (
-          <div className="review-row" key={exercise.exerciseId}>
-            {exercise.name}<span>{exercise.sets} × {exercise.targetReps}</span>
-          </div>
-        ))}
-        <button className="today-primary" onClick={() => void starter.create()} disabled={starter.saving}>
-          {starter.saving ? 'Adding…' : 'Use this plan'}
-        </button>
-      </BottomSheet>}
+      <AnimatePresence>
+        {preview && <BottomSheet title={plan.name} onClose={() => { if (!starter.saving) setPreview(false) }}>
+          <nav className="review-days" aria-label="Starter days">
+            {plan.days.map((day, i) => <button key={i} aria-current={i === index ? 'page' : undefined} onClick={() => setIndex(i)}>{day.name}</button>)}
+          </nav>
+          {plan.days[index]!.exercises.map(exercise => (
+            <div className="review-row" key={exercise.exerciseId}>
+              {exercise.name}<span>{exercise.sets} × {exercise.targetReps}</span>
+            </div>
+          ))}
+          <button className="today-primary" onClick={() => void starter.create()} disabled={starter.saving}>
+            {starter.saving ? 'Adding…' : 'Use this plan'}
+          </button>
+        </BottomSheet>}
+      </AnimatePresence>
     </>
   )
 }

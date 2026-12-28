@@ -5,6 +5,7 @@ import { dayMinutes, move } from '../shared/coachPreview'
 import { dayCounts } from '../shared/planOverview'
 import '../plans.css'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ChevronLeft, Plus, ChevronDown, Pencil, ArrowUpDown, ChevronRight, Copy, Trash2, Check } from 'lucide-react'
@@ -693,48 +694,50 @@ function TemplateEditor() {
 
         </fieldset>
       </form>
-      {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet
-        initialFocusRef={dayNameRef} title={panel === 'rename' ? 'Rename day' : panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
-        <form className="pe-line pe-create" onSubmit={e => {
-          e.preventDefault()
-          if (panel === 'copy') duplicateDay()
-          else if (panel === 'new') addDay()
-          else {
-            updateDay(selectedDayIndex,{ ...selectedDay, name:dayName.trim() })
-            panelTo(null)
-          }
-        }}>
-          <input aria-label={panel === 'rename' ? 'Day name ' + (selectedDayIndex+1) : 'Day name'} ref={dayNameRef} onFocus={e => e.target.select()} maxLength={80}
-            value={dayName} placeholder={'Day ' + (panel === 'rename' ? selectedDayIndex+1 : days.length+1)} onChange={event => setDayName(event.target.value)}/>
-          <button className="today-primary">{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</button>
-        </form>
-      </BottomSheet>}
-      {panel === 'day' && <BottomSheet title={days.length === 1 ? 'Day options' : 'Day ' + (selectedDayIndex+1) + ' of ' + days.length} onClose={() => panelTo(null)}>
-        {(days.length > 1 || selectedDay.name.length > 80) && <button className="pe-rename" aria-label="Rename day" onClick={() => { setDayName(selectedDay.name); panelTo('rename') }}>
-          {title}<Pencil size={15}/>
-        </button>}
-        {days.length > 1 && <button className="pe-option" onClick={() => panelTo('move')}><ArrowUpDown size={18}/>Move<ChevronRight size={16}/></button>}
-        <button className="pe-option" disabled={days.length >= 14} onClick={() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') }}>
-          <Copy size={18}/>Duplicate<ChevronRight size={16}/>
-        </button>
-        {days.length > 1 && <button className="pe-option" onClick={() => panelTo('delete')}><Trash2 size={18}/>Remove day</button>}
-      </BottomSheet>}
-      {panel === 'delete' && <ConfirmDialog title="Remove day?" message={title} confirmLabel="Remove" cancelLabel="Cancel" danger
-        onConfirm={() => { removeDay(selectedDayIndex); panelTo(null) }} onCancel={() => panelTo('day')}/>}
-      {(panel === 'move' || typeof panel === 'number') && <BottomSheet title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>
-        <h3 className="pe-moving">{panel === 'move' ? title : items[panel]?.name}</h3>
-        {(panel === 'move' ? days : items).map((item,i) => <div key={item._id}>
-          {i === 0 && moveIndex > 0 && <p className="pe-position">Place before</p>}
-          {i === moveIndex + 1 && <p className="pe-position">Place after</p>}
-          <button className="pe-option" disabled={i === moveIndex} aria-label={(i+1) + ' · ' + (item.name || 'Day ' + (i+1))} onClick={() => {
-            if (panel === 'move') setDays(move(days,selectedDayIndex,i))
-            else updateDay(selectedDayIndex,{ ...selectedDay, exercises: move(items,panel,i) })
-            panelTo(null)
+      <AnimatePresence>
+        {(panel === 'new' || panel === 'copy' || panel === 'rename') && <BottomSheet key="name"
+          initialFocusRef={dayNameRef} title={panel === 'rename' ? 'Rename day' : panel === 'copy' ? 'Duplicate ' + title : 'New day'} onClose={() => panelTo(null)}>
+          <form className="pe-line pe-create" onSubmit={e => {
+            e.preventDefault()
+            if (panel === 'copy') duplicateDay()
+            else if (panel === 'new') addDay()
+            else {
+              updateDay(selectedDayIndex,{ ...selectedDay, name:dayName.trim() })
+              panelTo(null)
+            }
           }}>
-            <small>{i+1}</small>{i === moveIndex ? <>Current position<Check size={18}/></> : item.name || 'Day ' + (i+1)}
+            <input aria-label={panel === 'rename' ? 'Day name ' + (selectedDayIndex+1) : 'Day name'} ref={dayNameRef} onFocus={e => e.target.select()} maxLength={80}
+              value={dayName} placeholder={'Day ' + (panel === 'rename' ? selectedDayIndex+1 : days.length+1)} onChange={event => setDayName(event.target.value)}/>
+            <button className="today-primary">{panel === 'rename' ? 'Done' : panel === 'new' ? 'Add day' : 'Duplicate'}</button>
+          </form>
+        </BottomSheet>}
+        {panel === 'day' && <BottomSheet key="day" title={days.length === 1 ? 'Day options' : 'Day ' + (selectedDayIndex+1) + ' of ' + days.length} onClose={() => panelTo(null)}>
+          {(days.length > 1 || selectedDay.name.length > 80) && <button className="pe-rename" aria-label="Rename day" onClick={() => { setDayName(selectedDay.name); panelTo('rename') }}>
+            {title}<Pencil size={15}/>
+          </button>}
+          {days.length > 1 && <button className="pe-option" onClick={() => panelTo('move')}><ArrowUpDown size={18}/>Move<ChevronRight size={16}/></button>}
+          <button className="pe-option" disabled={days.length >= 14} onClick={() => { setDayName(title.slice(0,75) + ' copy'); panelTo('copy') }}>
+            <Copy size={18}/>Duplicate<ChevronRight size={16}/>
           </button>
-        </div>)}
-      </BottomSheet>}
+          {days.length > 1 && <button className="pe-option" onClick={() => panelTo('delete')}><Trash2 size={18}/>Remove day</button>}
+        </BottomSheet>}
+        {panel === 'delete' && <ConfirmDialog key="delete" title="Remove day?" message={title} confirmLabel="Remove" cancelLabel="Cancel" danger
+          onConfirm={() => { removeDay(selectedDayIndex); panelTo(null) }} onCancel={() => panelTo('day')}/>}
+        {(panel === 'move' || typeof panel === 'number') && <BottomSheet key="move" title={panel === 'move' ? 'Move day' : 'Move exercise'} onClose={() => panelTo(null)}>
+          <h3 className="pe-moving">{panel === 'move' ? title : items[panel]?.name}</h3>
+          {(panel === 'move' ? days : items).map((item,i) => <div key={item._id}>
+            {i === 0 && moveIndex > 0 && <p className="pe-position">Place before</p>}
+            {i === moveIndex + 1 && <p className="pe-position">Place after</p>}
+            <button className="pe-option" disabled={i === moveIndex} aria-label={(i+1) + ' · ' + (item.name || 'Day ' + (i+1))} onClick={() => {
+              if (panel === 'move') setDays(move(days,selectedDayIndex,i))
+              else updateDay(selectedDayIndex,{ ...selectedDay, exercises: move(items,panel,i) })
+              panelTo(null)
+            }}>
+              <small>{i+1}</small>{i === moveIndex ? <>Current position<Check size={18}/></> : item.name || 'Day ' + (i+1)}
+            </button>
+          </div>)}
+        </BottomSheet>}
+      </AnimatePresence>
       </>}
 
       <ExercisePicker
@@ -761,21 +764,24 @@ function TemplateEditor() {
         onSelect={(exerciseId, exerciseName, source) => { if (resolving) resolveRow(resolving.dayIndex, resolving.rowId, exerciseId, exerciseName, source) }}
       />
 
-      {customName !== null && <CreateExerciseForm mode="create"
-        initialValue={startExerciseInput(customName)}
-        onClose={() => setCustomName(null)} onSubmit={async input => {
-          const created = await createFromPicker(input)
-          addExercisesToDay(selectedDayIndex,[{ exerciseId:created.id, name:created.name, source:'user' }])
-          setCustomName(null)
-        }}/>}
-      {resolving?.mode === 'create' && resolvingRow && (
-        <CreateExerciseForm
-          mode="create"
-          initialValue={startExerciseInput(resolvingRow.name)}
-          onSubmit={createForRow}
-          onClose={() => setResolving(null)}
-        />
-      )}
+      <AnimatePresence>
+        {customName !== null && <CreateExerciseForm key="custom" mode="create"
+          initialValue={startExerciseInput(customName)}
+          onClose={() => setCustomName(null)} onSubmit={async input => {
+            const created = await createFromPicker(input)
+            addExercisesToDay(selectedDayIndex,[{ exerciseId:created.id, name:created.name, source:'user' }])
+            setCustomName(null)
+          }}/>}
+        {resolving?.mode === 'create' && resolvingRow && (
+          <CreateExerciseForm
+            key="row"
+            mode="create"
+            initialValue={startExerciseInput(resolvingRow.name)}
+            onSubmit={createForRow}
+            onClose={() => setResolving(null)}
+          />
+        )}
+      </AnimatePresence>
 
       <ExercisePicker
         open={pickerDayIndex !== null}
@@ -787,23 +793,27 @@ function TemplateEditor() {
         onCreate={createFromPicker}
       />
 
-      {confirmReload && <ConfirmDialog title="Reload plan?" message="Your unsaved changes will be lost."
-        confirmLabel="Reload" cancelLabel="Cancel" danger onCancel={() => setConfirmReload(false)}
-        onConfirm={() => { setConfirmReload(false); setSaving(true); setReadAttempt({ reload: true }) }}/>}
-      {leaveGuard.blocked && (
-        <ConfirmDialog
-          title={saving ? 'Saving in progress' : 'Leave editor?'}
-          message={saving
-            ? 'Wait for saving to finish. You can then continue or retry saving.'
-            : 'You have unsaved plan changes. Leaving now will discard them.'}
-          confirmLabel={saving ? 'Saving…' : 'Leave without saving'}
-          cancelLabel="Stay"
-          danger={!saving}
-          confirmDisabled={saving}
-          onConfirm={leaveGuard.proceed}
-          onCancel={leaveGuard.reset}
-        />
-      )}
+      <AnimatePresence>
+        {confirmReload && <ConfirmDialog title="Reload plan?" message="Your unsaved changes will be lost."
+          confirmLabel="Reload" cancelLabel="Cancel" danger onCancel={() => setConfirmReload(false)}
+          onConfirm={() => { setConfirmReload(false); setSaving(true); setReadAttempt({ reload: true }) }}/>}
+      </AnimatePresence>
+      <AnimatePresence>
+        {leaveGuard.blocked && (
+          <ConfirmDialog
+            title={saving ? 'Saving in progress' : 'Leave editor?'}
+            message={saving
+              ? 'Wait for saving to finish. You can then continue or retry saving.'
+              : 'You have unsaved plan changes. Leaving now will discard them.'}
+            confirmLabel={saving ? 'Saving…' : 'Leave without saving'}
+            cancelLabel="Stay"
+            danger={!saving}
+            confirmDisabled={saving}
+            onConfirm={leaveGuard.proceed}
+            onCancel={leaveGuard.reset}
+          />
+        )}
+      </AnimatePresence>
     </>
   )
 }

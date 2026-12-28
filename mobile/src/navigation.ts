@@ -24,14 +24,24 @@ export function savedWorkoutTabNavigation(tab: NavigationTab): NavigationStep[] 
   return tab === 'Train' ? [train] : [train, tabNavigation(TAB_ROUTES.Train, tab)]
 }
 
+const routePath = (name = 'index') => name === 'index' ? '/' : `/${name.replace(/\/index$/, '')}`
 const planEditor = (path: string) => path === '/templates/new' || /^\/templates\/[^/]+\/edit$/.test(path)
 
 // A plan editor is only ever the top of the stack: leaving it for another tab, Progress or Profile goes through Train,
 // so no screen that can open a plan (Add to plan, Coach's plans) ever sits above an editor.
-export function tabSteps(path: string, tab: NavigationTab): NavigationStep[] {
+// The stack says where we are: the path is only as new as the last render.
+export function tabSteps(routeNames: string[], tab: NavigationTab): NavigationStep[] {
+  const path = routePath(routeNames.at(-1))
   if (path === TAB_ROUTES[tab]) return []
-  return path === '/profile' || planEditor(path) ? savedWorkoutTabNavigation(tab) : [tabNavigation(path, tab)]
+  if (path === '/profile' || planEditor(path)) return savedWorkoutTabNavigation(tab)
+  return [tabNavigation(path, tab)]
 }
+
+// The screens the tabs switch between, with the tab each one lights.
+const PEERS = new Map<string, NavigationTab>([['dashboard', 'Train'], ['templates', 'Train'], ['exercises/index', 'Train'], ['history', 'History'], ['progress', 'Progress'], ['coach', 'Coach']])
+export const peerTab = (routeName: string) => PEERS.get(routeName)
+// Whether the bar over the stack is there: from the first peer screen `shown`, for as long as only peers follow.
+export const tabsStayOver = (over: boolean, routeName: string, shown: boolean) => PEERS.has(routeName) && (over || shown)
 
 const INSTANT_SCREENS = new Set(['index', 'dashboard', 'history', 'progress', 'coach', 'templates', 'exercises/index'])
 
@@ -46,13 +56,35 @@ export function headerNavigation(path: string, action: 'progress' | 'profile'): 
   return planEditor(path) ? [{ kind: 'dismissTo', href: TAB_ROUTES.Train }, step] : [step]
 }
 
+export type TrainSection = 'Today' | 'Plans' | 'Exercises'
+const SECTION_ROUTES = { Today: 'dashboard', Plans: 'templates', Exercises: 'exercises/index' }
+const SECTIONS = new Map(Object.entries(SECTION_ROUTES).map(([section, name]) => [name, section as TrainSection]))
+export const trainSection = (routeName: string) => SECTIONS.get(routeName)
+// The same for the row of sections. The tab bar can already be there while the header in view is still another tab's.
+export const sectionsStayOver = (over: boolean, routeName: string, shown: boolean) => SECTIONS.has(routeName) && (over || shown)
+
 // Plans and Exercises open over Today, so Back from either returns to Today, even from under an exercise page.
-export function trainSectionNavigation(path: string, section: 'Today' | 'Plans' | 'Exercises'): NavigationStep[] {
+// With Today in the stack the new section opens over the old one, and `uncover` takes the old one out when it is hidden:
+// react-native-screens can show a bare background for a screen removed while it is still visible.
+// A tap can land on a screen already left, still shown while the next one renders, so only the stack says where it is.
+export function trainSectionNavigation(path: string, section: TrainSection, routeNames: string[]): NavigationStep[] {
+  if (routeNames.at(-1) === SECTION_ROUTES[section]) return []
   const train = tabNavigation(path, 'Train')
   if (section === 'Today') return [train]
   const step = { kind: 'navigate' as const, href: section === 'Plans' ? '/templates' : '/exercises' }
-  return path === TAB_ROUTES.Train ? [step] : [train, step]
+  return routeNames.includes('dashboard') ? [step] : [train, step]
 }
+
+type StackRoute = { key: string; name: string }
+export const aboveToday = (routes: readonly StackRoute[]) => routes.slice(routes.findLastIndex(({ name }) => name === 'dashboard') + 1).map(({ key }) => key)
+// `shown` is on the screen now, so what was left under it can go; one opened over it since is not there yet.
+export function uncover<R extends StackRoute>(routes: readonly R[], left: ReadonlySet<string>, shown: string): R[] {
+  const at = routes.findIndex(({ key }) => key === shown)
+  return routes.filter(({ key }, index) => index >= at || !left.has(key))
+}
+
+// How many screens Back closes: the top one and those left right under it.
+export const backCount = (routes: readonly StackRoute[], left: ReadonlySet<string>) => routes.length - 1 - routes.findLastIndex(({ key }, index) => index < routes.length - 1 && !left.has(key))
 
 // A cold link to an exercise has nothing under it; Back then goes to the library, not out of the app.
 export function exerciseBack(canGoBack: boolean): { kind: 'back' } | NavigationStep {

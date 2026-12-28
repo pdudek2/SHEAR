@@ -78,6 +78,7 @@ async function openWorkout() {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -199,6 +200,66 @@ it('still logs the requested superset member when only its partner changed', asy
     { weight: '65', done: false },
     { weight: '100', done: true },
   ])
+})
+
+const drawnTicks = () => document.querySelectorAll('.workout-set-toggle svg:not(.lucide)').length
+const threeSets = { ...bench, clientId: 'bench', sets: ['a', 'b', 'c'].map(clientId => ({ clientId, weight: '40', reps: '8', done: false })) }
+
+it('draws the tick when a set is logged, not again after a look at that set', async () => {
+  await receive({ ...session, exercises: [threeSets] })
+  askToLog()
+  expect(drawnTicks()).toBe(1)
+  fireEvent.click(screen.getByRole('button', { name: /^Edit set 1:/ }))
+  expect(drawnTicks()).toBe(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Back to set 2' }))
+
+  expect(screen.getByRole('button', { name: 'Unmark set 1 for Bench Press' }).querySelector('svg')).toBeVisible()
+  expect(drawnTicks()).toBe(0)
+})
+
+it('does not draw another set’s tick when a set above it is removed', async () => {
+  await receive({ ...session, exercises: [threeSets] })
+  askToLog('Mark set 3 for Bench Press')
+  askToLog('Mark set 2 for Bench Press')
+  const third = screen.getByRole('button', { name: 'Unmark set 3 for Bench Press' }).querySelector('svg')
+  fireEvent.click(screen.getByRole('button', { name: 'Remove set 1' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove set' }))
+
+  expect(screen.getByRole('button', { name: 'Unmark set 2 for Bench Press' }).querySelector('svg')).toBe(third)
+})
+
+it('confirms a logged set with a drawn tick and a buzz only when this device kept it', async () => {
+  const vibrate = vi.fn()
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { vibrate }))
+  const setItem = Storage.prototype.setItem
+  let full = false
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (full && key.startsWith('ironlog-active-session-backup:')) throw new DOMException('refused', 'QuotaExceededError')
+    setItem.call(this, key, value)
+  })
+  const buzzes = () => vibrate.mock.calls.filter(([pattern]) => pattern === 12).length
+  const undo = () => fireEvent.click(screen.getByRole('button', { name: 'Unmark set 1 for Bench Press' }))
+  const warning = () => screen.queryByText('Your latest changes aren’t saved yet.')
+  const done = () => useWorkoutStore.getState().active?.exercises[0]!.sets.map(set => set.done)
+  await receive({ ...session, exercises: [threeSets] })
+
+  askToLog()
+  expect([drawnTicks(), buzzes(), warning()]).toEqual([1, 1, null])
+
+  undo()
+  full = true
+  askToLog()
+  expect([drawnTicks(), buzzes()]).toEqual([0, 1])
+  expect(warning()).toBeVisible()
+  expect(done()).toEqual([true, false, false])
+  expect(screen.getByRole('button', { name: 'Unmark set 1 for Bench Press' }).querySelector('svg')).toBeVisible()
+  expect(useWorkoutStore.getState().restTimer).not.toBeNull()
+
+  full = false
+  askToLog('Log set 2 for Bench Press')
+  expect([drawnTicks(), buzzes(), warning()]).toEqual([1, 2, null])
+  await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+  expect(vi.mocked(saveActiveSession).mock.lastCall![1].exercises[0]!.sets.map(set => set.done)).toEqual([true, true, false])
 })
 
 it('waits for the new session’s target before offering progression from the same plan', async () => {

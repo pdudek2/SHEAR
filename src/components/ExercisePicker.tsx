@@ -1,5 +1,4 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import { AnimatePresence } from 'framer-motion'
 import { Check, ChevronLeft, ChevronRight, Plus, Search, X } from 'lucide-react'
 import { exercises as exerciseDb, rankByQuery, searchExercises, type Category, type Exercise } from '../data/exercises'
@@ -90,7 +89,7 @@ function ResultRow({ exercise, onSelect, picked, onOpen, matching }: { matching?
   )
 }
 
-function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany, onCreate, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Omit<Props, 'open'>) {
+function PickerBody({ open, onGone, matchLine, matchActions, onSelect: selectOne, onSelectMany, onCreate, onClose: close, userExercisesState, onRetryUserExercises, recent = [], suggestions = [], title = onSelectMany ? 'Add exercises' : 'Add exercise', initialCategory = 'all' }: Props & { onGone: () => void }) {
   const [picks, setPicks] = useState<ExercisePick[]>([])
   // Reopened during its exit animation the sheet keeps its state, so picks must not outlive a close.
   const onClose = () => {
@@ -134,22 +133,20 @@ function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany
 
   const typed = query.trim()
   // The form takes the picker's place; a new exercise comes back chosen (ticked when choosing several).
-  if (creating !== null && onCreate) {
-    return createPortal(
-      <CreateExerciseForm
-        mode="create"
-        initialValue={startExerciseInput(creating, category === 'all' ? undefined : category)}
-        onSubmit={async (input) => {
-          const created = await onCreate(input)
-          setCreating(null)
-          if (!onSelectMany) selectOne(created.id, created.name, 'user')
-          else if (!picks.some((pick) => pick.exerciseId === created.id && pick.source === 'user')) onSelect(created.id, created.name, 'user')
-        }}
-        onClose={() => setCreating(null)}
-      />,
-      document.body,
-    )
-  }
+  const form = creating !== null && onCreate && (
+    <CreateExerciseForm
+      key="form"
+      mode="create"
+      initialValue={startExerciseInput(creating, category === 'all' ? undefined : category)}
+      onSubmit={async (input) => {
+        const created = await onCreate(input)
+        setCreating(null)
+        if (!onSelectMany) selectOne(created.id, created.name, 'user')
+        else if (!picks.some((pick) => pick.exerciseId === created.id && pick.source === 'user')) onSelect(created.id, created.name, 'user')
+      }}
+      onClose={() => setCreating(null)}
+    />
+  )
 
   const addPicks = onSelectMany && picks.length > 0 && (
     <button type="button" className="planner-primary-action exercise-picker-add" onClick={() => {
@@ -160,25 +157,23 @@ function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany
     </button>
   )
 
-  if (viewing) {
-    return (
-      <BottomSheet title={title} tall onClose={onClose}>
-        <div className="exercise-picker-detail">
-          <button type="button" className="template-editor-back" onClick={() => setViewing(null)}>
-            <ChevronLeft size={16} aria-hidden="true" />
-            Back
-          </button>
-          <Suspense fallback={null}>
-            <ExerciseDetail source={viewing.source} id={viewing.id} onBack={() => setViewing(null)} />
-          </Suspense>
-        </div>
-        {addPicks}
-      </BottomSheet>
-    )
-  }
+  const details = viewing && (
+    <BottomSheet key="sheet" title={title} tall onClose={onClose}>
+      <div className="exercise-picker-detail">
+        <button type="button" className="template-editor-back" onClick={() => setViewing(null)}>
+          <ChevronLeft size={16} aria-hidden="true" />
+          Back
+        </button>
+        <Suspense fallback={null}>
+          <ExerciseDetail source={viewing.source} id={viewing.id} onBack={() => setViewing(null)} />
+        </Suspense>
+      </div>
+      {addPicks}
+    </BottomSheet>
+  )
 
-  return (
-    <BottomSheet title={title} description={matchLine && <span className="match-line">{matchLine}</span>} tall onClose={onClose} initialFocusRef={touch ? undefined : searchInputRef}>
+  const list = !viewing && (
+    <BottomSheet key="sheet" title={title} description={matchLine && <span className="match-line">{matchLine}</span>} tall onClose={onClose} initialFocusRef={touch ? undefined : searchInputRef}>
       <div className="exercise-picker-search">
         <Search size={16} aria-hidden="true" />
         <input
@@ -273,8 +268,13 @@ function PickerBody({ matchLine, matchActions, onSelect: selectOne, onSelectMany
       {addPicks}
     </BottomSheet>
   )
+
+  return <AnimatePresence onExitComplete={onGone}>{open && (form || details || list)}</AnimatePresence>
 }
 
-export default function ExercisePicker({ open, ...props }: Props) {
-  return <AnimatePresence>{open && <PickerBody key="exercise-picker" {...props} />}</AnimatePresence>
+export default function ExercisePicker(props: Props) {
+  // The body outlives a close until its panels are out. One leaving while the picker is open changes nothing.
+  const [kept, setKept] = useState(props.open)
+  if (props.open && !kept) setKept(true)
+  return kept && <PickerBody {...props} onGone={() => setKept(false)} />
 }

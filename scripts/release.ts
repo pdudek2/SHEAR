@@ -4,9 +4,10 @@
 // Every test runs before anything reaches production, so any failure stops the whole release. Then the Android
 // fingerprint picks the path: a JS-only change ships as an update after the web, a native change as a new APK.
 // The emulator tests need ports 8080, 9099, 3000 and 5174 free: stop a local dev stack first.
+// A native change builds on the Windows PC (`ssh win`), which has the Android SDK. The upload key signs the APK here.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
@@ -14,14 +15,15 @@ import { fileURLToPath } from 'node:url'
 const FIREBASE_APP = '1:211359802307:android:9ce875f89a9b72f43ed376'
 const FIREBASE_PROJECT = 'ironlog-ede05'
 const JAVA_HOME = '/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home'
-// The Firestore emulator of firebase-tools 15 needs Java 21 or newer; the Android build stays on 17.
+// The Firestore emulator of firebase-tools 15 needs Java 21 or newer; the APK signing tools stay on 17.
 const EMULATOR_JAVA = '/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home'
 const firebaseCli = ['npx', '-y', '-p', 'firebase-tools@15.34.2', 'firebase']
 const easCli = ['npx', '-y', 'eas-cli@27.2.0']
 const fingerprintCmd = ['npx', 'expo-updates', 'fingerprint:generate', '--platform', 'android']
 
 type Env = Record<string, string | undefined>
-interface ReleaseStep { name: string; cmd: string[]; cwd?: string; env?: Env; check?: (stdout: string) => void }
+// secrets are read only when the step runs, so they never sit in the plan or its output.
+interface ReleaseStep { name: string; cmd: string[]; cwd?: string; env?: Env; secrets?: () => Env; check?: (stdout: string) => void }
 interface ReleaseInput { sha: string; versionCode: number; testers?: string; notes: string; worktree: string; fingerprint: string; nativeBuild: boolean }
 
 // The fingerprint, the build and the update read the app config in this one environment, so their runtime versions agree.
@@ -53,6 +55,12 @@ export function shellCommand({ cmd, cwd, env = {} }: ReleaseStep): string {
   const set = Object.entries(env).flatMap(([key, value]) => value === undefined ? [] : [`${key}=${quote(value)}`])
   const command = `env ${[...unset, ...set, ...cmd.map(quote)].join(' ')}`
   return cwd ? `cd ${quote(cwd)} && ${command}` : command
+}
+
+// cmd.exe on Windows gets the build environment from the command itself; the build script clears what must stay unset.
+export function windowsCommand(env: Env, script: string): string {
+  const set = Object.entries(env).flatMap(([key, value]) => value === undefined ? [] : [`set "${key}=${value}"`])
+  return [...set, script].join(' && ')
 }
 
 // apksigner is the output of `apksigner verify --print-certs`, keytool of `keytool -list -v` for the upload key.
@@ -104,16 +112,26 @@ export function releaseSteps({ sha, versionCode, testers, notes, worktree, finge
       cmd: [...easCli, 'update', '--channel', 'production', '--environment', 'production', '--platform', 'android', '--non-interactive', '--message', notes],
     }]
   }
-  const apk = join(mobile, 'android/app/build/outputs/apk/release/app-release.apk')
-  const android = { ...runtime, IRONLOG_MOBILE_VERSION_CODE: String(versionCode) }
-  const gradle = { ...android, ...commit, JAVA_HOME, ANDROID_HOME: join(homedir(), 'Library/Android/sdk') }
+  const archive = join(tmpdir(), `shear-${sha.slice(0, 7)}.tar`)
+  const apk = join(tmpdir(), `shear-${sha.slice(0, 7)}.apk`)
+  const signing = { JAVA_HOME, ANDROID_HOME: join(homedir(), 'Library/Android/sdk'), PATH: `${JAVA_HOME}/bin:${process.env.PATH ?? ''}` }
+  const apksigner = 'exec "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"'
   const firebase = [...firebaseCli, 'appdistribution:distribute', apk, '--app', FIREBASE_APP, '--project', FIREBASE_PROJECT, '--release-notes', notes]
   return [
-    { name: 'Android prebuild', cwd: mobile, env: android, cmd: ['npx', 'expo', 'prebuild', '--platform', 'android', '--clean', '--no-install'] },
-    { name: 'Build the release APK', cwd: worktree, env: gradle, cmd: ['mobile/android/gradlew', '-p', 'mobile/android', ':app:assembleRelease', '-PreactNativeArchitectures=arm64-v8a,armeabi-v7a'] },
     {
-      name: 'Check the APK signature', env: { JAVA_HOME, ANDROID_HOME: gradle.ANDROID_HOME, PATH: `${JAVA_HOME}/bin:${process.env.PATH ?? ''}` },
-      cmd: ['sh', '-c', 'exec "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$0"', apk],
+      name: 'Pack the release source', cwd: worktree,
+      cmd: ['git', 'archive', '--format=tar', '-o', archive, '--prefix=mobile/config/', `--add-file=${join(mobile, 'config/google-services.json')}`, '--prefix=', sha],
+    },
+    { name: 'Send the source to Windows', cmd: ['scp', archive, 'win:/D:/shear/release.tar'] },
+    { name: 'Send the build script to Windows', cmd: ['scp', join(worktree, 'scripts/build-apk.cmd'), 'win:/D:/shear/build-apk.cmd'] },
+    { name: 'Build the release APK', cmd: ['ssh', 'win', windowsCommand({ ...runtime, ...commit, IRONLOG_MOBILE_VERSION_CODE: String(versionCode) }, 'D:\\shear\\build-apk.cmd')] },
+    { name: 'Fetch the release APK', cmd: ['scp', 'win:/D:/shear/release/mobile/android/app/build/outputs/apk/release/app-release.apk', apk] },
+    {
+      name: 'Sign the release APK', env: signing, secrets: uploadKey,
+      cmd: ['sh', '-c', `${apksigner} sign --ks "$SHEAR_UPLOAD_STORE_FILE" --ks-key-alias "$SHEAR_UPLOAD_KEY_ALIAS" --ks-pass env:SHEAR_UPLOAD_STORE_PASSWORD --key-pass env:SHEAR_UPLOAD_KEY_PASSWORD "$0"`, apk],
+    },
+    {
+      name: 'Check the APK signature', env: signing, cmd: ['sh', '-c', `${apksigner} verify --print-certs "$0"`, apk],
       check: (stdout) => assertUploadSigned(stdout, uploadKeyCertificate()),
     },
     ...deploy,
@@ -140,7 +158,7 @@ const run = (steps: ReleaseStep[]) => {
   for (const s of steps) {
     console.log(`\n== ${s.name}`)
     try {
-      const stdout = execFileSync(s.cmd[0]!, s.cmd.slice(1), { cwd: s.cwd, stdio: ['inherit', s.check ? 'pipe' : 'inherit', 'inherit'], encoding: 'utf8', env: { ...process.env, ...s.env } })
+      const stdout = execFileSync(s.cmd[0]!, s.cmd.slice(1), { cwd: s.cwd, stdio: ['inherit', s.check ? 'pipe' : 'inherit', 'inherit'], encoding: 'utf8', env: { ...process.env, ...s.env, ...s.secrets?.() } })
       if (s.check) { process.stdout.write(stdout); s.check(stdout) }
     } catch (error) {
       if (s.name === UPDATE_STEP) console.error(`\nThe web is live, but the update did not publish. Retry it with:\n${shellCommand(s)}\n`)
@@ -149,13 +167,18 @@ const run = (steps: ReleaseStep[]) => {
   }
 }
 
-function uploadKeyCertificate(): string {
-  const properties = Object.fromEntries(readFileSync(join(homedir(), '.gradle/gradle.properties'), 'utf8').split('\n')
+function uploadKey() {
+  const properties: Env = Object.fromEntries(readFileSync(join(homedir(), '.gradle/gradle.properties'), 'utf8').split('\n')
     .flatMap((line) => { const match = /^\s*(SHEAR_UPLOAD_\w+)\s*=\s*(.*?)\s*$/.exec(line); return match ? [[match[1]!, match[2]!]] : [] }))
-  const { SHEAR_UPLOAD_STORE_FILE: file, SHEAR_UPLOAD_KEY_ALIAS: alias, SHEAR_UPLOAD_STORE_PASSWORD: password } = properties
-  if (!file || !alias || !password) throw new Error('Set SHEAR_UPLOAD_* in ~/.gradle/gradle.properties.')
+  const { SHEAR_UPLOAD_STORE_FILE, SHEAR_UPLOAD_KEY_ALIAS, SHEAR_UPLOAD_STORE_PASSWORD, SHEAR_UPLOAD_KEY_PASSWORD } = properties
+  if (!SHEAR_UPLOAD_STORE_FILE || !SHEAR_UPLOAD_KEY_ALIAS || !SHEAR_UPLOAD_STORE_PASSWORD || !SHEAR_UPLOAD_KEY_PASSWORD) throw new Error('Set SHEAR_UPLOAD_* in ~/.gradle/gradle.properties.')
+  return { SHEAR_UPLOAD_STORE_FILE, SHEAR_UPLOAD_KEY_ALIAS, SHEAR_UPLOAD_STORE_PASSWORD, SHEAR_UPLOAD_KEY_PASSWORD }
+}
+
+function uploadKeyCertificate(): string {
+  const key = uploadKey()
   // The password goes through the environment, never the command line or the output.
-  return execFileSync(join(JAVA_HOME, 'bin/keytool'), ['-list', '-v', '-keystore', file, '-alias', alias, '-storepass:env', 'SHEAR_STORE_PASSWORD'], { encoding: 'utf8', env: { ...process.env, SHEAR_STORE_PASSWORD: password } })
+  return execFileSync(join(JAVA_HOME, 'bin/keytool'), ['-list', '-v', '-keystore', key.SHEAR_UPLOAD_STORE_FILE, '-alias', key.SHEAR_UPLOAD_KEY_ALIAS, '-storepass:env', 'SHEAR_UPLOAD_STORE_PASSWORD'], { encoding: 'utf8', env: { ...process.env, ...key } })
 }
 
 const isAncestor = (ancestor: string, commit: string) => {

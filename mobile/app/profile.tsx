@@ -5,6 +5,7 @@ import * as Updates from 'expo-updates'
 import { useFocusEffect, useRouter } from 'expo-router'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { Icon } from '../src/icons'
+import { FlatTabs } from '../src/TrainSubNav'
 import BottomNavigation, { type NavigationExit } from '../src/BottomNavigation'
 import { deleteAccountOnServer, logout, readFirstWorkoutAt, readProfile, readProgressRecords, readRecentWorkouts, saveProfile } from '../src/firebase'
 import { BottomSheet } from '../src/BottomSheet'
@@ -129,14 +130,9 @@ function Profile({ uid, email }: { uid: string; email: string | null }) {
           <Icon name="chevron-left" size={24} color={colors.text} />
         </Pressable>
       </View>
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {['Profile', 'Account'].map((tab, index) => {
-          const selected = account === (index === 1)
-          return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => changeTab(index === 1)} style={styles.tab}>
-            <Text style={[styles.tabText, selected && styles.selected]}>{tab}</Text>
-            {selected && <View style={styles.underline} />}
-          </Pressable>
-        })}
+      <View style={styles.tabs}>
+        <FlatTabs label="Profile sections" items={[['profile', 'Profile'], ['account', 'Account']]} current={account ? 'account' : 'profile'}
+          onPress={tab => changeTab(tab === 'account')} look={tabLook} />
       </View>
       <View style={styles.side}>
         {(controller.dirty || current.pending) && <Pressable accessibilityRole="button" accessibilityLabel={saveLabel}
@@ -284,9 +280,8 @@ const styles = StyleSheet.create({
   bar: { paddingHorizontal: 6, flexDirection: 'row', alignItems: 'center' },
   side: { width: 68 },
   back: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
-  tabs: { flexDirection: 'row', justifyContent: 'center', flex: 1, gap: 25 },
+  tabs: { flex: 1, alignItems: 'center' },
   tab: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  underline: { position: 'absolute', bottom: 2, width: 18, height: 2, backgroundColor: colors.accent },
   page: { paddingBottom: 24, width: '100%', maxWidth: 580, alignSelf: 'center' },
   name: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingRight: 4 },
   title: { color: colors.text, fontSize: 34, letterSpacing: -1.6, fontFamily: semibold, flexShrink: 1, includeFontPadding: false },
@@ -307,3 +302,4 @@ const styles = StyleSheet.create({
   notice: { color: colors.text, fontFamily: medium, textAlign: 'center', marginHorizontal: 20, paddingVertical: 6 },
   error: { color: colors.warning, fontFamily: medium, fontSize: 14, lineHeight: 20 },
 })
+const tabLook = { tabs: { flexDirection: 'row', gap: 25 }, text: styles.tabText, currentText: styles.selected } as const

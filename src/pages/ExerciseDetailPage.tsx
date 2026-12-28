@@ -1,4 +1,5 @@
 import { useLayoutEffect, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { useNavigate, useParams } from 'react-router-dom'
 import { similarExercises } from '../shared/library'
 import { ArrowLeft, ChevronRight, Pencil, Plus } from 'lucide-react'
@@ -286,42 +287,48 @@ function ExerciseDetailContent({ source, id, onBack, uid }: ExerciseDetailProps 
       {historyLine && <p className="lib-record">{historyLine}</p>}
       {!embedded && exercise && <footer><button className="today-primary" onClick={() => setAddingToPlan(true)}><Plus size={19}/> Add to plan</button></footer>}
 
-      {addingToPlan && uid && exercise && exerciseSource && (
-        <AddToPlanSheet uid={uid} exercise={{ exerciseId: exercise.id, name: exercise.name, source: exerciseSource }} onClose={() => setAddingToPlan(false)} />
-      )}
+      <AnimatePresence>
+        {addingToPlan && uid && exercise && exerciseSource && (
+          <AddToPlanSheet uid={uid} exercise={{ exerciseId: exercise.id, name: exercise.name, source: exerciseSource }} onClose={() => setAddingToPlan(false)} />
+        )}
+      </AnimatePresence>
 
-      {editing && userExercise && (
-        <CreateExerciseForm
-          mode="edit"
-          initialValue={{ name: userExercise.name, category: userExercise.category, equipment: userExercise.equipment, muscles: userExercise.muscles }}
-          onSubmit={async (input: UserExerciseInput) => {
-            if (!uid) return
-            await updateUserExercise(userExercise.id, input)
-            userCatalog.updateExercises(uid, (current) => current.map((item) => (item.id === userExercise.id ? { ...item, ...input } : item)))
-            setEditing(false)
-            toast.success('Exercise updated!')
-          }}
-          onDelete={() => { setEditing(false); setConfirmDelete(true) }}
-          onClose={() => setEditing(false)}
-        />
-      )}
+      <AnimatePresence>
+        {editing && userExercise && (
+          <CreateExerciseForm
+            mode="edit"
+            initialValue={{ name: userExercise.name, category: userExercise.category, equipment: userExercise.equipment, muscles: userExercise.muscles }}
+            onSubmit={async (input: UserExerciseInput) => {
+              if (!uid) return
+              await updateUserExercise(userExercise.id, input)
+              userCatalog.updateExercises(uid, (current) => current.map((item) => (item.id === userExercise.id ? { ...item, ...input } : item)))
+              setEditing(false)
+              toast.success('Exercise updated!')
+            }}
+            onDelete={() => { setEditing(false); setConfirmDelete(true) }}
+            onClose={() => setEditing(false)}
+          />
+        )}
+      </AnimatePresence>
 
-      {confirmDelete && userExercise && (
-        <ConfirmDialog
-          message={`Delete exercise "${userExercise.name}"? It will no longer be available in your exercise library.`}
-          confirmLabel="Delete"
-          danger
-          onConfirm={() => {
-            setConfirmDelete(false)
-            void deleteUserExercise(userExercise.id).then(() => {
-              if (uid) userCatalog.updateExercises(uid, (current) => current.filter((item) => item.id !== userExercise.id))
-              toast.success('Exercise deleted!')
-              navigate('/exercises', { replace: true })
-            }, () => toast.error('Could not delete exercise.'))
-          }}
-          onCancel={() => setConfirmDelete(false)}
-        />
-      )}
+      <AnimatePresence>
+        {confirmDelete && userExercise && (
+          <ConfirmDialog
+            message={`Delete exercise "${userExercise.name}"? It will no longer be available in your exercise library.`}
+            confirmLabel="Delete"
+            danger
+            onConfirm={() => {
+              setConfirmDelete(false)
+              void deleteUserExercise(userExercise.id).then(() => {
+                if (uid) userCatalog.updateExercises(uid, (current) => current.filter((item) => item.id !== userExercise.id))
+                toast.success('Exercise deleted!')
+                navigate('/exercises', { replace: true })
+              }, () => toast.error('Could not delete exercise.'))
+            }}
+            onCancel={() => setConfirmDelete(false)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   )
 }

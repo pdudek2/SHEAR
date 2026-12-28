@@ -18,11 +18,14 @@ vi.mock('../../components/ExercisePicker', () => ({ default: () => null }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: vi.fn() } }))
 vi.mock('framer-motion', () => ({
   useReducedMotion: () => true,
+  useIsPresent: () => true,
+  useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+  useTransform: () => undefined,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
   motion: new Proxy({}, {
-    get: (_target, tag: string | symbol) => {
+    get: (made: Record<string, unknown>, tag: string | symbol) => {
       if (typeof tag !== 'string') return undefined
-      return ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
+      return made[tag] ??= ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
         for (const key of ['initial', 'animate', 'exit', 'transition', 'whileTap']) delete props[key]
         return createElement(tag, props, children)
       }

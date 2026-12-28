@@ -57,11 +57,14 @@ vi.mock('sonner', () => ({
 }))
 vi.mock('framer-motion', () => ({
   useReducedMotion: () => true,
+  useIsPresent: () => true,
+  useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+  useTransform: () => undefined,
   AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
   motion: new Proxy({}, {
-    get: (_target, tag: string | symbol) => {
+    get: (made: Record<string, unknown>, tag: string | symbol) => {
       if (typeof tag !== 'string') return undefined
-      return ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
+      return made[tag] ??= ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
         delete props.initial
         delete props.animate
         delete props.exit

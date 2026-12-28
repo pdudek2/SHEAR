@@ -7,6 +7,7 @@ import { Bone, Button, PageSkeleton } from '../components/ui'
 import { ResultsOverview } from '../components/ResultsOverview'
 import { LiftList, LiftDetail } from '../components/LiftResults'
 import { ResultPicker } from '../components/ResultPicker'
+import SectionLine from '../components/SectionLine'
 import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
 import { progressDay, progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
@@ -281,7 +282,7 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
       <nav className="progress-nav" data-detail={detail} aria-label="Progress sections">
         {detail ? <button className="results-back" onClick={back}><ArrowLeft size={20} />{view.exercise && view.muscle ? getMuscleLabel(view.muscle) : view.section}</button> : sections.map(section =>
           <button key={section} aria-current={section === view.section ? 'location' : undefined}
-            onClick={() => { scroll.current = 0; update({ section }) }}>{section}</button>)}
+            onClick={() => { scroll.current = 0; update({ section }) }}>{section}{section === view.section && <SectionLine id="progress" />}</button>)}
       </nav>
       {showHero && (
         <header className="result-hero" data-section={view.section}>

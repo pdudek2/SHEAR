@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
+import { createPortal } from 'react-dom'
+import { motion, useIsPresent } from 'framer-motion'
 import { ChevronDown, Trash2, X } from 'lucide-react'
 import type { Category, Equipment, MuscleGroup } from '../data/exercises'
 import { CATEGORY_LABELS, EQUIPMENT_LABELS, MUSCLE_LABELS } from '../lib/exerciseFormOptions'
@@ -8,6 +9,8 @@ import { muscleOptions } from '../shared/exerciseInput'
 import { chooseCategory } from '../shared/exerciseDraft'
 import type { UserExerciseInput } from '../lib/userExercisesService'
 import { useDialogA11y } from '../hooks/useDialogA11y'
+import { useSheetPose } from '../hooks/useSheetPose'
+import { EASE, FADE } from '../shared/motion'
 
 // ─── Create Form Modal ────────────────────────────────────────────────────────
 
@@ -41,7 +44,9 @@ export default function CreateExerciseForm({ mode, initialValue, onSubmit, onDel
   const equipmentInputId = useId()
   const musclesGroupId = useId()
 
-  useDialogA11y({ containerRef: dialogRef, onClose, initialFocusRef: nameInputRef })
+  const present = useIsPresent()
+  const { hidden, transition } = useSheetPose(640)
+  useDialogA11y({ containerRef: dialogRef, onClose, initialFocusRef: nameInputRef, active: present })
 
   function toggleMuscle(m: MuscleGroup) {
     setMuscles((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]))
@@ -68,15 +73,28 @@ export default function CreateExerciseForm({ mode, initialValue, onSubmit, onDel
     }
   }
 
-  return (
-    <div className="exercise-form-layer" onClick={onClose}>
-      <div
+  return createPortal(
+    <motion.div
+      className="exercise-form-layer"
+      inert={!present || undefined}
+      aria-hidden={!present || undefined}
+      initial={{ backgroundColor: 'rgba(13, 11, 10, 0)' }}
+      animate={{ backgroundColor: 'rgba(13, 11, 10, 0.6)' }}
+      exit={{ backgroundColor: 'rgba(13, 11, 10, 0)' }}
+      transition={{ duration: FADE.in, ease: EASE.out }}
+      onClick={onClose}
+    >
+      <motion.div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
         className="exercise-form"
+        initial={hidden}
+        animate={{ opacity: 1, y: 0 }}
+        exit={hidden}
+        transition={transition}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="exercise-form-head">
@@ -173,7 +191,8 @@ export default function CreateExerciseForm({ mode, initialValue, onSubmit, onDel
             )}
           </div>
         </form>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>,
+    document.body,
   )
 }

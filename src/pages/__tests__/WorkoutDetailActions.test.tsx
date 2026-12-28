@@ -74,14 +74,15 @@ vi.mock('framer-motion', () => {
   const components = new Map<string, (props: { children?: ReactNode } & Record<string, unknown>) => ReactNode>()
   return {
     useReducedMotion: () => true,
-    useDragControls: () => ({ start: () => undefined }),
+    useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+    useTransform: () => undefined,
     useIsPresent: () => true,
     AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
     motion: new Proxy({}, {
       get: (_target, tag: string | symbol) => {
         if (typeof tag !== 'string') return undefined
         if (!components.has(tag)) components.set(tag, ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => {
-          for (const key of ['initial', 'animate', 'exit', 'transition', 'whileTap', 'drag', 'dragControls', 'dragListener', 'dragConstraints', 'dragElastic', 'dragMomentum', 'onDragEnd']) delete props[key]
+          for (const key of ['initial', 'animate', 'exit', 'transition', 'whileTap']) delete props[key]
           return createElement(tag, props, children)
         })
         return components.get(tag)

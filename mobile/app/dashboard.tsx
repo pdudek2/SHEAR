@@ -6,7 +6,7 @@ import { FirstPlan, StarterPreview } from '../src/FirstToday'
 import { MAX_BUDGET, prepareTodayStart, proposalMode, todayPick } from '../../src/shared/todayScale'
 import BottomNavigation from '../src/BottomNavigation'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { AppState, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
+import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import { HeaderScreen } from '../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
 import { useFocusEffect, useIsFocused, useRouter } from 'expo-router'
@@ -15,6 +15,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { TrainTimeControl, SessionTimeLine } from '../src/TimeControl'
 import { TrainTimeSheet } from '../src/SessionCut'
+import { StartButton } from '../src/StartButton'
+import { TodayLight } from '../src/TodayLight'
 import { TodayList, TrainLive, TrainWeek } from '../src/TrainList'
 import { BottomSheet } from '../src/BottomSheet'
 import { requestCut } from '../src/cutRequest'
@@ -357,18 +359,24 @@ export default function DashboardScreen() {
   const selectedMin = budgetMin ?? (choice.fullSets ? full : usual)
   // Taps handled before the next render share these handlers; the next tap or Start must see the choice already made.
   let pendingTime: { choice: TodayChoice; plan: typeof todayPlan } | null = null
-  const chooseTime = (asked: CutPick, grouping = (pendingTime?.choice ?? choice).straight) => {
+  const chooseTime = (asked: CutPick, grouping?: boolean, from = pendingTime?.choice ?? choice) => {
     const at = Date.now()
-    const from = pendingTime?.choice ?? choice
     const { pick, fullSets } = asked === null ? from : todayPick(asked, at, usual, full)
     const budget = pickBudget(pick, at)
     const grouped = budget !== null ? recommendAt(budget, false, fullSets, at) : null
-    const straight = !mergesSupersets(grouped) || grouping
+    const straight = !mergesSupersets(grouped) || (grouping ?? from.straight)
     const nextPlan = !straight ? grouped : budget === null ? (fullSets ? fullPlan : usualPlan) : recommendAt(budget, true, fullSets, at)
     setClock(at)
     const next = { key: choice.key, pick, straight, fullSets, proposals: [...from.proposals, { budgetMin: budget, mode: proposalMode(nextPlan, budget) }].slice(-12) }
     pendingTime = { choice: next, plan: nextPlan }
     setTodayChoice(next)
+  }
+  // A drag back to where it began, or one the system took away, leaves the choice as it was.
+  const returnTo = (from: TodayChoice) => {
+    const at = Date.now()
+    pendingTime = { choice: from, plan: recommendAt(pickBudget(from.pick, at), from.straight, from.fullSets, at) }
+    setClock(at)
+    setTodayChoice(from)
   }
   const skipToday = async () => {
     if (!uid || !chosen || !target || skipping || !guardRefresh()) return
@@ -478,8 +486,7 @@ export default function DashboardScreen() {
           onBuild={() => router.navigate({ pathname: '/templates/new', params: { returnTo: 'dashboard' } })} /> :
         <View style={[styles.head, compactDay && styles.compactHead]}>
           {showScale && TODAY_LIGHTS.map((source, index) => (
-            <Image key={index} accessible={false} fadeDuration={0} source={source} resizeMode="stretch"
-              style={[StyleSheet.absoluteFill, { width: '100%', height: '100%', opacity: source === light ? lightOpacity : 0 }]} />
+            <TodayLight key={index} source={source} opacity={source === light ? lightOpacity : 0} />
           ))}
           <View style={styles.summary}>
           <Text accessibilityRole="header" style={[styles.title, (chosenName?.length ?? 0) > 16 && styles.longTitle]}>{plansPending ? ' ' : session ? session.label?.trim() || 'Workout' : doneToday ? workoutTitle(doneToday) : weekClosed ? 'Week done' : chosenName ?? `${getGreeting(now)}, ${data?.profile.displayName ?? ''}`}</Text>
@@ -500,8 +507,8 @@ export default function DashboardScreen() {
             {canChange && canOfferStart && <Pressable accessibilityRole="button" accessibilityLabel="Change workout" accessibilityState={{ disabled: changeDisabled, busy: refreshBlocked }} disabled={changeDisabled} onPress={() => { if (guardRefresh()) setPickerOpen(true) }} style={({ pressed }) => [styles.change, (pressed || changeDisabled) && styles.pressed]}><Text style={styles.changeText}>Change</Text></Pressable>}
           </View>)}
           {doneToday && <View accessible accessibilityRole="header" style={styles.nextHead}><Text style={styles.nextLabel}>Next</Text><Text numberOfLines={1} style={styles.nextName}>{chosenName}</Text></View>}
-          {today && showScale && <TrainTimeControl compact={compactDay} today={today} now={pickAt} minimum={minimum} usual={usual} full={full} selected={selectedMin} pick={choice.pick} passed={passed}
-            disabled={locked || skipping} onOpen={() => setTimeOpen(true)} onPick={pick => chooseTime(pick)} />}
+          {today && showScale && <TrainTimeControl key={choiceKey} compact={compactDay} today={today} now={pickAt} minimum={minimum} usual={usual} full={full} selected={selectedMin} choice={choice} passed={passed}
+            disabled={locked || skipping} onOpen={() => setTimeOpen(true)} onPick={(pick, from) => chooseTime(pick, undefined, from)} onBack={returnTo} />}
         </View>}
         {showScale && !locked && !choice.straight && <Pressable accessibilityRole="button" style={styles.retry} onPress={() => chooseTime(null, true)}><Text style={styles.changeText}>Undo supersets</Text></Pressable>}
         {state.status === 'ready' && state.fromCache && <View accessibilityRole="alert" style={styles.cacheRow}>
@@ -542,7 +549,7 @@ export default function DashboardScreen() {
       <View style={styles.dockActions}>
         {plansPending ? <View style={styles.startPending} /> : failedStart ? starting && <View style={[styles.start, styles.dockStart, styles.disabled]}><Text numberOfLines={1} style={styles.startText}>Starting…</Text></View> : chosen ? <>
           {tooShort && <Pressable accessibilityRole="button" accessibilityState={{ disabled: skipDisabled, busy: skipping || refreshBlocked }} disabled={skipDisabled} onPress={() => void skipToday()} style={[styles.skip, styles.skipBeside, skipDisabled && styles.disabled]}><Text numberOfLines={1} style={styles.skipText}>{skipping ? 'Skipping…' : 'Skip today'}</Text></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled: startDisabled, busy: starting || startWaiting }} disabled={startDisabled} onPress={tooShort ? adjust : startToday} style={[styles.start, styles.dockStart, startDisabled && styles.disabled]}><Text accessibilityLiveRegion={startWaiting ? 'polite' : 'none'} numberOfLines={1} style={styles.startText}>{startLabel}</Text></Pressable>
+          <StartButton disabled={startDisabled} busy={starting || startWaiting} onPress={tooShort ? adjust : startToday} style={styles.start}><Text accessibilityLiveRegion={startWaiting ? 'polite' : 'none'} numberOfLines={1} style={styles.startText}>{startLabel}</Text></StartButton>
         </>
           : first ? <Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={startEmpty} style={[styles.choice, !canStartEmpty && styles.disabled]}><Text style={styles.choiceText}>Start empty workout</Text><Icon name="arrow-right" size={19} color={colors.text} /></Pressable>
           : <Pressable accessibilityRole="button" disabled={!canStartEmpty} onPress={startEmpty} style={[styles.start, styles.dockStart, !canStartEmpty && styles.disabled]}><Text style={styles.startText}>{starting ? 'Starting…' : 'Start empty workout'}</Text></Pressable>}

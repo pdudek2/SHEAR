@@ -1,11 +1,15 @@
 import { fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TodayChoice } from '../../store/dashboardStore'
+import { TODAY_MOTION } from '../../shared/motion'
 import { useTodayReflow } from '../useTodayReflow'
 
 interface Shown { key: string; center: number; cut?: boolean; opacity?: number; height?: number }
 const choice = {} as TodayChoice
 const moves = new Map<string, Keyframe[][]>()
+const timings = new Map<string, KeyframeAnimationOptions>()
+let playedMs = 0
+let nowMs = 0
 
 function List({ rows, pick, group, week }: { rows: Shown[]; pick: TodayChoice; group?: boolean; week?: number }) {
   const { planRef, captureRows } = useTodayReflow(pick, false)
@@ -25,6 +29,7 @@ function change(before: Shown[], after: Shown[], group = false, week: [number?, 
   fireEvent.click(view.container.querySelector('button')!)
   view.rerender(<List rows={after} pick={{ ...choice }} group={group} week={week[1]} />)
 }
+const slide = (key: string) => (moves.get(key) ?? []).flat().map((frame) => Number(/translateY\((.+?)(?:px)?\)/.exec(String(frame.transform))![1]))
 const frames = (key: string) => (moves.get(key) ?? []).flat()
 const hides = (key: string) => frames(key).some((frame) => frame.opacity === 0)
 const hidden = (rows: Shown[]) => rows.map((row) => row.key).filter(hides)
@@ -33,10 +38,14 @@ const startOf = (rows: Shown[], key: string) => rows.find((row) => row.key === k
 
 beforeEach(() => {
   moves.clear()
-  HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement, frames: Keyframe[]) {
+  timings.clear()
+  playedMs = nowMs = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => nowMs)
+  HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement, frames: Keyframe[], timing: KeyframeAnimationOptions) {
     const key = this.dataset.todayRow ?? this.className
     moves.set(key, [...moves.get(key) ?? [], frames])
-    return { cancel: vi.fn() } as unknown as Animation
+    timings.set(key, timing)
+    return { cancel: vi.fn(), get currentTime() { return playedMs } } as unknown as Animation
   }) as unknown as HTMLElement['animate']
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     return { top: Number(this.dataset.center ?? 0), height: Number(this.dataset.height ?? 0) } as DOMRect
@@ -55,12 +64,15 @@ describe('useTodayReflow', () => {
   it('keeps every name visible while the order stays the same, both ways', () => {
     change(full, first)
     expect(moves.has('squat')).toBe(false)
-    expect(frames('hip')).toEqual([{ transform: 'translateY(-8px)' }, { transform: 'translateY(0)' }])
+    expect(slide('hip')[0]).toBe(-8)
+    expect(slide('hip').at(-1)).toBe(0)
+    // Nothing has to fade first, so the rows answer at once.
+    expect(timings.get('hip')!.delay).toBe(0)
     expect(hidden(full)).toEqual([])
 
     moves.clear()
     change(first, full)
-    expect(frames('hip')).toEqual([{ transform: 'translateY(8px)' }, { transform: 'translateY(0)' }])
+    expect(slide('hip')[0]).toBe(8)
     expect(hidden(full)).toEqual([])
   })
 
@@ -102,18 +114,44 @@ describe('useTodayReflow', () => {
 
   it('moves the week under the list in step with its rows, never up through them', () => {
     change(full, first, false, [167, 169.5])
-    expect(frames('train-strip')).toEqual([{ transform: 'translateY(-2.5px)' }, { transform: 'translateY(0)' }])
+    expect(slide('train-strip')[0]).toBe(-2.5)
 
     const short = full.map((row, index) => ({ ...row, center: 20 + index * 30, cut: index > 0 }))
     for (const week of [167, 152]) {
       moves.clear()
       change(full, short, false, [week, 120])
-      expect(frames('train-strip')).toEqual([{ transform: `translateY(${week - 120}px)` }, { transform: 'translateY(0)' }])
+      expect(slide('train-strip')[0]).toBe(week - 120)
     }
 
     moves.clear()
     change(full, [full[0]!, full[1]!, { ...full[2]!, center: 130, height: 51 }], false, [152, 190])
     expect(190 + Number(/\((.+)px/.exec(String(frames('train-strip')[0]!.transform))![1]) - 15).toBeGreaterThan(120 + 25.5)
+  })
+
+  it('turns a row back from where it is, still moving, and waits for a fading name only from rest', () => {
+    const view = render(<List rows={full} pick={choice} />)
+    const go = (rows: Shown[]) => {
+      moves.clear()
+      fireEvent.click(view.container.querySelector('button')!)
+      view.rerender(<List rows={rows} pick={{ ...choice }} />)
+    }
+    const at = (rows: Shown[], centers: Record<string, number>) => {
+      for (const row of rows) view.container.querySelector<HTMLElement>(`[data-today-row=${row.key}]`)!.dataset.center = String(centers[row.key] ?? row.center)
+    }
+    go(passed)
+    expect(hidden(passed)).toEqual(['hip'])
+    expect(timings.get('leg')!.delay).toBe(TODAY_MOTION.shift)
+
+    // Leg Press is halfway up when the longer time comes back.
+    playedMs = nowMs = TODAY_MOTION.shift + 40
+    at(passed, { leg: 95 })
+    go(full)
+    expect(timings.get('leg')!.delay).toBe(0)
+    const [from, next] = slide('leg')
+    expect(from).toBe(95 - 120)
+    // It was going up, so it still goes up for a moment before it turns.
+    expect(next).toBeLessThan(from!)
+    expect(slide('leg').at(-1)).toBe(0)
   })
 
   it('leaves a list with a superset or circuit still', () => {

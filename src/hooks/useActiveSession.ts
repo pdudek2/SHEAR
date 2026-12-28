@@ -245,6 +245,11 @@ export function useActiveSession(uid: string | null) {
     setMemoryOnly(unsynced && !stored)
   }
 
+  // Whether this device holds exactly this edit; a refused write leaves the copy of an earlier one here.
+  const isBackedUp = useCallback((session: ActiveWorkout | null) => (
+    session !== null && activeSessionRevisionRef.current.backup?.session === session
+  ), [])
+
   function saveSessionWithRevision(
     currentUid: string,
     snapshot: ActiveWorkout,
@@ -1333,6 +1338,7 @@ export function useActiveSession(uid: string | null) {
     confirmClosure: clearConfirmedClosure,
     continueStaleSession,
     discardStaleSession,
+    isBackedUp,
     markClosureUnconfirmed,
     markClosureError,
     markSessionMismatch,

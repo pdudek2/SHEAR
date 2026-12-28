@@ -7,10 +7,13 @@ import './gallery.css'
 import './session.css'
 import './results.css'
 import './coach.css'
+import './press.css'
 import AppRouter from './router'
 import { initAuthListener } from './lib/auth'
+import { trackPress } from './lib/press'
 
 initAuthListener()
+trackPress()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

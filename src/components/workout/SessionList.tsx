@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { MEMBER_LETTERS, setReference } from './sessionHelpers'
 import { usePreviousSessions } from '../../hooks/usePreviousSessions'
 import OverloadHint from '../OverloadHint'
+import SetTick from './SetTick'
 import type { TemplateExercise } from '../../lib/templateService'
 import { TimeChip } from '../TimeControl'
 import type { SessionHint } from '../../shared/progression'
@@ -145,7 +146,7 @@ export function GroupBlock({ session, indices, currentIndex, panelSet, units, ta
         <button type="button" className="workout-set-toggle" onClick={() => onToggle(member, setIndex)}
           aria-label={`${set.done ? 'Unmark' : 'Mark'} set ${label} for ${exercise.name}`}>
           {label}
-          {set.done && !current && <Check size={13} aria-hidden="true" data-drawn={drawnSetId === set.clientId || undefined} />}
+          {set.done && !current && <SetTick size={13} draw={drawnSetId !== null && drawnSetId === set.clientId} />}
         </button>
         <button
           type="button"

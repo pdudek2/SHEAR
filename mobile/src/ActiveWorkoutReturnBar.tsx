@@ -1,12 +1,15 @@
 import type { NavigationExit } from './BottomNavigation'
 import { useEffect, useState } from 'react'
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
-import { usePathname, useRouter } from 'expo-router'
+import { AppState, Pressable, StyleSheet, Text } from 'react-native'
+import { useIsFocused, usePathname, useRouter } from 'expo-router'
 
+import { restClock } from '../../src/shared/workoutDisplay'
 import { formatElapsed } from './session'
 import { useActiveRuntime, useOptionalClosureRuntime } from './runtime'
 import { Icon } from './icons'
 import { useRest } from './restClock'
+import { RestFill } from './RestFill'
+import { useRestClock } from './useRestClock'
 import { colors } from './theme'
 
 export function useElapsed(startedAt: number | undefined) {
@@ -42,19 +45,21 @@ export function useReturnBar() {
 export default function ActiveWorkoutReturnBar({ onRequestExit, top = false, divided = false }: { onRequestExit?: NavigationExit; top?: boolean; divided?: boolean } = {}) {
   const { session, visible } = useReturnBar()
   const router = useRouter()
-  const elapsed = useElapsed(session?.startedAt)
-  const rest = useRest()
-  const now = Date.now()
-  const restLeft = rest && session && rest.sessionId === session.sessionId ? Math.max(0, rest.startedAt + rest.totalSec * 1000 - now) : 0
+  const isFocused = useIsFocused()
+  const current = useRest()
+  const timer = session && current?.sessionId === session.sessionId ? current : null
+  const now = useRestClock(timer, visible && isFocused && !!session, 1_000)
+  const clock = timer && restClock(timer, now)
+  const rest = clock?.finished ? null : timer
+  const elapsed = session ? formatElapsed(session.startedAt, now) : ''
   if (!visible) return null
   const back = () => router.dismissTo('/')
-  const seconds = Math.ceil(restLeft / 1000)
   const label = session ? session.label?.trim() || 'Workout' : 'Workout needs attention'
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Return to workout, ${label}${session ? `, ${elapsed}` : ''}${restLeft ? `, rest ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''}`}
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Return to workout, ${label}${session ? `, ${elapsed}` : ''}${rest ? `, rest ${clock!.text}` : ''}`}
     onPress={() => onRequestExit ? onRequestExit(back) : back()}
     style={({ pressed }) => [styles.row, (divided || top) && styles.divided, top && styles.rowTop, pressed && styles.pressed]}>
-    {restLeft > 0 && rest && <View style={[styles.restLine, { width: `${(restLeft / (rest.totalSec * 1000)) * 100}%` }]} />}
-    <Text numberOfLines={1} style={styles.title}>{label}{session && <Text style={styles.meta}>  {elapsed}{restLeft > 0 ? ` · rest ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : ''}</Text>}</Text>
+    {rest && <RestFill startedAt={rest.startedAt} totalSec={rest.totalSec} style={styles.restLine} />}
+    <Text numberOfLines={1} style={styles.title}>{label}{session && <Text style={styles.meta}>  {elapsed}{rest ? ` · rest ${clock!.text}` : ''}</Text>}</Text>
     <Text style={styles.returnText}>Resume</Text>
     <Icon name="chevron-right" size={16} color={colors.text} />
   </Pressable>
@@ -64,7 +69,7 @@ const styles = StyleSheet.create({
   row: { backgroundColor: colors.surfaceRaised, alignItems: 'center', flexDirection: 'row', gap: 6, height: 52, paddingHorizontal: 16 },
   rowTop: { backgroundColor: colors.surface },
   divided: { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
-  restLine: { backgroundColor: colors.seam, height: 2, left: 0, position: 'absolute', top: -1 },
+  restLine: { backgroundColor: colors.seam, height: 2, left: 0, position: 'absolute', top: -1, width: '100%' },
   title: { color: colors.textStrong, flex: 1, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14.5 },
   meta: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontVariant: ['tabular-nums'] },
   returnText: { color: colors.text, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 14.5 },

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { ChevronRight, Info, X } from 'lucide-react'
 import { WeekTiles } from './WeekTiles'
 import { LiftRow } from './LiftResults'
@@ -58,8 +59,10 @@ export function ResultsOverview({ summary, units, days, week, goal, exercises, o
         <b>{count}</b>{label} <ChevronRight size={14} />
       </button>)}</div>
     </> : rows.slice(0, 3).map(row => <LiftRow key={row.key} row={row} units={units} simple onClick={() => open(row)} />)}
-    {sheet && <BottomSheet title={sheet === 'week' ? 'This week' : 'Avg. weekly volume'} onClose={() => show(null)}>
-      {sheet === 'week' && week ? <WeekTiles week={week} goal={goal} units={units} /> : <p>{formatAverageBasis(summary)}</p>}
-    </BottomSheet>}
+    <AnimatePresence>
+      {sheet && <BottomSheet title={sheet === 'week' ? 'This week' : 'Avg. weekly volume'} onClose={() => show(null)}>
+        {sheet === 'week' && week ? <WeekTiles week={week} goal={goal} units={units} /> : <p>{formatAverageBasis(summary)}</p>}
+      </BottomSheet>}
+    </AnimatePresence>
   </section>
 }

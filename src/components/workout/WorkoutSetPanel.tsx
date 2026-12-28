@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import type { WorkoutSet } from '../../store/workoutStore'
 import type { Units } from '../../lib/userProfile'
 import WeightInput from './WeightInput'
@@ -10,6 +10,7 @@ import {
 } from '../../lib/weightUnits'
 import { weightStep } from '../../shared/weightUnits'
 import { acceptSetInput } from '../../shared/setInput'
+import { canMove } from './setRoom'
 import { useSyncMobileFocus } from '../MobileInteractionProvider'
 
 interface WorkoutSetPanelProps {
@@ -43,6 +44,18 @@ function Stepper({ label, step, onStep }: { label: string; step: number; onStep:
   )
 }
 
+// The number gives a little in the direction of the step, from wherever the previous tap left it.
+function StepField({ value, steppedRef, children }: { value: string; steppedRef: RefObject<number>; children: ReactNode }) {
+  const field = useRef<HTMLLabelElement>(null)
+  useLayoutEffect(() => {
+    const direction = steppedRef.current
+    steppedRef.current = 0
+    const input = field.current?.querySelector('input') ?? null
+    if (direction && canMove(input)) input.animate([{ translate: `0 ${-3 * direction}px`, offset: 0.25 }, { translate: '0 0' }], { duration: 175, easing: 'ease-out' })
+  }, [value, steppedRef])
+  return <label ref={field}>{children}</label>
+}
+
 export default function WorkoutSetPanel({
   exerciseIndex,
   exerciseName,
@@ -64,6 +77,16 @@ export default function WorkoutSetPanel({
 }: WorkoutSetPanelProps) {
   const syncMobileFocus = useSyncMobileFocus()
   const setNumber = setIndex + 1
+  const steppedWeight = useRef(0)
+  const steppedReps = useRef(0)
+  const stepWeight = (delta: number) => {
+    steppedWeight.current = Math.sign(delta)
+    onAdjustSet(exerciseIndex, setIndex, 'weight', displayWeightDeltaToKg(delta, units))
+  }
+  const stepReps = (delta: number) => {
+    steppedReps.current = Math.sign(delta)
+    onAdjustSet(exerciseIndex, setIndex, 'reps', delta)
+  }
   // A new set mounts fresh fields, so focus and a half-typed value never carry over to it.
   const setKey = set?.clientId ?? setIndex
 
@@ -80,39 +103,41 @@ export default function WorkoutSetPanel({
         <div className="workout-set-panel-row">
           <div className="workout-set-panel-nums">
             <div className="workout-set-num">
-              <Stepper label="weight" step={-weightStep(units)} onStep={(delta) => onAdjustSet(exerciseIndex, setIndex, 'weight', displayWeightDeltaToKg(delta, units))} />
-              <label>
+              <Stepper label="weight" step={-weightStep(units)} onStep={stepWeight} />
+              <StepField key={`${setKey}:weight`} value={set.weight} steppedRef={steppedWeight}>
                 <WeightInput
-                  key={`${setKey}:weight`}
                   placeholder="—"
                   units={units}
                   value={kgStringToDisplayWeight(set.weight, units)}
-                  onValueChange={(value) => onUpdateSet(exerciseIndex, setIndex, 'weight', displayWeightStringToKg(value, units))}
+                  onValueChange={(value) => { steppedWeight.current = 0; onUpdateSet(exerciseIndex, setIndex, 'weight', displayWeightStringToKg(value, units)) }}
                   onFocus={(event) => event.currentTarget.select()}
                   aria-label={`Weight, ${exerciseName}, set ${setNumber}, ${units}`}
                 />
                 <small>{units}</small>
-              </label>
-              <Stepper label="weight" step={weightStep(units)} onStep={(delta) => onAdjustSet(exerciseIndex, setIndex, 'weight', displayWeightDeltaToKg(delta, units))} />
+              </StepField>
+              <Stepper label="weight" step={weightStep(units)} onStep={stepWeight} />
             </div>
             <i aria-hidden="true" />
             <div className="workout-set-num">
-              <Stepper label="reps" step={-1} onStep={(delta) => onAdjustSet(exerciseIndex, setIndex, 'reps', delta)} />
-              <label>
+              <Stepper label="reps" step={-1} onStep={stepReps} />
+              <StepField key={`${setKey}:reps`} value={set.reps} steppedRef={steppedReps}>
                 <input
-                  key={`${setKey}:reps`}
                   type="number"
                   inputMode="numeric"
                   placeholder="0"
                   value={set.reps}
-                  onChange={(event) => { if (acceptSetInput(event.target.value, set.reps, 'reps', units)) onUpdateSet(exerciseIndex, setIndex, 'reps', event.target.value) }}
+                  onChange={(event) => {
+                    if (!acceptSetInput(event.target.value, set.reps, 'reps', units)) return
+                    steppedReps.current = 0
+                    onUpdateSet(exerciseIndex, setIndex, 'reps', event.target.value)
+                  }}
                   onFocus={(event) => event.currentTarget.select()}
                   {...selectOnRetap}
                   aria-label={`Reps, ${exerciseName}, set ${setNumber}`}
                 />
                 <small>reps</small>
-              </label>
-              <Stepper label="reps" step={1} onStep={(delta) => onAdjustSet(exerciseIndex, setIndex, 'reps', delta)} />
+              </StepField>
+              <Stepper label="reps" step={1} onStep={stepReps} />
             </div>
           </div>
           {set.done ? (

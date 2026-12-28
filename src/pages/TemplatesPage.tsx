@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import { ChevronDown, ChevronRight, ChevronUp, Ellipsis, Pencil, Plus, Share2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import Reveal from '../components/Reveal'
 import BottomSheet from '../components/BottomSheet'
 import ConfirmDialog from '../components/ConfirmDialog'
 import TemplateLaunchConfirmDialog from '../components/TemplateLaunchConfirmDialog'
@@ -314,7 +315,7 @@ export default function TemplatesPage() {
                     </div>
                   )}
 
-                  {!singleDay && expanded && template.days.map((d,i) => {
+                  {!singleDay && <Reveal open={expanded}>{template.days.map((d,i) => {
                     const pending = isLaunchingControl('templates:' + template.id + ':detail:' + i)
                     return <button key={d.id ?? i} className="pl-day" data-testid={'template-day-detail-' + template.id + '-' + i}
                       disabled={!!launchingTemplateId} aria-busy={pending || undefined} aria-describedby={feedbackDescription}
@@ -324,7 +325,7 @@ export default function TemplatesPage() {
                       <span>{pending ? 'Starting…' : d.exercises.length ? <>{dayMinutes(d.exercises, exercises)} <small>min</small></> : 'Edit'}</span>
                       <ChevronRight size={16}/>
                     </button>
-                  })}
+                  })}</Reveal>}
                 </article>
               )
             })}
@@ -384,17 +385,19 @@ export default function TemplatesPage() {
         {pasting && <PastePlanSheet key="paste-plan" onClose={() => setPasting(false)} />}
       </AnimatePresence>
 
-      {deleteTarget && (
-        <ConfirmDialog
-          title="Delete plan?"
-          message={`“${deleteTarget.name}” will be deleted. This cannot be undone.`}
-          confirmLabel="Delete"
-          cancelLabel="Cancel"
-          onConfirm={handleDeleteConfirmed}
-          onCancel={() => setDeleteTarget(null)}
-          danger
-        />
-      )}
+      <AnimatePresence>
+        {deleteTarget && (
+          <ConfirmDialog
+            title="Delete plan?"
+            message={`“${deleteTarget.name}” will be deleted. This cannot be undone.`}
+            confirmLabel="Delete"
+            cancelLabel="Cancel"
+            onConfirm={handleDeleteConfirmed}
+            onCancel={() => setDeleteTarget(null)}
+            danger
+          />
+        )}
+      </AnimatePresence>
 
       <TemplateLaunchConfirmDialog
         open={pendingLaunch !== null}

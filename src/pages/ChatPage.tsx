@@ -4,6 +4,7 @@ import { ArrowUpRight, Info, ChevronDown, Check, Square, ArrowUp, ChevronRight, 
 import { AnimatePresence } from 'framer-motion'
 import CoachPreview from '../components/CoachPreview'
 import AiKeyPanel from '../components/AiKeyPanel'
+import SectionLine from '../components/SectionLine'
 import BottomSheet from '../components/BottomSheet'
 import ChatMarkdown from '../components/ChatMarkdown'
 import { Button } from '../components/ui'
@@ -645,6 +646,7 @@ function Workspace() {
                 >
                   <strong>{tab.title}</strong>
                   <span>{tab.desc}</span>
+                  {active && <SectionLine id="coach" />}
                 </button>
               )
             })}
@@ -685,16 +687,18 @@ function Workspace() {
         )}
       </AnimatePresence>
 
-      {sheet && <BottomSheet title={{ privacy: 'Data shared with AI', workouts: 'Recent workouts', experience: 'Experience', equipment: 'Equipment', cost: 'New plan' }[sheet]} onClose={() => show(null)}>
-        {sheet === 'privacy' && <><p>{privacyCopy}</p><a className="bottom-sheet-row" href="/privacy">Privacy policy <ArrowUpRight size={16}/></a></>}
-        {sheet === 'cost' && <><p>{planPrivacy}</p><a className="bottom-sheet-row" href="/privacy">Privacy policy <ArrowUpRight size={16}/></a></>}
-        {sheet === 'workouts' && recent.map((workout, i) => {
-          const item = coachRead(recent, i, units)!
-          return <button key={workout.id} className="bottom-sheet-row" aria-pressed={i===chosen} onClick={() => { choose(i); show(null) }}>{item.title} · {item.date} · {new Date(workout.startedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}{chosen === i && <Check size={18}/>}</button>
-        })}
-        {sheet === 'experience' && levels.map(([value,label]) => <button key={value} className="bottom-sheet-row" aria-pressed={planExperience === value} onClick={() => { setPlanExperience(value); show(null) }}>{label}{planExperience === value && <Check size={18}/>}</button>)}
-        {sheet === 'equipment' && <>{equipmentOptions.map(([value,label]) => <button key={value} className="bottom-sheet-row" aria-pressed={planEquipment.includes(value)} onClick={() => toggleEquipment(value)}>{label}{planEquipment.includes(value) && <Check size={18}/>}</button>)}<button className="cp-primary" onClick={() => show(null)}>Done</button></>}
-      </BottomSheet>}
+      <AnimatePresence>
+        {sheet && <BottomSheet title={{ privacy: 'Data shared with AI', workouts: 'Recent workouts', experience: 'Experience', equipment: 'Equipment', cost: 'New plan' }[sheet]} onClose={() => show(null)}>
+          {sheet === 'privacy' && <><p>{privacyCopy}</p><a className="bottom-sheet-row" href="/privacy">Privacy policy <ArrowUpRight size={16}/></a></>}
+          {sheet === 'cost' && <><p>{planPrivacy}</p><a className="bottom-sheet-row" href="/privacy">Privacy policy <ArrowUpRight size={16}/></a></>}
+          {sheet === 'workouts' && recent.map((workout, i) => {
+            const item = coachRead(recent, i, units)!
+            return <button key={workout.id} className="bottom-sheet-row" aria-pressed={i===chosen} onClick={() => { choose(i); show(null) }}>{item.title} · {item.date} · {new Date(workout.startedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}{chosen === i && <Check size={18}/>}</button>
+          })}
+          {sheet === 'experience' && levels.map(([value,label]) => <button key={value} className="bottom-sheet-row" aria-pressed={planExperience === value} onClick={() => { setPlanExperience(value); show(null) }}>{label}{planExperience === value && <Check size={18}/>}</button>)}
+          {sheet === 'equipment' && <>{equipmentOptions.map(([value,label]) => <button key={value} className="bottom-sheet-row" aria-pressed={planEquipment.includes(value)} onClick={() => toggleEquipment(value)}>{label}{planEquipment.includes(value) && <Check size={18}/>}</button>)}<button className="cp-primary" onClick={() => show(null)}>Done</button></>}
+        </BottomSheet>}
+      </AnimatePresence>
       <div className="ai-workspace coach-workspace">
         {!planPreview || activeTab === 'chat' ? <header className="cp-art" data-brief={activeTab === 'plan'}><h1>{activeTab === 'chat' ? 'Coach' : 'Workout brief'}</h1></header> : null}
 

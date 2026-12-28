@@ -5,7 +5,7 @@ import { getAuthErrorMessage } from '../../src/shared/authErrors'
 import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { buildProgression, progressionHintLabel } from '../../src/shared/progression'
-import { shouldDismissSheet } from '../../src/shared/sheetMotion'
+import { shouldDismissSheet } from '../../src/shared/motion'
 import { groupHistory, groupReference, historyAction, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -188,6 +188,8 @@ test('a sheet closes on a long or fast pull and springs back otherwise', () => {
   assert.equal(shouldDismissSheet(40, 501), true)
   assert.equal(shouldDismissSheet(96, 500), false)
   assert.equal(shouldDismissSheet(-200, -900), false)
+  // Pulled far down, then thrown back up: the last move decides.
+  assert.equal(shouldDismissSheet(160, -600), false)
 })
 
 test('auxiliary reads mask old identities and reject late completion after disposal', async () => {
