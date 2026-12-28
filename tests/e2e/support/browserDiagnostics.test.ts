@@ -20,15 +20,23 @@ describe('browser diagnostics classification', () => {
     expect(isBlockingConsole('error', '[DashboardPage] extension lookup failed')).toBe(true)
   })
 
-  it('ignores a listen channel the SDK closed before its first read, but no other bad request', () => {
+  it('ignores only the emulator 400 responses to a closing listen channel', () => {
     const refused = 'Failed to load resource: the server responded with a status of 400 (Bad Request)'
     const firstRead = 'http://127.0.0.1:8080/google.firestore.v1.Firestore/Listen/channel?VER=8&database=x&RID=rpc&SID=s&AID=0&CI=0&TYPE=xmlhttp&t=1'
+    const close = 'http://127.0.0.1:8080/google.firestore.v1.Firestore/Listen/channel?VER=8&database=x&SID=s&RID=29958&TYPE=terminate&zx=z'
 
     expect(isBlockingConsole('error', refused, firstRead)).toBe(false)
     expect(isBlockingConsole('error', refused.replace('400 (Bad Request)', '403 (Forbidden)'), firstRead)).toBe(true)
     expect(isBlockingConsole('error', refused, firstRead.replace('AID=0', 'AID=3'))).toBe(true)
     expect(isBlockingConsole('error', refused, firstRead.replace('RID=rpc', 'RID=100'))).toBe(true)
     expect(isBlockingConsole('error', refused, firstRead.replace('/Listen/', '/Write/'))).toBe(true)
+    expect(isBlockingConsole('error', refused, close)).toBe(false)
+    expect(isBlockingConsole('error', refused.replace('400 (Bad Request)', '403 (Forbidden)'), close)).toBe(true)
+    for (const [part, other] of [
+      ['TYPE=terminate', 'TYPE=terminateLater'], ['TYPE=terminate', 'TYPE=xmlhttp'],
+      ['RID=29958', 'RID=rpc'], ['RID=29958', 'RID=29958x'], ['SID=s', 'SID='],
+      ['/Listen/', '/Write/'], ['http://127.0.0.1:8080', 'https://firestore.googleapis.com'],
+    ]) expect(isBlockingConsole('error', refused, close.replace(part, other)), other).toBe(true)
     expect(isBlockingConsole('error', refused, 'http://127.0.0.1:8080/v1/projects/x/documents:commit')).toBe(true)
     expect(isBlockingConsole('error', refused)).toBe(true)
   })

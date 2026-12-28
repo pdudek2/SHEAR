@@ -49,6 +49,8 @@ test.describe('Landing', () => {
     await page.goto('/')
     const plan = page.getByLabel('Your plan', { exact: true })
     await plan.fill('Push\nWyciskanie na ławce 4x5 90\nFrench press 3x12 30\nWznosy bokiem 3x15 10\nPompki na poręczach 3x8\n\nPull\nMartwy ciąg 3x5 140\nPodciąganie 4x6')
+    // Clicking during the focus animation lets Playwright scroll the sticky form out of view.
+    await expect(page.locator('.landing-plan')).toHaveCSS('opacity', '1')
     await page.getByRole('button', { name: 'Show my short day' }).click()
     const pasted = page.getByRole('region', { name: 'Push, today\'s version', exact: true })
     await expect(kept(pasted).filter({ hasText: 'French press' })).toBeVisible()
@@ -105,6 +107,7 @@ test.describe('Landing', () => {
     await page.goto('/')
     const long = ['Long', ...Array.from({ length: 5 }, () => ['Bench press 3x8 80', 'Squat 3x5 100', 'Deadlift 3x5 140', 'Lateral raise 3x15 10']).flat()].join('\n')
     await page.getByLabel('Your plan', { exact: true }).fill(long)
+    await expect(page.locator('.landing-plan')).toHaveCSS('opacity', '1')
     await page.getByRole('button', { name: 'Show my short day' }).click()
     const pasted = page.getByRole('region', { name: 'Long, today\'s version' })
     await expect(pasted.getByRole('radio').first()).toBeInViewport()

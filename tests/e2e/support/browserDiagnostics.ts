@@ -14,15 +14,18 @@ const NON_BLOCKING_CONSOLE_PATTERNS = [
   /(?:chrome|moz|safari-web)-extension:\/\//i,
 ]
 
-// The emulator answers 400 when the SDK's own close of a listen channel arrives before the channel's first read.
-const isListenClosedBeforeFirstRead = (text: string, url: string) => text.includes('400 (Bad Request)')
-  && /^http:\/\/127\.0\.0\.1:8080\/google\.firestore\.v1\.Firestore\/Listen\/channel\?/.test(url)
-  && /[?&]RID=rpc(?:&|$)/.test(url)
-  && /[?&]AID=0(?:&|$)/.test(url)
+// When the SDK closes a listener, the emulator can refuse its first read or the close itself.
+function isListenShutdown(text: string, url: string): boolean {
+  if (!text.includes('400 (Bad Request)') || !url.startsWith('http://127.0.0.1:8080/google.firestore.v1.Firestore/Listen/channel?')) return false
+  const params = new URL(url).searchParams
+  const rid = params.get('RID') ?? ''
+  if (rid === 'rpc') return params.get('AID') === '0'
+  return params.get('TYPE') === 'terminate' && !!params.get('SID') && /^\d+$/.test(rid)
+}
 
 export function isBlockingConsole(type: string, text: string, url = ''): boolean {
   return type === 'error'
-    && !isListenClosedBeforeFirstRead(text, url)
+    && !isListenShutdown(text, url)
     && !NON_BLOCKING_CONSOLE_PATTERNS.some((pattern) => pattern.test(text))
 }
 

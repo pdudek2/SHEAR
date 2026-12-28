@@ -10,6 +10,7 @@ test.describe('Plan pasted on the landing', () => {
     await page.goto('/')
     await expect(page.getByRole('link', { name: 'Create an account with this plan' })).toHaveCount(0)
     await page.getByLabel('Your plan', { exact: true }).fill(PLAN)
+    await expect(page.locator('.landing-plan')).toHaveCSS('opacity', '1')
     // On a phone the page travels to the short day; a click on the way makes Playwright scroll past it.
     const arrived = isMobile && page.evaluate(() => new Promise<void>((resolve) => {
       addEventListener('scrollend', () => { if (document.querySelector('.landing-paste-carry')) resolve() })
