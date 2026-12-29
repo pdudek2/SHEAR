@@ -16,6 +16,10 @@ if exist D:\shear\release exit /b 3
 mkdir D:\shear\release || exit /b 4
 cd /d D:\shear\release || exit /b 5
 tar.exe -xf ..\release.tar || exit /b 6
+rem Metro keeps its cache in TEMP and does not notice a new EXPO_PUBLIC_COMMIT, so each build gets an empty one.
+mkdir D:\shear\release\tmp || exit /b 12
+set "TEMP=D:\shear\release\tmp"
+set "TMP=D:\shear\release\tmp"
 cd mobile || exit /b 7
 call npm.cmd ci --prefer-offline --no-audit --no-fund --no-progress || exit /b 8
 call npx.cmd expo prebuild --platform android --clean --no-install || exit /b 9
