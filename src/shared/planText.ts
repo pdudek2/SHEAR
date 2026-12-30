@@ -1,4 +1,4 @@
-import { GENERIC_NAMES, matchExerciseName, type ExerciseRef, type MatchCandidate, type NameMatch } from './exerciseMatch'
+import { catalogueCandidates, GENERIC_NAMES, matchExerciseName, type ExerciseRef, type MatchCandidate, type NameMatch } from './exerciseMatch'
 import { normalizeExerciseName } from '../../data/exercises'
 import { kgToDisplayWeight, type WeightUnits } from './weightUnits'
 import { MAX_SESSION_EXERCISES, MAX_SET_REPS, MAX_SET_WEIGHT_KG } from './workoutLimits'
@@ -126,6 +126,7 @@ function headerName(text: string): string {
 function plainSets(text: string): { text: string; guessed: boolean; measured: boolean } {
   let guessed = false
   const annotated = text
+    .replace(/([x×*]\s*)(?:ok\.?|oko[lł]o|ca\.?|approx\.?|about|~)\s*(?=\d)/gi, '$1')
     .replace(/(\d{1,3}\s*[x×*]\s*\d{1,4})\s+(\(?min\.?)\s+(\d+(?:[.,]\d+)?\s*(?:kg|lbs?)\b)\)?/gi,
       (all, scheme: string, marker: string, weight: string) => {
         if (marker.toLowerCase() === 'min') {
@@ -404,6 +405,128 @@ function fold(all: SetGroup[]): { sets: number; reps: number; weight: number; si
   }
 }
 
+// A line can hold a whole day: "Mon – squat 3x8 60 kg, bench 3x8, plank 2x40 s". Each name with its own numbers becomes a
+// line of its own. Text between two set groups that names no exercise ("back-off", "week 2") stays with its exercise.
+const WEEKDAY = '(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|poniedzia[lł]ek|pon|pn|wtorek|wt|[sś]roda|[sś]r|czwartek|czw|pi[aą]tek|pt|sobota|sob|niedziela|niedz|nd)'
+const DAY_START = new RegExp(`^(?:${WEEKDAY}\\.?(?:\\s*[/+&,]\\s*${WEEKDAY}\\.?)*|(?:day|dzie[nń]|workout|trening|training|session|sesja)\\s*(?:\\d{1,2}|[a-e]))(?![${LETTER}\\d])`, 'i')
+const LABEL_END = /\s*(?::|[–—]|\s-\s)\s*/g
+const SEPARATOR = /[,;](?!\d)|\.(?=\s)|\s[-–—+|]\s(?!\s*\d)|\+(?=\s*[a-z\u00c0-\u024f])|(?<!\bw)\/(?=\s*[a-z\u00c0-\u024f])|\s\/\s|[•·→]/gi
+const NUMBERED = /\s\d{1,2}[.)]\s+(?=[a-z\u00c0-\u024f])/gi
+// Words written around sets that never name an exercise.
+const SET_WORDS = new Set(`x xmax xmaks xamrap xfailure kg kgs lb lbs s sec sek min m reps rep powt powtorzen powtorzenia sets set seria serie serii series amrap max maks failure upadku do to of po
+  and i oraz then next potem nastepnie plus or lub a the z ze na w with at up last first top ostatnia ostatnie ostatni pierwsza back off offs backoff backoffs drop dropset dropsets
+  working work robocze robocza warm ups warmup rozgrzewka heavy light ciezko lekko pause paused pauza pauzy hold tempo rest przerwa przerwy odpoczynek rpe rir rm
+  each side per hand arm leg reke strone noge kazda kazdej week wk tydzien tydz ok okolo about approx tylko only finisher burnout cluster myo single singles double doubles triple triples`.split(/\s+/))
+const wordsOf = (text: string) => normalizeExerciseName(text).split(' ').filter((word) => word && !/^\d+[a-z]?$/.test(word))
+const namesSomething = (text: string) => wordsOf(text).some((word) => !SET_WORDS.has(word))
+const beforeNumber = (text: string) => text.replace(/^[^a-z\d\u00c0-\u024f]+|\d.*$/gis, '')
+
+const LEAD_WEIGHT = new RegExp(`^(.*[${LETTER})])[\\s:–—,@-]+(${NUM}(?:\\s*(?:kg|lbs?))?)(?:\\s*((?:na (?:r[eę]k[eę]|stron[eę]|nog[eę])|per (?:hand|arm|side|leg)|each|/\\s*(?:hand|side|arm))))?$`, 'i')
+const WRITTEN_WEIGHT = /^\s*[-–]?\s*\d|\d\s*(?:kg|lbs?)(?![a-z])|@\s*\d+(?:[.,]\d+)?(?!\s*(?:%|rpe|rir)|[\d.,])/i
+const NOT_WEIGHT = new RegExp(`(?:^|[^${LETTER}])(?:maszyn\\w*|machine|nr|no|numer|level|poziom|phase|faza|block|blok|week|wk|tydz\\w*|day|dzie[nń]|set|seria|wersja|version|v)\\.?$`, 'i')
+// "Warm-up: bike 5 min, push-ups 2x10" is all warm-up; "Warm-up 5 min, squat 3x5" is not.
+const WHOLE_LINE = new RegExp(`^(?:(?:notes?|uwag[ai])(?![${LETTER}])|${WARM_UP}(?:\\s+(?:sets?|seri[ae]))?\\s*(?::|[–—]|\\s-\\s))`, 'i')
+const ASIDE_LINE = new RegExp(`^(?:rest|przerwa|${WARM_UP})(?![${LETTER}])`, 'i')
+const GROUP_LABEL = /^(?:super\s?set|superseri[ae]|giant set)\s*[a-e\d]?\s*[:–—-]\s*/i
+
+interface LinePart { day: string | null; text: string; check: boolean }
+
+const wordsIn = (candidates: MatchCandidate[]) => candidates.flatMap((candidate) => [candidate.name, ...(candidate.aliases ?? [])])
+  .flatMap((name) => normalizeExerciseName(name).split(' '))
+const CATALOGUE_WORDS = new Set(wordsIn(catalogueCandidates))
+
+type KnownName = (name: string) => 'name' | 'variant' | null
+// How the library knows a name, typos aside. A name opens with a word of the exercise, which spares most of the matching.
+function knownNames(userExercises: MatchCandidate[]): KnownName {
+  const own = new Set(wordsIn(userExercises))
+  return (written) => {
+    const name = written.replace(/[\s:–—,.-]+$/, '')
+    const [first] = normalizeExerciseName(name).split(' ')
+    if (!CATALOGUE_WORDS.has(first!) && !own.has(first!)) return null
+    const match = matchExerciseName(name, userExercises)
+    return match.status === 'matched' && match.via !== 'typo' ? match.via : null
+  }
+}
+
+function lineParts(written: string, userExercises: MatchCandidate[], known: KnownName): LinePart[] {
+  const text = written.replace(GROUP_LABEL, '')
+  if (WHOLE_LINE.test(cleanLead(text))) return [{ day: null, text, check: false }]
+  const counted = (part: string) => {
+    const plain = plainSets(part)
+    return GROUP.test(plain.text) || plain.measured
+  }
+  // The part before a cut is complete: it has its sets, or it is a warm-up, a rest or cardio.
+  const settled = (part: string) => {
+    const bare = cleanLead(part).replace(DAY_START, '').replace(/^[\s:.–—-]+/, '')
+    return counted(part) || ASIDE_LINE.test(bare) || measuredExercise(bare, userExercises)
+  }
+  const masked = text.replace(/\([^()]*\)/g, (inner) => ' '.repeat(inner.length))
+  const numbersFirst = /^\s*\d/.test(cleanLead(text))
+  const cuts = new Map<number, { end: number; slash: boolean }>()
+  for (const found of [...masked.matchAll(SEPARATOR), ...(/^\s*1[.)]\s/.test(text) ? masked.matchAll(NUMBERED) : [])]) {
+    cuts.set(found.index!, { end: found.index! + found[0].length, slash: found[0].includes('/') })
+  }
+  // "Squat 3x5 100kg Bench press 3x5": without a separator only a name the library knows starts a new exercise.
+  const unread: number[] = []
+  let seen = { to: 0, sets: false }
+  for (const run of masked.matchAll(/(?<=\d)[^\d]*[a-z\u00c0-\u024f][^\d]*(?=\d)/gi)) {
+    const start = run.index!
+    if ([...cuts.keys()].some((cut) => cut >= start && cut < start + run[0].length)) continue
+    const words = [...run[0].matchAll(/[a-z\u00c0-\u024f][^\s,]*/gi)]
+    const last = words.findIndex((word) => namesSomething(word[0]))
+    if (last < 0) continue
+    // "Leg press" opens with a word that is also written after sets.
+    const name = words.slice(0, last + 1).find((word) => known(run[0].slice(word.index!)))
+    // "3x10 squat 3x8 bench press": the next exercise opens with its sets.
+    if (numbersFirst) {
+      if (name) cuts.set(start + run[0].length, { end: start + run[0].length, slash: false })
+      continue
+    }
+    const from = start + (name ?? words[last]!).index!
+    const at = from - (masked.slice(0, from).match(/\b(?:[a-e][1-9]|t[1-3])[.:)]?\s+$/i)?.[0].length ?? 0)
+    const opened = Math.max(0, ...[...cuts.values()].map(({ end }) => end).filter((end) => end <= at))
+    // Only the new stretch is read, and the sets of a name stand near it: a long line stays quick.
+    seen = { to: at, sets: seen.sets || counted(masked.slice(seen.to, at)) }
+    if (!masked.slice(opened, at).trim() || !seen.sets || !counted(masked.slice(at, at + 160))) continue
+    if (name) cuts.set(at, { end: at, slash: false })
+    else unread.push(at)
+  }
+
+  const pieces: { start: number; from: number; slash: boolean }[] = [{ start: 0, from: 0, slash: false }]
+  for (const [start, { end, slash }] of [...cuts].sort(([a], [b]) => a - b)) {
+    if (start >= pieces.at(-1)!.from) pieces.push({ start, from: end, slash })
+  }
+  const starts: { start: number; from: number }[] = [pieces[0]!]
+  pieces.slice(1).forEach((piece, index) => {
+    if (!settled(text.slice(starts.at(-1)!.from, piece.start))) return
+    const part = text.slice(piece.from, pieces[index + 2]?.start ?? text.length)
+    const name = beforeNumber(cleanLead(part))
+    const opens = DAY_START.test(part.trim()) ? counted(text.slice(piece.from)) : namesSomething(name)
+      ? counted(part) || (/\d/.test(part) ? Boolean(known(name)) || measuredExercise(cleanLead(part), userExercises) : !piece.slash && known(part) === 'name')
+      : counted(part) && (numbersFirst ? namesSomething(part) : false)
+    if (opens) starts.push(piece)
+  })
+  const parts = starts.map((part, index): LinePart => {
+    const end = starts[index + 1]?.start ?? text.length
+    return { day: null, text: text.slice(part.from, end).trim(), check: unread.some((at) => at >= part.from && at < end) }
+  })
+  for (const part of parts) {
+    const day = part.text.match(DAY_START)?.[0] ?? null
+    const label = [...part.text.matchAll(LABEL_END)].reverse().find((end) => {
+      const title = part.text.slice(0, end.index).replace(/\([^)]*\)/g, ' ').trim()
+      const extra = day ? title.slice(day.length).replace(/^[\s:–—-]+/, '') : title
+      const rest = part.text.slice(end.index + end[0].length)
+      return (day ? !extra || splitDay(extra) : parts.length > 1 && splitDay(title)) && !/^\W*\d/.test(rest) && settled(rest)
+    })
+    if (label) Object.assign(part, { day: part.text.slice(0, label.index).trim(), text: part.text.slice(label.index + label[0].length) })
+    else if (day) {
+      const after = part.text.slice(day.length).replace(/^[\s:.–—-]+/, '')
+      if (known(beforeNumber(after)) && settled(after)) Object.assign(part, { day, text: after })
+    }
+  }
+  return parts
+}
+
 type Block = { header: { name: string; line: number } | null; exercises: ParsedExercise[]; overflow: number[] }
 
 // Words that name a training day in a split; they are days when an exercise follows them.
@@ -494,6 +617,7 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
   let pendingCheck: string | null = null
   let dropping: { line: number; reason: SkipReason } | null = null
   let timed = false
+  const known = knownNames(userExercises)
 
   const table: TableState = { columns: null, unit: null, tabs: false }
   lines.forEach((raw, index) => {
@@ -583,6 +707,22 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
       }
     }
     pendingCheck = null
+    const parts = lineParts(uncommented, userExercises, known)
+    // A weight without a unit follows the one unit the line uses; when that is not the user's own, the row asks for a look.
+    const unitsIn = (written: string) => new Set([...written.matchAll(/\d\s*(kg|lbs?)(?![a-z])/gi)].map(([, unit]) => (unit!.toLowerCase() === 'kg' ? 'kg' as const : 'lb' as const)))
+    const lineUnits = unitsIn(uncommented)
+    const own = units === 'lbs' ? 'lb' : 'kg'
+    const unit = lineUnits.size === 1 ? [...lineUnits][0]! : own
+    for (const part of parts) {
+      if (part.day) blocks.push({ header: { name: headerName(part.day), line }, exercises: [], overflow: [] })
+      const whole = parts.length === 1 && !part.day
+      readPart({ line, source: whole ? raw : part.text, written: whole ? written : part.text, check: Boolean(row?.check) || part.check, inline: !whole, unit, borrowed: unit !== own && !unitsIn(part.text).size },
+        whole ? plain : plainSets(cleanLead(part.text)))
+    }
+  })
+
+  function readPart({ line, source, written, check: guessed, inline, unit, borrowed }: { line: number; source: string; written: string; check: boolean; inline: boolean; unit: 'kg' | 'lb'; borrowed: boolean }, plain: ReturnType<typeof plainSets>) {
+    const cleaned = plain.text
     const first = cleaned.match(GROUP)
     const noteLine = !first && NOTE_LINE.test(cleaned)
     const title = cleaned.slice(0, first?.index)
@@ -590,12 +730,13 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
     const timedList = first?.[4] !== undefined && UNIT_START.test(cleaned.slice(first.index! + first[0].length))
     if (!noteLine && (plain.measured || timedList || (timedTitle && !isOwnName(title, userExercises)))) {
       timed = true
-      skipped.push({ line, source: raw, reason: WARM_UP_NAME.test(cleaned) ? 'warmUp' : 'measured' })
+      skipped.push({ line, source, reason: WARM_UP_NAME.test(cleaned) ? 'warmUp' : 'measured' })
       return
     }
     if (!first) {
-      if (noteLine) skipped.push({ line, source: raw, reason: 'comment' })
-      else if (measuredExercise(cleaned, userExercises)) skipped.push({ line, source: raw, reason: 'measured' })
+      if (noteLine) skipped.push({ line, source, reason: 'comment' })
+      else if (measuredExercise(cleaned, userExercises)) skipped.push({ line, source, reason: 'measured' })
+      else if (inline) skipped.push({ line, source, reason: 'outOfRange' })
       else blocks.push({ header: { name: headerName(cleaned) || `Day ${blocks.length + 1}`, line }, exercises: [], overflow: [] })
       return
     }
@@ -608,22 +749,32 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
       rest = `${group} ${lead[2]}${rest.slice(first[0].length)}`
       before = lead[1]!
     }
+    // "A: Squat 3x5" labels the exercise.
+    before = before.replace(/^[a-e]\s*[:)]\s*(?=\S)/i, '')
     if (first[4] !== undefined && (CALENDAR.test(before)
       || (!before && rest.trim() === first[0] && first[4].split('/').length === 2))) {
       blocks.push({ header: { name: headerName(cleaned), line }, exercises: [], overflow: [] })
       return
     }
-    const parsed = parseSets(rest, units === 'lbs' ? 'lb' : 'kg')!
+    // "Squat 60 3x8", "DB row 18 per hand 3x10": a bare number before the sets is the weight, unless another one is written.
+    // It may count something else ("Leg press 45"), so the row asks for a look.
+    const bare = lead || isOwnName(before, userExercises) || WRITTEN_WEIGHT.test(rest.slice(first[0].length)) ? null : before.match(LEAD_WEIGHT)
+    const counts = Boolean(bare && NOT_WEIGHT.test(bare[1]!))
+    if (bare && !counts) {
+      rest = `${first[0]} ${bare[2]}${bare[3] ? ` ${bare[3]}` : ''}${rest.slice(first[0].length)}`
+      before = bare[1]!
+    }
+    const parsed = parseSets(rest, unit)!
     let name = (before || parsed.leftover).slice(0, MAX_NAME_LENGTH)
     const note = before ? parsed.leftover || null : null
     let { groups, check } = parsed
-    if (plain.guessed || row?.check) check = true
+    if (plain.guessed || guessed || (bare && !/kg|lb/i.test(bare[2]!))) check = true
     if (WARM_UP_NAME.test(name) || WARM_UP_NOTE.test(note ?? '')) {
       // "Squat warm up 2x5 then 3x5 100kg": the sets after "then" are working sets.
       const working = WARM_UP_NAME.test(name) ? rest.split(/\b(?:then|potem|nast[eę]pnie|working|robocze)\b/i)[1] : undefined
-      const after = working === undefined ? null : parseSets(working, units === 'lbs' ? 'lb' : 'kg')
+      const after = working === undefined ? null : parseSets(working, unit)
       if (!after) {
-        skipped.push({ line, source: raw, reason: 'warmUp' })
+        skipped.push({ line, source, reason: 'warmUp' })
         return
       }
       groups = after.groups
@@ -635,8 +786,9 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
     if (match.status === 'matched' && /\d/.test((match.variant ?? '').replace(/\b[a-z]\d\b/gi, ''))) check = true
     if (match.status === 'matched' && match.otherEquipment) check = true
     const { sets, reps, weight, simplified } = fold(groups)
+    if (borrowed && weight > 0) check = true
     if (!name || sets < 1 || sets > MAX_PLAN_SETS || reps > MAX_SET_REPS || weight > MAX_SET_WEIGHT_KG) {
-      skipped.push({ line, source: raw, reason: 'outOfRange' })
+      skipped.push({ line, source, reason: 'outOfRange' })
       return
     }
     if (!blocks.length) blocks.push({ header: null, exercises: [], overflow: [] })
@@ -654,20 +806,20 @@ export function parsePlanText(text: string, userExercises: MatchCandidate[] = []
       const merged = fold(all)
       if (merged.sets <= MAX_PLAN_SETS) {
         groupsOf.set(previous, all)
-        linesOf.get(previous)!.push({ line, source: raw })
+        linesOf.get(previous)!.push({ line, source })
         Object.assign(previous, { sets: merged.sets, targetReps: merged.reps, targetWeight: merged.weight, simplified: true, check: previous.check ?? (check ? written : null) })
         return
       }
     }
     if (block.exercises.length >= MAX_SESSION_EXERCISES) {
-      skipped.push({ line, source: raw, reason: 'tooManyExercises' })
+      skipped.push({ line, source, reason: 'tooManyExercises' })
       return
     }
-    const exercise: ParsedExercise = { line, source: raw, name, note, sets, targetReps: reps, targetWeight: weight, simplified, match, duplicate: false, check: check ? written : null }
+    const exercise: ParsedExercise = { line, source, name, note, sets, targetReps: reps, targetWeight: weight, simplified, match, duplicate: false, check: check ? written : null }
     groupsOf.set(exercise, groups)
-    linesOf.set(exercise, [{ line, source: raw }])
+    linesOf.set(exercise, [{ line, source }])
     block.exercises.push(exercise)
-  })
+  }
 
   // Only when nothing with numbers was seen: a rejected set or table line means the text is not a list of names.
   if (!timed && blocks.length && blocks.every((block) => block.header && !block.exercises.length)

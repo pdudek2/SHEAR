@@ -49,13 +49,13 @@ test('history derives source-scoped categories, filters title/exercises and grou
   })
   const mixed = deriveWorkout(workout('mixed', Date.UTC(2025, 2, 14), { exercises: [
     lift('user', 'Bench Press', 3), lift('global', 'Bench Press', 4),
-    lift('user', 'Ławka', 5), lift('global', 'Old name', 6),
+    lift('user', 'Żuraw', 5), lift('global', 'Old name', 6),
   ] }), exerciseMap)
   const findReps = (search: string) => filterWorkouts([recent, mixed], { search, category: null, range: 'all', rangeAnchorMs: 0 })
     .flatMap(row => row.matches.map(exercise => exercise.sets[0]!.reps))
   assert.deepEqual(findReps('wyciskanie'), [8, 4, 6])
   assert.deepEqual(findReps('bench'), [8, 3, 4, 6])
-  assert.deepEqual(findReps('lawka'), [5])
+  assert.deepEqual(findReps('zuraw'), [5])
   assert.equal(recent.totalSets, 2)
   assert.equal(recent.totalVolume, 1120)
   const assisted = deriveWorkout(workout('assisted', Date.UTC(2025, 2, 16), { exercises: [
