@@ -1,5 +1,6 @@
 import { SelectOnFocusInput } from '../src/SelectOnFocusInput'
 import sessionLight from '../../src/assets/session/light.webp'
+import { TodayLight } from '../src/TodayLight'
 import { SetProgress } from '../src/SetProgress'
 import { useOptionalLaunchRuntime } from '../src/launchRuntime'
 import BottomNavigation from '../src/BottomNavigation'
@@ -1315,6 +1316,7 @@ function SessionScreen({ user }: { user: AuthUser }) {
       {state.status === 'ready' && !sessionClosed && !resumePrompt ? (
         <View style={styles.lifecycleBar}>
           <Image source={sessionLight} fadeDuration={0} resizeMode="stretch" style={styles.beam} />
+          <TodayLight source={sessionLight} opacity={currentRest ? 1 : 0} seconds={0.35} style={styles.restLight} />
           <View pointerEvents="none" style={styles.headerFade} />
           <View style={[styles.lifecycleBarInner, compact && styles.compactBar]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Back to Train" accessibilityHint="Your workout keeps running" onPress={() => router.navigate('/dashboard')} style={styles.backButton}>
@@ -1620,6 +1622,8 @@ const styles = StyleSheet.create({
   },
   // Reaches under the plan row, which is drawn over it.
   beam: { position: 'absolute', top: 0, width: '100%', height: 122 },
+  // The same filter as in src/session.css; before Android 12 the light stays warm.
+  restLight: { height: 122, filter: [{ grayscale: 1 }, { sepia: 0.19 }, { hueRotate: '170deg' }] },
   headerFade: { height: 122, left: 0, position: 'absolute', right: 0, top: 0, experimental_backgroundImage: `linear-gradient(180deg, transparent 62%, ${colors.background} 100%)` },
   sessionLabel: { flex: 1, minHeight: 44, flexDirection: 'row', gap: 9, alignItems: 'center' },
   sessionSummary: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
