@@ -171,7 +171,7 @@ export function TimeScale<Choice>({ name, points, scope, selected, choice, clock
   const cell = width / values.length
   const point = (min: number, chosen: boolean) => {
     const text = <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.number, chosen && styles.selected, clock && { fontSize: chosen ? 25 : 16 }]}>{label(min)}{chosen && !clock && <Text style={styles.unit}> min</Text>}</Text>
-    return editMark ? <View style={styles.editable}>{text}{chosen && <View style={styles.editMark}><Icon name="pencil" size={11} color={colors.accent} /></View>}</View> : text
+    return editMark ? <View style={styles.editable}>{text}{chosen && <View style={[styles.editMark, clock && styles.clockEditMark]}><Icon name="pencil" size={11} color={colors.accent} /></View>}</View> : text
   }
   return <>
     <View style={[styles.modeRow, compact && styles.compactMode]}>
@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
   number: { fontFamily: 'InstrumentSans_400Regular', fontSize: 20, color: colors.secondary },
   selected: { fontFamily: 'InstrumentSans_700Bold', fontSize: 35, letterSpacing: -1, color: colors.accent },
   unit: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, letterSpacing: 0 },
-  editable: { maxWidth: '100%' }, editMark: { position: 'absolute', right: 2, top: 1 },
+  editable: { maxWidth: '100%' }, editMark: { position: 'absolute', right: 2, top: 1 }, clockEditMark: { right: 0, top: -8 },
   mark: { position: 'absolute', left: 0, bottom: -1, height: 2, width: MARK, backgroundColor: colors.seam },
   row: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 44 },
   pressed: { opacity: 0.6 },
