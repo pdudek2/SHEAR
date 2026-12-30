@@ -4,6 +4,9 @@ type AndroidTouch = { nativeEvent: { pageX: number; pageY: number; timestamp: nu
 type Click = { detail: number; clientX: number; clientY: number; timeStamp: number }
 let origin: { x: number; y: number; time: number; dialog?: string } | null = null
 
+// The second tap of a double tap on the button that opened a sheet falls on the scrim now under the finger.
+export const repeatsOpeningTap = (shownAt: number, time: number) => time - shownAt < DOUBLE_TAP_MS
+
 export function clearWorkoutTouch() {
   origin = null
 }

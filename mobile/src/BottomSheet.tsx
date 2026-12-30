@@ -1,10 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native'
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { runOnUISync, scheduleOnRN } from 'react-native-worklets'
 
 import { omegaOf, returnSpeed, SHEET_DRAG_ELASTIC, shouldDismissSheet, SPRING } from '../../src/shared/motion'
+import { repeatsOpeningTap } from '../../src/shared/workoutPress'
 import { glide } from './glide'
 import { Icon } from './icons'
 import { KeyboardLift } from './KeyboardLift'
@@ -21,6 +22,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
   const y = useSharedValue(screen)
+  const [shownAt] = useState(() => performance.now())
   const size = useSharedValue(0)
   const motion = useRef({ height: 0, reduced: false, opened: false })
   // Set while the sheet leaves. A finger can still catch it then, unless something waits for it to be gone.
@@ -148,7 +150,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
   return <Modal animationType="none" navigationBarTranslucent onRequestClose={() => onBack ? onBack() : dismiss()} statusBarTranslucent transparent visible>
     <View style={styles.layer}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, dim]}>
-        <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={StyleSheet.absoluteFill} />
+        <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={({ nativeEvent }) => { if (!repeatsOpeningTap(shownAt, nativeEvent.timestamp)) dismiss() }} style={StyleSheet.absoluteFill} />
       </Animated.View>
       {tall ? sheet : <KeyboardLift rest={0} gap={12 - bottom}>{sheet}</KeyboardLift>}
     </View>

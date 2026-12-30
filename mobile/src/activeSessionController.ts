@@ -296,11 +296,16 @@ export class ActiveSessionController {
 
   // A close can follow an edit or listener event before either reaches the next render.
   savedSession(expected?: ActiveWorkout): ActiveWorkout | null {
+    const session = this.unchangedSession()
+    if (!session || this.stale || session !== this.authoritative) return null
+    return expected && !sameRevision(expected, session) ? null : session
+  }
+
+  // Also this device's copy that the server has not confirmed yet: its content is that of its revision, but may be out of date.
+  unchangedSession(): ActiveWorkout | null {
     const state = this.currentState
-    if (!this.uid || this.pendingEdits || this.finishing || this.stale) return null
-    if (state.status !== 'ready' || state.rejectedEdits || state.syncStatus !== 'saved' || state.session !== this.authoritative) return null
-    if (expected && !sameRevision(expected, state.session)) return null
-    return state.session
+    if (!this.uid || this.pendingEdits || this.finishing) return null
+    return state.status === 'ready' && !state.rejectedEdits && state.syncStatus === 'saved' ? state.session : null
   }
 
   retry(): void {

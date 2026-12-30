@@ -40,7 +40,8 @@ export function useWorkoutSelection() {
 }
 
 export function ClosureRuntimeProvider({ uid, children }: { uid: string; children: ReactNode }) {
-  const closure = useWorkoutClosure(uid, useActiveRuntime().savedSession)
+  const { savedSession, unchangedSession } = useActiveRuntime()
+  const closure = useWorkoutClosure(uid, savedSession, unchangedSession)
   return <ClosureContext.Provider value={closure}>{children}</ClosureContext.Provider>
 }
 

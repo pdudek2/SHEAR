@@ -20,7 +20,7 @@ export type { ClosureState } from './workoutClosure'
 
 const initialState: ClosureState = { status: 'loading' }
 
-export function useWorkoutClosure(uid: string, savedSession: ActiveSessionController['savedSession']) {
+export function useWorkoutClosure(uid: string, savedSession: ActiveSessionController['savedSession'], unchangedSession: ActiveSessionController['unchangedSession']) {
   const pathname = usePathname()
   const router = useRouter()
   const [owned, setOwned] = useState<{ uid: string | null; state: ClosureState; completed: ClosureResult | null; preview: FinishPreview | null }>({
@@ -45,9 +45,9 @@ export function useWorkoutClosure(uid: string, savedSession: ActiveSessionContro
   const current = owned.uid === uid ? owned : { uid, state: initialState, completed: null, preview: null }
   useLayoutEffect(() => {
     if (current.preview || !('intent' in current.state)) return
-    const saved = savedSession()
-    if (saved) controller.recoverFinishPreview(saved)
-  }, [controller, current.preview, current.state, savedSession])
+    const sent = unchangedSession()
+    if (sent) controller.recoverFinishPreview(sent)
+  }, [controller, current.preview, current.state, unchangedSession])
 
   useEffect(() => {
     if (!current.completed) return

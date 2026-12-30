@@ -1,10 +1,11 @@
-import { useId, useLayoutEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { animate, motion, useIsPresent, useMotionValue, useTransform } from 'framer-motion'
 import { X } from 'lucide-react'
 import { useDialogA11y } from '../hooks/useDialogA11y'
 import { useSheetPose } from '../hooks/useSheetPose'
 import { EASE, FADE, flingSpeed, omegaOf, returnSpeed, SHEET_DRAG_ELASTIC, SPRING, shouldDismissSheet } from '../shared/motion'
+import { repeatsOpeningTap } from '../shared/workoutPress'
 
 interface BottomSheetProps {
   title: string
@@ -19,6 +20,7 @@ interface BottomSheetProps {
 export default function BottomSheet({ title, description, onClose, tall = false, suspended = false, initialFocusRef, children }: BottomSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
+  const [shownAt] = useState(() => performance.now())
   const { centred, reduced, hidden, transition } = useSheetPose(1024)
   const present = useIsPresent()
   const y = useMotionValue<number | string>(centred || reduced ? 0 : '100%')
@@ -30,6 +32,8 @@ export default function BottomSheet({ title, description, onClose, tall = false,
 
   // Framer turns a move between 0 and a percentage into text and misreads its speed, so the sheet runs in pixels.
   useLayoutEffect(() => { y.jump(inPixels(y.get()), false) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const tapOutside = (event: MouseEvent) => { if (!repeatsOpeningTap(shownAt, event.timeStamp)) onClose() }
 
   function grab(event: PointerEvent<HTMLElement>) {
     if (centred || event.button !== 0 || !event.isPrimary) return
@@ -67,8 +71,8 @@ export default function BottomSheet({ title, description, onClose, tall = false,
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={{ duration: FADE.in, ease: EASE.out }}
-        onClick={onClose}
-      /> : <motion.div key="follow" className="bottom-sheet-scrim" style={{ opacity: dim }} onClick={onClose} />}
+        onClick={tapOutside}
+      /> : <motion.div key="follow" className="bottom-sheet-scrim" style={{ opacity: dim }} onClick={tapOutside} />}
       <motion.div
         ref={panelRef}
         className="bottom-sheet"

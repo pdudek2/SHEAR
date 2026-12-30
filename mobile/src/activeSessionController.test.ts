@@ -141,6 +141,9 @@ test('distinguishes cache absence and stale content from authoritative state', a
   h.listeners[0]!.next({ ...snapshot('user-a'), fromCache: true })
   await wait()
   assert.equal(ready(h.states).stale, true)
+  // Offline after a restart a pending Finish still shows its result from this copy; closing needs the server's.
+  assert.equal(h.controller.unchangedSession(), ready(h.states).session)
+  assert.equal(h.controller.savedSession(), null)
   h.listeners[0]!.next(snapshot('user-a'))
   await wait()
   assert.equal(ready(h.states).syncStatus, 'saved')

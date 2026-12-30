@@ -47,6 +47,7 @@ export function useActiveSession(uid: string | null) {
   return {
     state: stateForAccount(uid, scopedState.uid, scopedState.state),
     savedSession: controller.savedSession.bind(controller),
+    unchangedSession: controller.unchangedSession.bind(controller),
     retry: () => controller.retry(),
     refreshUnits: controller.refreshUnits.bind(controller),
     retrySave: () => controller.retrySave(),
