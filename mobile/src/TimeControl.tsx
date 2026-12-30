@@ -5,7 +5,7 @@ import { scheduleOnUI } from 'react-native-worklets'
 import type { ExerciseMeta, NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { TODAY_MOTION } from '../../src/shared/motion'
 import { isScaleDrag, scalePoint, todayScale, MAX_BUDGET } from '../../src/shared/todayScale'
-import { planCut, type CutPick } from '../../src/shared/sessionCut'
+import { cutClock, planCut, remainingMinutes, type CutPick } from '../../src/shared/sessionCut'
 import type { ActiveWorkout } from './session'
 import { glide } from './glide'
 import { timeTick } from './haptics'
@@ -16,7 +16,6 @@ import { colors } from './theme'
 import { useReduceMotion } from './useReduceMotion'
 
 export const minutes = (sec: number) => Math.round(sec / 60)
-const deadline = (now: number, min: number) => Math.ceil(now / 60000) * 60000 + min * 60000
 export const clockText = (at: number) => new Date(at).toTimeString().slice(0, 5)
 
 // Train's dock: the time alone as the control, left of Start; its action stays in the spoken name.
@@ -106,17 +105,19 @@ function ScaleMark({ hand, gap, rest, first, last }: { hand: SharedValue<number 
   return <Animated.View pointerEvents="none" style={[styles.mark, style]} />
 }
 
-export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, today, minimum, usual, full, selected, choice, now, passed, disabled, onOpen, onPick, onBack }: {
-  compact: boolean; today: NextSessionRecommendation; minimum: number; usual: number; full: number; selected: number; choice: Choice; now: number
-  passed: boolean; disabled: boolean; onOpen: () => void
+// The time as a mode line and a scale: a tap or a drag picks a point, a tap on the picked one opens its editor.
+// `scope` names what the points were made for; `extra` stands beside the mode line.
+export function TimeScale<Choice>({ name, points, scope, selected, choice, clock, clockAt, compact = false, disabled, editMark = false, blocked = () => false, status, extra, onSelect, onBack, onOpen }: {
+  name: string; points: number[]; scope: string; selected: number; choice: Choice; clock: boolean; clockAt: (min: number) => number
+  compact?: boolean; disabled: boolean; editMark?: boolean; blocked?: (min: number, asClock: boolean) => boolean; status?: ReactNode; extra?: ReactNode
   // `from` is the choice a drag began with: the times passed on the way are previews of one choice, not choices.
-  onPick: (next: CutPick, from?: Choice) => void; onBack: (from: Choice) => void
+  onSelect: (min: number, asClock: boolean, from?: Choice) => void; onBack: (from: Choice) => void; onOpen: () => void
 }) {
   // The points stay put under the finger; a day that got another length replaces them.
-  const [held, setHeld] = useState<{ values: number[]; index: number; usual: number; full: number } | null>(null)
+  const [held, setHeld] = useState<{ values: number[]; index: number; scope: string } | null>(null)
   const [released, setReleased] = useState<{ speed: number } | null>(null)
-  const hold = held?.usual === usual && held.full === full ? held : null
-  const values = hold?.values ?? todayScale(minimum, full, selected, usual)
+  const hold = held?.scope === scope ? held : null
+  const values = hold?.values ?? points
   const index = hold?.index ?? values.indexOf(selected)
   const scale = useRef<View>(null)
   const mark = useRef<Mark>(null)
@@ -125,18 +126,15 @@ export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, to
   useLayoutEffect(() => { scale.current?.measure((_x, _y, measured) => setWidth(measured || 0)) }, [])
   const touch = useRef({ x: 0, y: 0 })
   const drag = useRef<{ finger: string; left: number; from: Choice; min: number; index: number; at: number; time: number; speed: number } | null>(null)
-  const { pick } = choice
-  const clock = pick?.kind === 'clock'
-  const estimate = minutes(today.compression.estimateSec)
-  const label = (min: number) => clock ? clockText(min === selected ? pick.at : deadline(now, min)) : String(min)
+  const label = (min: number) => clock ? clockText(clockAt(min)) : String(min)
   // Taps handled before the next render share these handlers; each must see the choice the previous one made.
   const current = { min: values[index] ?? selected, clock }
-  const blocked = (min: number, asClock = clock) => disabled || (min > MAX_BUDGET && (asClock || (min !== full && min !== usual)))
+  const locked = (min: number, asClock = clock) => disabled || blocked(min, asClock)
   const select = (min: number, asClock = current.clock, from?: Choice) => {
-    if (blocked(min, asClock)) return
+    if (locked(min, asClock)) return
     current.min = min
     current.clock = asClock
-    onPick(asClock ? { kind: 'clock', at: deadline(Date.now(), min) } : { kind: 'left', min }, from)
+    onSelect(min, asClock, from)
   }
   const follow = (event: NativeTouchEvent, phase: 'grab' | 'move' | 'up') => {
     const start = drag.current
@@ -150,9 +148,9 @@ export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, to
       start.time = finger.timestamp
     }
     const next = scalePoint(at / width, values.length)
-    if (next === start.index || blocked(values[next]!)) return
+    if (next === start.index || locked(values[next]!)) return
     start.index = next
-    setHeld({ values, index: next, usual, full })
+    setHeld({ values, index: next, scope })
     timeTick()
     if (values[next] === start.min) {
       current.min = start.min
@@ -170,19 +168,23 @@ export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, to
     setHeld(null)
     if (cancelled && !disabled) onBack(start.from)
   }
-  const warning = passed || !today.compression.fits
   const cell = width / values.length
+  const point = (min: number, chosen: boolean) => {
+    const text = <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.number, chosen && styles.selected, clock && { fontSize: chosen ? 25 : 16 }]}>{label(min)}{chosen && !clock && <Text style={styles.unit}> min</Text>}</Text>
+    return editMark ? <View style={styles.editable}>{text}{chosen && <View style={styles.editMark}><Icon name="pencil" size={11} color={colors.accent} /></View>}</View> : text
+  }
   return <>
-    <Pressable accessibilityRole="button" accessibilityLabel={clock ? 'Finish by, switch to duration' : 'Duration, switch to finish time'}
-      disabled={disabled || (!clock && selected > MAX_BUDGET)} onPress={() => select(current.min, !current.clock)} style={[styles.mode, compact && styles.compactMode]}>
-      <Text style={styles.caption}>{clock ? 'Finish by' : 'Duration'}</Text>
-      <Icon name="arrow-left-right" size={15} />
-      <Text style={[styles.caption, { marginLeft: 'auto' }, warning && { color: colors.warning }]}>
-        {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - selected) > 1 ? `~${estimate} min` : ''}
-      </Text>
-    </Pressable>
+    <View style={[styles.modeRow, compact && styles.compactMode]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={clock ? `Finish by, switch to ${name.toLowerCase()}` : `${name}, switch to finish time`}
+        disabled={locked(selected, !clock)} onPress={() => select(current.min, !current.clock)} style={styles.mode}>
+        <Text style={styles.caption}>{clock ? 'Finish by' : name}</Text>
+        <Icon name="arrow-left-right" size={15} />
+        {status}
+      </Pressable>
+      {extra}
+    </View>
     <ScaleTrack ref={mark} rest={(index + 0.5) * cell} width={width} cell={cell} dragging={held !== null} released={released} disabled={disabled}>
-    <View ref={scale} style={[styles.scale, compact && styles.compactScale]} accessibilityRole="radiogroup" accessibilityLabel="Duration"
+    <View ref={scale} style={[styles.scale, compact && styles.compactScale]} accessibilityRole="radiogroup" accessibilityLabel={name}
       onLayout={e => setWidth(e.nativeEvent.layout.width)}
       onStartShouldSetResponderCapture={({ nativeEvent: e }) => {
         if (!drag.current) touch.current = { x: e.pageX, y: e.pageY }
@@ -191,7 +193,7 @@ export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, to
       onMoveShouldSetResponderCapture={({ nativeEvent: e }) => !disabled && !drag.current && isScaleDrag(e.pageX - touch.current.x, e.pageY - touch.current.y, 8)}
       onResponderGrant={({ currentTarget, nativeEvent: e }) => currentTarget.measureInWindow(left => {
         drag.current = { finger: e.identifier, left, from: choice, min: selected, index, at: 0, time: e.timestamp, speed: 0 }
-        setHeld({ values, index, usual, full })
+        setHeld({ values, index, scope })
         follow(e, 'grab')
       })}
       onResponderMove={({ nativeEvent: e }) => follow(e, 'move')}
@@ -199,12 +201,30 @@ export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, to
       onResponderRelease={({ nativeEvent: e }) => release(e, false)}
       onResponderTerminate={({ nativeEvent: e }) => release(e, true)}>
       {values.map((min, i) => <Pressable key={min} pointerEvents="box-only" accessibilityRole="radio" accessibilityLabel={`${i === index ? 'Edit' : 'Select'} ${clock ? 'finish time ' + label(min) : min + ' minutes'}`} accessibilityState={{ checked: i === index }}
-        disabled={blocked(min)} onPress={() => min === current.min ? onOpen() : select(min)} style={styles.point}>
-        <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.number, i === index && styles.selected, clock && { fontSize: i === index ? 25 : 16 }]}>{label(min)}{i === index && !clock && <Text style={styles.unit}> min</Text>}</Text>
+        disabled={locked(min)} onPress={() => min === current.min ? onOpen() : select(min)} style={styles.point}>
+        {point(min, i === index)}
       </Pressable>)}
     </View>
     </ScaleTrack>
   </>
+}
+
+export function TrainTimeControl<Choice extends { pick: CutPick }>({ compact, today, minimum, usual, full, selected, choice, now, passed, disabled, onOpen, onPick, onBack }: {
+  compact: boolean; today: NextSessionRecommendation; minimum: number; usual: number; full: number; selected: number; choice: Choice; now: number
+  passed: boolean; disabled: boolean; onOpen: () => void
+  onPick: (next: CutPick, from?: Choice) => void; onBack: (from: Choice) => void
+}) {
+  const { pick } = choice
+  const clock = pick?.kind === 'clock'
+  const estimate = minutes(today.compression.estimateSec)
+  const warning = passed || !today.compression.fits
+  return <TimeScale name="Duration" points={todayScale(minimum, full, selected, usual)} scope={`${usual}:${full}`} selected={selected} choice={choice}
+    clock={clock} clockAt={(min) => clock && min === selected ? pick.at : cutClock(min, now)} compact={compact} disabled={disabled}
+    blocked={(min, asClock) => min > MAX_BUDGET && (asClock || (min !== full && min !== usual))}
+    status={<Text style={[styles.caption, { marginLeft: 'auto' }, warning && { color: colors.warning }]}>
+      {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - selected) > 1 ? `~${estimate} min` : ''}
+    </Text>}
+    onSelect={(min, asClock, from) => onPick(asClock ? { kind: 'clock', at: cutClock(min, Date.now()) } : { kind: 'left', min }, from)} onBack={onBack} onOpen={onOpen} />
 }
 
 // The row of a running workout: what is left, and the only way into Shorten. On Train's dock only the minutes, as a chip.
@@ -218,17 +238,23 @@ export function SessionTimeLine({ session, userExercises, chip, onOpen }: { sess
   const base = planCut(session, { leftMin: null, clock: false, straight: false }, now, userExercises)
   if (base.openBefore === 0) return null
   const cut = session.compression?.cut
-  const label = `~${minutes(base.result.fullEstimateSec)} min left`
+  const label = `~${remainingMinutes(base.result.fullEstimateSec)} min left`
   if (chip) return <TimeChip label={label} action={cut ? 'Change' : 'Shorten'} onOpen={onOpen} />
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${label}, Shorten`} style={styles.row} onPress={onOpen}>
-    <Text style={styles.caption}>{label}</Text>
+  const end = cut && clockText(now + base.result.fullEstimateSec * 1000)
+  return <Pressable accessibilityRole="button" accessibilityLabel={end ? `${label}, finish by ${end}, Change` : `${label}, Shorten`} style={styles.row} onPress={onOpen}>
+    <View>
+      <Text style={styles.caption}>{label}</Text>
+      {end && <Text style={styles.finishBy}>finish by {end}</Text>}
+    </View>
     <Icon name="adjust" size={18} />
   </Pressable>
 }
 
 const styles = StyleSheet.create({
-  mode: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8, marginTop: 24 },
+  modeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 24 },
+  mode: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
   compactMode: { marginTop: 0 },
+  finishBy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 11, textAlign: 'right' },
   caption: { color: colors.secondary, fontFamily: 'InstrumentSans_400Regular', fontSize: 14 },
   track: { marginHorizontal: -5 },
   scale: { flexDirection: 'row', minHeight: 62 },
@@ -237,6 +263,7 @@ const styles = StyleSheet.create({
   number: { fontFamily: 'InstrumentSans_400Regular', fontSize: 20, color: colors.secondary },
   selected: { fontFamily: 'InstrumentSans_700Bold', fontSize: 35, letterSpacing: -1, color: colors.accent },
   unit: { fontFamily: 'InstrumentSans_400Regular', fontSize: 14, letterSpacing: 0 },
+  editable: { maxWidth: '100%' }, editMark: { position: 'absolute', right: 2, top: 1 },
   mark: { position: 'absolute', left: 0, bottom: -1, height: 2, width: MARK, backgroundColor: colors.seam },
   row: { alignItems: 'center', flexDirection: 'row', gap: 10, minHeight: 44 },
   pressed: { opacity: 0.6 },

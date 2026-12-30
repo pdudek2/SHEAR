@@ -26,7 +26,7 @@ export function summarizeExercise(exercise: { sets: DisplaySet[] }, units: Weigh
   return { completed, total: exercise.sets.length, volume: formatCompactVolume(volumeKg, units),
     max: maxKg ? `${kgToDisplayWeight(maxKg, units)} ${units}` : '—' }
 }
-type FlowExercise = { group?: string; sets: { done: boolean; completedAt?: unknown }[] }
+type FlowExercise = { clientId?: string; group?: string; sets: { clientId?: string; done: boolean; completedAt?: unknown }[] }
 
 // Every open set in the order the session takes them. A pair or circuit goes in rounds (A1 B1 A2 B2):
 // the member with the fewest logged sets goes next, so a member without a set in this round is skipped.
@@ -58,10 +58,11 @@ export function focusExerciseIndex(exercises: FlowExercise[]): number {
   const group = started(exercises[latest]) ? latest : exercises.findIndex(started)
   return (group >= 0 ? nextGroupMember(exercises, group) : null) ?? upcomingSets(exercises)[0] ?? exercises.length - 1
 }
-// Where "Back to" goes from a logged set: in a pair or circuit the member whose turn it is, else this exercise's first open set.
-export function backTarget(exercises: FlowExercise[], exerciseIndex: number): { exerciseIndex: number; setIndex: number } | null {
+export function backTarget(exercises: FlowExercise[], exerciseIndex: number, open?: ReadonlyMap<string, string | undefined>): { exerciseIndex: number; setIndex: number } | null {
   const target = nextGroupMember(exercises, exerciseIndex) ?? exerciseIndex
-  const setIndex = exercises[target]?.sets.findIndex((set) => !set.done) ?? -1
+  const exercise = exercises[target]
+  if (!exercise) return null
+  const setIndex = panelSetIndex(exercise.sets, null, exercise.clientId ? open?.get(exercise.clientId) : undefined)
   return setIndex >= 0 ? { exerciseIndex: target, setIndex } : null
 }
 export const backLabel = (setIndex: number, letter: string | null) => letter ? `Back to ${setIndex + 1}${letter}` : `Back to set ${setIndex + 1}`
@@ -121,7 +122,22 @@ export function restAfterSet(exercises: FlowExercise[], exerciseIndex: number, r
   return groupRestSec([role, ...peers.map((index) => roles[index] ?? 'compound')], shortRest, false)
 }
 type RestExercise = { group?: string; sets: { done: boolean; completedAt?: unknown }[] }
-type RunningRest = { sessionId: string; startedAt: number; totalSec: number }
+export type RunningRest = { sessionId: string; startedAt: number; totalSec: number }
+
+// A local duration of zero means Skip. Older web clients stored only { sessionId, at }.
+export function parseRestChange(raw: string | null): RunningRest | null {
+  if (!raw) return null
+  try {
+    const change = JSON.parse(raw)
+    if (typeof change?.sessionId !== 'string') return null
+    const { sessionId, startedAt, totalSec, at } = change
+    if (Number.isSafeInteger(at) && at > 0) return { sessionId, startedAt: at, totalSec: 0 }
+    return Number.isSafeInteger(startedAt) && startedAt > 0 && Number.isSafeInteger(totalSec) && totalSec >= 0
+      ? { sessionId, startedAt, totalSec } : null
+  } catch {
+    return null
+  }
+}
 function latestLogged(exercises: RestExercise[]): { exerciseIndex: number; at: number } | null {
   let latest: { exerciseIndex: number; at: number } | null = null
   exercises.forEach((exercise, exerciseIndex) => exercise.sets.forEach((set) => {
@@ -130,10 +146,11 @@ function latestLogged(exercises: RestExercise[]): { exerciseIndex: number; at: n
   return latest
 }
 // The rest still running after the latest logged set, for a process that started after the set was logged.
-export function restoredRest(exercises: RestExercise[], roles: readonly Role[], shortRest: boolean, now: number): { startedAt: number; totalSec: number } | null {
+export function restoredRest(exercises: RestExercise[], roles: readonly Role[], shortRest: boolean, now: number, adjustedSec?: number): { startedAt: number; totalSec: number } | null {
   const latest = latestLogged(exercises)
   if (!latest) return null
-  const totalSec = restAfterSet(exercises, latest.exerciseIndex, roles, shortRest)
+  const planned = restAfterSet(exercises, latest.exerciseIndex, roles, shortRest)
+  const totalSec = planned > 0 ? adjustedSec ?? planned : 0
   return totalSec > 0 && latest.at + totalSec * 1000 > now && latest.at <= now ? { startedAt: latest.at, totalSec } : null
 }
 export const latestLoggedAt = (exercises: RestExercise[]): number => latestLogged(exercises)?.at ?? 0
@@ -147,19 +164,31 @@ export function resumedRest(exercises: RestExercise[], roles: readonly Role[], s
 // or a set logged on another device, brings its rest back. Undoing a set moves it back and changes nothing, and a rest
 // this device started for that set (+30 s, Skip) stays as it is.
 export type RestCheck = { sessionId: string; at: number }
-export function reconcileRest(current: RunningRest | null, checked: RestCheck | null, session: { sessionId: string; exercises: RestExercise[] }, roles: readonly Role[], shortRest: boolean, now: number): { checked: RestCheck; rest: RunningRest | null } {
+export function reconcileRest(
+  current: RunningRest | null, checked: RestCheck | null, session: { sessionId: string; exercises: RestExercise[] },
+  roles: readonly Role[], shortRest: boolean, now: number, change?: RunningRest | null,
+): { checked: RestCheck; rest: RunningRest | null; handled?: RestCheck } {
   const latest = latestLogged(session.exercises)
   const at = latest?.at ?? 0
   if (checked?.sessionId === session.sessionId && at <= checked.at) return { checked: { sessionId: session.sessionId, at: Math.min(at, checked.at) }, rest: current }
   const next = { sessionId: session.sessionId, at }
   // completedAt is stamped a few milliseconds after the rest this device starts for the same set.
   const own = current?.sessionId === session.sessionId && latest !== null && current.startedAt >= latest.at - 2_000
-  const restored = own ? null : restoredRest(session.exercises, roles, shortRest, now)
-  return { checked: next, rest: restored ? { sessionId: session.sessionId, ...restored } : current }
+  if (own) return { checked: next, rest: current }
+  const adjusted = change?.sessionId === session.sessionId && change.startedAt === at
+  const restored = restoredRest(session.exercises, roles, shortRest, now, adjusted ? change.totalSec : undefined)
+  return { checked: next, rest: restored && { sessionId: session.sessionId, ...restored }, handled: adjusted ? next : undefined }
 }
-export function panelSetIndex(sets: { clientId?: string; done: boolean }[], selectedSetId: string | null): number {
-  const selected = selectedSetId === null ? -1 : sets.findIndex((set, index) => (set.clientId ?? String(index)) === selectedSetId)
-  return selected >= 0 ? selected : sets.findIndex((set) => !set.done)
+export function panelSetIndex(sets: { clientId?: string; done: boolean }[], editingId: string | null, openId?: string): number {
+  if (editingId !== null) {
+    const editing = sets.findIndex((set, index) => (set.clientId ?? String(index)) === editingId)
+    if (editing >= 0) return editing
+  }
+  if (openId !== undefined) {
+    const remembered = sets.findIndex((set, index) => !set.done && (set.clientId ?? String(index)) === openId)
+    if (remembered >= 0) return remembered
+  }
+  return sets.findIndex(set => !set.done)
 }
 export function setPairLabel(set: Pick<DisplaySet, 'weight' | 'reps'>, units: WeightUnits): string {
   if (!set.weight.trim() && !set.reps.trim()) return '—'

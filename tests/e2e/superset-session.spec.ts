@@ -69,6 +69,7 @@ test.describe('Superset in a session', () => {
 
   test('Enter weight for the other member without weight puts the typed weight into that member, and taking it back reopens it', async ({ page, request }) => {
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
+    await page.clock.install()
     const app = await openPair(page, request, '')
     try {
       await page.getByRole('button', { name: 'Mark set 1B for Hip Abduction' }).click()
@@ -82,6 +83,7 @@ test.describe('Superset in a session', () => {
       const logSet = page.getByRole('region', { name: 'Current set' }).getByRole('button', { name: /^Log set/ })
       await logSet.click()
       await expect(page.getByRole('button', { name: /^1A, Leg Curl/ })).toHaveAttribute('aria-pressed', 'true')
+      await page.clock.fastForward(1000)
       await logSet.click()
       await expect(page.getByRole('button', { name: /^2A, Leg Curl/ })).toHaveAttribute('aria-pressed', 'true')
       await page.getByRole('button', { name: 'Unmark set 1B for Hip Abduction' }).click()

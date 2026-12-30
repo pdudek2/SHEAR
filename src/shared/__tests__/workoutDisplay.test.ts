@@ -1,6 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backLabel, backTarget, focusExerciseIndex, followRest, formatSessionLength, lastColumnLabel, nextGroupMember, reconcileRest, restAfterSet, restClock, restJustEnded, restLeftMs, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
+import { backLabel, backTarget, focusExerciseIndex, followRest, formatSessionLength, lastColumnLabel, nextGroupMember, parseRestChange, reconcileRest, restAfterSet, restClock, restJustEnded, restLeftMs, restoredRest, roundRows, sessionBlocks, setPairSpokenLabel, setPairLabel, trainingSinceLabel, upNextQueue } from '../workoutDisplay'
 import type { Role } from '../compression'
+import { chooseRow, leaveCorrection, panelRows, resumeRows } from '../workoutSelection'
+
+it('keeps only unfinished choices in the same session and keeps the return label in step with the pair', () => {
+  const sets = [{ clientId: '1', done: true }, { clientId: '2', done: false }, { clientId: '3', done: false }]
+  const pair = { sessionId: 's', exercises: ['a', 'b'].map(clientId => ({ clientId, group: 'p', sets })) }
+  const firstEdit = chooseRow(null, 's', 'b', '1', true)
+  expect(panelRows(pair, 1, firstEdit).back).toEqual({ exerciseIndex: 0, setIndex: 1 })
+  expect(resumeRows(pair, leaveCorrection(firstEdit)).index).toBe(0)
+  const open = chooseRow(null, 's', 'a', '3', false)
+  const edit = chooseRow(open, 's', 'b', '1', true)
+  expect(resumeRows(pair, edit)).toEqual({ index: 0, sets: [2, 1] })
+  expect(panelRows(pair, 1, edit)).toEqual({ currentSetIndex: 0, back: { exerciseIndex: 0, setIndex: 2 } })
+  expect(panelRows(pair, 1, leaveCorrection(edit)).currentSetIndex).toBe(1)
+  expect(panelRows(pair, 0, leaveCorrection(edit)).currentSetIndex).toBe(2)
+  expect(panelRows({ ...pair, sessionId: 'next' }, 0, edit).currentSetIndex).toBe(1)
+  const shortened = { ...pair, exercises: [{ clientId: 'a', sets: sets.slice(0, 2) }] }
+  expect(panelRows(shortened, 0, open).currentSetIndex).toBe(1)
+  const closed = { ...pair, exercises: [{ clientId: 'a', sets: sets.map(set => ({ ...set, done: true })) }] }
+  expect(panelRows(closed, 0, open)).toEqual({ currentSetIndex: -1, back: null })
+  const pickedB = chooseRow(open, 's', 'b', '3', false)
+  const correctedA = chooseRow(pickedB, 's', 'a', '1', true)
+  expect(panelRows(pair, 0, correctedA).back).toEqual({ exerciseIndex: 1, setIndex: 2 })
+  expect(resumeRows(pair, leaveCorrection(correctedA))).toEqual({ index: 1, sets: [2, 2] })
+})
 
 it('dates training from the first workout when imported history is older than the account', () => {
   const account = new Date(2026, 3, 9).getTime()
@@ -171,6 +195,14 @@ describe('session flow', () => {
     expect(restoredRest([{ group: 'g1', sets: [{ done: true, completedAt: at }, { done: false }] }, { group: 'g1', sets: [{ done: false }, { done: false }] }], ['isolation', 'isolation'], false, at + 1000)).toBeNull()
   })
 
+  it('recovers Skip from a previous web version and ignores an incomplete local duration', () => {
+    expect(parseRestChange('{"sessionId":"a","at":1200}')).toEqual({ sessionId: 'a', startedAt: 1200, totalSec: 0 })
+    expect(parseRestChange('{"sessionId":"a","startedAt":1200,"totalSec":0}')).toEqual({ sessionId: 'a', startedAt: 1200, totalSec: 0 })
+    expect(parseRestChange('{"sessionId":"a","startedAt":1200,"totalSec":-1}')).toBeNull()
+    expect(parseRestChange('{"sessionId":"a","startedAt":1200}')).toBeNull()
+    expect(parseRestChange('{"sessionId":')).toBeNull()
+  })
+
   it('brings back a rest from a newer snapshot after a cached one, but keeps a rest this device started', () => {
     const roles: Role[] = ['main', 'isolation']
     const at = 1_000_000
@@ -180,6 +212,16 @@ describe('session flow', () => {
     expect(cached.rest).toBeNull()
     const fresh = reconcileRest(cached.rest, cached.checked, snapshot(at - 300_000, at - 10_000), roles, false, at)
     expect(fresh.rest).toEqual({ sessionId: 's1', startedAt: at - 10_000, totalSec: 180 })
+    // The added minute still runs after the original 180 s. A new log or a different session ignores it.
+    const extra = { sessionId: 's1', startedAt: at - 190_000, totalSec: 240 }
+    const before = snapshot(extra.startedAt)
+    expect(reconcileRest(null, null, before, roles, false, at, extra).rest).toEqual(extra)
+    expect(reconcileRest(null, null, before, roles, false, at + 50_000, extra).rest).toBeNull()
+    expect(reconcileRest(null, cached.checked, snapshot(extra.startedAt, at), roles, false, at, extra).rest?.totalSec).toBe(180)
+    expect(reconcileRest(null, null, { ...before, sessionId: 's2' }, roles, false, at, extra).rest).toBeNull()
+    const skipped = { ...extra, startedAt: at, totalSec: 0 }
+    expect(reconcileRest(null, cached.checked, snapshot(at), roles, false, at, skipped).rest).toBeNull()
+    expect(reconcileRest(null, null, { sessionId: 's1', exercises: [{ sets: [{ done: true, completedAt: at }] }] }, roles, false, at, { ...extra, startedAt: at }).rest).toBeNull()
     // Logged here with +30 s: the same snapshot again changes nothing, and a later Skip is not undone.
     const added = { sessionId: 's1', startedAt: at - 10_000, totalSec: 210 }
     expect(reconcileRest(added, fresh.checked, snapshot(at - 300_000, at - 10_000), roles, false, at).rest).toBe(added)

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ActiveWorkoutReturnBar from '../ActiveWorkoutReturnBar'
+import { clearWorkoutClosureIntent, writeWorkoutClosureIntent } from '../../lib/workoutClosureIntent'
 import { useAuthStore } from '../../store/authStore'
 import { useWorkoutStore, type ActiveWorkout } from '../../store/workoutStore'
 
@@ -39,6 +40,22 @@ describe('ActiveWorkoutReturnBar', () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('keeps a pending Finish available without an active clock or a promise to resume', () => {
+    const intent = { action: 'finish' as const, session: activeSession, createdAt: Date.now() }
+    useWorkoutStore.getState().hydrateFromDoc(activeSession)
+    renderBar()
+    act(() => writeWorkoutClosureIntent('user-1', intent))
+    try {
+      expect(screen.getByRole('button')).toHaveAccessibleName(/Check save/)
+      expect(screen.getByRole('button')).not.toHaveTextContent(/Resume|05:05|rest/)
+      act(() => useWorkoutStore.getState().clearWorkout())
+      expect(screen.getByRole('button')).toHaveAccessibleName(/Check save/)
+    } finally {
+      act(() => clearWorkoutClosureIntent('user-1', intent))
+    }
+    expect(screen.queryByRole('button')).toBeNull()
+  })
 
   it('returns to the unchanged active session without claiming cloud persistence', () => {
     useWorkoutStore.getState().hydrateFromDoc(activeSession)

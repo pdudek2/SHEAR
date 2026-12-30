@@ -31,6 +31,8 @@
 .active-workout-return-bar { background: var(--surface-2); }
 .active-workout-return-bar button { padding-inline: 20px; font-size: 15px; gap: 4px; }
 .active-workout-return-name, .active-workout-return-time { color: inherit; margin: 0; font-weight: 400; }
+.active-workout-return-bar .active-workout-pending { justify-content: space-between; gap: 12px; }
+.active-workout-pending span:last-child { flex: none; font-weight: 600; }
 
 .history-nav { display: flex; align-items: center; gap: 8px; }
 .history-nav .history-search { min-width: 0; }
@@ -124,6 +126,54 @@
   background: linear-gradient(var(--surface-1) 0%, color-mix(in srgb, var(--surface-1) 52%, var(--bg)) 78%, var(--bg) 100%);
   border-bottom: 1px solid var(--border);
 }
+.today-page .train-hero[data-after-workout] { --head-space: clamp(74px, 10.5dvh, 92px); --time-gap: clamp(0px, 9.5dvh - 70px, 16px); }
+.today-page .train-hero[data-after-workout] .train-head { padding-top: 0; }
+.train-hero[data-after-workout] .today-light { top: 46px; }
+.train-receipt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  width: calc(100% + var(--rim) * 2);
+  margin-inline: calc(-1 * var(--rim));
+  padding: 8px var(--rim);
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: .9375rem;
+  white-space: nowrap;
+}
+.train-receipt svg { flex: none; }
+.train-receipt svg:last-child { margin-left: auto; }
+.train-receipt strong { overflow: hidden; text-overflow: ellipsis; font-weight: 550; color: var(--text-strong); }
+.train-receipt:active { background: var(--surface-2); }
+.train-up-next { color: var(--muted); font-size: .9375rem; line-height: 22px; margin: calc(var(--head-space) - 72px) 0 4px; }
+.today-page .train-dock .workout-set-panel-action .start-next { font-weight: inherit; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.first-today:has(.train-free-result) { min-height: auto; }
+@media (max-width: 1023px) {
+  .today-page:has(.train-free-result) { padding-bottom: 78px; }
+}
+@media (min-width: 1024px) {
+  .today-page:has(.train-free-result) .train-dock { width: min(100%, 38rem); margin-inline: auto; position: static; }
+}
+.today-page .train-head.train-pending { padding-block: 44px 20px; }
+.train-pending .train-meta { color: var(--puls-warning); margin-bottom: 4px; }
+.train-pending h1 { overflow-wrap: anywhere; }
+.train-free-result time { color: var(--muted); font-size: 15px; }
+.train-free-result h1 { margin-top: 8px; overflow-wrap: anywhere; }
+.train-free-result button, .train-free-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.train-free-result strong { display: flex; align-items: center; gap: 5px; font-weight: 550; color: var(--text-strong); }
+.train-free-rows { margin-bottom: 32px; }
+.train-free-rows span:first-child { font-size: 17px; color: var(--text-strong); overflow-wrap: anywhere; }
+.train-free-rows span:last-child { white-space: nowrap; }
 .today-skeleton .today-skeleton-scale {
   margin-top: var(--time-gap);
   border-radius: 10px;
@@ -258,9 +308,10 @@
 .today-time-editor > input { width: 100%; padding: 12px; font-size: 24px; background: var(--bg); border-radius: 12px; }
 .today-time-editor p { color: var(--muted); margin: 14px 0; }
 .today-page .train-plan { padding-inline: var(--rim); }
-.today-page .train-plan > .train-fill:not([data-quiet]) {
-  --row: clamp(48px, min(calc(70px - (var(--rows) - 5) * 7px), (100dvh - var(--top-nav-height) - var(--head-space) - 177px - var(--time-gap) - var(--scale-height) - var(--plate)) / var(--rows)), 76px);
+.today-page .train-plan > .train-fill {
+  --row: clamp(48px, min(calc(70px - (var(--rows) - 5) * 7px), (100dvh - var(--top-nav-height) - var(--head-space) - 177px - var(--receipt-space, 0px) - var(--time-gap) - var(--scale-height) - var(--plate)) / var(--rows)), 76px);
 }
+.today-page [data-today-row] .train-fill-kg { min-width: 3.75rem; text-align: right; }
 .today-page .train-fill-name { white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }
 .today-page .train-fill-row { padding-block: 4px; }
 .today-previous-sets {
@@ -302,6 +353,7 @@
     --time-gap: clamp(0px, 50dvh - 426px, 26px);
   }
   .today-page .train-hero { grid-template-columns: minmax(0, 1fr); }
+  .today-page .train-hero[data-after-workout] { --receipt-space: 55px; }
   .today-page .train-dock { padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); }
   .today-page .train-plan, .today-page .train-dock-actions { width: min(100%, 42rem); margin-inline: auto; }
 }
@@ -320,7 +372,7 @@
 @media (max-height: 740px) {
   .today-page { --head-space: 18px; --time-gap: 0px; --scale-height: 50px; }
   .today-page .train-hero { gap: 8px; }
-  .today-page .train-plan > .train-fill:not([data-quiet]) { --row: clamp(48px, (100dvh - 410px) / var(--rows), 64px); }
+  .today-page .train-plan > .train-fill { --row: clamp(48px, (100dvh - 410px - var(--receipt-space, 0px)) / var(--rows), 64px); }
   .today-page .today-summary .train-title { font-size: 2rem; }
 }
 @media (max-width: 380px) {

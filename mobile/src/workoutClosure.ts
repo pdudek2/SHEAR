@@ -1,7 +1,9 @@
 import { clientHeaders } from './clientHeader'
 import { classifyClosureFailure, type ClosureFailureState } from '../../src/lib/activeSessionSyncPolicy'
 import type { ActiveWorkout } from './session'
+import { finishSnapshot, type FinishSnapshot } from '../../src/shared/finishReview'
 
+export type FinishPreview = FinishSnapshot & { checking?: boolean }
 export type ClosureAction = 'finish' | 'discard'
 export type ClosureChoice = ClosureAction | 'discard-and-restart'
 type ClosureAttempt = Promise<void | 'not_ready'>
@@ -267,6 +269,7 @@ interface ClosureRecoveryResolution {
 export class WorkoutClosureController {
   private state: ClosureState = { status: 'loading' }
   private completed: ClosureResult | null = null
+  private preview: FinishPreview | null = null
   private restartAfterDiscard: ClosureIntent | null = null
   private consumedNavigationId: string | null = null
   private token = 0
@@ -278,7 +281,7 @@ export class WorkoutClosureController {
     private readonly uid: string,
     private readonly journal: ClosureIntentJournal,
     private readonly request: (intent: ClosureIntent) => Promise<ClosureResult>,
-    private readonly onState: (state: ClosureState, completed: ClosureResult | null) => void,
+    private readonly onState: (state: ClosureState, completed: ClosureResult | null, preview: FinishPreview | null) => void,
   ) {}
 
   start(): Promise<void> {
@@ -307,25 +310,40 @@ export class WorkoutClosureController {
     return result.restart ? 'restart' : 'train'
   }
 
+  recoverFinishPreview(saved: ActiveWorkout): void {
+    if (this.preview || this.disposed) return
+    const state = this.state
+    if (!('intent' in state) || !state.locked || RESOLVED_BY_RELOAD.includes(state.status as ClosureFailureState)) return
+    const { intent } = state
+    if (intent.action !== 'finish' || intent.sessionId !== saved.sessionId || intent.sessionRevision !== saved.sessionRevision) return
+    const result = finishSnapshot(saved, intent.createdAt)
+    if (!result) return
+    this.preview = { ...result, checking: true }
+    this.publish(state)
+  }
+
   canEdit(): boolean {
     return !this.disposed && (this.state.status === 'ready'
       || this.state.status === 'intent_storage_failed')
   }
 
-  startClosure(choice: ClosureChoice, session: ActiveWorkout | null): ClosureAttempt {
+  startClosure(choice: ClosureChoice, session: ActiveWorkout | null, requestedAt = Date.now()): ClosureAttempt {
     if (this.inFlight || !this.canEdit()) return Promise.resolve()
     if (!session) return this.refuseUnsent()
     const intent: ClosureIntent = {
       action: choice === 'discard-and-restart' ? 'discard' : choice,
       sessionId: session.sessionId,
       sessionRevision: session.sessionRevision,
-      createdAt: Date.now(),
+      createdAt: requestedAt,
     }
     try {
       parseIntent(this.uid, { uid: this.uid, ...intent })
     } catch {
       return this.refuseUnsent()
     }
+    const preview = choice === 'finish' ? finishSnapshot(session, intent.createdAt) : null
+    if (choice === 'finish' && !preview) return this.refuseUnsent()
+    this.preview = preview
     this.restartAfterDiscard = choice === 'discard-and-restart' ? intent : null
     this.completed = null
     return this.submit(intent, true)
@@ -394,6 +412,7 @@ export class WorkoutClosureController {
     const token = ++this.token
     this.inFlight = true
     this.resolution = null
+    if (!isNew && this.preview) this.preview = { ...this.preview, checking: true }
     this.publish({ status: 'submitting', intent, locked: true })
     let generation: number
     try {
@@ -516,7 +535,8 @@ export class WorkoutClosureController {
 
   private publish(state: ClosureState): void {
     this.state = state
-    this.onState(state, this.completed)
+    if (state.status === 'ready' && this.completed?.action !== 'finish') this.preview = null
+    this.onState(state, this.completed, this.preview)
   }
 }
 
@@ -532,6 +552,7 @@ export async function requestClosure(intent: ClosureIntent, dependencies: Closur
   const payload = await post(dependencies, finish ? '/api/finalize-workout' : '/api/discard-session', {
     sessionId: intent.sessionId,
     sessionRevision: intent.sessionRevision,
+    ...(finish && { requestedAt: intent.createdAt }),
   })
   if (finish) {
     if (payload.workoutId !== intent.sessionId || (payload.status !== 'materialized' && payload.status !== 'projection_pending')) {

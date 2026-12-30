@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { createSessionId } from '../lib/sessionIdentity'
-import { clampSetValue, isValidCompletedSet, logOpenSets, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
+import { clampSetValue, isValidCompletedSet, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
 import { NEW_EXERCISE_SETS, prefillSets, prefillWeights } from '../shared/setInput'
-import { applyCorrection, applyOverload, carryLoggedWeight, sessionRoles, startCorrection, type WeightCorrection } from '../shared/nextSessionRecommendation'
-import { latestLoggedAt, reconcileRest, resumedRest, type RestCheck } from '../shared/workoutDisplay'
+import { applyOverload, carryLoggedWeight, sessionRoles } from '../shared/nextSessionRecommendation'
+import { latestLoggedAt, parseRestChange, reconcileRest, resumedRest, type RestCheck } from '../shared/workoutDisplay'
+import type { RowSelection } from '../shared/workoutSelection'
 import type { CompressionProposal, CompressionRecord } from '../shared/compressionRecord'
 import { cutRest } from '../shared/sessionCut'
 import type { CutChoice } from '../shared/sessionCut'
@@ -54,6 +55,7 @@ export interface DisplacedWorkout {
 
 interface WorkoutState {
   active: ActiveWorkout | null
+  selection: RowSelection | null
   displaced: DisplacedWorkout | null
   keepForReview: (draft: DisplacedWorkout) => void
   restTimer: RestTimerState | null
@@ -64,8 +66,6 @@ interface WorkoutState {
   skipRest: () => void
   // The user's own exercises, so a rest brought back lasts as long as the one the page started.
   exerciseMeta: ReadonlyMap<string, ExerciseMeta> | null
-  // The logged set whose weight is being corrected and the open sets that follow it, chosen when the correction started.
-  weightCorrection: (WeightCorrection & { sessionId: string }) | null
   setExerciseMeta: (meta: ReadonlyMap<string, ExerciseMeta>) => void
   startWorkout: () => void
   hydrateFromDoc: (workout: ActiveWorkout) => void
@@ -84,7 +84,6 @@ interface WorkoutState {
   replaceExercise: (exerciseIndex: number, exerciseId: string, name: string, source: ExerciseSource) => void
   prefillSets: (exerciseIndex: number, weightKg: number, reps: number) => void
   prefillWeights: (exerciseIndex: number, weightKg: number) => void
-  logOpenSets: () => void
   cutRest: (choice: CutChoice, now: number, userExercises: ReadonlyMap<string, ExerciseMeta>) => void
   clearWorkout: () => void
 }
@@ -156,28 +155,18 @@ function formatAdjustedSetValue(value: number, field: 'weight' | 'reps'): string
   return String(field === 'weight' ? Math.round(value * 10_000) / 10_000 : Math.round(value))
 }
 
-// One edit of a set's weight or reps; a weight correction of a logged set moves the open sets it chose when it started.
-function editSet(s: WorkoutState, exerciseIndex: number, setIndex: number, field: 'weight' | 'reps', edit: (set: WorkoutSet) => WorkoutSet): Partial<WorkoutState> | WorkoutState {
+// One edit of a single set's weight or reps; correcting a logged set never propagates to other sets.
+function editSet(s: WorkoutState, exerciseIndex: number, setIndex: number, edit: (set: WorkoutSet) => WorkoutSet): Partial<WorkoutState> | WorkoutState {
   const exercise = s.active?.exercises[exerciseIndex]
   const target = exercise?.sets[setIndex]
   if (!s.active || !exercise || !target) return s
-  const edited = exercise.sets.map((st, si) => {
+  const sets = exercise.sets.map((st, si) => {
     if (si !== setIndex) return st
     const next = edit(st)
     return settleDone(next, next.done && isValidCompletedSet(next))
   })
-  let sets = edited
-  let correction = s.weightCorrection
-  if (field === 'weight') {
-    const current = correction?.sessionId === s.active.sessionId && correction.setId === target.clientId
-      ? correction
-      : { ...startCorrection(exercise.sets, setIndex), sessionId: s.active.sessionId }
-    const applied = applyCorrection(edited, setIndex, current)
-    sets = applied.sets
-    correction = { ...applied.correction, sessionId: s.active.sessionId }
-  }
   const exercises = s.active.exercises.map((ex, i) => (i === exerciseIndex ? { ...ex, sets } : ex))
-  return { active: { ...s.active, exercises }, weightCorrection: correction }
+  return { active: { ...s.active, exercises } }
 }
 
 function editSets(s: WorkoutState, exerciseIndex: number, edit: (sets: WorkoutSet[]) => WorkoutSet[]): Partial<WorkoutState> | WorkoutState {
@@ -188,23 +177,23 @@ function editSets(s: WorkoutState, exerciseIndex: number, edit: (sets: WorkoutSe
   return { active: { ...s.active, exercises: s.active.exercises.map((ex, i) => (i === exerciseIndex ? { ...ex, sets } : ex)) } }
 }
 
-// A Skip survives a reload in this tab: the store is empty then, and the hydrate would bring the skipped rest back.
-const SKIPPED_REST_KEY = 'ironlog:rest-skipped'
+const REST_CHANGE_KEY = 'ironlog:rest-skipped'
 
-function readSkippedRest(sessionId: string): RestCheck | null {
+function readRestChange() {
   try {
-    const stored = JSON.parse(sessionStorage.getItem(SKIPPED_REST_KEY) ?? 'null') as RestCheck | null
-    return stored?.sessionId === sessionId && typeof stored.at === 'number' ? stored : null
+    return parseRestChange(sessionStorage.getItem(REST_CHANGE_KEY))
   } catch {
     return null
   }
 }
 
-function writeSkippedRest(check: RestCheck | null) {
+function writeRestChange(check: RestCheck | null, totalSec: number) {
+  if (!check?.at) return
   try {
-    if (check) sessionStorage.setItem(SKIPPED_REST_KEY, JSON.stringify(check))
+    const change = totalSec === 0 ? check : { sessionId: check.sessionId, startedAt: check.at, totalSec }
+    sessionStorage.setItem(REST_CHANGE_KEY, JSON.stringify(change))
   } catch {
-    // Without storage a Skip still holds until the next reload
+    // Without storage the change still holds until the next reload.
   }
 }
 
@@ -224,16 +213,16 @@ function restAfterAdding(s: WorkoutState): Pick<WorkoutState, 'restTimer' | 'res
 
 export const useWorkoutStore = create<WorkoutState>()((set) => ({
   active: null,
+  selection: null,
   displaced: null,
-  keepForReview: (draft) => set({ active: null, displaced: draft, restTimer: null, restChecked: null, restHandled: null, weightCorrection: null }),
+  keepForReview: (draft) => set({ active: null, selection: null, displaced: draft, restTimer: null, restChecked: null, restHandled: null }),
   restTimer: null,
   restChecked: null,
   restHandled: null,
   exerciseMeta: null,
-  weightCorrection: null,
 
   startWorkout: () =>
-    set({ active: { sessionId: createSessionId(), startedAt: Date.now(), templateId: null, planDayId: null, exercises: [] }, restTimer: null, restChecked: null, restHandled: null, weightCorrection: null }),
+    set({ active: { sessionId: createSessionId(), startedAt: Date.now(), templateId: null, planDayId: null, exercises: [] }, selection: null, restTimer: null, restChecked: null, restHandled: null }),
 
   // A reload or another device's log brings back the rest still running after the newest logged set.
   hydrateFromDoc: (workout) =>
@@ -242,16 +231,14 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
       const current = state.active?.sessionId === active.sessionId && state.restTimer ? { sessionId: active.sessionId, ...state.restTimer } : null
       // Before the user's own exercises load (right after a reload) their rests use the 120 s default, as on Android.
       const roles = sessionRoles(active.exercises, state.exerciseMeta ?? undefined)
-      const skipped = state.restChecked || state.restHandled ? null : readSkippedRest(active.sessionId)
-      const checked = state.restChecked ?? skipped
-      const next = reconcileRest(current, checked, active, roles, active.compression?.shortRest === true, Date.now())
+      const next = reconcileRest(current, state.restChecked, active, roles, active.compression?.shortRest === true, Date.now(), readRestChange())
       return {
         active,
+        selection: state.selection?.sessionId === active.sessionId ? state.selection : null,
         displaced: null,
         restTimer: next.rest === current ? (current && state.restTimer) : next.rest && { startedAt: next.rest.startedAt, totalSec: next.rest.totalSec },
         restChecked: next.checked,
-        // The skipped set also stays handled, so adding a set after the reload does not bring its rest back
-        ...(skipped ? { restHandled: skipped } : {}),
+        restHandled: next.handled ?? state.restHandled,
       }
     }),
 
@@ -263,15 +250,16 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
   skipRest: () => {
     useWorkoutStore.getState().clearRestTimer()
     set((state) => ({ restHandled: handled(state.active, state.restHandled) }))
-    writeSkippedRest(useWorkoutStore.getState().restChecked)
+    writeRestChange(useWorkoutStore.getState().restChecked, 0)
   },
 
-  addRestTimerSeconds: (deltaSec) =>
-    set((state) => ({
-      restTimer: state.restTimer
-        ? { ...state.restTimer, totalSec: state.restTimer.totalSec + deltaSec }
-        : null,
-    })),
+  addRestTimerSeconds: (deltaSec) => {
+    const { restTimer, restChecked } = useWorkoutStore.getState()
+    if (!restTimer) return
+    const totalSec = restTimer.totalSec + deltaSec
+    set({ restTimer: { ...restTimer, totalSec } })
+    writeRestChange(restChecked, totalSec)
+  },
 
   // A skipped rest stays skipped when the same session arrives again.
   clearRestTimer: () =>
@@ -323,7 +311,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
     }),
 
   updateSet: (exerciseIndex, setIndex, field, value) =>
-    set((s) => editSet(s, exerciseIndex, setIndex, field, (st) => ({ ...st, [field]: value }))),
+    set((s) => editSet(s, exerciseIndex, setIndex, (st) => ({ ...st, [field]: value }))),
 
   applyOverload: (exerciseIndex, values) =>
     set((s) => {
@@ -335,7 +323,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
     }),
 
   adjustSet: (exerciseIndex, setIndex, field, delta) =>
-    set((s) => editSet(s, exerciseIndex, setIndex, field, (st) => (
+    set((s) => editSet(s, exerciseIndex, setIndex, (st) => (
       { ...st, [field]: formatAdjustedSetValue(clampSetValue(parseSetNumber(st[field], field) + delta, field), field) }
     ))),
 
@@ -359,7 +347,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
       const at = toggled?.done && toggled.completedAt !== undefined
         ? toggled.completedAt
         : Math.min(latestLoggedAt(exercises), checked ?? Infinity)
-      return { active: { ...s.active, exercises }, restChecked: { sessionId: s.active.sessionId, at }, weightCorrection: null }
+      return { active: { ...s.active, exercises }, restChecked: { sessionId: s.active.sessionId, at } }
     }),
 
   removeExercise: (exerciseIndex) =>
@@ -393,18 +381,7 @@ export const useWorkoutStore = create<WorkoutState>()((set) => ({
 
   prefillWeights: (exerciseIndex, weightKg) => set((s) => editSets(s, exerciseIndex, (sets) => prefillWeights(sets, weightKg))),
 
-  logOpenSets: () =>
-    set((s) => {
-      if (!s.active) return s
-      const now = Date.now()
-      return {
-        active: { ...s.active, exercises: s.active.exercises.map((ex) => ({ ...ex, sets: logOpenSets(ex.sets, now) })) },
-        restChecked: { sessionId: s.active.sessionId, at: now },
-        weightCorrection: null,
-      }
-    }),
-
   cutRest: (choice, now, userExercises) => set((s) => (s.active ? { active: cutRest(s.active, choice, now, userExercises) } : s)),
 
-  clearWorkout: () => set({ active: null, displaced: null, restTimer: null, restChecked: null, restHandled: null, weightCorrection: null }),
+  clearWorkout: () => set({ active: null, selection: null, displaced: null, restTimer: null, restChecked: null, restHandled: null }),
 }))

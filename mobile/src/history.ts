@@ -1,3 +1,4 @@
+import { partialSessionSets } from '../../src/shared/workoutLimits'
 import { parseCompressionRecord, parseGroup, type CompressionRecord } from '../../src/shared/compressionRecord'
 import type { DerivedWorkout } from '../../src/shared/workoutHistory'
 import { EXERCISE_CATEGORY_LABELS } from '../../src/lib/exerciseLabels'
@@ -23,6 +24,7 @@ export interface SavedWorkoutExercise {
 }
 
 export interface SavedWorkout {
+  sessionSetCount?: number
   id: string
   startedAt: number
   finishedAt: number
@@ -91,6 +93,7 @@ export function parseSavedWorkout(id: string, uid: string, value: unknown): Save
     planDayId: typeof record.planDayId === 'string' && record.planDayId ? record.planDayId : null,
     label,
     exercises,
+    ...partialSessionSets(record.sessionSetCount, exercises),
     compression: parseCompressionRecord(record.compression),
   }
 }

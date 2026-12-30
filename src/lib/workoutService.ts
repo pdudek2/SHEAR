@@ -1,4 +1,5 @@
 import type { WorkoutMutationGuard, WorkoutMutationState } from '../shared/workoutMutation'
+import { partialSessionSets } from '../shared/workoutLimits'
 import {
   type QueryDocumentSnapshot,
   type DocumentData,
@@ -35,6 +36,7 @@ export interface WorkoutExerciseSummary {
 }
 
 export interface WorkoutSummary {
+  sessionSetCount?: number
   id: string
   startedAt: number
   finishedAt: number
@@ -243,6 +245,7 @@ export function calcVolume(workout: WorkoutSummary): number {
 
 function normalizeWorkoutSummary(id: string, raw: unknown): WorkoutSummary {
   const record = asRecord(raw)
+  const exercises = sanitizeWorkoutExercises(record.exercises)
 
   return {
     id,
@@ -252,7 +255,8 @@ function normalizeWorkoutSummary(id: string, raw: unknown): WorkoutSummary {
     templateId: typeof record.templateId === 'string' && record.templateId ? record.templateId : null,
     planDayId: typeof record.planDayId === 'string' && record.planDayId ? record.planDayId : null,
     label: typeof record.label === 'string' && record.label.trim() ? record.label : null,
-    exercises: sanitizeWorkoutExercises(record.exercises),
+    exercises,
+    ...partialSessionSets(record.sessionSetCount, exercises),
     compression: parseCompressionRecord(record.compression),
   }
 }

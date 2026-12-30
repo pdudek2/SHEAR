@@ -121,6 +121,11 @@ describe('parseFinalizeWorkoutRequest', () => {
       sessionId: 'session-1',
       sessionRevision: '00000000-0000-4000-8000-000000000001',
     })
+    const request = { sessionId: 'session-1', sessionRevision: 'revision-1', requestedAt: activeDraft.startedAt + 70_000 }
+    expect(parseFinalizeWorkoutRequest(request)).toEqual(request)
+    for (const requestedAt of [-1, 0, 'later', NaN, 0.1, null]) {
+      expect(() => parseFinalizeWorkoutRequest({ ...request, requestedAt })).toThrow('Invalid field requestedAt.')
+    }
     expect(() => parseFinalizeWorkoutRequest({ sessionId: 'session-1' })).toThrow('Missing sessionRevision field.')
   })
 
@@ -131,8 +136,28 @@ describe('parseFinalizeWorkoutRequest', () => {
 })
 
 describe('buildFinishedWorkoutFromActiveSession', () => {
-  it('builds history only from completed active-session sets', () => {
-    expect(buildFinishedWorkoutFromActiveSession(activeDraft, 1_790_003_600_000)).toEqual({
+  it('stops at the original Finish, bounded by logged work and the server deadline', () => {
+    const start = activeDraft.startedAt
+    const active = { ...activeDraft, exercises: [{ ...activeDraft.exercises[0], sets: [
+      { weight: '50', reps: '4', done: true, completedAt: start + 40_000 },
+      { weight: '55', reps: '5', done: true, completedAt: start + 30_000 },
+    ] }] }
+    const server = start + 180_000
+    const end = (t?: number) => buildFinishedWorkoutFromActiveSession(active, server, t).finishedAt
+    expect(end(start + 60_000)).toBe(start + 60_000)
+    expect(end(start + 20_000)).toBe(start + 40_000)
+    expect(end(server + 10_000)).toBe(server)
+    expect(end(start - 1)).toBe(server)
+    expect(end()).toBe(server)
+  })
+
+  it('keeps the session total separate from the logged sets, even for an exercise with nothing logged', () => {
+    const draft = { ...activeDraft, sessionSetCount: 93, exercises: [
+      ...activeDraft.exercises,
+      { ...activeDraft.exercises[0], exerciseId: 'row', sets: [{ done: false }, { done: false }] },
+    ] }
+    expect(buildFinishedWorkoutFromActiveSession(draft, 1_790_003_600_000)).toEqual({
+      sessionSetCount: 4,
       sessionId: 'session-1',
       templateId: null,
       planDayId: null,
@@ -146,6 +171,12 @@ describe('buildFinishedWorkoutFromActiveSession', () => {
         sets: [{ weight: 80.5, reps: 5 }],
       }],
     })
+  })
+
+  it('omits a redundant total for a complete session', () => {
+    const exercise = activeDraft.exercises[0]
+    const full = { ...activeDraft, exercises: [{ ...exercise, sets: exercise.sets.slice(0, 1) }] }
+    expect(buildFinishedWorkoutFromActiveSession(full, full.startedAt + 1)).not.toHaveProperty('sessionSetCount')
   })
 
   it('keeps the plan day and set times from the device clock, dropping a time a wrong clock puts out of range', () => {

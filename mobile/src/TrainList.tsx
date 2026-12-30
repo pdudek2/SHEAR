@@ -1,12 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native'
 import Animated, { Easing, FadeInDown, FadeInRight, FadeInUp, FadeOut, LayoutAnimationConfig, ReduceMotion, StretchInX, useAnimatedStyle, useSharedValue, withDelay, withTiming, type LayoutAnimation, type LayoutAnimationsValues, type SharedValue } from 'react-native-reanimated'
 import { scheduleOnUI } from 'react-native-worklets'
 import { rowsStart, TODAY_MOTION } from '../../src/shared/motion'
 import type { NextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import type { CutPlan } from '../../src/shared/sessionCut'
 import type { weekMeasure } from '../../src/shared/week'
-import { focusExerciseIndex, focusSetIndex, sessionBlocks } from '../../src/shared/workoutDisplay'
+import { sessionBlocks } from '../../src/shared/workoutDisplay'
+import { workoutMove } from '../../src/shared/workoutPress'
+import { chooseExercise, resumeRows } from '../../src/shared/workoutSelection'
+import { useWorkoutSelection } from './runtime'
 import { kgStringToDisplayWeight } from '../../src/shared/weightUnits'
 import { pluralize } from '../../src/lib/pluralize'
 import { weekCountLabel } from '../../src/lib/workoutCopy'
@@ -32,7 +35,7 @@ interface Row {
   kg: string | null
   state?: 'done' | 'cut'
   // Without it the row is not a button: a cut exercise, or a preview.
-  onOpen?: () => void
+  onOpen?: (event: GestureResponderEvent) => void
 }
 interface Group { key: string; members: Row[] }
 
@@ -41,6 +44,7 @@ const ease = Easing.bezier(...TODAY_MOTION.ease)
 const strike = StretchInX.delay(20).duration(160).easing(ease).reduceMotion(ReduceMotion.Never)
 const previous = FadeInRight.withInitialValues({ opacity: 1, transform: [{ translateX: 18 }] }).duration(150).reduceMotion(ReduceMotion.Never)
 const count = FadeInDown.withInitialValues({ transform: [{ translateY: 6 }] }).delay(80).duration(120).reduceMotion(ReduceMotion.Never)
+const tally = FadeInDown.withInitialValues({ opacity: 0.47, transform: [{ translateY: 3 }] }).duration(130).reduceMotion(ReduceMotion.Never)
 const leave = FadeOut.duration(TODAY_MOTION.leave).reduceMotion(ReduceMotion.Never)
 const restore = FadeInUp.withInitialValues({ transform: [{ translateY: -4 }] }).delay(TODAY_MOTION.enter).duration(TODAY_MOTION.reveal).easing(ease).reduceMotion(ReduceMotion.Never)
 const line = { duration: TODAY_MOTION.line, easing: ease, reduceMotion: ReduceMotion.Never }
@@ -112,9 +116,9 @@ function Seam({ move }: Pick<Flow, 'move'>) {
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
 // `space` is the height the screen leaves for the list; without it only the number of rows sets their height.
-function Rows({ kept, cut, quiet, preview, flow, compact = false, space = null }: { flow?: Flow; compact?: boolean; kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean; space?: number | null }) {
+function Rows({ kept, cut, preview, flow, compact = false, space = null }: { flow?: Flow; compact?: boolean; kept: (Row | Group)[]; cut: Row[]; preview?: boolean; space?: number | null }) {
   // No shared grid tracks here: each column takes the width of its widest cell once the cells are measured.
-  const [widths, setWidths] = useState({ sets: 0, kg: 0 })
+  const [widths, setWidths] = useState({ sets: 0, kg: preview === false ? 60 : 0 })
   const grow = (column: 'sets' | 'kg') => (event: LayoutChangeEvent) => {
     const width = Math.ceil(event.nativeEvent.layout.width)
     setWidths((current) => (width > current[column] ? { ...current, [column]: width } : current))
@@ -153,11 +157,10 @@ function Rows({ kept, cut, quiet, preview, flow, compact = false, space = null }
     })
   })
   const members = kept.reduce((sum, item) => sum + ('members' in item ? item.members.length : 1), 0)
-  const small = quiet || preview
   const room = space === null ? null : space - kept.filter((item) => 'members' in item).length * GROUP_TITLE
-  const height = small ? 48 : trainRowHeight(members + cut.length, members, room === null ? null : room - (cut.length ? SEAM + cut.length * CUT_ROW : 0))
-  const cutHeight = small ? CUT_ROW : trainCutRowHeight(members, cut.length, room)
-  const nameSize = small ? 16 : trainNameSize(members + cut.length)
+  const height = preview ? 48 : trainRowHeight(members + cut.length, members, room === null ? null : room - (cut.length ? SEAM + cut.length * CUT_ROW : 0))
+  const cutHeight = preview ? CUT_ROW : trainCutRowHeight(members, cut.length, room)
+  const nameSize = preview ? 16 : trainNameSize(members + cut.length)
 
   const row = (item: Row, letter?: string) => {
     const tone = item.state === 'cut' ? styles.cut : item.state === 'done' ? styles.done : null
@@ -167,7 +170,7 @@ function Rows({ kept, cut, quiet, preview, flow, compact = false, space = null }
       <View style={styles.nameColumn}>
         <View style={styles.nameCell}>
           {letter && <Text style={styles.letter}>{letter}</Text>}
-          <Text numberOfLines={compact || item.previousSets ? 2 : 1} style={[styles.name, { fontSize: compact ? Math.min(nameSize, 17) : nameSize }, small && styles.nameSmall, quiet && styles.quiet, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
+          <Text numberOfLines={compact || item.previousSets ? 2 : 1} style={[styles.name, { fontSize: compact ? Math.min(nameSize, 17) : nameSize }, preview && styles.nameSmall, tone, item.state === 'cut' && styles.cutName]}>{item.name}</Text>
         </View>
         {item.note && <Text numberOfLines={1} style={[styles.note, letter && styles.noteIndent]}>{item.note}</Text>}
       </View>
@@ -177,9 +180,9 @@ function Rows({ kept, cut, quiet, preview, flow, compact = false, space = null }
           <View style={styles.diagonal}><Animated.View entering={animate ? strike : undefined} style={styles.strike} /></View>
         </Animated.View>}
         {animate && item.strong && <Animated.Text entering={count} style={[styles.sets, styles.strong]}>{item.strong}</Animated.Text>}
-        <Text style={[styles.sets, quiet && styles.quiet, tone]}>{!animate && item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
+        <Text style={[styles.sets, tone]}>{!animate && item.strong && <Text style={styles.strong}>{item.strong}</Text>}{item.sets}</Text>
       </View>
-      <Text onLayout={grow('kg')} style={[styles.kg, quiet && styles.quietSoft, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
+      <Text onLayout={grow('kg')} style={[styles.kg, tone, { minWidth: widths.kg }]}>{item.kg}</Text>
       {!preview && <View style={styles.icon}>{item.state === 'done' ? <Icon name="check" size={16} color={colors.text} /> : item.onOpen && <View style={styles.chevron}><Icon name="chevron-right" size={16} /></View>}</View>}
     </>
     return item.onOpen
@@ -218,7 +221,7 @@ function Rows({ kept, cut, quiet, preview, flow, compact = false, space = null }
   </View></LayoutAnimationConfig>
 }
 
-export function TodayList({ exercises, today, saved, weightOf, units, quiet, space, onOpen, below }: {
+export function TodayList({ exercises, today, saved, weightOf, units, space, onOpen, below }: {
   exercises: TemplateExercise[]
   // Null when today's version cannot be worked out (plans or workouts from the device's copy): the day as written.
   today: NextSessionRecommendation | null
@@ -227,7 +230,6 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
   // The weight a start would load, 0 while it is unknown.
   weightOf: (exercise: TemplateExercise) => number
   units: Units
-  quiet?: boolean
   space?: number | null
   // Without it the list is a preview: no buttons.
   onOpen?: (exercise: TemplateExercise) => void
@@ -264,7 +266,7 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
     .flatMap((item) => toRow(item.index, 0) ?? [])
   const animate = !!onOpen && !!today && reduced === false
   return <>
-    <Rows flow={animate ? flow : undefined} kept={kept} cut={cut} quiet={quiet} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
+    <Rows flow={animate ? flow : undefined} kept={kept} cut={cut} compact={!!onOpen && width <= 380} preview={!onOpen} space={space} />
     {below && (animate ? <Animated.View layout={flow.move}>{below}</Animated.View> : below)}
   </>
 }
@@ -273,12 +275,13 @@ export function TodayList({ exercises, today, saved, weightOf, units, quiet, spa
 export function TrainLive({ session, units, space, onOpen }: { session: ActiveWorkout; units: Units; space: number | null; onOpen: () => void }) {
   const sets = session.exercises.flatMap((exercise) => exercise.sets)
   const done = sets.filter((set) => set.done).length
-  const focus = focusExerciseIndex(session.exercises)
+  const [selection, setSelection] = useWorkoutSelection()
+  const { index: focus, sets: selected } = resumeRows(session, selection)
   // With every set logged the session's pointer rests on the last exercise, which is done, not current.
   const current = session.exercises[focus]?.sets.some((set) => !set.done) ? focus : -1
   const toRow = (index: number): Row => {
     const exercise = session.exercises[index]!
-    const at = focusSetIndex(exercise.sets)
+    const at = selected[index]!
     const next = exercise.sets[at]
     const count = exercise.sets.length
     return {
@@ -288,7 +291,10 @@ export function TrainLive({ session, units, space, onOpen }: { session: ActiveWo
       sets: next?.reps ? `${count} × ${next.reps}` : count ? `${count} ${pluralize(count, 'set', 'sets')}` : '',
       kg: next ? weightLabel(next.weight, units) : null,
       state: count > 0 && exercise.sets.every((set) => set.done) ? 'done' : undefined,
-      onOpen,
+      onOpen: workoutMove(() => {
+        setSelection(previous => chooseExercise(previous, session.sessionId, exercise.clientId))
+        onOpen()
+      }),
     }
   }
   const kept = sessionBlocks(session.exercises).map((block): Row | Group => (block.kind === 'single' ? toRow(block.index) : {
@@ -304,35 +310,48 @@ export function TrainLive({ session, units, space, onOpen }: { session: ActiveWo
   </>
 }
 
-// The rest of a running workout after a cut, in the Shorten sheet: open sets per exercise, what goes struck under the line.
+// A count that shows it has changed.
+export function Tally({ value, style }: { value: string | number; style: StyleProp<TextStyle> }) {
+  const animate = useReduceMotion() === false
+  return <LayoutAnimationConfig skipEntering><Animated.Text key={value} entering={animate ? tally : undefined} style={style}>{value}</Animated.Text></LayoutAnimationConfig>
+}
+
+// The rest of a running workout in the Adjust time sheet: open sets per exercise, in session order, before → after a cut.
+// When nothing more fits it lists what is already logged.
 export function CutList({ session, plan }: { session: ActiveWorkout; plan: CutPlan }) {
-  const open = (index: number) => plan.after[index]! - plan.done[index]!
-  const toRow = (index: number): Row => {
-    const exercise = session.exercises[index]!
-    const had = plan.before[index]! - plan.done[index]!
-    const left = open(index)
-    const changed = left > 0 && left < had
-    return {
-      key: exercise.clientId,
-      name: exercise.name,
-      strong: changed ? String(left) : undefined,
-      sets: changed ? ` ${pluralize(left, 'set', 'sets')}` : `${had} ${pluralize(had, 'set', 'sets')}`,
-      kg: null,
-      state: left > 0 ? undefined : 'cut',
-    }
-  }
-  const seen = new Set<string>()
-  const kept = session.exercises.flatMap((_, index): (Row | Group)[] => {
-    if (open(index) <= 0) return []
-    const group = plan.groups[index]
-    if (!group) return [toRow(index)]
-    if (seen.has(group)) return []
-    seen.add(group)
-    const members = session.exercises.flatMap((__, at) => (plan.groups[at] === group && open(at) > 0 ? [at] : []))
-    return members.length < 2 ? [toRow(index)] : [{ key: `group:${group}`, members: members.map(toRow) }]
+  const animate = useReduceMotion() === false
+  const { move } = useFlow()
+  const logged = plan.changed && plan.openAfter === 0
+  const rows = session.exercises.flatMap(({ clientId, name }, index) => {
+    const done = plan.done[index]!
+    const had = logged ? done : plan.before[index]! - done
+    return had > 0 ? [{ key: clientId, name, had, left: logged ? done : Math.max(0, plan.after[index]! - done), group: logged ? undefined : plan.groups[index] }] : []
   })
-  const cut = session.exercises.flatMap((_, index) => (open(index) <= 0 && plan.before[index]! > plan.done[index]! ? [toRow(index)] : []))
-  return <Rows kept={kept} cut={cut} preview />
+  const seen = new Set<typeof rows[number]>()
+  const blocks = rows.flatMap((row) => {
+    if (seen.has(row)) return []
+    const members = row.group && row.left > 0 ? rows.filter((other) => other.group === row.group && other.left > 0) : [row]
+    for (const member of members) seen.add(member)
+    return [members]
+  })
+  const place = (key: string, content: ReactElement) => <Animated.View key={key} layout={animate ? move : undefined} entering={animate ? tally : undefined}>{content}</Animated.View>
+  const row = ({ key, name, had, left }: typeof rows[number], letter?: string) => {
+    const sets = `${had} ${pluralize(had, 'set', 'sets')}`
+    return place(key, <View accessible accessibilityLabel={`${name}, ${left === had ? sets : left ? `${left} of ${sets}` : 'out'}`} style={styles.cutRow}>
+      {letter && <Text style={styles.letter}>{letter}</Text>}
+      <Text numberOfLines={2} style={[styles.cutRowName, !left && styles.cutRowOut]}>{name}</Text>
+      {plan.changed && !logged ? <>
+        {left !== had && <><Text style={[styles.sets, styles.cutRowOut]}>{had}</Text><Icon name="arrow-right" size={14} color={colors.mutedSoft} /></>}
+        <Tally value={left || 'Out'} style={[styles.sets, styles.cutRowLeft, left ? styles.strong : styles.cutRowOut]} />
+      </> : <Text style={[styles.sets, styles.cutRowOut]}>{sets}</Text>}
+    </View>)
+  }
+  return <LayoutAnimationConfig skipEntering><View>
+    {blocks.flatMap((members) => members.length < 2 ? [row(members[0]!)] : [
+      place(`group:${members[0]!.key}`, <Text style={styles.groupTitle}>{members.length === 2 ? 'Superset' : 'Circuit'}</Text>),
+      ...members.map((member, position) => row(member, String.fromCharCode(65 + position))),
+    ])}
+  </View></LayoutAnimationConfig>
 }
 
 // Train's week: the strip of days and one number, workouts against the goal.
@@ -368,7 +387,6 @@ const styles = StyleSheet.create({
   strong: { color: colors.textStrong, fontFamily: 'InstrumentSans_700Bold' },
   kg: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 13, fontVariant: ['tabular-nums'], textAlign: 'right' },
   icon: { alignItems: 'flex-end', width: 16 }, chevron: { opacity: 0.7 },
-  quiet: { color: colors.muted }, quietSoft: { color: colors.mutedSoft },
   done: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular' },
   cut: { color: colors.mutedSoft, fontFamily: 'InstrumentSans_400Regular', textDecorationColor: `${colors.mutedSoft}99`, textDecorationLine: 'line-through' },
   // Only the name gets smaller: the sets and kg columns are shared, so cutting a day moves nothing sideways.
@@ -376,6 +394,9 @@ const styles = StyleSheet.create({
   groupTitle: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 15, lineHeight: 22, marginTop: 8, minHeight: 28 },
   groupKind: { color: colors.textStrong, fontFamily: 'InstrumentSans_600SemiBold' },
   seam: { backgroundColor: colors.seam, height: 2, marginVertical: 4 },
+  cutRow: { alignItems: 'center', flexDirection: 'row', gap: 6, minHeight: 44 },
+  cutRowName: { color: colors.textStrong, flex: 1, fontFamily: 'InstrumentSans_400Regular', fontSize: 16, letterSpacing: -0.3 },
+  cutRowLeft: { minWidth: 30 }, cutRowOut: { color: colors.muted },
   bar: { backgroundColor: colors.surfaceHigh, height: 2, marginBottom: 4 }, barFill: { backgroundColor: colors.seam, height: 2 },
   strip: { alignItems: 'center', flexDirection: 'row', gap: 12, marginTop: 24, marginBottom: 16 },
   days: { flex: 1, flexDirection: 'row', gap: 6, maxWidth: 384 },

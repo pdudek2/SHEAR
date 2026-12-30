@@ -1,7 +1,8 @@
 import type { ActiveSessionState } from './activeSessionController'
-import type { ClosureState } from './workoutClosure'
+import type { ClosureResult, ClosureState, FinishPreview } from './workoutClosure'
 import { shouldOpenLaunchResult } from './workoutLaunch'
 import { sessionBlocks } from '../../src/shared/compression'
+import { revealScroll } from '../../src/shared/workoutViewport'
 import { sessionVisit, type SessionVisit } from '../../src/shared/sessionDuration'
 
 export type WorkoutPicker = { sessionId: string; replaceId?: string }
@@ -9,18 +10,16 @@ export type WorkoutPicker = { sessionId: string; replaceId?: string }
 export function workoutVisit(
   previous: SessionVisit | null,
   state: Pick<ActiveSessionState, 'status' | 'session'>,
-  loggingAll: string | null,
   picker: WorkoutPicker | null,
   now = Date.now(),
 ) {
   const { session } = state
   const visit = session || state.status === 'empty' ? sessionVisit(previous, session, now) : previous
-  const loggingAllNow = loggingAll === session?.sessionId
   const target = picker?.sessionId === session?.sessionId ? picker : null
   const picking = !!target && !target.replaceId
   const replacing = target?.replaceId ? session?.exercises.find(row => row.clientId === target.replaceId) ?? null : null
-  const resume = !!session && !!visit?.stale && !loggingAllNow && !picking && !replacing
-  return { visit, loggingAllNow, picking, replacing, resume }
+  const resume = !!session && !!visit?.stale && !picking && !replacing
+  return { visit, picking, replacing, resume }
 }
 
 export function entryDestination(active: ActiveSessionState['status'], closure: ClosureState['status'], completed: boolean) {
@@ -82,10 +81,11 @@ export function spendChoice<C extends { spent?: boolean }>(choice: C | null, run
 }
 
 // Start needs a session the server confirmed absent; a failed start keeps its notice while the device is offline.
-export function trainDock(active: string, closure: string | undefined, launch: string): 'start' | 'failed-start' | null {
+export function trainDock(active: string, closure: string | undefined, launch: string): 'start' | 'failed-start' | 'retry-session' | null {
   if (closure !== 'ready') return null
   if (active === 'empty') return 'start'
-  return active === 'cache-miss' && (launch === 'retry' || launch === 'corrupt' || launch === 'starting') ? 'failed-start' : null
+  if (active === 'cache-miss' && (launch === 'retry' || launch === 'corrupt' || launch === 'starting')) return 'failed-start'
+  return active === 'cache-miss' || active === 'error' ? 'retry-session' : null
 }
 
 // A saved start is the day Try again starts: Train shows it, or no day when its plan is not in the list or it is an
@@ -166,16 +166,22 @@ export function isCompactTodayViewport(
   return viewport < 680
 }
 
-// Checks off-screen visibility against the scroll offset that reveal just targeted, preventing a 1-frame SetPanel bounce.
-export function rowHiddenAfterReveal(
-  offset: number,
-  viewportHeight: number,
-  rowY: number,
-  rowHeight: number,
-  scrolledTo: number | null,
-): boolean {
-  const effectiveOffset = scrolledTo ?? offset
-  return rowY + rowHeight <= effectiveOffset || rowY >= effectiveOffset + viewportHeight
+// A closed exercise in the list; a head is as tall when its name wraps no further.
+export const EXERCISE_ROW = 48
+
+// Where the list rests once an exercise opens: as near to where it was as shows the name and, to `end`, its current set, with
+// the row before them when that fits too. When the name and the set cannot both be seen the set wins; the header names it then.
+export function openedExerciseScroll(offset: number, viewportHeight: number, contentHeight: number, name: { y: number }, end: number): number {
+  const bottom = end + 5
+  const before = Math.max(0, name.y - EXERCISE_ROW)
+  let to = revealScroll(offset, viewportHeight, bottom, [before, name.y, bottom - viewportHeight])
+  // Less than half of the row before is only a cut line of text.
+  if (to > 0 && to < name.y && name.y - to < EXERCISE_ROW / 2) to = name.y
+  return Math.max(0, Math.min(to, contentHeight - viewportHeight))
+}
+
+export function outOfSight(offset: number, viewportHeight: number, box: { y: number; height: number }, share = 1): boolean {
+  return box.y + box.height * share <= offset || box.y + box.height * (1 - share) >= offset + viewportHeight
 }
 
 // Android sizes the list before its content, and each of the two pulls it back to the end of the content of that moment;
@@ -184,15 +190,10 @@ export function offsetAfterLayout(offset: number, viewportHeight: number, previo
   return Math.max(0, Math.min(offset, previousContentHeight - viewportHeight, contentHeight - viewportHeight))
 }
 
-// How far the list moves after Add set or Add round: only until the button clears the set panel, and nothing when it already does.
-// A current set that would leave the screen is named in the panel first, because that line makes the panel taller.
-export function addedSetReveal(
-  offset: number, viewportHeight: number, button: { y: number; height: number }, row: { y: number; height: number } | null, rowNamed: boolean,
-): { nameRow: boolean; scrollTo: number | null } {
+// Where the list moves after Add set or Add round: only until the button clears the set panel, null when it already does.
+export function addedSetScroll(offset: number, viewportHeight: number, button: { y: number; height: number }): number | null {
   const target = Math.ceil(button.y + button.height - viewportHeight)
-  if (target <= offset) return { nameRow: false, scrollTo: null }
-  const nameRow = !!row && !rowNamed && rowHiddenAfterReveal(offset, viewportHeight, row.y, row.height, target)
-  return { nameRow, scrollTo: nameRow ? null : target }
+  return target > offset ? target : null
 }
 
 export type PendingLaunchOpen = { uid: string; path: string; beforeState: object }
@@ -227,6 +228,41 @@ export function dashboardLiveView(
     showContent: hasSession || (homeStatus === 'ready' && !plansPending),
     holdPlanLine: hasSession && sessionTemplateId !== null && templatesStatus === 'loading',
   }
+}
+
+export function pendingFinish(closure: ClosureState | undefined) {
+  if (!closure || !('intent' in closure) || !closure.locked || closure.intent.action !== 'finish') return null
+  const { sessionId } = closure.intent
+  switch (closure.status) {
+    case 'submitting':
+      return { sessionId, message: 'Saving workout…', action: 'View workout', retry: false }
+    case 'closure_unconfirmed':
+      return { sessionId, message: 'Save not confirmed', action: 'Check save', retry: true }
+    case 'auth_required':
+      return { sessionId, message: 'Sign-in required', action: 'Review workout', retry: false }
+    case 'closure_failed':
+      return { sessionId, message: 'Could not save workout', action: 'Review workout', retry: false }
+    case 'retry_storage_failed':
+    case 'resolution_storage_failed':
+      return { sessionId, message: 'Local recovery needed', action: 'Review workout', retry: false }
+    default:
+      return null
+  }
+}
+
+export function resultDuringFinish({ sessionId, preparing, preview, closure, handingOff }: {
+  sessionId?: string
+  preparing: FinishPreview | null
+  preview: FinishPreview | null
+  closure: ClosureState
+  handingOff: ClosureResult | null
+}): FinishPreview | null {
+  if (preparing && preparing.id === sessionId) return preparing
+  if (!preview) return null
+  const pending = pendingFinish(closure)
+  if (pending) return pending.sessionId === preview.id ? preview : null
+  if (sessionId && sessionId !== preview.id) return null
+  return handingOff?.action === 'finish' && handingOff.workoutId === preview.id ? preview : null
 }
 
 export function finishTransitionView(params: {

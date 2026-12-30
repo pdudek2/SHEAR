@@ -123,6 +123,11 @@ describe('HistoryPage range state', () => {
 
     await act(async () => failedRefresh.reject(new Error('offline')))
     expect(await screen.findByText('Could not load workout history.')).toBeInTheDocument()
+
+    mocks.getWorkoutHistory.mockResolvedValueOnce(historyOf('Just finished'))
+    act(() => useDashboardStore.getState().invalidateWorkoutResults('user-1'))
+    expect(await screen.findByText('Just finished')).toBeInTheDocument()
+    expect(scrollSpy).toHaveBeenCalledTimes(1)
     scrollSpy.mockRestore()
   })
 

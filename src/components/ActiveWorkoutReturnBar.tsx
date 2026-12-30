@@ -5,10 +5,15 @@ import { useAuthStore } from '../store/authStore'
 import { useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
 
 import { useRestClock } from '../hooks/useRestClock'
-import { formatElapsedTime, formatSessionLength, restClock } from '../shared/workoutDisplay'
+import { usePendingFinish } from '../hooks/usePendingFinish'
+import { formatElapsedTime, restClock } from '../shared/workoutDisplay'
 import RestLine from './workout/RestLine'
 
-export function ElapsedSessionTimer({ startedAt, className = '', minutes = false }: { startedAt: number; className?: string; minutes?: boolean }) {
+export function ElapsedSessionTimer({ startedAt, className = '', format = formatElapsedTime }: {
+  startedAt: number
+  className?: string
+  format?: (start: number, now: number) => string
+}) {
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -16,7 +21,7 @@ export function ElapsedSessionTimer({ startedAt, className = '', minutes = false
     return () => window.clearInterval(interval)
   }, [startedAt])
 
-  return <span className={className} data-testid="elapsed-session-timer">{minutes ? formatSessionLength(startedAt, now) : formatElapsedTime(startedAt, now)}</span>
+  return <span className={className} data-testid="elapsed-session-timer">{format(startedAt, now)}</span>
 }
 
 export default function ActiveWorkoutReturnBar() {
@@ -25,19 +30,25 @@ export default function ActiveWorkoutReturnBar() {
   const review = useWorkoutStore((state) => !!state.displaced && state.displaced.uid === uid)
   const location = useLocation()
   const navigate = useNavigate()
+  const hidden = location.pathname.startsWith('/workout/new') || location.pathname.startsWith('/dashboard')
+  const closing = usePendingFinish(hidden ? undefined : uid)
 
-  if (
-    location.pathname.startsWith('/workout/new')
-    // Train offers Resume as its main button instead.
-    || location.pathname.startsWith('/dashboard')
-    || !uid
-  ) return null
+  if (hidden || !uid) return null
   if (review) {
     return (
       <div className="active-workout-return-bar">
         <button type="button" onClick={() => navigate('/workout/new')}>Review local changes</button>
       </div>
     )
+  }
+  if (closing) {
+    const busy = closing === 'unreadable' ? null : closing.busy
+    return <div className="active-workout-return-bar">
+      <button type="button" className="active-workout-pending" disabled={!!busy} onClick={() => navigate('/workout/new')}>
+        {closing !== 'unreadable' && <span className="active-workout-return-name">{closing.session.label?.trim() || 'Workout'}</span>}
+        <span role={busy ? 'status' : undefined}>{busy || (closing === 'unreadable' ? 'Check workout' : 'Check save')}</span>
+      </button>
+    </div>
   }
   return active && <RunningWorkoutRow active={active} />
 }

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { springAt } from '../../src/shared/motion'
+import type { RunningRest } from '../../src/shared/workoutDisplay'
 
-export type Rest = { sessionId: string; startedAt: number; totalSec: number }
+export type Rest = RunningRest
 
 // One rest per process, shared by the session screen and the running-workout row on other tabs.
 let current: Rest | null = null
@@ -15,6 +16,7 @@ export function setRest(next: Rest | null) {
 }
 export function extendRest(seconds: number) {
   if (current) setRest({ ...current, totalSec: current.totalSec + seconds })
+  return current
 }
 export function useRest() {
   return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener) } }, getRest)

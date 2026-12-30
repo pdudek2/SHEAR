@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ActiveWorkout } from '../../store/workoutStore'
+import { useWorkoutStore, type ActiveWorkout } from '../../store/workoutStore'
 import { clearPreviousSessionsCache } from '../../hooks/usePreviousSessions'
 import { clearSessionProgressionCache } from '../../hooks/useSessionProgression'
 import { readProgressionSessions } from '../../lib/overloadService'
@@ -107,16 +107,19 @@ vi.mock('../../store/profileStore', () => ({
   useProfileStore: () => ({ profile: null }),
 }))
 
-vi.mock('../../store/workoutStore', () => {
+vi.mock('../../store/workoutStore', async (importOriginal) => {
+  const { useWorkoutStore: store } = await importOriginal<typeof import('../../store/workoutStore')>()
   const useWorkoutStore = Object.assign(
     () => ({
+      selection: store(state => state.selection),
       active: mocks.active,
       restTimer: null,
       addExercise: mocks.addExercise,
       setLabel: mocks.setLabel,
       startWorkout: vi.fn(),
     }),
-    { getState: () => ({
+    { setState: store.setState, getState: () => ({
+      selection: store.getState().selection,
       active: mocks.storeActive === undefined ? mocks.active : mocks.storeActive,
       removeExercise: mocks.removeExercise,
       setExerciseMeta: vi.fn(),
@@ -160,8 +163,9 @@ vi.mock('../../router/pageLoaders', () => ({
 }))
 vi.mock('../../components/ExercisePicker', () => ({ default: () => null }))
 vi.mock('../../components/workout/WorkoutExerciseLedgerItem', () => ({
-  default: ({ exerciseIndex, fallbackExercise, onRemoveExercise }: { exerciseIndex: number; fallbackExercise: { name: string } | null; onRemoveExercise(index: number): void }) => (
-    <button onClick={() => onRemoveExercise(exerciseIndex)}>Remove exercise {fallbackExercise?.name}</button>
+  default: ({ exerciseIndex, fallbackExercise, open, onOpen, onRemoveExercise }: { exerciseIndex: number; fallbackExercise: { name: string } | null; open: boolean; onOpen(index: number): void; onRemoveExercise(index: number): void }) => (open
+    ? <button onClick={() => onRemoveExercise(exerciseIndex)}>Remove exercise {fallbackExercise?.name}</button>
+    : <button onClick={() => onOpen(exerciseIndex)}>{fallbackExercise?.name}</button>
   ),
 }))
 
@@ -188,7 +192,8 @@ vi.mock('framer-motion', () => {
       return components.get(tag)
     },
   }),
-  useMotionValue: () => ({ get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
+  animate: () => ({ stop: () => undefined }),
+  useMotionValue: () => ({ getVelocity: () => 0, get: () => 0, set: () => undefined, jump: () => undefined, stop: () => undefined }),
   useTransform: () => undefined,
   useIsPresent: () => true,
   useReducedMotion: () => true,
@@ -221,6 +226,8 @@ function WorkoutResultRoute() {
     </output>
   )
 }
+
+beforeEach(() => useWorkoutStore.setState({ selection: null }))
 
 describe('WorkoutPage stale-session feedback', () => {
   beforeEach(() => {
@@ -311,19 +318,19 @@ describe('WorkoutPage stale-session feedback', () => {
     )
 
     const first = render(<MemoryRouter initialEntries={[{ pathname: '/workout/new', state: { cut: 'session-cut' } }]}>{page()}</MemoryRouter>)
-    expect(screen.getByRole('dialog', { name: 'Shorten' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Adjust time' })).toBeInTheDocument()
     expect(screen.getByTestId('route-state')).toHaveTextContent('null')
 
     // Train's tap can also arrive once the page is up, after a tap on Return to workout.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Adjust time' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByTestId('route-state'))
-    expect(screen.getByRole('dialog', { name: 'Shorten' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Adjust time' })).toBeInTheDocument()
     first.unmount()
 
     // The session Train showed is gone and another stands in its place: no sheet over it.
     render(<MemoryRouter initialEntries={[{ pathname: '/workout/new', state: { cut: 'session-gone' } }]}>{page()}</MemoryRouter>)
-    expect(screen.queryByRole('dialog', { name: 'Shorten' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Adjust time' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Shorten' })).toBeInTheDocument()
   })
 
@@ -715,16 +722,18 @@ describe('WorkoutPage stale-session feedback', () => {
     })
     renderStaleSessionPage()
     expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert')).toHaveTextContent(/data is preserved/)
+    expect(screen.getByRole('alert')).toHaveTextContent('Save not confirmed')
     expect(screen.queryByRole('button', { name: 'Finish workout' })).not.toBeInTheDocument()
-    if (present) expect(screen.getByRole('button', { name: 'Finish' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start a new session' })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Check save' }))
 
     await waitFor(() => expect(mocks.finalizeWorkout).toHaveBeenCalledWith(
       'session-recovery',
       'revision-recovery',
+      preparedIntent.createdAt,
     ))
     expect(mocks.prepareFinishClosure).not.toHaveBeenCalled()
   })
@@ -818,13 +827,13 @@ describe('WorkoutPage stale-session feedback', () => {
     })
     try {
       const { rerender } = renderStaleSessionPage()
-      await waitFor(() => expect(mocks.finalizeWorkout).toHaveBeenCalledWith('session-reloaded', 'revision-reloaded'))
-      expect(screen.queryByText('Could not confirm session closure.')).toBeNull()
+      await waitFor(() => expect(mocks.finalizeWorkout).toHaveBeenCalledWith('session-reloaded', 'revision-reloaded', storedIntent.createdAt))
+      expect(screen.queryByText('Save not confirmed')).toBeNull()
       expect(focused).not.toContain('alert')
       answer({ status: 'closure_unconfirmed' })
       await waitFor(() => expect(mocks.markClosureUnconfirmed).toHaveBeenCalled())
       rerender(createElement(MemoryRouter, null, createElement(WorkoutPage)))
-      expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible()
+      expect(await screen.findByRole('button', { name: 'Check save' })).toBeVisible()
       expect(focused).toContain('alert')
       expect(mocks.finalizeWorkout).toHaveBeenCalledOnce()
     } finally {
@@ -1014,7 +1023,9 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
   })
 
-  it('does not finalize entered unfinished sets without confirmation', async () => {
+  it('does not finalize entered unfinished sets without confirmation', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    onTestFinished(() => { vi.useRealTimers() })
     mocks.staleSession = null
     mocks.active = {
       sessionId: 'finish-review', startedAt: Date.now(), templateId: null,
@@ -1031,33 +1042,35 @@ describe('WorkoutPage stale-session feedback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
 
     const dialog = await screen.findByRole('dialog', { name: 'Finish workout?' })
-    expect(dialog).toHaveTextContent('1 set logged, 1 not logged')
+    expect(dialog).toHaveTextContent('1 of 2 sets logged')
+    expect(dialog).toHaveTextContent('< 1 min')
+    act(() => vi.advanceTimersByTime(60_000))
+    expect(dialog).toHaveTextContent('· 1 min')
+    expect(dialog).toHaveTextContent('Bench Press')
+    expect(screen.getByRole('button', { name: 'Discard workout' })).toBeVisible()
     expect(mocks.beginClosure).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Keep training' }))
     expect(mocks.beginClosure).not.toHaveBeenCalled()
     expect(mocks.active.exercises[0].sets).toHaveLength(2)
   })
 
-  it('takes the log-all weight question back once a set changes before it is answered', async () => {
+  it('cannot turn template defaults into logged sets, and a draft change cancels a discard', () => {
     mocks.staleSession = null
-    const sets = (weight: string) => [{ clientId: 's1', weight, reps: '8', done: false }]
-    const workout = (weight: string): ActiveWorkout => ({
-      sessionId: 'log-all-question', startedAt: Date.now(), templateId: null,
-      exercises: [{ clientId: 'bench', exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press', sets: sets(weight) }],
-    })
-    mocks.active = workout('')
+    const session: ActiveWorkout = {
+      sessionId: 'prefilled', startedAt: Date.now(), templateId: null,
+      exercises: [{ clientId: 'bench', exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press',
+        sets: [{ clientId: 's1', weight: '60', reps: '8', done: false }] }],
+    }
+    mocks.active = session
     const view = renderStaleSessionPage()
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Log 1 set and finish' }))
+    expect(screen.queryByRole('button', { name: /and finish/i })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard workout' }))
+    expect(screen.getByRole('dialog', { name: 'Discard workout?' })).toBeInTheDocument()
     expect(mocks.beginClosure).not.toHaveBeenCalled()
-    const id = mocks.toast.mock.results[0]!.value
-    mocks.toastDismiss.mockReset()
-
+    mocks.active = { ...session, exercises: [{ ...session.exercises[0], sets: [{ ...session.exercises[0].sets[0], done: true }] }] }
     view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
-    expect(mocks.toastDismiss).not.toHaveBeenCalledWith(id)
-    mocks.active = workout('60')
-    view.rerender(<MemoryRouter><WorkoutPage /></MemoryRouter>)
-    expect(mocks.toastDismiss).toHaveBeenCalledWith(id)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('keeps an incomplete workout after Escape cancellation', async () => {
@@ -1160,6 +1173,43 @@ describe('WorkoutPage stale-session feedback', () => {
     expect(mocks.finalizeWorkout).not.toHaveBeenCalled()
   })
 
+  it('keeps an offline finish in review until a deliberate save after reconnecting', async ({ onTestFinished }) => {
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    onTestFinished(() => network.mockRestore())
+    const session: ActiveWorkout = {
+      sessionId: 'offline-finish', startedAt: Date.now(), templateId: null, label: 'Push',
+      exercises: [{ exerciseId: 'bench', exerciseSource: 'global', name: 'Bench', sets: [
+        { weight: '60', reps: '8', done: true },
+      ] }],
+    }
+    mocks.staleSession = null
+    mocks.active = session
+    const intent = { action: 'finish' as const, session, createdAt: Date.now() }
+    mocks.beginClosure.mockReturnValue(intent)
+    mocks.prepareFinishClosure.mockResolvedValue({ status: 'failed' })
+    renderStaleSessionPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    const sheet = within(screen.getByRole('dialog', { name: 'Finish Push?' }))
+    const save = sheet.getByRole('button', { name: 'Save 1 set and finish' })
+    expect(save).toBeDisabled()
+    expect(sheet.getByRole('alert')).toHaveTextContent('No connection')
+    expect(sheet.getByRole('button', { name: 'Keep training' })).toBeEnabled()
+    network.mockReturnValue(true)
+    fireEvent(window, new Event('online'))
+    expect(save).toBeEnabled()
+    expect(mocks.beginClosure).not.toHaveBeenCalled()
+
+    network.mockReturnValue(false)
+    fireEvent(window, new Event('offline'))
+    expect(save).toBeDisabled()
+    fireEvent.click(sheet.getByRole('button', { name: 'Discard workout' }))
+    const discard = within(screen.getByRole('dialog', { name: 'Discard workout?' }))
+    expect(discard.getByRole('button', { name: 'Discard workout' })).toBeDisabled()
+    fireEvent.click(discard.getByRole('button', { name: 'Keep training' }))
+    expect(mocks.beginClosure).not.toHaveBeenCalled()
+  })
+
   it('finishes directly when all sets are completed', async () => {
     mocks.staleSession = null
     const session: ActiveWorkout = {
@@ -1226,7 +1276,7 @@ describe('WorkoutPage stale-session feedback', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save 1 set and finish' }))
 
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Finish without saving?' })).toBeVisible())
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'No sets logged' })).toBeVisible())
     expect(mocks.beginClosure).not.toHaveBeenCalled()
   })
 
@@ -1242,7 +1292,7 @@ describe('WorkoutPage stale-session feedback', () => {
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     }
-    const name = change === 'workout' ? 'Discard workout?' : 'Finish without saving?'
+    const name = change === 'workout' ? 'Discard workout?' : 'No sets logged'
     expect(await screen.findByRole('dialog', { name })).toBeInTheDocument()
     if (change === 'account') mocks.user = { uid: 'user-2' }
     else if (change === 'latest snapshot') mocks.active = { ...session, label: 'Updated on Android' }
@@ -1258,8 +1308,9 @@ describe('WorkoutPage stale-session feedback', () => {
     mocks.staleSession = null
     renderStaleSessionPage()
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Discard workout' }))
     mocks.storeActive = { ...mocks.active!, label: 'Updated on Android' }
-    fireEvent.click(screen.getByRole('button', { name: 'Discard session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Discard workout' }))
     expect(mocks.beginClosure).not.toHaveBeenCalled()
   })
 
@@ -1282,11 +1333,11 @@ describe('WorkoutPage stale-session feedback', () => {
     renderStaleSessionPage()
 
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
-    expect(screen.getByRole('dialog')).toHaveTextContent('Finish without saving?')
-    expect(screen.getByRole('dialog')).toHaveTextContent(
-      'No sets are marked complete. The session will be discarded without saving a workout.',
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Discard session' }))
+    expect(screen.getByRole('dialog')).toHaveTextContent('No sets logged')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard workout' }))
+    expect(mocks.beginClosure).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Discard workout?' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard workout' }))
 
     await waitFor(() => expect(mocks.discardWorkoutLifecycle).toHaveBeenCalledOnce())
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

@@ -189,6 +189,16 @@ describe('ProgressPage', () => {
       fetchedAt: NOW,
     }))
     expect(await screen.findByText('Data needs refreshing')).toBeInTheDocument()
+
+    const finished = deferred<ProgressLoadResult>()
+    mockLoadProgressData.mockReturnValueOnce(finished.promise)
+    act(() => useDashboardStore.getState().invalidateWorkoutResults('user-1'))
+    expect(workoutCount()).toBe('1')
+    await act(async () => finished.resolve(successfulLoad({
+      sessions: [session('new', 0), session('recent', 10)],
+      records: [record('record-1')],
+    })))
+    expect(workoutCount()).toBe('2')
   })
 
   it('does not render the section hero during cold load when returning into an exercise detail view', () => {

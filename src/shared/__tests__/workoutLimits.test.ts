@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { clampSetValue, loggableSetCount, logOpenSets, MAX_DONE_SETS_PER_EXERCISE } from '../workoutLimits'
-import { acceptSetInput, firstUnweightedOpenSet, lastSessionBest, needsWeightConfirm, prefillSets, prefillWeights, weightSlip } from '../setInput'
+import { clampSetValue } from '../workoutLimits'
+import { acceptSetInput, lastSessionBest, needsWeightConfirm, prefillSets, prefillWeights, weightSlip } from '../setInput'
 import { weightStep } from '../weightUnits'
 
 describe('needsWeightConfirm', () => {
@@ -85,38 +85,6 @@ describe('weightSlip', () => {
     expect(weightSlip(181, 88.75, 'kg', 'Before')).toEqual({ title: '181 kg?', message: 'Before 88.75 kg' })
     expect(weightSlip(177, 88.75, 'kg', 'Before')).toBeNull()
     expect(weightSlip(181, 88.75, 'lbs')).toEqual({ title: '399 lbs?', message: 'Last time 195.7 lbs' })
-  })
-})
-
-describe('logOpenSets', () => {
-  const open = (weight: string, reps: string) => ({ weight, reps, done: false })
-
-  it('logs every open set that would log as it stands, with its own numbers, and counts them the same way', () => {
-    const sets = [open('60', '8'), open('65', '8'), open('', '8'), open('70', '')]
-    expect(logOpenSets(sets, 5)).toEqual([
-      { weight: '60', reps: '8', done: true, completedAt: 5 },
-      { weight: '65', reps: '8', done: true, completedAt: 5 },
-      { weight: '', reps: '8', done: true, completedAt: 5 },
-      open('70', ''),
-    ])
-    expect(loggableSetCount([{ sets }, { sets: [open('', '')] }])).toBe(3)
-    expect(loggableSetCount([{ sets: [open('', '')] }])).toBe(0)
-  })
-
-  it('asks about the first set it would log with no weight on a loaded exercise, once for the whole log', () => {
-    const meta = (exercise: { exerciseId: string }) => (exercise.exerciseId === 'bench-press' ? { equipment: 'barbell' } : { equipment: 'bodyweight' })
-    const pullUp = { exerciseId: 'pull-up', sets: [open('', '8')] }
-    const bench = { exerciseId: 'bench-press', sets: [{ weight: '', reps: '8', done: true }, open('60', '8'), open('', '8'), open('', '')] }
-    const assisted = { exerciseId: 'assisted-pull-up', sets: [open('0', '8')] }
-    const machines = [{ ...assisted, exerciseSource: 'global' as const }, { ...assisted, exerciseSource: 'user' as const }]
-    expect(firstUnweightedOpenSet(machines, () => ({ equipment: 'machine' }))).toEqual({ exerciseIndex: 1, setIndex: 0 })
-    expect(firstUnweightedOpenSet([pullUp, bench], meta)).toEqual({ exerciseIndex: 1, setIndex: 2 })
-    expect(firstUnweightedOpenSet([pullUp, { ...bench, sets: bench.sets.slice(0, 2) }], meta)).toBeNull()
-  })
-
-  it('stops at the per-exercise cap', () => {
-    const sets = Array.from({ length: MAX_DONE_SETS_PER_EXERCISE + 2 }, () => open('50', '5'))
-    expect(loggableSetCount([{ sets }])).toBe(MAX_DONE_SETS_PER_EXERCISE)
   })
 })
 

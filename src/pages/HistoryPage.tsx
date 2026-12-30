@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useDashboardStore, type HistoryFilters } from '../store/dashboardStore'
+import { subscribeWorkoutResults, useDashboardStore, type HistoryFilters } from '../store/dashboardStore'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { ArrowLeft, CalendarDays, ChevronRight, Search, X } from 'lucide-react'
 import { AnimatePresence } from 'framer-motion'
@@ -156,6 +156,7 @@ function AccountHistory() {
 
   useEffect(() => {
     void loadHistory()
+    return subscribeWorkoutResults(loadHistory)
   }, [loadHistory])
 
   const listShown = !loading && workouts.length > 0

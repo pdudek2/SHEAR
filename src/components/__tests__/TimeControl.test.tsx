@@ -276,36 +276,181 @@ describe('TrainTimeControl', () => {
 })
 
 describe('SessionCutSheet', () => {
-  beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(NOW) })
+  // What a tap checks is time the test moves; the page's own clock stands still.
+  let now = NOW
+  let page = 1_000
+  beforeEach(() => {
+    now = NOW
+    page = 1_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    vi.spyOn(performance, 'now').mockImplementation(() => page)
+  })
   afterEach(() => { vi.restoreAllMocks() })
 
-  it('is the same Shorten sheet in a session: times shorter than the work left, exercises apart until Supersets, the cut struck with its sets', () => {
-    // Bench and Pulldown logged, four exercises of three sets open, 31 minutes in.
-    const startedAt = NOW - 31 * 60_000
-    const session: ActiveWorkout = {
-      sessionId: 's', startedAt,
-      exercises: ([['bench-press', 'Bench Press', 4, 4], ['lat-pulldown', 'Lat Pulldown', 3, 3], ['seated-cable-row', 'Seated Cable Row', 3, 0], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['db-curl', 'Dumbbell Curl', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0]] as const).map(([exerciseId, name, total, logged], at) => ({
-        clientId: exerciseId, exerciseId, exerciseSource: 'global' as const, name,
-        sets: Array.from({ length: total }, (_, index) => ({ clientId: `${exerciseId}-${index}`, weight: '50', reps: '10', done: index < logged, ...(index < logged ? { completedAt: startedAt + (4 + 3.4 * (at * 4 + index)) * 60_000 } : {}) })),
-      })),
-    }
-    const onCut = vi.fn()
-    render(<SessionCutSheet session={session} userExercises={new Map()} disabled={false} onCut={onCut} onFinish={vi.fn()} onClose={vi.fn()} />)
-    const sheet = screen.getByRole('dialog', { name: 'Shorten' })
-    expect(sheet).toHaveTextContent('~29 min of work left · 12 sets')
-    expect(within(sheet).getAllByRole('radio').map((option) => option.textContent)).toEqual(['10 min', '15 min', '20 min'])
-    expect(sheet.querySelector('.session-cut-scope')).toHaveTextContent('Bench Press4 sets')
-    expect(sheet.querySelector('.train-fill')).toBeNull()
+  // Bench and Pulldown logged, four exercises of three sets open, 31 minutes in.
+  const startedAt = NOW - 31 * 60_000
+  const workout = (rows: readonly (readonly [string, string, number, number])[]): ActiveWorkout => ({
+    sessionId: 's', startedAt,
+    exercises: rows.map(([exerciseId, name, total, logged], at) => ({
+      clientId: exerciseId, exerciseId, exerciseSource: 'global' as const, name,
+      sets: Array.from({ length: total }, (_, index) => ({ clientId: `${exerciseId}-${index}`, weight: '50', reps: '10', done: index < logged, ...(index < logged ? { completedAt: startedAt + (4 + 3.4 * (at * 4 + index)) * 60_000 } : {}) })),
+    })),
+  })
+  const midway = workout([['bench-press', 'Bench Press', 4, 4], ['lat-pulldown', 'Lat Pulldown', 3, 3], ['seated-cable-row', 'Seated Cable Row', 3, 0], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['db-curl', 'Dumbbell Curl', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0]])
+  const fresh = workout([['bench-press', 'Bench Press', 4, 0], ['lat-pulldown', 'Lat Pulldown', 3, 0]])
 
-    fireEvent.click(within(sheet).getByRole('radio', { name: '15 min' }))
-    expect(within(sheet).getByRole('status')).toHaveTextContent('~14 min · 7 of 12 sets left · Same weights')
-    expect(within(sheet).queryByRole('group')).toBeNull()
-    expect(sheet.querySelector('.train-fill-row[data-state="cut"]')).toHaveTextContent('Seated Cable Row3 sets')
-    expect(sheet).not.toHaveTextContent('Skipped today')
+  function open(session = midway) {
+    const calls = { onCut: vi.fn(), onFinish: vi.fn(), onDiscard: vi.fn(), onClose: vi.fn() }
+    const ui = (active: ActiveWorkout) => <SessionCutSheet session={active} userExercises={new Map()} disabled={false} {...calls} />
+    const view = render(ui(session))
+    return { ...calls, update: (active: ActiveWorkout) => view.rerender(ui(active)) }
+  }
+  const sheet = () => screen.getByRole('dialog', { name: /Adjust time|Nothing more fits/ })
+  const press = (name: string | RegExp) => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 })
+    Object.defineProperty(event, 'timeStamp', { value: page })
+    fireEvent(screen.getByRole('button', { name }), event)
+  }
+  const times = () => within(screen.getByRole('group', { name: 'Time left' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+  const type = (label: string, value: string) => {
+    fireEvent.change(screen.getByLabelText(label, { selector: 'input' }), { target: { value } })
+    press('Preview changes')
+  }
 
-    fireEvent.click(within(sheet).getByRole('switch', { name: 'Supersets' }))
-    expect(within(sheet).getByRole('group', { name: 'Circuit' })).toBeInTheDocument()
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Shorten the rest' }))
-    expect(onCut).toHaveBeenCalledWith({ leftMin: 15, clock: false, straight: false }, NOW)
+  it('previews a shorter rest, keeps supersets a choice, and cuts with one tap', () => {
+    const { onCut, onClose } = open()
+    expect(sheet()).toHaveTextContent('7 sets logged · ~30 min of work')
+    expect(times()).toEqual(['Select 10 minutes', 'Select 15 minutes', 'Select 20 minutes', 'Edit 30 minutes'])
+    expect(screen.getByRole('status')).toHaveTextContent('Remaining sets12')
+    expect(screen.getByRole('button', { name: 'Choose a shorter time' })).toBeDisabled()
+
+    press('Select 15 minutes')
+    expect(screen.getByRole('status')).toHaveTextContent('Remaining sets127')
+    fireEvent.click(screen.getByRole('switch', { name: 'Supersets' }))
+    expect(screen.getByText('Circuit')).toBeInTheDocument()
+    press('Shorten workout')
+    expect(onCut).toHaveBeenCalledExactlyOnceWith({ leftMin: 15, clock: false, straight: false }, NOW)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('takes exact minutes or a finish time from the editor back to the same preview', () => {
+    const { onCut } = open()
+    press('Edit 30 minutes')
+    type('Time available', '12')
+    expect(times()).toContain('Edit 12 minutes')
+    press(/^Time available, switch/)
+    expect(times()).toContain('Edit finish time 12:12')
+    press('Edit finish time 12:12')
+    press('Five minutes later')
+    expect(screen.getByLabelText('Finish by', { selector: 'input' })).toHaveValue('12:17')
+    press('Cancel')
+    expect(times()).toContain('Edit finish time 12:12')
+    press('Shorten workout')
+    expect(onCut).toHaveBeenCalledExactlyOnceWith({ leftMin: 12, clock: true, straight: true }, NOW)
+  })
+
+  it('gives a cancelled drag its earlier choice back and holds the times under the finger', () => {
+    open()
+    press('Select 15 minutes')
+    const scale = screen.getByRole('group', { name: 'Time left' })
+    Object.defineProperty(scale, 'setPointerCapture', { value: vi.fn(), configurable: true })
+    vi.spyOn(scale, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 400, top: 0, bottom: 56, width: 400, height: 56, x: 0, y: 0, toJSON: () => ({}) })
+    const at = (clientX: number) => ({ button: 0, isPrimary: true, clientX, clientY: 20, pointerId: 1 })
+    const button = screen.getByRole('button', { name: 'Shorten workout' })
+    fireEvent.pointerDown(scale, at(150))
+    fireEvent.pointerMove(scale, at(50))
+    expect(times()).toEqual(['Edit 10 minutes', 'Select 15 minutes', 'Select 20 minutes', 'Select 30 minutes'])
+    fireEvent.pointerMove(scale, at(350))
+    expect(screen.getByRole('button', { name: 'Choose a shorter time' })).toBe(button)
+    fireEvent.pointerCancel(scale, at(350))
+    expect(times()).toContain('Edit 15 minutes')
+  })
+
+  it('shows a preview that ran out of date instead of carrying it out, and lets no late tap through', () => {
+    const { onCut, onClose } = open()
+    press(/^Time available, switch/)
+    press('Select finish time 12:15')
+    now += 6 * 60_000
+    press('Shorten workout')
+    expect(onCut).not.toHaveBeenCalled()
+    const changed = screen.getByRole('status').textContent
+    page += 299
+    press(/^(Shorten workout|Use ~\d+ min instead)$/)
+    expect(onCut).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent(changed!)
+    page += 1
+    press(/^(Shorten workout|Use ~\d+ min instead)$/)
+    expect(onCut).toHaveBeenCalledExactlyOnceWith({ leftMin: 9, clock: true, straight: true }, now)
+  })
+
+  it('does not silently add a set as rest runs down under a pending tap', ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    const session = workout([
+      ['bench-press', 'Bench Press', 4, 1], ['ohp', 'Overhead Press', 3, 0],
+      ['incline-bench', 'Incline Bench Press', 3, 0], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0],
+    ])
+    session.exercises[0]!.sets[0]!.completedAt = now - 75_000
+    const { onCut } = open(session)
+    press(/^Edit \d+ minutes$/)
+    type('Time available', '14')
+    const remaining = () => sheet().querySelector('.session-cut-total b')!.textContent
+    expect(remaining()).toBe('5')
+    now += 15_000
+    act(() => vi.advanceTimersByTime(15_000))
+    page += 500
+    expect(remaining()).toBe('5')
+    press('Shorten workout')
+    expect(onCut).not.toHaveBeenCalled()
+    expect(remaining()).toBe('6')
+    page += 500
+    press('Shorten workout')
+    expect(onCut).toHaveBeenCalledOnce()
+  })
+
+  it('never cuts for a finish time that has passed', () => {
+    const { onCut } = open()
+    press(/^Time available, switch/)
+    press('Select finish time 12:10')
+    now += 20 * 60_000
+    press('Shorten workout')
+    expect(onCut).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent('That time has passed.')
+    page += 300
+    press('Choose a new time')
+    expect(screen.getByRole('dialog', { name: 'Finish by' })).toBeInTheDocument()
+  })
+
+  it('holds a tap that was on its way when a set came in from elsewhere', () => {
+    const { onCut, update } = open()
+    press('Select 15 minutes')
+    update(workout([['bench-press', 'Bench Press', 4, 4], ['lat-pulldown', 'Lat Pulldown', 3, 3], ['seated-cable-row', 'Seated Cable Row', 3, 1], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['db-curl', 'Dumbbell Curl', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0]]))
+    press('Shorten workout')
+    expect(onCut).not.toHaveBeenCalled()
+  })
+
+  it('offers what is logged, or a discard with nothing logged, when even the shortest rest is too long', () => {
+    const { onCut, onFinish, onDiscard } = open(fresh)
+    press(/^Edit \d+ minutes$/)
+    type('Time available', '1')
+    expect(sheet()).toHaveTextContent(/No sets logged · Minimum ~\d+ min/)
+    press('Discard workout')
+    expect(onDiscard).toHaveBeenCalledOnce()
+    press(/^Use ~\d+ min instead$/)
+    expect(onCut).toHaveBeenCalledExactlyOnceWith({ leftMin: 1, clock: false, straight: true }, NOW)
+    expect(onFinish).not.toHaveBeenCalled()
+  })
+
+  it('saves the logged sets without a cut once nothing more fits', () => {
+    const { onCut, onFinish, onClose } = open(workout([['bench-press', 'Bench Press', 4, 4], ['ohp', 'Overhead Press', 3, 0], ['incline-bench', 'Incline Bench Press', 3, 0], ['db-lateral-raise', 'Lateral Raise', 3, 0], ['tricep-pushdown', 'Tricep Pushdown', 3, 0]]))
+    press(/^Edit \d+ minutes$/)
+    type('Time available', '1')
+    expect(screen.getByRole('dialog', { name: 'Nothing more fits' })).toHaveTextContent('4 of 16 sets logged')
+    expect(Array.from(document.querySelectorAll('.cut-row')).map((row) => row.textContent)).toEqual(['Bench Press4 sets'])
+    press('Save 4 sets and finish')
+    expect(onFinish).toHaveBeenCalledOnce()
+    expect(onCut).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 })

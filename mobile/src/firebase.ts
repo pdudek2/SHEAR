@@ -1,5 +1,5 @@
 import { clientHeaders } from './clientHeader'
-import type { StepSession } from '../../src/shared/workoutMoments'
+import { STEP_SESSION_LIMIT, type StepSession } from '../../src/shared/workoutMoments'
 import type { LaunchAttempt } from './launchJournal'
 import { parseActivePlan, type ActivePlan } from '../../src/shared/activePlan'
 import { activateCreatedPlan } from './activePlanStore'
@@ -511,7 +511,7 @@ export async function readExerciseSteps(uid: string, exerciseId: string, source:
   const { firestore } = await getServices()
   const snapshot = await getDocs(query(collection(firestore, 'exerciseSessions'),
     where('userId', '==', uid), where('exerciseId', '==', exerciseId),
-    where('exerciseSource', '==', source), orderBy('startedAt', 'desc'), limit(40)))
+    where('exerciseSource', '==', source), orderBy('startedAt', 'desc'), limit(STEP_SESSION_LIMIT)))
   return {
     data: snapshot.docs.flatMap((document) => {
       const { workoutId, startedAt, bestSetWeight } = document.data()

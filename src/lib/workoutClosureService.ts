@@ -38,10 +38,12 @@ export class WorkoutClosureError extends Error {
 export async function finalizeWorkout(
   sessionId: string,
   sessionRevision: string,
+  requestedAt?: number,
 ): Promise<FinalizeWorkoutResult> {
   const result = await callClosureEndpoint('/api/finalize-workout', {
     sessionId,
     sessionRevision,
+    requestedAt,
   })
   if (
     !isRecord(result)

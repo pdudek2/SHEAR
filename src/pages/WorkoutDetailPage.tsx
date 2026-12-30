@@ -2,6 +2,7 @@ import type { WorkoutMutationGuard } from '../shared/workoutMutation'
 import { ApiRejectedError } from '../lib/authedApi'
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
+import { workoutClick } from '../shared/workoutPress'
 import { mainExercise } from '../shared/workoutMoments'
 import { formatSavedWorkoutDate, savedBest } from '../shared/workoutHistory'
 import { countsTowardVolume } from '../shared/progress'
@@ -14,6 +15,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import ResultFacts from '../components/workout/ResultFacts'
+import WorkoutSaving from '../components/workout/WorkoutSaving'
+import type { FinishSnapshot } from '../shared/finishReview'
 import ResultBrandMark from '../components/ResultBrandMark'
 import SetProgress from '../components/workout/SetProgress'
 import Reveal from '../components/Reveal'
@@ -24,7 +28,6 @@ import {
   deleteWorkout,
   retryWorkoutMaterialization,
   updateWorkout,
-  calcVolume,
   type WorkoutSummary,
 } from '../lib/workoutService'
 import { readWorkoutDeleteRecovery } from '../lib/workoutDeleteRecovery'
@@ -57,7 +60,6 @@ import { useProfileStore } from '../store/profileStore'
 import { useDashboardStore } from '../store/dashboardStore'
 import {
   displayWeightStringToKg,
-  formatCompactVolume,
   kgToDisplayWeight,
 } from '../lib/weightUnits'
 
@@ -156,6 +158,7 @@ export default function WorkoutDetailPage() {
   const { user } = useAuthStore()
   const units = useProfileStore((state) => state.profile?.units ?? 'kg')
   const previewWorkout = readWorkoutPreview(location.state, id, user?.uid)
+  const [finishing] = useState<{ uid: string; workout: FinishSnapshot; checking?: boolean } | null>(() => location.state?.finishing ?? null)
   const [workoutResultScope, setWorkoutResultScope] = useState(() => ({
     workoutId: id,
     result: readWorkoutResult(location.state, id),
@@ -539,6 +542,9 @@ export default function WorkoutDetailPage() {
   }
 
   if (!workout && !deleteOperation && readStatus === 'loading') {
+    if (workoutResult && finishing && finishing.uid === user?.uid && finishing.workout?.id === id) {
+      return <WorkoutSaving workout={finishing.workout} checking={finishing.checking} />
+    }
     return <WorkoutDetailSkeleton />
   }
 
@@ -593,11 +599,6 @@ export default function WorkoutDetailPage() {
     : workout
   const exerciseCatalog = new Map([...exerciseDb, ...userExercises].map((exercise) => [exercise.id, exercise]))
   const progressExercise = workout.materialized ? mainExercise(workout) : null
-  const volume = calcVolume(displayedWorkout)
-  const totalSets = displayedWorkout.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
-  const totalReps = displayedWorkout.exercises.reduce((sum, exercise) => (
-    sum + exercise.sets.reduce((innerSum, set) => innerSum + set.reps, 0)
-  ), 0)
   const focusEntries = Object.entries(workout.exercises.reduce<Record<string, number>>((acc, exercise) => {
     const category = exercise.exerciseId ? exerciseCatalog.get(exercise.exerciseId)?.category : null
     if (!category) return acc
@@ -645,31 +646,7 @@ export default function WorkoutDetailPage() {
     ? formatDuration(displayedWorkout.startedAt, displayedWorkout.finishedAt) : null
   const origin = (location.state as { from?: string } | null)?.from
   const backLabel = origin === 'exercise' ? 'Exercise' : origin === 'train' ? 'Train' : origin === 'progress' ? 'Progress' : 'History'
-  const volumeValue = kgToDisplayWeight(volume, units).toLocaleString('en-US')
-  const summary = (
-    <dl className="workout-summary-panel workout-detail-session-facts" aria-label="Workout summary">
-      {isEditing && duration && (
-        <div>
-          <dt>Time</dt>
-          <dd>{duration}</dd>
-        </div>
-      )}
-      <div>
-        <dt>{pluralize(totalSets, 'Set', 'Sets')}</dt>
-        <dd>{totalSets}</dd>
-      </div>
-      <div>
-        <dt aria-label={pluralize(totalReps, 'Rep', 'Reps')}>{pluralize(totalReps, 'Rep', 'Reps')}</dt>
-        <dd>{totalReps}</dd>
-      </div>
-      <div>
-        <dt>Volume{!isEditing && <span aria-hidden="true"> · {units}</span>}</dt>
-        <dd>{isEditing ? formatCompactVolume(volume, units) : (
-          <><span className="sr-only">{volumeValue} {units}</span><span aria-hidden="true">{volumeValue}</span></>
-        )}</dd>
-      </div>
-    </dl>
-  )
+  const summary = <ResultFacts workout={displayedWorkout} units={units} editing={isEditing} duration={duration} />
   return (
     <>
       <div className="workout-detail-page workout-detail-content" data-recap={workoutResult ? 'complete' : 'archive'}>
@@ -687,7 +664,7 @@ export default function WorkoutDetailPage() {
 
         <header className="recap-hero">
           {workoutResult
-            ? <h2 aria-label="Workout saved">Workout complete</h2>
+            ? <h2>Workout saved</h2>
             : <p>{date}{focusLabel && ` · ${focusLabel}`}</p>}
           <div className="min-w-0">
             <h1>{heroLabel}</h1>
@@ -826,7 +803,7 @@ export default function WorkoutDetailPage() {
         </div>
 
         {workoutResult && !isEditing && (
-          <button type="button" className="planner-primary-action workout-result-done" onClick={handleBack}>
+          <button type="button" className="planner-primary-action workout-result-done" onClick={workoutClick(handleBack, 'train')}>
             Done
           </button>
         )}

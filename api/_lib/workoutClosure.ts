@@ -78,6 +78,7 @@ export async function finalizeWorkoutForUser(
     const canonicalWorkout = buildFinishedWorkoutFromActiveSession(
       activeData,
       getCappedWorkoutFinishedAt(activeData.startedAt, closedAt),
+      input.requestedAt,
     )
 
     transaction.create(workoutRef, {

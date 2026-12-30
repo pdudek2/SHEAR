@@ -1,5 +1,6 @@
 export type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void }
-export type Dialog = { title: string; message?: string; buttons: DialogButton[]; onDismiss?: () => void }
+type DialogOptions = { preferCancel?: boolean; onDismiss?: () => void; captureTouch?: () => boolean; onAnswer?: (time: number) => void }
+export type Dialog = DialogOptions & { title: string; message?: string; buttons: DialogButton[] }
 type Present = (update: (current: Dialog | null) => Dialog | null) => void
 
 let present: Present | null = null
@@ -10,8 +11,8 @@ export function connectDialogHost(host: Present): () => void {
 }
 
 // The returned function closes this dialog without answering it, and leaves alone any dialog shown since.
-export function showDialog(title: string, message?: string, buttons: DialogButton[] = [{ text: 'OK' }], options?: { onDismiss?: () => void }): () => void {
-  const dialog: Dialog = { title, message, buttons, onDismiss: options?.onDismiss }
+export function showDialog(title: string, message?: string, buttons: DialogButton[] = [{ text: 'OK' }], options?: DialogOptions): () => void {
+  const dialog: Dialog = { title, message, buttons, ...options }
   present?.(() => dialog)
   return () => present?.((current) => current === dialog ? null : current)
 }

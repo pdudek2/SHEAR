@@ -78,7 +78,7 @@ export default function HistoryScreen() {
   const [rangeAnchorMs, setRangeAnchorMs] = useState(() => Date.now())
   const refreshRange = useCallback(() => setRangeAnchorMs(Date.now()), [])
   const openWorkout = useCallback((workoutId: string) => router.push({ pathname: '/workout/[workoutId]', params: { workoutId } }), [router])
-  const history = useSessionRead(`history:${uid ?? ''}`, historyLoader, Boolean(uid), { remember: true, onReady: refreshRange })
+  const history = useSessionRead(`history:${uid ?? ''}`, historyLoader, Boolean(uid), { remember: true, refreshOnWrite: true, onReady: refreshRange })
   const metadata = useSessionRead(`history-exercises:${uid ?? ''}`, metadataLoader, Boolean(uid), { remember: true })
   const [search, setSearch] = useState('')
   const { width } = useWindowDimensions()

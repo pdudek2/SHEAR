@@ -24,7 +24,7 @@ import { MuscleResults } from '../src/MuscleResults'
 import { getMuscleLabel } from '../../src/lib/exerciseLabels'
 import { readFirstWorkoutAt, readLatestProgressRecord, readProgressSessions, readRecentProgressWorkouts, readWeeklyGoal, retryProgressMaterialization } from '../src/firebase'
 import { canReuseProgress, loadProgressData, mergeProgressSnapshot, recallProgress, recallProgressRecent, rememberProgress, rememberProgressRecent, startProgressRead, type ProgressRecent, type ProgressSnapshot } from '../src/progressData'
-import { readGeneration } from '../src/scopedRead'
+import { readGeneration, subscribeReadGeneration } from '../src/scopedRead'
 import { useActiveRuntime, useAuthRuntime } from '../src/runtime'
 import { colors } from '../src/theme'
 import { Icon } from '../src/icons'
@@ -101,10 +101,12 @@ function ProgressContent({ uid }: { uid: string }) {
 
   useFocusEffect(useCallback(() => {
     refresh()
+    const unsubscribe = subscribeReadGeneration(refresh)
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active' && request.current && request.current.day !== progressDay()) refresh()
     })
     return () => {
+      unsubscribe()
       subscription.remove()
       request.current?.cancel()
       request.current = null

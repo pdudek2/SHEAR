@@ -1,5 +1,6 @@
 import type { ProgressionSession } from '../../src/shared/progression'
 import { setReference } from '../../src/shared/workoutDisplay'
+import { lastSessionBest } from '../../src/shared/setInput'
 import type { Units } from './session'
 import type { TemplateExercise } from './workoutLaunch'
 
@@ -51,22 +52,29 @@ export function rememberRead(remember: string, result: ReadResult<unknown>, sinc
 export const readGeneration = () => generation
 
 // A disposed request cannot publish data to a different account or exercise.
-export function startRead<T>(load: () => Promise<ReadResult<T>>, publish: (state: ReadState<T>) => void, remember?: string) {
+export function startRead<T>(
+  load: () => Promise<ReadResult<T>>, publish: (state: ReadState<T>) => void, remember?: string,
+  { refreshOnWrite = false }: { refreshOnWrite?: boolean } = {},
+) {
   let active = true
-  const last = recallRead<T>(remember)
-  const since = generation
+  let last = recallRead<T>(remember)
   publish(last ? { status: 'ready', ...last } : { status: 'loading' })
-  void Promise.resolve().then(load).then(
-    (result) => {
-      if (!active) return
-      // A read that was running when the memory was forgotten may hold data from before the write.
-      if (remember !== undefined) rememberRead(remember, result, since)
-      publish({ status: 'ready', ...result })
-    },
-    // A failed refresh keeps the remembered data, marked as not confirmed by the server.
-    () => { if (active) publish(last ? { status: 'ready', ...last, fromCache: true } : { status: 'error' }) },
-  )
-  return () => { active = false }
+  function refresh() {
+    const since = generation
+    const current = () => active && (!refreshOnWrite || since === generation)
+    void Promise.resolve().then(load).then(
+      (result) => {
+        if (!current()) return
+        if (remember !== undefined) rememberRead(remember, result, since)
+        last = result
+        publish({ status: 'ready', ...result })
+      },
+      () => { if (current()) publish(last ? { status: 'ready', ...last, fromCache: true } : { status: 'error' }) },
+    )
+  }
+  const unsubscribe = refreshOnWrite ? subscribeReadGeneration(refresh) : null
+  refresh()
+  return () => { active = false; unsubscribe?.() }
 }
 
 export function readStateForKey<T>(key: string, stored: { key: string; state: ReadState<T>; scope?: string } | null, remember?: string, scope?: string): ReadState<T> {
@@ -78,6 +86,11 @@ export function readStateForKey<T>(key: string, stored: { key: string; state: Re
 export type PreviousSet = { weight: number; reps: number }
 // startedAt names the day in Last, as History and web do; finishedAt orders progression.
 export type ExerciseHistory = { sets: PreviousSet[]; sessions: (ProgressionSession & { startedAt: number })[] }
+
+export function logWeightReference(members: { clientId: string }[], reads: ReadState<ExerciseHistory>[], loggedId: string) {
+  const history = reads[members.findIndex(exercise => exercise.clientId === loggedId)]
+  return history?.status === 'ready' ? lastSessionBest(history.data.sessions) : undefined
+}
 
 export function historyAction(reads: ReadState<ExerciseHistory>[]) {
   let cached = false

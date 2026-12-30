@@ -69,7 +69,8 @@ export async function discardActiveSession(page: Page): Promise<void> {
 
   const activeSession = page.getByRole('button', { name: 'Finish', exact: true }).first()
   if (await activeSession.isVisible().catch(() => false)) {
-    const dialog = await openWorkoutDiscardDialog(page)
+    const dialog = page.getByRole('dialog', { name: 'Discard workout?' })
+    if (!await dialog.isVisible()) await openWorkoutDiscardDialog(page)
     await dialog.getByRole('button', { name: 'Discard workout', exact: true }).click()
     await expect(page).toHaveURL('/dashboard', { timeout: 10_000 })
   }

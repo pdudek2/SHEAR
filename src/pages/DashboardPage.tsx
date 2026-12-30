@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
+import { workoutMove } from '../shared/workoutPress'
 import { FADE } from '../shared/motion'
-import { Check, ChevronRight } from 'lucide-react'
+import { ChevronRight, History, LoaderCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import ReadinessWidget from '../components/ReadinessWidget'
 import { TrainTimeControl } from '../components/TimeControl'
@@ -35,9 +36,11 @@ import {
   getRecentWorkouts, retryWorkoutMaterialization,
   calcStreak, calcVolume, type WorkoutSummary,
 } from '../lib/workoutService'
-import { getCappedWorkoutFinishedAt, hasRecordedDuration } from '../lib/sessionDuration'
+import { formatSavedWorkoutDate, savedBest } from '../shared/workoutHistory'
 import { pluralize } from '../lib/pluralize'
-import { workoutTitle } from '../lib/workoutCopy'
+import { usePendingFinish } from '../hooks/usePendingFinish'
+import { finishReview, setCount } from '../shared/finishReview'
+import { workoutReceipt, workoutTitle } from '../lib/workoutCopy'
 import { useAuthStore } from '../store/authStore'
 import { useDashboardStore, type TodayChoice } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
@@ -171,6 +174,8 @@ const EMPTY_WORKOUTS: WorkoutSummary[] = []
 export default function DashboardPage() {
   const { user } = useAuthStore()
   usePassiveActiveSessionSync(user?.uid)
+  const closing = usePendingFinish(user?.uid)
+  const waitingForFinish = closing !== null
   const isDesktop = useMediaQuery('(min-width: 1024px)')
   const { profile, setActivePlan, refreshActivePlan, activePlanEpoch } = useProfileStore()
   const units = profile?.units ?? 'kg'
@@ -377,9 +382,15 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!user) return
+    if (waitingForFinish) {
+      // A read before Finish commits would offer Start for the day just completed.
+      snapshotRequestRef.current++
+      useDashboardStore.getState().invalidateDashboard(user.uid)
+      return
+    }
     void Promise.resolve()
       .then(() => fetchData(user.uid))
-  }, [dashboardLoadAttempt, user, fetchData])
+  }, [dashboardLoadAttempt, user, fetchData, waitingForFinish])
 
   useEffect(() => {
     function handleOnline() {
@@ -536,6 +547,31 @@ export default function DashboardPage() {
     }
   }
 
+  if (closing) {
+    const workout = closing === 'unreadable' ? null : closing.session
+    const busy = closing === 'unreadable' ? null : closing.busy
+    const rows = workout ? finishReview(workout).rows : []
+    return <div className="dashboard-page today-page">
+      <TrainSubNav current="/dashboard" />
+      <section className="train-hero">
+        <header className="train-head train-pending">
+          <TodayLight tone="full" reduced={reduced} />
+          {!busy && <p role={workout ? 'status' : 'alert'} className="train-meta">{workout ? 'Save not confirmed' : 'Could not check workout'}</p>}
+          <h1 className="train-title">{workout?.label?.trim() || 'Workout'}</h1>
+        </header>
+        <div className="train-plan train-free-rows">
+          {rows.map(row => <div key={row.index}><span>{row.name}</span><span>{setCount(row.count)}</span></div>)}
+        </div>
+        <div className="train-side">
+          <section className="train-dock">
+            <button type="button" className="workout-set-panel-action" disabled={!!busy} onClick={workoutMove(() => navigate('/workout/new'))}>
+              {busy ? <><LoaderCircle size={18} aria-hidden="true" /><span role="status">{busy}</span></> : workout ? 'Check save' : 'Check workout'}
+            </button>
+          </section>
+        </div>
+      </section>
+    </div>
+  }
   if (displaced && displaced.uid === user?.uid) {
     return (
       <section className="mx-auto max-w-lg py-8">
@@ -647,12 +683,15 @@ export default function DashboardPage() {
     else if (action === 'retry') void retryTemplateLaunch(current.launch ?? null)
     else launchSelectedWorkout(current.launch)
   }
-  async function skipToday() {
-    if (!user || !quickTemplate || !quickTemplateDay || skipping) return
+  function skipToday(event: MouseEvent<HTMLButtonElement>) {
     if (!navigator.onLine) {
       toast.error('You’re offline. Reconnect and try again.')
       return
     }
+    workoutMove(saveSkip, 'train')(event)
+  }
+  async function saveSkip() {
+    if (!user || !quickTemplate || !quickTemplateDay || skipping) return
     setSkipping(true)
     try {
       await recordPlanSkip(user.uid, quickTemplate.id, planDayIdOf(quickTemplateDay, quickTemplateDayIndex))
@@ -711,14 +750,13 @@ export default function DashboardPage() {
     ? `Last: ${workoutTitle(latestWorkout)} · ${formatDate(latestWorkout.startedAt)}`
     : null
 
-  // Picking a workout means the next session matters more than the finished week.
-  const weekClosed = !plansLoading && !hasActiveSession && !workoutPicked && week.done >= weeklyGoal
-  // After today's workout the plan's next day is what comes next, not a second session today.
-  const doneToday = !plansLoading && !hasActiveSession && !weekClosed && quickTemplateDay ? workoutToday(workouts, today) : null
-  const doneTodaySets = doneToday?.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0) ?? 0
-  const doneMinutes = doneToday && hasRecordedDuration(doneToday.startedAt, doneToday.finishedAt)
-    ? Math.round((getCappedWorkoutFinishedAt(doneToday.startedAt, doneToday.finishedAt) - doneToday.startedAt) / 60_000)
-    : null
+  const doneToday = !plansLoading && !hasActiveSession ? workoutToday(workouts, today) : null
+  const weekClosed = !plansLoading && !hasActiveSession && !doneToday && !workoutPicked && week.done >= weeklyGoal
+  const openResult = () => {
+    if (doneToday) navigate(`/workout/${doneToday.id}`, {
+      state: { from: 'train', workoutPreview: doneToday, previewUid: user?.uid },
+    })
+  }
   const sessionLabel = active ? active.label?.trim() || 'Workout' : null
   const record = latestRecord(workouts, today.getTime())
 
@@ -731,11 +769,12 @@ export default function DashboardPage() {
   const linePlan = active ? templates.find((template) => template.id === active.templateId) : quickTemplate
   const planLineName = !linePlan || (linePlan.days.length === 1 && !weekClosed)
     ? 'Plans'
-    : active || doneToday || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
+    : active || weekClosed ? linePlan.name : `${linePlan.name} · Day ${quickTemplateDayIndex + 1} of ${linePlan.days.length}`
   const count = todayPlan?.compression.sets.reduce((sum, sets) => sum + sets, 0) ?? 0
   const fraction = selectedMin >= full ? 1 : (selectedMin - minimum) / Math.max(1, full - minimum)
   const light: TodayLightTone = fraction >= 0.75 ? 'full' : fraction >= 0.28 ? 'short' : fraction > 0.05 ? 'brief' : 'minimum'
   const first = !active && noPlans && !unavailable
+  const nextName = doneToday && quickTemplateDayName ? `Start ${quickTemplateDayName}` : null
   const openEmpty = () => {
     setWorkoutPickerOpen(false)
     void handleOpenWorkout().catch(() => undefined)
@@ -744,7 +783,7 @@ export default function DashboardPage() {
     <section className="train-dock" aria-label="Active workout">
       <div className="train-dock-actions">
         <SessionTimeLine session={active} userExercises={userExerciseMeta} chip onOpen={() => navigate('/workout/new', { state: { cut: active.sessionId } })} />
-        <button type="button" onClick={() => navigate('/workout/new')} className="workout-set-panel-action">
+        <button type="button" onClick={workoutMove(() => navigate('/workout/new'))} className="workout-set-panel-action">
           Return to workout
         </button>
       </div>
@@ -765,27 +804,27 @@ export default function DashboardPage() {
         {plansLoading ? <Bone height="3.25rem" /> : quickTemplateDay && quickTemplateHasExercises && quickTemplateRequestKey ? (
           tooShort ? (
             <>
-              <button type="button" className="workout-set-panel-action" data-quiet onClick={() => void skipToday()} disabled={skipping}>
+              <button type="button" className="workout-set-panel-action" data-quiet onClick={skipToday} disabled={skipping}>
                 {skipping ? 'Skipping…' : 'Skip today'}
               </button>
               <button type="button" className="workout-set-panel-action" disabled={skipping}
-                onClick={() => chooseTime({ kind: 'left', min: minimum > MAX_BUDGET ? full : minimum }, choice.straight)}>
+                onClick={workoutMove(() => chooseTime({ kind: 'left', min: minimum > MAX_BUDGET ? full : minimum }, choice.straight), 'train')}>
                 {minimum > MAX_BUDGET ? 'Use full time' : `Use ${minimum} min`}
               </button>
             </>
           ) : (
-            <button type="button" onClick={() => startToday()} disabled={launchingTemplateId !== null || skipping}
-              aria-label={starting ? undefined : `Start workout · ${quickTemplateDayName}`}
+            <button type="button" onClick={workoutMove(startToday, 'train')} disabled={launchingTemplateId !== null || skipping}
+              aria-label={starting || nextName ? undefined : `Start workout · ${quickTemplateDayName}`}
               aria-busy={starting || undefined}
               aria-describedby={quickTemplateLaunchOperation?.status === 'error' ? quickTemplateLaunchErrorId : undefined}
               className="workout-set-panel-action">
-              {starting ? 'Starting…' : 'Start workout'}
+              {starting ? 'Starting…' : nextName ? <span className="start-next">{nextName}</span> : 'Start workout'}
             </button>
           )
         ) : (
           <button
             type="button"
-            onClick={() => { void handleOpenWorkout().catch(() => undefined) }}
+            onClick={workoutMove(() => { void handleOpenWorkout().catch(() => undefined) }, 'train')}
             disabled={openingWorkout}
             className="workout-set-panel-action"
           >
@@ -803,25 +842,46 @@ export default function DashboardPage() {
             <TrainSubNav current="/dashboard" />
             {first ? (
               <>
-                <FirstToday onCreated={handleRetryTemplates} onEmpty={openEmpty} opening={openingWorkout} />
-                {supportLine && <p className="train-meta">{supportLine}</p>}
+                <FirstToday onCreated={handleRetryTemplates} onEmpty={openEmpty} opening={openingWorkout} result={doneToday && <>
+                  <header className="train-free-result">
+                    <time>{formatSavedWorkoutDate(doneToday.startedAt)}</time>
+                    <h1 className="train-title">{workoutTitle(doneToday)}</h1>
+                    <button type="button" onClick={openResult}>
+                      <span>{workoutReceipt(doneToday)}</span><strong>View result <ChevronRight size={16} aria-hidden="true" /></strong>
+                    </button>
+                  </header>
+                  <div className="train-free-rows">
+                    {doneToday.exercises.map((row, i) => <div key={i}>
+                      <span>{doneToday.exercises.length === 1 && row.sets.length === 1 ? 'Set 1' : row.name}</span>
+                      <span>{savedBest(row, units)}</span>
+                    </div>)}
+                  </div>
+                </>} />
+                {!doneToday && supportLine && <p className="train-meta">{supportLine}</p>}
                 {workouts.length > 0 && <TrainWeek week={week} goal={weeklyGoal} />}
+                {doneToday && dock}
               </>
             ) : (
-            <section className="train-hero">
+            <section className="train-hero" data-after-workout={!!doneToday || undefined}>
               <header className="train-head" inert={skipping || starting}>
+                {doneToday && <button type="button" className="train-receipt" onClick={openResult}
+                  aria-label={`View result · ${workoutTitle(doneToday)} · ${workoutReceipt(doneToday)}`}>
+                  <History size={16} aria-hidden="true" />
+                  <strong>{workoutTitle(doneToday)}</strong>
+                  <span>· {workoutReceipt(doneToday)}</span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>}
                 <TodayLight tone={todayPlan ? light : null} reduced={reduced} />
+                {doneToday && quickTemplateDay && <p className="train-up-next">Up next</p>}
                 <div className="today-summary">
                 <h1 className="train-title" data-long={(quickTemplateDayName?.length ?? 0) > 24 || undefined}>
                   {plansLoading
                     ? <Bone width="9rem" height="2.25rem" />
-                    : sessionLabel ?? (doneToday
-                      ? workoutTitle(doneToday)
-                      : weekClosed
+                    : sessionLabel ?? (weekClosed
                         ? 'Week done'
                         : quickTemplateDayName ?? `${getGreeting(new Date())}, ${profile?.displayName ?? 'athlete'}`)}
                 </h1>
-                {todayPlan && !doneToday && !weekClosed && <div className="today-count" aria-live="polite" aria-atomic="true">
+                {todayPlan && !weekClosed && <div className="today-count" aria-live="polite" aria-atomic="true">
                   <strong>{count}</strong> {count < plannedSets && `of ${plannedSets} `}{pluralize(plannedSets, 'set', 'sets')}
                 </div>}
                 </div>
@@ -829,16 +889,9 @@ export default function DashboardPage() {
                   ? supportLine ? <p className="train-meta">{supportLine}</p> : <Bone width="11rem" height="0.875rem" />
                   : active
                     ? <p className="train-meta train-state">In progress · <ElapsedSessionTimer startedAt={active.startedAt} className="tabular-nums" /></p>
-                    : doneToday
-                      ? (
-                        <p className="train-meta train-done">
-                          <Check size={15} aria-hidden="true" />
-                          Done · {doneTodaySets} {pluralize(doneTodaySets, 'set', 'sets')}{doneMinutes !== null && ` · ${doneMinutes < 1 ? '< 1' : doneMinutes} min`}
-                        </p>
-                      )
-                      : todayControls && todayPlan.breakDays !== null
+                    : todayControls && todayPlan.breakDays !== null
                         ? <p className="train-meta train-state">{todayPlan.breakDays} days since your last workout{todayPlan.exercises.some((exercise) => exercise.setsDelta < 0) && ' · fewer sets today'}</p>
-                        : !quickTemplate && supportLine && <p className="train-meta">{supportLine}</p>}
+                        : !doneToday && !quickTemplate && supportLine && <p className="train-meta">{supportLine}</p>}
                 {!plansLoading && (active ? (
                   linePlan && linePlan.days.length > 1 && <button type="button" className="train-plan-line" onClick={() => navigate('/templates')}>
                     <span>{planLineName}</span>
@@ -863,7 +916,7 @@ export default function DashboardPage() {
                 ))}
                 {todayControls && (
                   <>
-                    {(doneToday || weekClosed) && <h2 className="train-next-head"><span>Next</span> {quickTemplateDayName}</h2>}
+                    {weekClosed && <h2 className="train-next-head"><span>Next</span> {quickTemplateDayName}</h2>}
                     <TrainTimeControl key={dayKey} today={todayPlan} choice={choice} now={clock} minimum={minimum}
                       usual={usual} full={full} selected={selectedMin}
                       canMerge={canMerge} disabled={skipping || starting} onBack={returnTo}
@@ -873,7 +926,7 @@ export default function DashboardPage() {
               </header>
 
               <div ref={planRef} className="train-plan">
-                {record && !active && (
+                {record && !active && !doneToday && (
                   <p className="train-record">
                     {recordLine(record, today, (kg) => `${kgStringToDisplayWeight(String(kg), units)} ${units}`)}
                   </p>
@@ -903,7 +956,6 @@ export default function DashboardPage() {
                     today={todayPlan}
                     best={best}
                     units={units}
-                    quiet={doneToday !== null}
                     onOpen={openExercise}
                   />
                 ) : (

@@ -57,7 +57,7 @@ async function finishWorkout(page: Page, workoutId: string): Promise<void> {
 
 async function confirmOrdinaryDiscard(page: Page): Promise<void> {
   const dialog = await openWorkoutDiscardDialog(page)
-  await expect(dialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Keep training', exact: true })).toBeVisible()
   const confirmDiscard = dialog.getByRole('button', { name: 'Discard workout', exact: true })
   await expect(confirmDiscard).toBeVisible()
   await confirmDiscard.click()
@@ -87,6 +87,22 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     ))
     expect(started).not.toBeNull()
 
+    const closures: string[] = []
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path === '/api/finalize-workout' || path === '/api/discard-session') closures.push(path)
+    })
+    await page.getByRole('button', { name: 'Finish', exact: true }).click()
+    const empty = page.getByRole('dialog', { name: 'No sets logged' })
+    await expect(empty).toBeVisible()
+    await expect(empty.getByRole('button', { name: /Save|Log set/ })).toHaveCount(0)
+    const discard = empty.getByRole('button', { name: 'Discard workout' })
+    await discard.dblclick()
+    const confirm = page.getByRole('dialog', { name: 'Discard workout?' })
+    await expect(confirm.getByRole('button', { name: 'Keep training' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(confirm).toHaveCount(0)
+
     await page.getByRole('button', { name: 'Back to Train' }).click()
     await expect(page).toHaveURL('/dashboard')
     const returnBar = page.getByRole('region', { name: 'Active workout' })
@@ -96,6 +112,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
     await returnBar.getByRole('button', { name: 'Return to workout' }).click()
     await expectAppReady(page, '/workout/new')
     const returned = await readLifecycleActiveSession()
+    expect(closures).toEqual([])
     expect(returned).toMatchObject({
       sessionId: started!.sessionId,
       startedAt: started!.startedAt,
@@ -378,7 +395,9 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
       async () => {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
         await page.getByRole('button', { name: 'Finish', exact: true }).click()
-        await expect(page.getByRole('alert')).toContainText('Could not confirm session closure.')
+        await expect(page.getByRole('alert')).toContainText('Save not confirmed')
+        await expect(page.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Check save', exact: true })).toBeVisible()
         await expect(page.getByRole('alert')).toBeFocused()
         await expect(page.getByRole('alert')).toBeInViewport()
         await failedRequest
@@ -417,7 +436,7 @@ test.describe('Workout lifecycle Phase 1 regressions', () => {
       async () => {
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
         await page.getByRole('button', { name: 'Finish', exact: true }).click()
-        await expect(page.getByRole('alert')).toContainText('Could not confirm session closure.')
+        await expect(page.getByRole('alert')).toContainText('Save not confirmed')
       },
     )
     await page.unroute('**/api/finalize-workout')

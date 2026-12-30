@@ -3,8 +3,8 @@ import test from 'node:test'
 
 import { displayWeightDeltaToKg, displayWeightStringToKg, kgStringToDisplayWeight } from '../../src/shared/weightUnits'
 import {
-  addExercise, addSet, adjustSetValue, applyOverload, exerciseHasEnteredSets, logOpenSets, MAX_SESSION_EXERCISES, prefillSets, prefillWeights, replaceExercise,
-  applyWeightCorrection, removeExercise, removeSet, setDoneError, setLabel, setSetDone, startWeightCorrection, updateSetValue,
+  addExercise, addSets, adjustSetValue, applyOverload, exerciseHasEnteredSets, MAX_SESSION_EXERCISES, prefillSets, prefillWeights, replaceExercise,
+  removeExercise, removeSet, setDoneError, setLabel, setSetDone, updateSetValue,
 } from './setMutations'
 import type { ActiveWorkout } from './session'
 
@@ -51,25 +51,34 @@ test('a set carries its completion time only while it is done', () => {
   assert.equal('completedAt' in updateSetValue(done, 'exercise-a', 'set-a', 'reps', '').exercises[0]!.sets[0]!, false)
 })
 
-test('correcting the weight of a logged set moves the open sets chosen when the correction started', () => {
-  const planned = updateSetValue(updateSetValue(workout(), 'exercise-a', 'set-b', 'weight', '80'), 'exercise-a', 'set-b', 'reps', '5')
-  const slipped = setSetDone(updateSetValue(planned, 'exercise-a', 'set-a', 'weight', '90'), 'exercise-a', 'set-a', true)
-  assert.equal(slipped.exercises[0]?.sets[1]?.weight, '90')
-  const correction = startWeightCorrection(slipped, 'exercise-a', 'set-a')!
-  assert.deepEqual(correction.followers, ['set-b'])
-  const edit = (session: ActiveWorkout, value: string) => applyWeightCorrection(updateSetValue(session, 'exercise-a', 'set-a', 'weight', value), 'exercise-a', 'set-a', correction)
-  assert.deepEqual(edit(slipped, '80').session.exercises[0]?.sets.map((set) => [set.weight, set.done]), [['80', true], ['80', false]])
-  assert.equal(applyWeightCorrection(adjustSetValue(slipped, 'exercise-a', 'set-a', 'weight', -10), 'exercise-a', 'set-a', correction).session.exercises[0]?.sets[1]?.weight, '80')
-  // A cleared weight (a bodyweight set) reaches the follower too.
-  assert.deepEqual(edit(slipped, '').session.exercises[0]?.sets.map((set) => set.weight), ['', ''])
-  // A follower changed by something else since the last edit leaves the correction.
-  const moved = edit(slipped, '85')
-  const raised = applyOverload(moved.session, 'exercise-a', { weight: 102.5 })
-  const after = applyWeightCorrection(updateSetValue(raised, 'exercise-a', 'set-a', 'weight', '80'), 'exercise-a', 'set-a', moved.correction)
-  assert.deepEqual(after.session.exercises[0]?.sets.map((set) => set.weight), ['80', '102.5'])
-  // An open set at another weight is not a follower.
-  const own = updateSetValue(slipped, 'exercise-a', 'set-b', 'weight', '95')
-  assert.deepEqual(startWeightCorrection(own, 'exercise-a', 'set-a')?.followers, [])
+test('correcting a logged set changes only that set without touching equal open or closed sets', () => {
+  const withSets: ActiveWorkout = {
+    ...workout(),
+    exercises: [{
+      ...workout().exercises[0]!,
+      sets: [
+        { clientId: 'set-a', weight: '90', reps: '5', done: false },
+        { clientId: 'set-b', weight: '', reps: '5', done: false },
+        { clientId: 'set-c', weight: '90', reps: '5', done: true, completedAt: 30 },
+        { clientId: 'set-d', weight: '90', reps: '5', done: false },
+      ],
+    }],
+  }
+  const logged = setSetDone(withSets, 'exercise-a', 'set-a', true)
+  assert.deepEqual(logged.exercises[0]?.sets.map((set) => [set.weight, set.done]), [['90', true], ['90', false], ['90', true], ['90', false]])
+
+  let typed = logged
+  for (const value of ['', '8', '82', '82.', '82.5']) typed = updateSetValue(typed, 'exercise-a', 'set-a', 'weight', value)
+  assert.deepEqual(typed.exercises[0]?.sets.map((set) => [set.weight, set.done]), [['82.5', true], ['90', false], ['90', true], ['90', false]])
+
+  const stepped = adjustSetValue(adjustSetValue(typed, 'exercise-a', 'set-a', 'weight', -2.5), 'exercise-a', 'set-a', 'reps', 1)
+  assert.deepEqual(stepped.exercises[0]?.sets.map((set) => [set.weight, set.reps, set.done]), [
+    ['80', '6', true], ['90', '5', false], ['90', '5', true], ['90', '5', false],
+  ])
+  assert.equal(stepped.exercises[0]?.sets[2]?.completedAt, 30)
+
+  const cleared = updateSetValue(stepped, 'exercise-a', 'set-a', 'weight', '')
+  assert.deepEqual(cleared.exercises[0]?.sets.map((set) => [set.weight, set.done]), [['', true], ['90', false], ['90', true], ['90', false]])
 })
 
 test('completion enforces finalizer bounds and invalid reps unmark a set', () => {
@@ -96,7 +105,9 @@ test('completion enforces finalizer bounds and invalid reps unmark a set', () =>
 })
 
 test('append copies the last nonblank values, remove may leave zero sets, and adjustments clamp at zero', () => {
-  const appended = addSet(workout(), 'exercise-a')
+  const original = workout()
+  assert.equal(addSets(original, ['exercise-a', 'removed']), original)
+  const appended = addSets(original, ['exercise-a'])
   assert.deepEqual(appended.exercises[0]?.sets.at(-1), {
     clientId: appended.exercises[0]?.sets.at(-1)?.clientId,
     weight: '', reps: '', done: false,
@@ -178,16 +189,4 @@ test('replace keeps the slot, pair, set count and reps, drops the weights, and n
   assert.equal(next.exercises[0]!.exerciseSource, 'user')
   assert.deepEqual(next.exercises[0]!.sets.map(({ weight, reps, done }) => [weight, reps, done]), [['', '6', false], ['', '8', false]])
   assert.equal(replaceExercise(session, 'row', { clientId: 'x', exerciseId: 'machine-row', exerciseSource: 'global', name: 'Machine Row' }), session)
-})
-
-test('log all marks every open set that would log, as it stands', () => {
-  const session = {
-    exercises: [{ clientId: 'bench', sets: [
-      { clientId: 'a', weight: '60', reps: '8', done: false },
-      { clientId: 'b', weight: '65', reps: '6', done: false },
-      { clientId: 'c', weight: '', reps: '', done: false },
-    ] }],
-  } as unknown as ActiveWorkout
-  const next = logOpenSets(session, 7)
-  assert.deepEqual(next.exercises[0]!.sets.map(({ weight, done, completedAt }) => [weight, done, completedAt]), [['60', true, 7], ['65', true, 7], ['', false, undefined]])
 })

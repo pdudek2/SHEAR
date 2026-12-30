@@ -12,18 +12,19 @@ import { letGo, type Track } from './sheetDrag'
 import { colors } from './theme'
 import { getReduceMotion, readReduceMotion } from './useReduceMotion'
 
-type Close = (after?: () => void) => void
+type Exit = (() => void) | { commit: () => void }
+export type CloseSheet = (action?: Exit) => void
 const omega = omegaOf(SPRING.sheet)
 
 // `onBack`, when set, takes Android Back instead of closing the sheet, as a view inside the sheet going back to its list.
-export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, onBack, tall = false, maxHeight, children }: { title: string; mutedTitle?: boolean; subtitle?: string; onClose: () => void; onOpened?: () => void; onBack?: () => void; tall?: boolean; maxHeight?: number; children: (close: Close) => ReactNode }) {
+export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, onBack, tall = false, ownScroll = false, maxHeight, children }: { title: string; mutedTitle?: boolean; subtitle?: ReactNode; onClose: () => void; onOpened?: () => void; onBack?: () => void; tall?: boolean; ownScroll?: boolean; maxHeight?: number; children: (close: CloseSheet) => ReactNode }) {
   const insets = useSafeAreaInsets()
   const { height: screen } = useWindowDimensions()
   const y = useSharedValue(screen)
   const size = useSharedValue(0)
   const motion = useRef({ height: 0, reduced: false, opened: false })
   // Set while the sheet leaves. A finger can still catch it then, unless something waits for it to be gone.
-  const closing = useRef<{ after?: () => void } | null>(null)
+  const closing = useRef<{ action?: Exit } | null>(null)
   const drag = useRef<{ touch: string; from: number; at: number; track: Track } | null>(null)
   const refused = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(refused.current), [])
@@ -38,7 +39,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
     const leaving = closing.current
     if (!leaving) return
     onClose()
-    leaving.after?.()
+    if (typeof leaving.action === 'function') leaving.action()
     // The owner may keep the sheet, as while saving; left where it is, it would block the screen unseen.
     refused.current = setTimeout(() => {
       closing.current = null
@@ -56,10 +57,11 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
       if (finished) scheduleOnRN(opened)
     })
   }
-  const dismiss = (speed?: number, after?: () => void) => {
+  const dismiss = (speed?: number, action?: Exit) => {
     if (closing.current) return
-    closing.current = { after }
+    closing.current = { action }
     drag.current = null
+    if (typeof action === 'object') action.commit()
     if (motion.current.reduced) {
       y.value = motion.current.height
       closed()
@@ -77,7 +79,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
     return touch && { t: touch.timestamp, y: touch.pageY }
   }
   const grab = (event: GestureResponderEvent) => {
-    if (closing.current?.after || !motion.current.height) return
+    if (closing.current?.action || !motion.current.height) return
     closing.current = null
     const from = runOnUISync(() => {
       'worklet'
@@ -112,6 +114,7 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
   const dim = useAnimatedStyle(() => ({ opacity: size.value ? Math.max(0, Math.min(1, 1 - y.value / size.value)) : 0 }))
 
   // A short sheet rides the keyboard and keeps 12 px of its bottom padding above it; a tall one stays and its list makes room.
+  const content = children(action => dismiss(undefined, action))
   const sheet = <Animated.View accessibilityViewIsModal onLayout={(event) => {
     const measured = event.nativeEvent.layout.height
     if (measured <= 0) return
@@ -137,8 +140,9 @@ export function BottomSheet({ title, mutedTitle, subtitle, onClose, onOpened, on
     <Pressable accessibilityLabel="Close" accessibilityRole="button" onPress={() => dismiss()} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
       <Icon name="close" size={18} />
     </Pressable>
-    {tall ? <View style={styles.tallBody}>{children((after) => dismiss(undefined, after))}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" style={[styles.body, { maxHeight: screen * 0.7 }]}>{children((after) => dismiss(undefined, after))}</ScrollView>}
+    {tall ? <View style={styles.tallBody}>{content}</View>
+      : ownScroll ? <View style={{ maxHeight: screen * 0.7 }}>{content}</View>
+      : <ScrollView keyboardShouldPersistTaps="handled" style={[styles.body, { maxHeight: screen * 0.7 }]}>{content}</ScrollView>}
   </Animated.View>
 
   return <Modal animationType="none" navigationBarTranslucent onRequestClose={() => onBack ? onBack() : dismiss()} statusBarTranslucent transparent visible>

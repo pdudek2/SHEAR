@@ -41,6 +41,10 @@ function readSeed(
   return results
 }
 
+export function previousSessionForLog(userId: string | undefined, sessionId: string, exercise: ExerciseRef) {
+  return readSeed(userId, sessionId, useDashboardStore.getState().resultsEpoch, [refKey(exercise)])?.[0]
+}
+
 export function usePreviousSessions(
   userId: string | undefined,
   exercises: ExerciseRef[],

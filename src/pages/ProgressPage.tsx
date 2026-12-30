@@ -12,7 +12,7 @@ import { initialView, sections, type ResultsView } from '../shared/results'
 import { periods } from '../shared/workoutHistory'
 import { progressDay, progressView, summarizeAllExercises, type ProgressFreshness, type ProgressSessionLite, type RecordSummary, type ExerciseSummaryRow } from '../shared/progress'
 import { useAuthStore } from '../store/authStore'
-import { useDashboardStore } from '../store/dashboardStore'
+import { subscribeWorkoutResults, useDashboardStore } from '../store/dashboardStore'
 import { useProfileStore } from '../store/profileStore'
 import { loadProgressData } from '../lib/progressLoadService'
 import { listenForUserScrollCancel } from '../lib/scrollCancel'
@@ -115,6 +115,8 @@ function ProgressContent({ userId }: { userId: string | undefined }) {
     const sameDay = progressDay(fetchedAt) === progressDay()
     setRequest(days > coveredDays || needsRetry || !sameDay ? { days } : null)
   }, [rangeDays, coveredDays, needsRetry, fetchedAt])
+
+  useEffect(() => subscribeWorkoutResults(() => setRequest({ days: rangeDays })), [rangeDays])
 
   useEffect(() => {
     function refreshDay() {

@@ -1,8 +1,8 @@
 import type { ActiveWorkout, WorkoutExercise, WorkoutSet } from './session'
 import { createLocalId } from './session'
-import { clampSetValue, completedSetError, isValidCompletedSet, logOpenSets as logOpenSetsOf, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../../src/shared/workoutLimits'
+import { clampSetValue, completedSetError, isValidCompletedSet, MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES } from '../../src/shared/workoutLimits'
 import { NEW_EXERCISE_SETS, prefillSets as prefillSetsOf, prefillWeights as prefillWeightsOf } from '../../src/shared/setInput'
-import { applyCorrection, applyOverload as applyOverloadToSets, carryLoggedWeight, startCorrection, type WeightCorrection } from '../../src/shared/nextSessionRecommendation'
+import { applyOverload as applyOverloadToSets, carryLoggedWeight } from '../../src/shared/nextSessionRecommendation'
 
 export { MAX_SESSION_EXERCISES }
 
@@ -20,25 +20,6 @@ function updateTarget(
       ? { ...exercise, sets: exercise.sets.map((set) => set.clientId === setId ? update(set) : set) }
       : exercise),
   }
-}
-
-// A weight correction of a logged set, started on the session before the edit; the caller keeps it while that set is edited.
-export function startWeightCorrection(session: ActiveWorkout, exerciseId: string, setId: string): WeightCorrection | null {
-  const exercise = session.exercises.find((candidate) => candidate.clientId === exerciseId)
-  const index = exercise?.sets.findIndex((set) => set.clientId === setId) ?? -1
-  return exercise && index >= 0 ? startCorrection(exercise.sets, index) : null
-}
-
-export function applyWeightCorrection(session: ActiveWorkout, exerciseId: string, setId: string, correction: WeightCorrection): { session: ActiveWorkout; correction: WeightCorrection } {
-  let next = correction
-  const exercises = session.exercises.map((exercise) => {
-    const index = exercise.clientId === exerciseId ? exercise.sets.findIndex((set) => set.clientId === setId) : -1
-    if (index < 0) return exercise
-    const applied = applyCorrection(exercise.sets, index, correction)
-    next = applied.correction
-    return applied.sets === exercise.sets ? exercise : { ...exercise, sets: applied.sets }
-  })
-  return { session: { ...session, exercises }, correction: next }
 }
 
 export function updateSetValue(
@@ -77,11 +58,6 @@ export const prefillSets = (session: ActiveWorkout, exerciseId: string, weightKg
 export const prefillWeights = (session: ActiveWorkout, exerciseId: string, weightKg: number): ActiveWorkout => (
   editSets(session, exerciseId, (sets) => prefillWeightsOf(sets, weightKg))
 )
-
-export const logOpenSets = (session: ActiveWorkout, now: number): ActiveWorkout => ({
-  ...session,
-  exercises: session.exercises.map((exercise) => ({ ...exercise, sets: logOpenSetsOf(exercise.sets, now) })),
-})
 
 function adjustedValue(value: string, field: SetField, delta: number): string {
   const parsed = field === 'weight' ? Number.parseFloat(value) : Number.parseInt(value, 10)
@@ -141,11 +117,12 @@ function settleDone(set: WorkoutSet, done: boolean): WorkoutSet {
   return { ...rest, done }
 }
 
-export function addSet(session: ActiveWorkout, exerciseId: string): ActiveWorkout {
+export function addSets(session: ActiveWorkout, exerciseIds: readonly string[]): ActiveWorkout {
+  if (!exerciseIds.every(id => session.exercises.some(exercise => exercise.clientId === id))) return session
   return {
     ...session,
     exercises: session.exercises.map((exercise): WorkoutExercise => {
-      if (exercise.clientId !== exerciseId) return exercise
+      if (!exerciseIds.includes(exercise.clientId)) return exercise
       const last = exercise.sets.at(-1)
       return {
         ...exercise,

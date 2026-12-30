@@ -25,6 +25,13 @@ export interface CutPlan {
   changed: boolean
 }
 
+// Rest running down can make another set fit. Only a deliberate change or a new review may add work.
+export function addsWork(shown: CutPlan | null, next: CutPlan | null): boolean {
+  return !!shown && !!next && next.after.some((count, i) => count > shown.after[i]!)
+}
+
+export const remainingMinutes = (sec: number) => Math.max(1, Math.ceil(sec / 60))
+
 const MAX_SETS = 20
 const minutes = (sec: number) => Math.min(600, Math.round(sec / 6) / 10)
 const groupOf = (exercise: CutExercise) => (typeof exercise.group === 'string' && exercise.group ? exercise.group : undefined)
@@ -93,7 +100,8 @@ export function applyCut<S extends CutSession>(session: S, plan: CutPlan, choice
     const group = plan.groups[index]
     return [{ ...exercise, sets, ...(group ? { group } : {}) }]
   })
-  return { ...session, exercises, compression: cutRecord(session, plan, choice.leftMin, choice.clock, now) }
+  const accepted = !plan.result.fits && plan.openAfter > 0 ? remainingMinutes(plan.result.estimateSec) : choice.leftMin
+  return { ...session, exercises, compression: cutRecord(session, plan, accepted, choice.clock, now) }
 }
 
 // The cut as one mutation, planned on the session it changes so nothing logged since the preview is lost.
@@ -150,7 +158,7 @@ export function offeredMinutes(versionAt: (min: number) => Pick<CompressionResul
   let last: readonly number[] | null = null
   for (const left of CUT_LEFT_MIN) {
     const version = versionAt(left)
-    if (!version?.fits || left >= Math.round(version.fullEstimateSec / 60)) continue
+    if (!version?.fits || left >= remainingMinutes(version.fullEstimateSec)) continue
     const picked = pick?.kind === 'left' && pick.min === left
     if (!picked && last && version.sets.every((sets, index) => sets === last![index])) continue
     offered.push(left)
@@ -171,26 +179,52 @@ export function finishByClock(pick: CutPick, now: number, fullEstimateSec: numbe
   return Math.floor(end / CUT_STEP_MS) * CUT_STEP_MS
 }
 
-// The Shorten sheet's choice in a session: minutes no longer offered (Supersets off, a set logged, the clock) are no pick,
-// and the Supersets switch counts only while it shows.
+export function cutPoints(shorter: readonly number[], full: number, selected: number | null) {
+  const points = shorter.filter(min => min < full)
+  if (!points.length && full > 1) points.push(Math.floor(full / 2))
+  if (selected !== null && selected !== full && !points.includes(selected)) {
+    if (points.length >= CUT_LEFT_MIN.length) {
+      const closest = points.reduce((a, b) => Math.abs(a - selected) < Math.abs(b - selected) ? a : b)
+      points.splice(points.indexOf(closest), 1)
+    }
+    points.push(selected)
+  }
+  return [...points, full].sort((a, b) => a - b)
+}
+
+export const cutClock = (min: number, now: number) => (Math.ceil(now / 60_000) + min) * 60_000
+
 export const cutChoice = (pick: CutPick, straight: boolean, time: number): CutChoice => ({
   leftMin: pick === null ? null : pick.kind === 'left' ? pick.min : Math.max(0, Math.floor((pick.at - time) / 60_000)),
   clock: pick?.kind === 'clock',
   straight,
 })
-export function cutSheet(session: CutSession, asked: CutPick, grouped: boolean, now: number, userExercises?: ReadonlyMap<string, ExerciseMeta>) {
-  const askedLeft = cutChoice(asked, false, now)
-  // Offered whenever grouping would add a superset, also when only the grouped version fits; existing groups stay either way.
-  const merges = askedLeft.leftMin !== null && askedLeft.leftMin >= 1
-    && planCut(session, askedLeft, now, userExercises).groups.some((group, index) => group && group !== session.exercises[index]?.group)
-  const minutesFor = (straight: boolean, kept: CutPick) => offeredMinutes((left) => planCut(session, { leftMin: left, clock: false, straight }, now, userExercises).result, kept)
-  const offered = minutesFor(!(grouped && merges), asked)
-  const pick = asked?.kind === 'left' && !offered.includes(asked.min) ? null : asked
-  // A dropped pick hides the switch too, so the times are those without supersets.
-  const shorter = pick === null && asked !== null && grouped && merges ? minutesFor(true, null) : offered
-  const canMerge = pick !== null && merges
+export function cutSheet(session: CutSession, pick: CutPick, grouped: boolean, now: number, userExercises?: ReadonlyMap<string, ExerciseMeta>) {
+  const base = planCut(session, cutChoice(null, true, now), now, userExercises)
+  const asked = cutChoice(pick, false, now)
+  const passed = asked.leftMin !== null && asked.leftMin < 1
+  const paired = pick && !passed ? planCut(session, asked, now, userExercises) : null
+  const canMerge = !!paired?.groups.some((group, index) => group && group !== session.exercises[index]?.group)
   const choice = cutChoice(pick, !(grouped && canMerge), now)
-  const passed = choice.leftMin !== null && choice.leftMin < 1
-  const plan = choice.leftMin !== null && !passed ? planCut(session, choice, now, userExercises) : null
-  return { shorter, pick, canMerge, choice, passed, plan }
+  const plan = paired && choice.straight ? planCut(session, choice, now, userExercises) : paired
+  const shorter = offeredMinutes(left => planCut(session, { leftMin: left, clock: false, straight: choice.straight }, now, userExercises).result, pick)
+  const logged = base.done.reduce((sum, n) => sum + n, 0)
+  const stop = !!plan?.changed && plan.openAfter === 0
+  const mismatch = !!plan && !plan.result.fits && !stop
+  const minutes = remainingMinutes(plan?.result.estimateSec ?? base.result.fullEstimateSec)
+  const save = `Save ${logged} ${logged === 1 ? 'set' : 'sets'} and finish`
+  const action = !pick ? 'choose' : passed ? 'edit' : stop && logged ? 'save' : !stop && plan?.changed ? 'cut' : 'keep'
+  const label = {
+    choose: 'Choose a shorter time',
+    edit: 'Choose a new time',
+    save,
+    cut: mismatch ? `Use ~${minutes} min instead` : 'Shorten workout',
+    keep: 'Keep training',
+  }[action]
+  const alternative = mismatch || (stop && !logged) ? logged ? 'save' : 'discard' : null
+  // Recheck the visible consequences at the tap, not just the remaining minutes.
+  const rows = session.exercises.map(row => [row.exerciseSource, row.exerciseId])
+  const key = JSON.stringify([rows, base.before, base.done, plan?.after, plan?.groups, plan?.result.shortRest, action, alternative, label])
+  return { shorter, pick, canMerge, choice, passed, plan, base, logged, minutes, action, label, alternative,
+    alternateLabel: logged ? save : 'Discard workout', stop, mismatch, key } as const
 }

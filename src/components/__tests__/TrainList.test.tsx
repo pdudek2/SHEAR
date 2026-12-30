@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CutList, TodayList, TrainLive, TrainWeek } from '../TrainList'
 import { buildNextSessionRecommendation, type TodayOptions } from '../../shared/nextSessionRecommendation'
@@ -126,23 +126,21 @@ describe('CutList', () => {
       sets: Array.from({ length: total }, (_, index) => ({ clientId: `${exerciseId}-${index}`, weight: '50', reps: '10', done: index < logged, ...(index < logged ? { completedAt: startedAt + (4 + 3.4 * (at * 4 + index)) * 60_000 } : {}) })),
     })),
   }
-  const list = (leftMin: number, straight: boolean) => render(<CutList session={session} plan={planCut(session, { leftMin, clock: false, straight }, NOW, new Map())} />)
+  const list = (leftMin: number | null, straight = true) => {
+    render(<CutList session={session} plan={planCut(session, { leftMin, clock: false, straight }, NOW, new Map())} />)
+    return Array.from(document.querySelectorAll('.cut-row')).map((row) => [row.firstElementChild!.textContent, row.querySelector('[role=img]')?.getAttribute('aria-label') ?? row.lastElementChild!.textContent])
+  }
 
-  it('shows the open sets that stay, a lower count in bold, and the exercise that goes struck with its sets under the line', () => {
-    list(10, true)
-    expect(Array.from(document.querySelectorAll('.train-fill-row')).map((row) => [row.textContent, row.getAttribute('data-state')])).toEqual([
-      ['Lateral Raise2 sets', null], ['Dumbbell Curl2 sets', null], ['Tricep Pushdown1 set', null], ['Seated Cable Row3 sets', 'cut'],
-    ])
-    expect(Array.from(document.querySelectorAll('.train-fill-sets b')).map((count) => count.textContent)).toEqual(['2', '2', '1'])
-    expect(document.querySelectorAll('.train-fill-seam')).toHaveLength(1)
-    expect(document.body).not.toHaveTextContent('Skipped today')
-    expect(screen.queryByRole('button')).toBeNull()
+  it('shows only what is still open, then each change in place, what drops out as Out', () => {
+    expect(list(null)).toEqual([['Seated Cable Row', '3 sets'], ['Lateral Raise', '3 sets'], ['Dumbbell Curl', '3 sets'], ['Tricep Pushdown', '3 sets']])
+    cleanup()
+    expect(list(10)).toEqual([['Seated Cable Row', '3 sets, out'], ['Lateral Raise', '2 of 3 sets'], ['Dumbbell Curl', '2 of 3 sets'], ['Tricep Pushdown', '1 of 3 sets']])
+    expect(document.querySelector('[data-out]')).toHaveTextContent('Seated Cable Row3Out')
   })
 
-  it('puts the exercises a cut groups into one marked circuit', () => {
-    list(15, false)
-    expect(within(screen.getByRole('group', { name: 'Circuit' })).getAllByText(/3 sets$/).map((row) => row.parentElement!.textContent)).toEqual(['ALateral Raise3 sets', 'BDumbbell Curl3 sets', 'CTricep Pushdown3 sets'])
-    expect(document.querySelector('[data-state="cut"]')).toHaveTextContent('Seated Cable Row3 sets')
+  it('letters the exercises a cut groups under one heading', () => {
+    expect(list(15, false)).toEqual([['Seated Cable Row', '3 sets, out'], ['ALateral Raise', '3 of 3 sets'], ['BDumbbell Curl', '3 of 3 sets'], ['CTricep Pushdown', '3 of 3 sets']])
+    expect(screen.getAllByText('Circuit')).toHaveLength(1)
   })
 })
 

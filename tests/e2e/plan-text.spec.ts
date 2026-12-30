@@ -31,6 +31,7 @@ async function expectFirstSetTest(page: Page, exercise: string): Promise<void> {
   await expect(panel.getByRole('button', { name: new RegExp(`^Log set 1 for ${exercise}`) })).toBeVisible()
   await panel.getByRole('spinbutton', { name: /^Weight,/ }).fill('60')
   await panel.getByRole('spinbutton', { name: /^Reps,/ }).fill('8')
+  await page.clock.fastForward(1000)
   // Leaving before the logged set is saved lets that save race the cleanup's discard, and the emulator refuses it.
   const saved = page.waitForResponse((response) => response.url().includes('/documents:commit') && response.ok()
     && response.request().postData()?.includes('"done":{"booleanValue":true}') === true)
@@ -43,6 +44,7 @@ async function expectFirstSetTest(page: Page, exercise: string): Promise<void> {
 
 test.describe('Plan from text', () => {
   test('a pasted plan resolves its open lines, saves, and starts with a first-set test', async ({ page, cleanup }) => {
+    await page.clock.install()
     cleanup.add('discard active session', () => discardActiveSession(page))
     cleanup.add('delete pasted plan', () => deleteTemplateByName(page, PASTED_PLAN_NAME))
 
@@ -79,6 +81,7 @@ test.describe('Starter plan', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
 
   test('an empty Train adds the starter plan and starts day A with a first-set test', async ({ page, request }) => {
+    await page.clock.install()
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
     const email = `starter-${Date.now()}@ironlog.local`
     const password = process.env.TEST_PASSWORD!
@@ -130,6 +133,7 @@ test.describe('First plan from Train', () => {
   }
 
   test('a trial counts once and Apply changes only the open sets, leaving the plan intact', async ({ page, request }) => {
+    await page.clock.install()
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
     await freshAccount(page, request, 'Trial')
     await page.getByRole('button', { name: 'Paste a plan' }).click()
@@ -150,6 +154,7 @@ test.describe('First plan from Train', () => {
     await expect(page.locator('.workout-set-today')).toHaveText(['60 × 8', '62.5 × 6', '62.5 × 6', '62.5 × 6'])
     await expect(page.locator('.workout-set-row[data-done]')).toHaveCount(1)
     await expect(page.locator('.workout-set-previous')).toHaveText(Array(4).fill('6 reps'))
+    await page.clock.fastForward(1000)
     await weight.fill('61')
     await panel.getByRole('button', { name: /^Log set 2/ }).click()
     await expect(page.locator('.workout-set-row[data-done] .workout-set-today')).toHaveText(['60 × 8', '61 × 6'])

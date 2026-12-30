@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { ApiError } from './errors.js'
 import { PLAN_DAY_ID_PATTERN } from '../../src/shared/planDay.js'
 import { parseCompressionRecord, parseGroup, parseProposals, type CompressionProposal, type CompressionRecord } from '../../src/shared/compressionRecord.js'
-import { MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES, MAX_SET_REPS, MAX_SET_WEIGHT_KG } from '../../src/shared/workoutLimits.js'
+import { MAX_DONE_SETS_PER_EXERCISE, MAX_SESSION_EXERCISES, MAX_SET_REPS, MAX_SET_WEIGHT_KG, partialSessionSets } from '../../src/shared/workoutLimits.js'
 
 export type ExerciseSource = 'global' | 'user'
 
@@ -30,6 +30,7 @@ export interface FinalizeWorkoutInput {
   finishedAt: number
   label: string | null
   exercises: ValidatedWorkoutExercise[]
+  sessionSetCount?: number
   // Absent unless the session had one; a malformed value is stored as null.
   compression?: CompressionRecord | null
   proposals?: CompressionProposal[] | null
@@ -47,15 +48,15 @@ export const MAX_EXERCISE_ID_LENGTH = 160
 export const MAX_FIRESTORE_DOCUMENT_ID_LENGTH = 160
 export { MAX_SET_REPS, MAX_SET_WEIGHT_KG }
 
-// Set times come from the device clock, like startedAt; finishedAt is server time, so it cannot bound them.
+// A device clock can run ahead of the server deadline for finishedAt.
 const SET_TIME_EARLY_MS = 5 * 60_000
 const SET_TIME_LATE_MS = 12 * 60 * 60_000
 const EXERCISE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/
-// Finish names the session and the revision it saw; the workout itself is read from the stored active session.
-const FINALIZE_FIELDS = new Set(['sessionId', 'sessionRevision'])
+const FINALIZE_FIELDS = new Set(['sessionId', 'sessionRevision', 'requestedAt'])
 
 export interface FinalizeWorkoutRequest {
   sessionId: string
+  requestedAt?: number
   // Always present from the HTTP parser; server-side callers may finalize without the fence.
   sessionRevision?: string
 }
@@ -66,15 +67,21 @@ export function parseFinalizeWorkoutRequest(raw: unknown): FinalizeWorkoutReques
     if (!FINALIZE_FIELDS.has(field)) throw badRequest(`Unexpected field ${field}.`)
   }
   if (record.sessionRevision === undefined || record.sessionRevision === null) throw badRequest('Missing sessionRevision field.')
+  const { requestedAt } = record
+  if (requestedAt !== undefined && (typeof requestedAt !== 'number' || !Number.isSafeInteger(requestedAt) || requestedAt <= 0)) {
+    throw badRequest('Invalid field requestedAt.')
+  }
   return {
     sessionId: validateFirestoreDocumentId(record.sessionId, 'sessionId'),
     sessionRevision: validateFirestoreDocumentId(record.sessionRevision, 'sessionRevision'),
+    ...(requestedAt !== undefined && { requestedAt }),
   }
 }
 
 export function buildFinishedWorkoutFromActiveSession(
   raw: unknown,
   finishedAt: number,
+  requestedAt?: number,
 ): FinalizeWorkoutInput {
   const record = asRecord(raw, 'Invalid active session.')
   const startedAt = normalizeTimestamp(record.startedAt, 'startedAt')
@@ -82,7 +89,14 @@ export function buildFinishedWorkoutFromActiveSession(
   if (normalizedFinishedAt < startedAt) {
     throw badRequest('Finish time cannot be before start time.')
   }
-  const exercises = boundSetTimes(normalizeActiveWorkoutExercises(record.exercises), startedAt)
+  const completed = normalizeActiveWorkoutExercises(record.exercises)
+  const exercises = boundSetTimes(completed.exercises, startedAt)
+  let end = normalizedFinishedAt
+  if (requestedAt !== undefined && requestedAt >= startedAt && requestedAt < end) {
+    // Retries keep the original Finish time, within the recorded work and the server deadline.
+    const logged = exercises.flatMap(row => row.sets.map(set => set.completedAt ?? startedAt))
+    end = Math.min(end, Math.max(requestedAt, ...logged))
+  }
 
   return {
     sessionId: validateFirestoreDocumentId(record.sessionId, 'sessionId'),
@@ -91,8 +105,9 @@ export function buildFinishedWorkoutFromActiveSession(
       : validateFirestoreDocumentId(record.templateId, 'templateId'),
     planDayId: typeof record.planDayId === 'string' && PLAN_DAY_ID_PATTERN.test(record.planDayId) ? record.planDayId : null,
     startedAt,
-    finishedAt: normalizedFinishedAt,
+    finishedAt: end,
     label: validateWorkoutLabel(record.label),
+    ...completed,
     exercises,
     ...optionalSessionField('compression', record.compression, parseCompressionRecord),
     ...optionalSessionField('proposals', record.proposals, parseProposals),
@@ -123,13 +138,15 @@ export function normalizeWorkoutExercises(
   return raw.map((exercise) => normalizeWorkoutExercise(exercise))
 }
 
-function normalizeActiveWorkoutExercises(raw: unknown): ValidatedWorkoutExercise[] {
+function normalizeActiveWorkoutExercises(raw: unknown) {
   if (!Array.isArray(raw)) throw badRequest('Workout exercises must be an array.')
 
+  let total = 0
   const completed = raw.map((exercise) => {
     const record = asRecord(exercise, 'Invalid workout exercise.')
     const sets = Array.isArray(record.sets)
       ? record.sets.flatMap((set) => {
+        total++
         const setRecord = asRecord(set, 'Invalid workout set.')
         return setRecord.done === true
           ? [{ weight: setRecord.weight, reps: setRecord.reps, completedAt: setRecord.completedAt }]
@@ -146,7 +163,8 @@ function normalizeActiveWorkoutExercises(raw: unknown): ValidatedWorkoutExercise
     }
   }).filter((exercise) => exercise.sets.length > 0)
 
-  return normalizeWorkoutExercises(completed)
+  const exercises = normalizeWorkoutExercises(completed)
+  return { exercises, ...partialSessionSets(total, exercises) }
 }
 
 // A wrong phone clock drops the set time; it never blocks saving the workout.

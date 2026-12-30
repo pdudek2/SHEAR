@@ -1,5 +1,6 @@
 import React from 'react'
 import { motion } from 'framer-motion'
+import { checkTarget, workoutMove } from '../../shared/workoutPress'
 import { Ellipsis, Plus, X } from 'lucide-react'
 import OverloadHint from '../OverloadHint'
 import { useWorkoutStore, type WorkoutExercise } from '../../store/workoutStore'
@@ -7,16 +8,21 @@ import type { SessionHint } from '../../shared/progression'
 import type { TemplateExercise } from '../../lib/templateService'
 import { setReference } from './sessionHelpers'
 import { usePreviousSessions } from '../../hooks/usePreviousSessions'
-import { HistoryRetry } from './SessionList'
+import { HistoryRetry, SessionItem, SetMark } from './SessionList'
 import SetTick from './SetTick'
 import type { Units } from '../../lib/userProfile'
+import { pluralize } from '../../lib/pluralize'
 
-import { exerciseMetrics, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
+import { exerciseMetrics, exerciseTargetLabel, setPairLabel, setPairSpokenLabel } from '../../shared/workoutDisplay'
 
 interface WorkoutExerciseLedgerItemProps {
   exerciseClientId: string
   exerciseIndex: number
   fallbackExercise: WorkoutExercise | null
+  open?: boolean
+  upNext?: boolean
+  onOpen?: (exerciseIndex: number) => void
+  blockRef?: React.Ref<HTMLDivElement>
   panelSetIndex: number
   target?: TemplateExercise
   inlinePanel?: React.ReactNode
@@ -42,10 +48,37 @@ function selectExerciseByIdentity(state: ReturnType<typeof useWorkoutStore.getSt
   return state.active?.exercises.find((exercise) => exercise.clientId === exerciseClientId) ?? null
 }
 
-const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem({
-  exerciseClientId,
+const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem({ open = true, upNext, onOpen, blockRef, ...sets }: WorkoutExerciseLedgerItemProps) {
+  const { exerciseClientId, exerciseIndex, fallbackExercise, units, onRemoveExercise } = sets
+  const exercise = useWorkoutStore((state) => selectExerciseByIdentity(state, exerciseIndex, exerciseClientId)) ?? fallbackExercise
+  if (!exercise) return null
+
+  const total = exercise.sets.length
+  const done = exercise.sets.filter((set) => set.done).length
+  return (
+    <SessionItem
+      name={exercise.name}
+      open={open}
+      summary={done ? `${done} of ${total} ${pluralize(total, 'set', 'sets')}` : exerciseTargetLabel(exercise.sets, units)}
+      upNext={upNext}
+      finished={done > 0 && done === total}
+      onOpen={() => onOpen?.(exerciseIndex)}
+      blockRef={blockRef}
+      className="workout-exercise-card"
+      more={(
+        <button type="button" onClick={() => onRemoveExercise(exerciseIndex)} className="workout-exercise-more" aria-label={`More for ${exercise.name}`}>
+          <Ellipsis size={18} aria-hidden="true" />
+        </button>
+      )}
+    >
+      <ExerciseSets {...sets} exercise={exercise} />
+    </SessionItem>
+  )
+})
+
+function ExerciseSets({
+  exercise,
   exerciseIndex,
-  fallbackExercise,
   panelSetIndex,
   target,
   inlinePanel,
@@ -59,18 +92,12 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   onAddSet,
   onApplySuggestion,
   onDismissSuggestion,
-  onRemoveExercise,
   onRemoveSet,
   onSelectSet,
   onToggleSet,
-}: WorkoutExerciseLedgerItemProps) {
-  const liveExercise = useWorkoutStore((state) => selectExerciseByIdentity(state, exerciseIndex, exerciseClientId))
-  // AnimatePresence keeps exiting children mounted after the selector loses the exercise.
-  const exercise = liveExercise ?? fallbackExercise
-  const { sessions, retry } = usePreviousSessions(userId, exercise ? [exercise] : [], sessionId)
+}: Omit<WorkoutExerciseLedgerItemProps, 'open' | 'upNext' | 'onOpen' | 'blockRef'> & { exercise: WorkoutExercise }) {
+  const { sessions, retry } = usePreviousSessions(userId, [exercise], sessionId)
   const reference = setReference(sessions?.[0], sessions ? target : undefined, units)
-
-  if (!exercise) return null
 
   const { completed: exerciseCompleted } = exerciseMetrics(exercise.sets)
   const exerciseComplete = exercise.sets.length > 0 && exerciseCompleted === exercise.sets.length
@@ -84,7 +111,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
     >
       <motion.button
         type="button"
-        onClick={() => onToggleSet(exerciseIndex, setIndex)}
+        onClick={workoutMove(() => onToggleSet(exerciseIndex, setIndex), checkTarget(set.clientId ?? `${exerciseIndex}:${setIndex}`, set))}
         className="workout-set-toggle"
         whileTap={{ scale: 0.9 }}
         aria-label={set.done
@@ -123,26 +150,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
   }
 
   return (
-    <motion.div
-      className="workout-exercise-card"
-      initial={false}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0, transition: { duration: 0.1 } }}
-    >
-      <div className="workout-exercise-head">
-        <div className="min-w-0">
-          <h2 className="workout-exercise-name">{exercise.name}</h2>
-        </div>
-        <button
-          type="button"
-          onClick={() => onRemoveExercise(exerciseIndex)}
-          className="workout-exercise-more"
-          aria-label={`More for ${exercise.name}`}
-        >
-          <Ellipsis size={18} aria-hidden="true" />
-        </button>
-      </div>
-
+    <>
       {suggestion && !hintDismissed && !exerciseComplete && (
         <OverloadHint
           hint={suggestion}
@@ -158,7 +166,7 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
         <span />
       </div>
 
-      <div className="workout-set-list">{setRows}</div>
+      <div className="workout-set-list">{!inlinePanel && <SetMark />}{setRows}</div>
       {retry && <HistoryRetry onRetry={retry} />}
 
       <button
@@ -171,9 +179,9 @@ const WorkoutExerciseLedgerItem = React.memo(function WorkoutExerciseLedgerItem(
           Add set
         </span>
       </button>
-    </motion.div>
+    </>
   )
-})
+}
 
 WorkoutExerciseLedgerItem.displayName = 'WorkoutExerciseLedgerItem'
 

@@ -109,12 +109,13 @@ describe('workout closure service', () => {
       .mockResolvedValueOnce(response(200, { workoutId: 'session-1', status: 'materialized' }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(finalizeWorkout('session-1', 'revision-1')).rejects.toMatchObject({ kind: 'ambiguous' })
-    await expect(finalizeWorkout('session-1', 'revision-1')).resolves.toEqual({ workoutId: 'session-1', status: 'materialized' })
+    const requestedAt = 1_790_000_060_000
+    await expect(finalizeWorkout('session-1', 'revision-1', requestedAt)).rejects.toMatchObject({ kind: 'ambiguous' })
+    await expect(finalizeWorkout('session-1', 'revision-1', requestedAt)).resolves.toEqual({ workoutId: 'session-1', status: 'materialized' })
 
     expect(fetchMock.mock.calls.map((call) => JSON.parse(call[1].body))).toEqual([
-      { sessionId: 'session-1', sessionRevision: 'revision-1' },
-      { sessionId: 'session-1', sessionRevision: 'revision-1' },
+      { sessionId: 'session-1', sessionRevision: 'revision-1', requestedAt },
+      { sessionId: 'session-1', sessionRevision: 'revision-1', requestedAt },
     ])
   })
 })

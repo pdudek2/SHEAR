@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 
 import { observeAuth, type AuthUser } from './firebase'
 import { useActiveSession } from './useActiveSession'
+import type { RowSelection } from '../../src/shared/workoutSelection'
 import { useWorkoutClosure } from './useWorkoutClosure'
 
 type AuthRuntime = { user: AuthUser | null | undefined; startupError: boolean }
@@ -10,6 +11,8 @@ type ClosureRuntime = ReturnType<typeof useWorkoutClosure>
 
 const AuthContext = createContext<AuthRuntime | null>(null)
 const ActiveContext = createContext<ActiveRuntime | null>(null)
+type Selection = RowSelection | null
+const SelectionContext = createContext<[Selection, Dispatch<SetStateAction<Selection>>] | null>(null)
 const ClosureContext = createContext<ClosureRuntime | null>(null)
 
 export function AuthRuntimeProvider({ children }: { children: ReactNode }) {
@@ -22,7 +25,18 @@ export function AuthRuntimeProvider({ children }: { children: ReactNode }) {
 
 export function ActiveRuntimeProvider({ uid, children }: { uid: string | null; children: ReactNode }) {
   const active = useActiveSession(uid)
-  return <ActiveContext.Provider value={active}>{children}</ActiveContext.Provider>
+  return <ActiveContext.Provider value={active}><SelectionProvider>{children}</SelectionProvider></ActiveContext.Provider>
+}
+
+function SelectionProvider({ children }: { children: ReactNode }) {
+  const selection = useState<Selection>(null)
+  return <SelectionContext.Provider value={selection}>{children}</SelectionContext.Provider>
+}
+
+export function useWorkoutSelection() {
+  const value = useContext(SelectionContext)
+  if (!value) throw new Error('ActiveRuntimeProvider is missing.')
+  return value
 }
 
 export function ClosureRuntimeProvider({ uid, children }: { uid: string; children: ReactNode }) {

@@ -1,18 +1,20 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { Fragment, type MouseEventHandler, type CSSProperties, type ReactNode } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
-import { Check, ChevronRight } from 'lucide-react'
+import { ArrowRight, Check, ChevronRight } from 'lucide-react'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
 import { EASE, FADE, SPRING, TODAY_MOTION } from '../shared/motion'
 import type { CutPlan } from '../shared/sessionCut'
 import type { weekMeasure } from '../shared/week'
-import { focusExerciseIndex, focusSetIndex, sessionBlocks, templateStartWeight } from '../shared/workoutDisplay'
+import { sessionBlocks, templateStartWeight } from '../shared/workoutDisplay'
 import { templateExerciseKey, type TemplateExercise, type TemplateExerciseHistoryMap, type WorkoutTemplate } from '../lib/templateService'
 import { kgStringToDisplayWeight } from '../lib/weightUnits'
 import { pluralize } from '../lib/pluralize'
 import { weekCountLabel } from '../lib/workoutCopy'
 import type { Units } from '../lib/userProfile'
-import type { ActiveWorkout } from '../store/workoutStore'
+import { useWorkoutStore, type ActiveWorkout } from '../store/workoutStore'
+import { workoutMove } from '../shared/workoutPress'
+import { chooseExercise, resumeRows } from '../shared/workoutSelection'
 
 interface Row {
   key: string
@@ -24,7 +26,7 @@ interface Row {
   kg: string | null
   state?: 'done' | 'cut'
   // Without it the row is not a link: a cut exercise, or a preview.
-  onOpen?: () => void
+  onOpen?: MouseEventHandler<HTMLButtonElement>
 }
 interface Group { key: string; members: Row[] }
 
@@ -56,7 +58,7 @@ function CutLine({ cut, today, preview }: { cut: Row[]; today?: boolean; preview
 }
 
 // Rows grow when the day is short; sets × reps and the weight stand in two columns shared by every row.
-function Rows({ kept, cut, quiet, preview, today }: { today?: boolean; kept: (Row | Group)[]; cut: Row[]; quiet?: boolean; preview?: boolean }) {
+function Rows({ kept, cut, preview, today }: { today?: boolean; kept: (Row | Group)[]; cut: Row[]; preview?: boolean }) {
   const row = (item: Row, letter?: string) => {
     const cells = (
       <>
@@ -83,7 +85,7 @@ function Rows({ kept, cut, quiet, preview, today }: { today?: boolean; kept: (Ro
   const counts = { '--rows': rows, '--cut': cut.length, '--heads': kept.filter((item) => 'members' in item).length } as CSSProperties
   return (
     <MotionConfig reducedMotion="user">
-      <div className="train-fill" data-long-day={today && !quiet && rows >= 8 ? true : undefined} data-quiet={quiet || undefined} data-preview={preview || undefined} style={counts}>
+      <div className="train-fill" data-long-day={today && rows >= 8 ? true : undefined} data-preview={preview || undefined} style={counts}>
         {[...kept.map((item) => {
           if (!('members' in item)) return row(item)
           // The session's marking of a pair or circuit: its kind and a letter per member.
@@ -102,7 +104,7 @@ function Rows({ kept, cut, quiet, preview, today }: { today?: boolean; kept: (Ro
   )
 }
 
-export function TodayList({ template, dayIndex, today, best, units, quiet, onOpen }: {
+export function TodayList({ template, dayIndex, today, best, units, onOpen }: {
   template: WorkoutTemplate
   dayIndex: number
   // Null shows the day as written in the plan.
@@ -110,7 +112,6 @@ export function TodayList({ template, dayIndex, today, best, units, quiet, onOpe
   // The last best set per exercise; null while it loads, so no weight is shown yet.
   best: TemplateExerciseHistoryMap | null
   units: Units
-  quiet?: boolean
   // Without it the list is a preview: no links.
   onOpen?: (exercise: TemplateExercise) => void
 }) {
@@ -140,19 +141,20 @@ export function TodayList({ template, dayIndex, today, best, units, quiet, onOpe
   const cut = blocks.flatMap((block) => block.items.filter((item) => item.sets === 0))
     .sort((a, b) => a.index - b.index)
     .flatMap((item) => toRow(item.index, 0) ?? [])
-  return <Rows today={!!onOpen} kept={kept} cut={cut} quiet={quiet} preview={!onOpen} />
+  return <Rows today={!!onOpen} kept={kept} cut={cut} preview={!onOpen} />
 }
 
 // The running workout: a thin bar of logged sets, then its exercises in session order with the current one on its next set.
 export function TrainLive({ session, units, onOpen }: { session: ActiveWorkout; units: Units; onOpen: () => void }) {
   const sets = session.exercises.flatMap((exercise) => exercise.sets)
   const done = sets.filter((set) => set.done).length
-  const focus = focusExerciseIndex(session.exercises)
+  const selection = useWorkoutStore(state => state.selection)
+  const { index: focus, sets: selected } = resumeRows(session, selection)
   // With every set logged the session's pointer rests on the last exercise, which is done, not current.
   const current = session.exercises[focus]?.sets.some((set) => !set.done) ? focus : -1
   const toRow = (index: number): Row => {
     const exercise = session.exercises[index]!
-    const at = focusSetIndex(exercise.sets)
+    const at = selected[index]!
     const next = exercise.sets[at]
     const count = exercise.sets.length
     return {
@@ -162,7 +164,11 @@ export function TrainLive({ session, units, onOpen }: { session: ActiveWorkout; 
       sets: next?.reps ? `${count} × ${next.reps}` : count ? `${count} ${pluralize(count, 'set', 'sets')}` : null,
       kg: next ? weightLabel(next.weight, units) : null,
       state: count > 0 && exercise.sets.every((set) => set.done) ? 'done' : undefined,
-      onOpen,
+      onOpen: workoutMove(() => {
+        const id = exercise.clientId
+        if (id) useWorkoutStore.setState(state => ({ selection: chooseExercise(state.selection, session.sessionId, id) }))
+        onOpen()
+      }),
     }
   }
   const kept = sessionBlocks(session.exercises).map((block): Row | Group => (block.kind === 'single' ? toRow(block.index) : {
@@ -181,33 +187,46 @@ export function TrainLive({ session, units, onOpen }: { session: ActiveWorkout; 
   )
 }
 
-// The rest of a running workout after a cut, in the Shorten sheet: open sets per exercise, what goes struck under the line.
+// The open sets of a running workout, in its order: as they stand, or before and after a cut.
 export function CutList({ session, plan }: { session: ActiveWorkout; plan: CutPlan }) {
-  const open = (index: number) => plan.after[index]! - plan.done[index]!
-  const toRow = (index: number): Row => {
-    const exercise = session.exercises[index]!
+  const reduced = useMediaQuery('(prefers-reduced-motion: reduce)')
+  const open = session.exercises.flatMap((exercise, index) => {
     const had = plan.before[index]! - plan.done[index]!
-    const left = open(index)
-    return {
+    return had > 0 ? [{
       key: exercise.clientId ?? `${exercise.exerciseSource}:${exercise.exerciseId}:${index}`,
-      name: exercise.name,
-      sets: left > 0 && left < had ? <><b>{left}</b> {pluralize(left, 'set', 'sets')}</> : `${had} ${pluralize(had, 'set', 'sets')}`,
-      kg: null,
-      state: left > 0 ? undefined : 'cut',
-    }
-  }
+      name: exercise.name, had, left: Math.max(0, plan.after[index]! - plan.done[index]!), group: plan.groups[index], letter: '', kind: '',
+    }] : []
+  })
   const seen = new Set<string>()
-  const kept = session.exercises.flatMap((_, index): (Row | Group)[] => {
-    if (open(index) <= 0) return []
-    const group = plan.groups[index]
-    if (!group) return [toRow(index)]
+  const rows = open.flatMap((row) => {
+    const { group } = row
+    const members = group && row.left > 0 ? open.filter((other) => other.group === group && other.left > 0) : []
+    if (!group || members.length < 2) return [row]
     if (seen.has(group)) return []
     seen.add(group)
-    const members = session.exercises.flatMap((_, at) => (plan.groups[at] === group && open(at) > 0 ? [at] : []))
-    return members.length < 2 ? [toRow(index)] : [{ key: `group:${group}`, members: members.map(toRow) }]
+    const kind = members.length === 2 ? 'Superset' : 'Circuit'
+    return members.map((member, at) => ({ ...member, letter: String.fromCharCode(65 + at), kind: at === 0 ? kind : '' }))
   })
-  const cut = session.exercises.flatMap((_, index) => (open(index) <= 0 && plan.before[index]! > plan.done[index]! ? [toRow(index)] : []))
-  return <Rows kept={kept} cut={cut} preview />
+  const order = rows.map(({ key, letter }) => key + letter).join('|')
+  // One flat list keeps each row mounted, so grouping glides it to its place.
+  return (
+    <div className="cut-list">
+      {rows.map(({ key, name, had, left, letter, kind }) => (
+        <Fragment key={key}>
+          {kind && <p className="cut-kind">{kind}</p>}
+          <motion.div className="cut-row" layout={reduced ? false : 'position'} layoutDependency={order} transition={{ duration: 0.16, ease: EASE.out }} data-out={left === 0 || undefined}>
+            <span>{letter && <i>{letter}</i>}{name}</span>
+            {plan.changed ? (
+              <span className="cut-count" role="img" aria-label={left === 0 ? `${had} ${pluralize(had, 'set', 'sets')}, out` : `${left} of ${had} ${pluralize(had, 'set', 'sets')}`}>
+                {left !== had && <><small>{had}</small><ArrowRight size={14} aria-hidden="true" /></>}
+                <b key={left}>{left || 'Out'}</b>
+              </span>
+            ) : <span className="cut-count">{had} {pluralize(had, 'set', 'sets')}</span>}
+          </motion.div>
+        </Fragment>
+      ))}
+    </div>
+  )
 }
 
 // Train's week: the strip of days and one number, workouts against the goal.

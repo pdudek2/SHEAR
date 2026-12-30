@@ -1,6 +1,6 @@
 import {
   addExercise,
-  addSet,
+  addSets,
   cutRest,
   adjustSetValue,
   removeExercise,
@@ -8,10 +8,7 @@ import {
   setLabel,
   setSetDone,
   updateSetValue,
-  applyWeightCorrection,
-  startWeightCorrection,
   applyOverload,
-  logOpenSets,
   prefillSets,
   prefillWeights,
   replaceExercise,
@@ -23,7 +20,6 @@ import {
   type TwoSlotSessionJournal,
 } from './sessionJournal'
 import { createLocalId, parseSessionDocument, type ActiveWorkout, type ExerciseSource, type Units } from './session'
-import type { WeightCorrection } from '../../src/shared/nextSessionRecommendation'
 import { refreshStaleActiveSession } from '../../src/shared/sessionDuration'
 import type { CutChoice } from '../../src/shared/sessionCut'
 import type { ExerciseMeta } from '../../src/shared/nextSessionRecommendation'
@@ -93,7 +89,6 @@ export interface ActiveSessionControllerDependencies {
   isConflictError: (error: unknown) => boolean
   isTransientError: (error: unknown) => boolean
   journal: TwoSlotSessionJournal
-  // How long log all and finish holds the session for its save; a finish request gives up after the same 15 s.
   finishWaitMs?: number
 }
 
@@ -113,11 +108,18 @@ function sameTarget([action, exerciseId, setId]: EditTarget, target: EditTarget)
   return action === target[0] && exerciseId === target[1] && setId === target[2]
 }
 
-function requestedLogs(before: ActiveWorkout, after: ActiveWorkout) {
-  return new Map(after.exercises.map(({ clientId, sets }, i) => [
-    clientId,
-    new Set(sets.filter((set, j) => set.done && !before.exercises[i]!.sets[j]!.done).map(set => set.clientId)),
-  ]))
+export function sameReviewedWorkout(left: ActiveWorkout, right: ActiveWorkout): boolean {
+  if (left === right) return true
+  return left.sessionId === right.sessionId && left.startedAt === right.startedAt
+    && left.templateId === right.templateId && left.planDayId === right.planDayId && left.label === right.label
+    && left.exercises.length === right.exercises.length && left.exercises.every((exercise, index) => {
+      const row = right.exercises[index]!
+      return exercise.exerciseId === row.exerciseId && exercise.exerciseSource === row.exerciseSource && exercise.name === row.name
+        && exercise.sets.length === row.sets.length && exercise.sets.every((set, i) => {
+          const other = row.sets[i]!
+          return set.done === other.done && set.weight === other.weight && set.reps === other.reps
+        })
+    })
 }
 
 function sameRevision(left: ActiveWorkout, right: ActiveWorkout): boolean {
@@ -149,10 +151,7 @@ export class ActiveSessionController {
   private profileUnits: Units | null = null
   private unitsGeneration = 0
   private currentState: ActiveSessionState = INITIAL_SESSION_STATE
-  // Each returns true once it has settled on a published state; null means the runtime was reset.
-  private savedWaiters: ((state: ActiveSessionState | null) => boolean)[] = []
-  // Set while log-all waits for the server before a finish: edits are refused so the finish closes what was asked.
-  private finishing = false
+  private finishing: ((state: ActiveSessionState | null) => void) | null = null
   private unitsError: unknown = null
   private journalReady = false
   private pendingSnapshot: SessionSnapshot | null = null
@@ -162,10 +161,8 @@ export class ActiveSessionController {
   private cachedSession: ActiveWorkout | null = null
   private draft: SessionDraft | null = null
   private storageFailed = false
-  private rejected?: { sessionId: string; targets: readonly EditTarget[]; logSets?: ReadonlyMap<string, ReadonlySet<string>> }
+  private rejected?: { sessionId: string; targets: readonly EditTarget[] }
   private conflict: SessionConflictKind | null = null
-  // The logged set whose weight is being corrected and the open sets that follow it, chosen when the correction started.
-  private weightCorrection: WeightCorrection | null = null
   private failed = false
   // Transient save retries ran out; the next server snapshot (the connection is back) starts one more bounded cycle.
   private retryOnReconnect = false
@@ -294,7 +291,7 @@ export class ActiveSessionController {
     }
     this.currentState = state
     this.onState(state)
-    this.savedWaiters = this.savedWaiters.filter((settle) => !settle(state))
+    this.finishing?.(state)
   }
 
   // A close can follow an edit or listener event before either reaches the next render.
@@ -366,22 +363,11 @@ export class ActiveSessionController {
   }
 
   updateSet(exerciseId: string, setId: string, field: SetField, value: string): void {
-    this.mutate([field, exerciseId, setId], (session) =>
-      this.corrected(session, updateSetValue(session, exerciseId, setId, field, value), exerciseId, setId, field), 'input')
+    this.mutate([field, exerciseId, setId], (session) => updateSetValue(session, exerciseId, setId, field, value), 'input')
   }
 
   adjustSet(exerciseId: string, setId: string, field: SetField, delta: number): void {
-    this.mutate([field, exerciseId, setId], (session) => this.corrected(session, adjustSetValue(session, exerciseId, setId, field, delta), exerciseId, setId, field), 'step')
-  }
-
-  // Runs inside the queued update, so the correction follows the order the edits are applied in.
-  private corrected(before: ActiveWorkout, after: ActiveWorkout, exerciseId: string, setId: string, field: SetField): ActiveWorkout {
-    if (field !== 'weight') return after
-    const correction = this.weightCorrection?.setId === setId ? this.weightCorrection : startWeightCorrection(before, exerciseId, setId)
-    if (!correction) return after
-    const applied = applyWeightCorrection(after, exerciseId, setId, correction)
-    this.weightCorrection = applied.correction
-    return applied.session
+    this.mutate([field, exerciseId, setId], (session) => adjustSetValue(session, exerciseId, setId, field, delta), 'step')
   }
 
   applyOverload(exerciseId: string, values: { weight?: number; reps?: number }): void {
@@ -397,36 +383,29 @@ export class ActiveSessionController {
   }
 
   /** Logs every open set as it stands and refuses edits until the server holds it; resolves with that session, or null when it does not get there. */
-  logOpenSets(expected?: ActiveWorkout): Promise<ActiveWorkout | null> {
-    const sessionId = this.savedSession(expected)?.sessionId
-    if (!sessionId) return Promise.resolve(null)
-    return new Promise((resolve) => {
-      let applied = false
-      let settled = false
+  prepareFinish(expected: ActiveWorkout, signal?: AbortSignal): Promise<ActiveWorkout | null> {
+    const state = this.currentState
+    if (!this.uid || this.pendingEdits || this.stale || this.finishing || signal?.aborted || state.status !== 'ready'
+      || state.rejectedEdits || !sameRevision(expected, state.session) || !sameReviewedWorkout(expected, state.session)
+      || !expected.exercises.some(row => row.sets.some(set => set.done))) return Promise.resolve(null)
+    if (state.syncStatus === 'saved') return Promise.resolve(this.savedSession(expected))
+    if (state.syncStatus !== 'local' && state.syncStatus !== 'saving') return Promise.resolve(null)
+    return new Promise(resolve => {
       const settle = (session: ActiveWorkout | null) => {
-        if (!settled) {
-          settled = true
-          clearTimeout(giveUp)
-          this.finishing = false
-          resolve(session)
-        }
-        return true
+        this.finishing = null
+        clearTimeout(giveUp)
+        signal?.removeEventListener('abort', abort)
+        resolve(session)
       }
-      const giveUp = setTimeout(() => settle(null), this.dependencies.finishWaitMs ?? 15_000)
-      this.savedWaiters.push((state) => {
-        if (settled) return true
-        if (!state || state.status !== 'ready' || state.session.sessionId !== sessionId || ['failed', 'conflict', 'storage-error'].includes(state.syncStatus)) return settle(null)
-        return applied && !state.stale && state.syncStatus === 'saved' ? settle(state.session) : false
-      })
-      this.mutate(['logOpenSets'], (session) => {
-        const next = session.sessionId === sessionId ? logOpenSets(session, Date.now()) : session
-        if (sameContent(session, next)) settle(null)
-        else applied = true
-        return next
-      })
-      // Queued after the edit: one that never ran must not leave edits refused.
-      this.enqueue(() => { if (!applied) settle(null) })
-      this.finishing = !settled
+      const abort = () => settle(null)
+      const giveUp = setTimeout(abort, this.dependencies.finishWaitMs ?? 15_000)
+      signal?.addEventListener('abort', abort, { once: true })
+      this.finishing = next => {
+        if (next?.status !== 'ready' || next.stale || next.rejectedEdits || !sameReviewedWorkout(expected, next.session)) return abort()
+        if (next.syncStatus === 'saved' && next.session === this.authoritative) return settle(next.session)
+        if (next.syncStatus !== 'local' && next.syncStatus !== 'saving') abort()
+      }
+      if (!this.draft?.pending) this.scheduleSave(0)
     })
   }
 
@@ -434,13 +413,12 @@ export class ActiveSessionController {
     return this.mutate(['done', exerciseId, setId], (session) => {
       if (done && this.rejected?.sessionId === session.sessionId
         && hasRejectedSetValue(this.rejected.targets, exerciseId, setId)) return session
-      this.weightCorrection = null
       return setSetDone(session, exerciseId, setId, done)
     })
   }
 
-  addSet(exerciseId: string): Promise<ActiveWorkout | null> {
-    return this.mutate(['addSet', exerciseId], (session) => addSet(session, exerciseId), 'step')
+  addSets(exerciseIds: readonly string[]): Promise<ActiveWorkout | null> {
+    return this.mutate(['addSet', exerciseIds[0]], (session) => addSets(session, exerciseIds), 'step')
   }
 
   removeSet(exerciseId: string, setId: string): void {
@@ -469,8 +447,8 @@ export class ActiveSessionController {
     this.mutate(['label'], (session) => setLabel(session, label), 'input')
   }
 
-  cutRest(choice: CutChoice, now: number, userExercises?: ReadonlyMap<string, ExerciseMeta>): void {
-    this.mutate(['cutRest'], (session) => cutRest(session, choice, now, userExercises))
+  cutRest(expected: ActiveWorkout, choice: CutChoice, now: number, userExercises?: ReadonlyMap<string, ExerciseMeta>): void {
+    this.mutate(['cutRest'], session => sameContent(session, expected) ? cutRest(session, choice, now, userExercises) : session)
   }
 
   /** Resumes a session left open past the stale limit with its timer restarted, as the web does. */
@@ -489,12 +467,11 @@ export class ActiveSessionController {
     this.clear()
   }
 
-  private rejectEdit(session: ActiveWorkout, target: EditTarget, attempted: ActiveWorkout): void {
+  private rejectEdit(session: ActiveWorkout, target: EditTarget): void {
     const previous = this.rejected?.sessionId === session.sessionId ? this.rejected : undefined
     const targets = previous?.targets.filter(edit => !sameTarget(edit, target)) ?? []
     targets.push(target)
-    const logSets = target[0] === 'logOpenSets' ? requestedLogs(session, attempted) : previous?.logSets
-    this.rejected = { sessionId: session.sessionId, targets, logSets }
+    this.rejected = { sessionId: session.sessionId, targets }
   }
 
   private resolveEdits(session: ActiveWorkout, target: EditTarget, answerable?: readonly EditTarget[]): boolean {
@@ -504,9 +481,6 @@ export class ActiveSessionController {
     const targets = previous.targets.filter(edit => {
       if (sameTarget(edit, target)) return !!answerable && !answerable.includes(edit)
       const [action, exerciseId, setId] = edit
-      if (action === 'logOpenSets' && (removing || target[0] === 'done')) {
-        return session.exercises.some(ex => ex.sets.some(set => !set.done && previous.logSets?.get(ex.clientId)?.has(set.clientId)))
-      }
       if (!removing || !exerciseId || action === 'addExercise') return true
       return session.exercises.some(ex => ex.clientId === exerciseId && (!setId || ex.sets.some(set => set.clientId === setId)))
     })
@@ -527,7 +501,6 @@ export class ActiveSessionController {
       if (!this.isCurrent(uid, generation) || !this.journalReady) return
       const current = this.draft?.session ?? this.authoritative ?? this.cachedSession
       if (!current) return
-      const previousCorrection = this.weightCorrection
       const next = change(current)
       if (sameContent(current, next)) {
         if (source === 'input' && this.resolveEdits(current, target)) this.emitStoredSession(current)
@@ -543,8 +516,7 @@ export class ActiveSessionController {
         await this.journal.writeDraft(uid, draft)
       } catch {
         if (this.isCurrent(uid, generation)) {
-          this.weightCorrection = previousCorrection
-          this.rejectEdit(current, target, next)
+          this.rejectEdit(current, target)
           if (this.draft) this.emitDraft('storage-error')
           else this.emitReady(current, 'storage-error')
         }
@@ -817,9 +789,7 @@ export class ActiveSessionController {
   }
 
   private resetRuntime(): void {
-    this.savedWaiters.forEach((settle) => settle(null))
-    this.savedWaiters = []
-    this.finishing = false
+    this.finishing?.(null)
     this.stopListener()
     this.cancelSave()
     this.saveToken += 1
@@ -835,7 +805,6 @@ export class ActiveSessionController {
     this.draft = null
     this.storageFailed = false
     this.conflict = null
-    this.weightCorrection = null
     this.failed = false
     this.retryOnReconnect = false
     this.saveAttempt = 0

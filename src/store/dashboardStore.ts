@@ -69,14 +69,15 @@ function patchWorkoutList(workouts: WorkoutSummary[], workoutId: string, next: W
 
 // Both sides come from normalizeWorkoutSummary, so equal workouts serialize equally; any doubt counts as a change.
 function matchesKnownResults(state: DashboardState, uid: string, read: WorkoutSummary | null): boolean {
-  if (!read?.materialized || !ownsAuth(uid) || state.progress?.uid !== uid) return false
+  if (!read?.materialized || !ownsAuth(uid)) return false
   const serialized = JSON.stringify(read)
   const holdsRead = (workouts: WorkoutSummary[] | undefined) => {
     const known = workouts?.find((workout) => workout.id === read.id)
     return known !== undefined && JSON.stringify(known) === serialized
   }
-  if (!holdsRead(state.progress.recent?.workouts)) return false
   if (state.history?.uid === uid && !holdsRead(state.history.workouts)) return false
+  if (!state.progress) return state.uid === uid && holdsRead(state.workouts)
+  if (state.progress.uid !== uid || !holdsRead(state.progress.recent?.workouts)) return false
   return state.uid !== uid || holdsRead(state.workouts) || patchWorkoutList(state.workouts, read.id, read) === state.workouts
 }
 
@@ -103,6 +104,7 @@ interface DashboardState extends DashboardSnapshot {
   // A workout edited, deleted or just finished elsewhere in the app is replaced, dropped or added, so Train does not
   // show the old day until its reread.
   patchWorkout: (uid: string, workoutId: string, next: WorkoutSummary | null, options?: { confirmedRead?: boolean }) => void
+  invalidateDashboard: (uid: string) => void
   invalidateWorkoutResults: (uid: string) => void
   clearSnapshot: () => void
 }
@@ -184,6 +186,7 @@ export const useDashboardStore = create<DashboardState>((set) => ({
       ...(dropProgress ? { progress: null } : {}),
     }
   }),
+  invalidateDashboard: (uid) => set((state) => state.uid === uid && state.ready ? { ready: false } : state),
   invalidateWorkoutResults: (uid) => set((state) => ({
     resultsEpoch: state.resultsEpoch + 1,
     dayHistory: state.dayHistory?.uid === uid ? null : state.dayHistory,
@@ -206,3 +209,9 @@ export const useDashboardStore = create<DashboardState>((set) => ({
     ready: false,
   })),
 }))
+
+export function subscribeWorkoutResults(refresh: () => void) {
+  return useDashboardStore.subscribe((state, previous) => {
+    if (state.resultsEpoch !== previous.resultsEpoch) refresh()
+  })
+}

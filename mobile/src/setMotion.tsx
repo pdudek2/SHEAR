@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react'
 import { StyleSheet, View, type StyleProp, type ViewProps, type ViewStyle } from 'react-native'
 import Animated, { Easing, Extrapolation, FadeIn, FadeOut, interpolate, ReduceMotion, useAnimatedProps, useAnimatedStyle, useSharedValue, withSequence, withTiming, type LayoutAnimationsValues } from 'react-native-reanimated'
 import Svg, { Path } from 'react-native-svg'
@@ -7,20 +7,21 @@ import { layoutGlide } from './layoutGlide'
 import { colors } from './theme'
 import { getReduceMotion } from './useReduceMotion'
 
-// How the open exercise's rows take a new or removed set: `slide` moves what stands below, `still` leaves that to the list,
-// which scrolls by the same distance in that frame, and `off` is for reduced motion.
-export type SetMotion = 'slide' | 'still' | 'off'
+export type SetMotion = 'slide' | 'off'
 export const SetMotionContext = createContext<SetMotion>('off')
 
 const appear = FadeIn.delay(60).duration(140).reduceMotion(ReduceMotion.Never)
 const leave = FadeOut.duration(90).reduceMotion(ReduceMotion.Never)
+const tableIn = FadeIn.withInitialValues({ opacity: 0.65 }).duration(120).reduceMotion(ReduceMotion.Never)
+const tableOut = FadeOut.duration(140).reduceMotion(ReduceMotion.Never)
 export const statusIn = FadeIn.duration(140).reduceMotion(ReduceMotion.Never)
 
-function place(values: LayoutAnimationsValues, fromHeight: number) {
+// Starting at the target height leaves the old native hit area when only the height changes.
+function move(values: LayoutAnimationsValues) {
   'worklet'
   const { targetOriginX: originX, targetOriginY, targetWidth: width, targetHeight } = values
   return {
-    initialValues: { originX, originY: values.currentOriginY, width, height: fromHeight },
+    initialValues: { originX, originY: values.currentOriginY, width, height: values.currentHeight },
     animations: {
       originX: layoutGlide(originX, TODAY_MOTION.rows),
       originY: layoutGlide(targetOriginY, TODAY_MOTION.rows),
@@ -29,22 +30,21 @@ function place(values: LayoutAnimationsValues, fromHeight: number) {
     },
   }
 }
-const move = (values: LayoutAnimationsValues) => {
-  'worklet'
-  return place(values, values.targetHeight)
-}
-const stretch = (values: LayoutAnimationsValues) => {
-  'worklet'
-  return place(values, values.currentHeight)
-}
 
-// Something below the rows, which moves with them, or with `row` a row itself, which also comes and goes. `grows` is
-// their container, whose bottom edge follows them.
-export function Moving({ row = false, grows = false, ...props }: ViewProps & { row?: boolean; grows?: boolean }) {
+export function Moving({ row = false, ...props }: ViewProps & { row?: boolean | 'table' }) {
   const motion = useContext(SetMotionContext)
   const fades = row && motion !== 'off'
-  return <Animated.View {...props} layout={motion === 'slide' ? grows ? stretch : move : undefined}
-    entering={fades ? appear : undefined} exiting={fades ? leave : undefined} />
+  return <Animated.View {...props} layout={motion === 'slide' ? move : undefined}
+    entering={fades ? row === 'table' ? tableIn : appear : undefined} exiting={fades ? row === 'table' ? tableOut : leave : undefined} />
+}
+
+// Moves the list: Android scrolls it by as much as its first child moves, in the frame that mounts the move. A gliding anchor
+// takes the same spring as the rows and is mounted with them, so both stay in step, turn around together and add to a finger's drag.
+export interface Anchor { push(distance: number, glides: boolean): void }
+export function ScrollAnchor({ ref }: { ref: Ref<Anchor> }) {
+  const [at, setAt] = useState({ top: 0, glides: false })
+  useImperativeHandle(ref, () => ({ push: (distance, glides) => setAt(({ top }) => ({ top: top + distance, glides })) }), [])
+  return <Animated.View pointerEvents="none" layout={at.glides ? move : undefined} style={[styles.anchor, { top: at.top }]} />
 }
 
 // Fabric measures synchronously, also in a layout effect, where it already sees the commit in progress.
@@ -64,7 +64,7 @@ export function SetRows({ rowRef, style, children }: { rowRef: RefObject<View | 
     if (next?.y !== box?.y || next?.height !== box?.height) setBox(next)
   }, [rowRef, children, box])
   return <View ref={rows} collapsable={false} style={style}>
-    {box && <Animated.View pointerEvents="none" layout={motion === 'off' ? undefined : stretch} exiting={motion === 'off' ? undefined : leave}
+    {box && <Animated.View pointerEvents="none" layout={motion === 'off' ? undefined : move} exiting={motion === 'off' ? undefined : leave}
       style={[styles.current, { top: box.y, height: box.height }]} />}
     {children}
   </View>
@@ -106,6 +106,8 @@ export function useStepNudge(value: string, stepped: Stepped) {
 }
 
 const styles = StyleSheet.create({
+  // Taller than any list, so it stays the view Android anchors to however far up it has moved.
+  anchor: { height: 100_000, left: 0, position: 'absolute', width: 1 },
   current: { backgroundColor: colors.surfaceRaised, borderRadius: 10, left: -10, position: 'absolute', right: -10 },
   tick: { alignSelf: 'center' },
 })

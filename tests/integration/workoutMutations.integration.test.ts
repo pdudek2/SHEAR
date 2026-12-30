@@ -74,6 +74,17 @@ describe('guarded workout mutations on real Firestore transactions', () => {
     await db.collection('workouts').doc(id).update({ exercises: [...exercises, { name: 'broken', sets: [] }] })
     await expect(readWorkoutMutationState(uid, id, undefined, { db })).rejects.toMatchObject({ status: 422, code: 'workout_repair_needed' })
   })
+  it('preserves the session total for a rename and drops it when the saved set count changes', async () => {
+    const { id, baseline } = await seed()
+    const ref = db.collection('workouts').doc(id)
+    await ref.update({ sessionSetCount: 6 })
+    await updateFinishedWorkoutForUser(uid, id, { label: 'New', exercises, baseline, operationId: randomUUID() }, { db })
+    const current = await readWorkoutMutationState(uid, id, undefined, { db })
+    expect(current.workout?.sessionSetCount).toBe(6)
+    const changed = [{ ...exercises[0], sets: [...exercises[0].sets, { weight: 40, reps: 6 }] }]
+    await updateFinishedWorkoutForUser(uid, id, { label: 'New', exercises: changed, baseline: current.baseline!, operationId: randomUUID() }, { db })
+    expect((await ref.get()).data()).not.toHaveProperty('sessionSetCount')
+  })
   it('keeps repeated rows and same-ID source records separate, then removes only obsolete projections', async () => {
     const { id, baseline } = await seed()
     const mixed = [

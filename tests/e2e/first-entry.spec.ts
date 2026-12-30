@@ -60,7 +60,8 @@ test('resume registration and return to the saved starter workout without an emp
     return state
   })
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByText(/Done · 1 set/)).toBeVisible()
-  await expect(page.locator('.train-next-head')).toContainText('Day B')
+  await expect(page.getByRole('button', { name: /View result · .+ · 1 set/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Day B' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Start Day B' })).toBeEnabled()
   expect(await emptyToday.evaluate(state => state.seen)).toBe(false)
 })

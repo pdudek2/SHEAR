@@ -5,10 +5,10 @@ import { StatusBar } from 'expo-status-bar'
 import { colors } from './theme'
 import { touchHandlers } from './touch'
 
-export function HeaderScreen({ children, barColor = colors.surface, pointerEvents }: Pick<ViewProps, 'children' | 'pointerEvents'> & { barColor?: string }) {
+export function HeaderScreen({ children, barColor = colors.surface, ...props }: Pick<ViewProps, 'children' | 'pointerEvents' | 'onStartShouldSetResponderCapture'> & { barColor?: string }) {
   // SafeAreaView learns its inset only after attaching, so a new screen's first frames would sit under the status bar.
   const { top } = useSafeAreaInsets()
-  return <View style={{ flex: 1, backgroundColor: barColor, paddingTop: top }} pointerEvents={pointerEvents} {...touchHandlers}>
+  return <View style={{ flex: 1, backgroundColor: barColor, paddingTop: top }} {...props} {...touchHandlers}>
     <StatusBar style="light" />
     <View style={styles.content}>{children}</View>
   </View>
