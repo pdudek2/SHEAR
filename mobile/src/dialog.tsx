@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { connectDialogHost, type Dialog, type DialogButton } from './dialogState'
+import { connectDialogHost, type Dialog } from './dialogState'
 import { colors, primaryGradient } from './theme'
 
 export { showDialog, type DialogButton } from './dialogState'
@@ -14,26 +14,28 @@ export function DialogHost() {
   if (!dialog) return null
   const cancel = dialog.buttons.find((button) => button.style === 'cancel')
   const dismiss = () => { setDialog(null); cancel?.onPress?.(); dialog.onDismiss?.() }
-  return <ConfirmDialog title={dialog.title} message={dialog.message} buttons={dialog.buttons.map((button) => ({
+  return <ConfirmDialog preferCancel={dialog.preferCancel} title={dialog.title} message={dialog.message} captureTouch={dialog.captureTouch} onAnswer={dialog.onAnswer} buttons={dialog.buttons.map((button) => ({
     ...button, onPress: () => { setDialog(null); button.onPress?.() },
   }))} onRequestClose={dismiss} />
 }
 
-export function ConfirmDialog({ title, message, buttons, onRequestClose }: { title: string; message?: string; buttons: DialogButton[]; onRequestClose: () => void }) {
+export function ConfirmDialog({ title, message, buttons, preferCancel, captureTouch, onAnswer, onRequestClose }: Dialog & { onRequestClose: () => void }) {
   const insets = useSafeAreaInsets()
   const confirming = buttons.some((button) => button.style === 'cancel')
   const destructive = buttons.some((button) => button.style === 'destructive')
   return <Modal transparent animationType="fade" visible onRequestClose={onRequestClose} statusBarTranslucent navigationBarTranslucent>
-    <View style={[styles.overlay, { paddingBottom: Math.max(24, insets.bottom + 16) }]}>
+    <View onStartShouldSetResponderCapture={captureTouch} style={[styles.overlay, { paddingBottom: Math.max(24, insets.bottom + 16) }]}>
       <Pressable accessibilityElementsHidden importantForAccessibility="no" onPress={onRequestClose} style={StyleSheet.absoluteFill} />
       <View accessibilityViewIsModal style={styles.panel}>
         {destructive && <View style={styles.seam} />}
         <Text accessibilityRole="header" style={styles.title}>{title}</Text>
         {!!message && <Text style={styles.copy}>{message}</Text>}
-        <View style={[styles.actions, buttons.length > 2 && styles.stacked]}>
+        <View style={[styles.actions, (preferCancel || buttons.length > 2) && styles.stacked]}>
           {buttons.map((button, index) => {
-            const kind = button.style === 'cancel' ? 'cancel' : button.style === 'destructive' ? 'danger' : confirming && index === buttons.length - 1 ? 'primary' : 'neutral'
-            return <Pressable key={button.text} accessibilityRole="button" onPress={button.onPress} style={({ pressed }) => [styles.button, styles[kind], pressed && styles.pressed]}>
+            const kind = button.style === 'cancel' ? preferCancel ? 'primary' : 'cancel'
+              : button.style === 'destructive' ? preferCancel ? 'warning' : 'danger'
+                : confirming && index === buttons.length - 1 ? 'primary' : 'neutral'
+            return <Pressable key={button.text} accessibilityRole="button" onPress={event => { onAnswer?.(event.nativeEvent.timestamp); button.onPress?.() }} style={({ pressed }) => [styles.button, styles[kind], pressed && styles.pressed]}>
               <Text style={[styles.buttonText, styles[`${kind}Text`]]}>{button.text}</Text>
             </Pressable>
           })}
@@ -53,6 +55,8 @@ const styles = StyleSheet.create({
   stacked: { flexDirection: 'column-reverse' },
   button: { flex: 1, minHeight: 52, paddingVertical: 10, paddingHorizontal: 8, justifyContent: 'center', alignItems: 'center', borderRadius: 15 },
   pressed: { opacity: 0.8 },
+  warning: {},
+  warningText: { color: colors.warning },
   cancel: { backgroundColor: 'rgba(255, 255, 255, 0.08)', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.05)' },
   neutral: { backgroundColor: 'rgba(255, 255, 255, 0.08)', boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.05)' },
   primary: { backgroundColor: colors.primaryEnd, experimental_backgroundImage: primaryGradient, boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35)' },

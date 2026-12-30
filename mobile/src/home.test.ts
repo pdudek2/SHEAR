@@ -77,6 +77,34 @@ test('a remembered read shows the last result before the fresh one, per account,
   finishLate({ data: 3, fromCache: false })
   await settle()
   assert.deepEqual(read('alice', () => new Promise(() => {})), [{ status: 'loading' }], 'neither the old result nor one read before the write comes back')
+
+  read('alice', async () => ({ data: 4, fromCache: false }))
+  await settle()
+  const mounted: ReadState<number>[] = []
+  let finishOld!: (result: { data: number; fromCache: boolean }) => void
+  let workouts = 4
+  const stop = startRead<number>(
+    () => workouts === 4
+      ? new Promise(resolve => { finishOld = resolve })
+      : Promise.resolve({ data: workouts, fromCache: false }),
+    state => { mounted.push(state) }, 'history:alice', { refreshOnWrite: true },
+  )
+  await settle()
+  workouts++
+  forgetReads()
+  await settle()
+  finishOld({ data: 4, fromCache: false })
+  await settle()
+  assert.deepEqual(mounted, [
+    { status: 'ready', data: 4, fromCache: false },
+    { status: 'ready', data: 5, fromCache: false },
+  ], 'a late finish refreshes open history without blanking it or replaying a slower read')
+  stop()
+  workouts++
+  forgetReads()
+  await settle()
+  assert.equal(mounted.length, 2)
+  assert.deepEqual(readStateForKey('history:alice', null, 'history:alice'), { status: 'loading' })
 })
 
 test('a plan start whose profile write was lost is recovered from its saved workout, once', () => {

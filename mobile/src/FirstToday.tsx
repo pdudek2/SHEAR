@@ -1,5 +1,5 @@
 import fullLight from '../../src/assets/today/full.webp'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { starterPlanInput } from '../../src/shared/planImport'
 import { BottomSheet } from './BottomSheet'
@@ -26,23 +26,24 @@ export function StarterPreview({ action, onClose }: { action: ReturnType<typeof 
 
 type PlanRoutes = { onPaste: () => void; onStarter: () => void; onBuild: () => void }
 
-export function FirstPlan({ onPaste, onStarter, onBuild, ...screen }: PlanRoutes & ({ name: string } | { onCoach: () => void })) {
+export function FirstPlan({ onPaste, onStarter, onBuild, ...screen }: PlanRoutes & ({ name: string; result?: ReactNode } | { onCoach: () => void })) {
   const today = 'name' in screen
+  const finished = today && !!screen.result
   const title = today ? (screen.name ? `Hi, ${screen.name}` : 'Hi') : 'Your first plan'
   return <View>
-    <View style={styles.hero}>
+    {today && screen.result ? screen.result : <View style={styles.hero}>
       <Image source={fullLight} fadeDuration={0} resizeMode="stretch" style={styles.light} />
       <View style={[StyleSheet.absoluteFill, styles.fade]} />
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
       {today && <Text style={[styles.copy, { fontSize: 16, color: colors.secondary }]}>How do you want to start?</Text>}
-    </View>
-    {today && <>
+    </View>}
+    {today && !finished && <>
       <Text style={[styles.heading, { fontSize: 21, marginBottom: 6 }]}>Use your own plan</Text>
       <Text style={styles.copy}>From notes, a spreadsheet or another app.</Text>
     </>}
-    <Pressable accessibilityRole="button" onPress={onPaste} style={[styles.primary, { marginTop: 18, marginBottom: 44 }]}>
+    {finished ? <PlanRoute title="Paste a plan" onPress={onPaste} /> : <Pressable accessibilityRole="button" onPress={onPaste} style={[styles.primary, { marginTop: 18, marginBottom: 44 }]}>
       <Text style={styles.label}>Paste a plan</Text>
-    </Pressable>
+    </Pressable>}
     <PlanRoute title="Try a starter plan" detail={`${starter.name} · ${starter.days.length} days`} onPress={onStarter} />
     <PlanRoute title="Build a plan" detail={today ? 'Choose your own exercises' : undefined} onPress={onBuild} />
     {!today && <PlanRoute title="Build with Coach" onPress={screen.onCoach} />}

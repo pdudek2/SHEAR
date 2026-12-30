@@ -107,8 +107,8 @@ test.describe('training stabilization', () => {
 
     const finish = page.getByRole('button', { name: 'Finish', exact: true })
     await finish.click()
-    let dialog = page.getByRole('dialog', { name: 'Finish workout?' })
-    await expect(dialog).toContainText('1 set logged, 1 not logged. Only logged sets are saved.')
+    let dialog = page.getByRole('dialog', { name: /^Finish .+\?$/ })
+    await expect(dialog).toContainText('1 of 2 sets logged')
     const continueWorkout = dialog.getByRole('button', { name: 'Keep training' })
     await expect(continueWorkout).toBeFocused()
     await continueWorkout.click()
@@ -116,19 +116,19 @@ test.describe('training stabilization', () => {
 
     await expect.poll(async () => (await readLifecycleActiveSession())?.exercises?.[0]?.sets).toHaveLength(2)
     await finish.click()
-    dialog = page.getByRole('dialog', { name: 'Finish workout?' })
+    dialog = page.getByRole('dialog', { name: /^Finish .+\?$/ })
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     expect(await readLifecycleWorkout(sessionId)).toBeNull()
 
     await finish.click()
-    dialog = page.getByRole('dialog', { name: 'Finish workout?' })
+    dialog = page.getByRole('dialog', { name: /^Finish .+\?$/ })
     await dialog.locator('..').click({ position: { x: 2, y: 2 } })
     await expect(dialog).toHaveCount(0)
     expect(await readLifecycleWorkout(sessionId)).toBeNull()
 
     await finish.click()
-    dialog = page.getByRole('dialog', { name: 'Finish workout?' })
+    dialog = page.getByRole('dialog', { name: /^Finish .+\?$/ })
     await dialog.getByRole('button', { name: 'Save 1 set and finish' }).click()
     await page.waitForURL(`/workout/${sessionId}`, { timeout: 20_000 })
 

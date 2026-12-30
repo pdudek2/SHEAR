@@ -1,7 +1,7 @@
 import { useState, type InputHTMLAttributes } from 'react'
 import { selectOnRetap } from './sessionHelpers'
 import { acceptSetInput } from '../../shared/setInput'
-import type { WeightUnits } from '../../shared/weightUnits'
+import { displayWeightStringToKg, kgStringToDisplayWeight, type WeightUnits } from '../../shared/weightUnits'
 
 function sanitizeDecimal(raw: string): string {
   return raw.replace(/,/g, '.').replace(/[^\d.]/g, '').replace(/^(\d*\.?\d*).*$/, '$1')
@@ -16,9 +16,9 @@ interface WeightInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
 // A number input would show the browser locale's separator and hide what was typed, so "93,75" sat next to "93.75".
 export default function WeightInput({ value, units, onValueChange, onBlur, ...props }: WeightInputProps) {
   const [draft, setDraft] = useState<string | null>(null)
-  // A half-typed "90." stays on screen while it still means the stored value; steppers replace it.
-  // Some callers show 0 as an empty field, so "0." must still count as the stored value.
-  const showDraft = draft !== null && (Number.parseFloat(draft) || 0) === (Number.parseFloat(value) || 0)
+  // Compare in display precision: 198.75 lb comes back as 198.8 and "0." can come back as an empty field.
+  const formatted = draft !== null ? kgStringToDisplayWeight(displayWeightStringToKg(draft, units), units) : ''
+  const showDraft = draft !== null && (Number.parseFloat(formatted) || 0) === (Number.parseFloat(value) || 0)
   const shown = showDraft ? draft : value
 
   return (

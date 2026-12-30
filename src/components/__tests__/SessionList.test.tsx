@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { CollapsedExercise, GroupBlock, SessionTimeLine } from '../workout/SessionList'
+import { GroupBlock, SessionTimeLine } from '../workout/SessionList'
+import WorkoutExerciseLedgerItem from '../workout/WorkoutExerciseLedgerItem'
 import type { ActiveWorkout, WorkoutExercise } from '../../store/workoutStore'
 
 const getExerciseSessions = vi.hoisted(() => vi.fn())
@@ -38,7 +39,7 @@ describe('session list', () => {
     expect(rows[0]).toHaveAccessibleName(/logged$/)
     expect(rows[1]).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByText(/^rest \d:\d\d$/)).toHaveLength(1)
-    expect(screen.getByText('Superset').parentElement).toHaveTextContent(/^Superset$/)
+    expect(screen.getByRole('heading', { name: 'Superset' })).toBeInTheDocument()
     expect(screen.queryByText(/cut today|3A/)).toBeNull()
 
     fireEvent.click(rows[2]!)
@@ -97,16 +98,42 @@ describe('session list', () => {
     expect(onApply).toHaveBeenCalledOnce()
   })
 
-  it('shows another exercise by its target before it starts and by its progress after', () => {
+  it('keeps one button for the name of an exercise, closed by its target or progress and open with its sets', () => {
     const exercise = { ...member('squat', 'Squat', 0, 4), group: undefined }
     const onOpen = vi.fn()
-    const { rerender } = render(<CollapsedExercise exercise={exercise} units="kg" onOpen={onOpen} />)
-    expect(screen.getByRole('button')).toHaveTextContent('Squat4 × 8 · 70 kg')
+    const item = (open: boolean, done: number) => (
+      <WorkoutExerciseLedgerItem exerciseClientId="squat" exerciseIndex={2} open={open} onOpen={onOpen} panelSetIndex={open ? done : -1}
+        fallbackExercise={{ ...exercise, sets: exercise.sets.map((set, index) => ({ ...set, done: index < done })) }}
+        hintDismissed hintKey="" suggestion={null} units="kg" drawnSetId={null} onAddSet={vi.fn()} onApplySuggestion={vi.fn()}
+        onDismissSuggestion={vi.fn()} onRemoveExercise={vi.fn()} onRemoveSet={vi.fn()} onSelectSet={vi.fn()} onToggleSet={vi.fn()} />
+    )
+    const { rerender } = render(item(false, 0))
+    const name = screen.getByRole('button')
+    expect(name).toHaveTextContent('Squat4 × 8 · 70 kg')
+    rerender(item(false, 2))
+    expect(name).toHaveTextContent('Squat2 of 4 sets')
+    name.focus()
+    fireEvent.click(name)
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(2)
 
-    rerender(<CollapsedExercise exercise={{ ...exercise, sets: exercise.sets.map((set, index) => ({ ...set, done: index < 2 })) }} units="kg" onOpen={onOpen} />)
-    expect(screen.getByRole('button')).toHaveTextContent('Squat2 of 4 sets')
-    fireEvent.click(screen.getByRole('button'))
-    expect(onOpen).toHaveBeenCalled()
+    rerender(item(true, 2))
+    expect(screen.getByRole('heading', { name: 'Squat' })).toContainElement(name)
+    expect(name).toHaveFocus()
+    expect(name).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(name)
+    expect(onOpen).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: 'More for Squat' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Edit set/ })).toHaveLength(4)
+  })
+
+  it('opens a closed pair on its first open set in round order', () => {
+    const session: ActiveWorkout = { sessionId: 's', startedAt: 1, exercises: [member('leg-curl', 'Leg Curl', 1, 2), member('hip-abduction', 'Hip Abduction', 0, 2)] }
+    const onOpen = vi.fn()
+    render(<GroupBlock open={false} onOpen={onOpen} session={session} indices={[0, 1]} currentIndex={5} panelSet={-1} units="kg" userExercises={new Map()} drawnSetId={null}
+      onSelect={vi.fn()} onToggle={vi.fn()} onRemove={vi.fn()} onRemoveSet={vi.fn()} onAddRound={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Superset: Leg Curl and Hip Abduction. Open' }))
+    expect(onOpen).toHaveBeenCalledWith(1)
+    expect(screen.queryByRole('region', { name: 'Superset' })).toBeNull()
   })
 
   it('names the time the rest takes beside one Shorten action, Change after a cut, and nothing once every set is logged', () => {

@@ -1,5 +1,5 @@
 import { useLayoutEffect, type ReactNode } from 'react'
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native'
+import { Pressable, type GestureResponderEvent, type StyleProp, type ViewStyle } from 'react-native'
 import Animated, { ReduceMotion, useAnimatedStyle, useEvent, useSharedValue, withTiming } from 'react-native-reanimated'
 import { ScaleTouch, type Finger } from './ScaleTouch'
 import { useReduceMotion } from './useReduceMotion'
@@ -8,7 +8,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 const letGo = { duration: 180, reduceMotion: ReduceMotion.Never }
 
 // Answers the finger at once and lets go softly. Whether the workout started, only its label says.
-export function StartButton({ disabled, busy, onPress, style, children }: { disabled: boolean; busy: boolean; onPress: () => void; style: StyleProp<ViewStyle>; children: ReactNode }) {
+export function StartButton({ disabled, busy, onPress, style, children }: { disabled: boolean; busy: boolean; onPress: (event: GestureResponderEvent) => void; style: StyleProp<ViewStyle>; children: ReactNode }) {
   const reduced = useReduceMotion() !== false
   const pressed = useSharedValue(0)
   // Stands in for `pressed` until Pressable, which has to wait for JS, takes over.

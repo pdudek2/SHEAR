@@ -322,6 +322,7 @@ describe('workout closure', () => {
     const state = await readClosure()
     expect(state.workout.data()).toEqual({
       ...input,
+      sessionSetCount: 2,
       planDayId: null,
       finishedAt: FINISHED_AT,
       userId: USER_ID,
@@ -353,9 +354,10 @@ describe('workout closure', () => {
     await finalizeWorkoutForUser(USER_ID, {
       sessionId: input.sessionId,
       sessionRevision: 'revision-1',
+      requestedAt: STARTED_AT + 60_000,
     }, { db, now: () => FINISHED_AT, materialize })
 
-    const changedRetry = { sessionId: input.sessionId, sessionRevision: 'revision-stale' }
+    const changedRetry = { sessionId: input.sessionId, sessionRevision: 'revision-stale', requestedAt: FINISHED_AT }
     await expect(finalizeWorkoutForUser(USER_ID, changedRetry, {
       db,
       now: () => FINISHED_AT + 2,
@@ -364,6 +366,7 @@ describe('workout closure', () => {
 
     const state = await readClosure()
     expect(state.workout.data()?.label).toBe('Push')
+    expect(state.workout.data()?.finishedAt).toBe(STARTED_AT + 60_000)
     expect(state.tombstone.data()?.closedAt).toBe(FINISHED_AT)
     expect(state.workouts.size).toBe(1)
     expect(materialize).toHaveBeenCalledOnce()

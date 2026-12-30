@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Ellipsis, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useWorkoutStore, type ActiveWorkout, type RestTimerState, type WorkoutExercise } from '../store/workoutStore'
 import { useAuthStore } from '../store/authStore'
@@ -14,7 +14,7 @@ import { getRecentWorkouts } from '../lib/workoutService'
 import { recentExercisePicks, type RecentExercisePick } from '../shared/recentExercises'
 import { discardWorkoutLifecycle, finishWorkoutLifecycle } from '../lib/workoutLifecycle'
 import { finalizeWorkout, WorkoutClosureError } from '../lib/workoutClosureService'
-import { hasStoredClosure, readWorkoutClosureIntent, type WorkoutClosureIntent } from '../lib/workoutClosureIntent'
+import { hasStoredClosure, readWorkoutClosureIntent, trackFinish, type WorkoutClosureIntent } from '../lib/workoutClosureIntent'
 import { hasActiveSessionBackup } from '../lib/activeSessionBackup'
 import { confirmedSessionRevision, volatileSessionEdit } from '../lib/activeSessionSaveQueue'
 import { getExerciseSessions } from '../lib/exerciseDetailService'
@@ -26,18 +26,20 @@ import { ActiveSessionSyncStatus } from '../components/workout/ActiveSessionSync
 import { ActionFeedback } from '../components/ActionFeedback'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import WorkoutExerciseLedgerItem from '../components/workout/WorkoutExerciseLedgerItem'
-import { CollapsedExercise, CollapsedGroup, GroupBlock, SessionTimeLine } from '../components/workout/SessionList'
+import { GroupBlock, SessionTimeLine } from '../components/workout/SessionList'
 import { MEMBER_LETTERS, planPositions } from '../components/workout/sessionHelpers'
 import ExercisePicker from '../components/ExercisePicker'
 import BottomSheet from '../components/BottomSheet'
 import { useDayHistory } from '../hooks/useDayHistory'
+import { previousSessionForLog } from '../hooks/usePreviousSessions'
 import { loadWorkoutDetailPage } from '../router/pageLoaders'
 import { planDayIndex, planDayName } from '../shared/planDay'
 import type { Units } from '../lib/userProfile'
 import SessionCutSheet from '../components/SessionCutSheet'
 import RollingNumber from '../components/RollingNumber'
 import SetProgress from '../components/workout/SetProgress'
-import { workoutScrollTarget } from '../shared/workoutViewport'
+import RoomMotion from '../components/workout/RoomMotion'
+import { revealScroll } from '../shared/workoutViewport'
 import OverloadHint from '../components/OverloadHint'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Bone, PageSkeleton } from '../components/ui'
@@ -47,12 +49,13 @@ import { computeReadinessScore, todayKey } from '../shared/readiness'
 import { buildProgression, planTarget, sessionHint } from '../shared/progression'
 import { countsTowardVolume, workoutVolume } from '../shared/progress'
 import { exercises as exerciseDb } from '../data/exercises'
-import { isActiveSessionStale } from '../lib/sessionDuration'
+import { formatWorkoutDuration, isActiveSessionStale } from '../lib/sessionDuration'
 import WorkoutSetPanel from '../components/workout/WorkoutSetPanel'
-import WorkoutDetailSkeleton from '../components/workout/WorkoutDetailSkeleton'
+import WorkoutSaving from '../components/workout/WorkoutSaving'
 import { formatCompactVolume, kgToDisplayWeight } from '../lib/weightUnits'
-import { completedSetError, loggableSetCount, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
-import { firstUnweightedOpenSet, lastSessionBest, needsWeightConfirm, weightSlip } from '../shared/setInput'
+import { completedSetError, MAX_SESSION_EXERCISES } from '../shared/workoutLimits'
+import { finishReview, finishSnapshot, type FinishSnapshot, setCount } from '../shared/finishReview'
+import { lastSessionBest, needsWeightConfirm, weightSlip } from '../shared/setInput'
 import {
   EXERCISE_CATEGORY_LABELS,
 } from '../lib/exerciseLabels'
@@ -61,10 +64,17 @@ import RestTimerBar from '../components/workout/RestTimerBar'
 import { makeRoom, settleRoom } from '../components/workout/setRoom'
 import { ElapsedSessionTimer } from '../components/ActiveWorkoutReturnBar'
 
-import { WORKOUT_LABELS, parseWeight, parseReps, backLabel, backTarget, focusExerciseIndex, nextGroupMember, panelSetIndex, removeSetMessage, restAfterSet, restLeftMs, sessionBlocks, templateStartWeight, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
+import { captureWorkoutClick, clearWorkoutTouch } from '../shared/workoutPress'
+import { chooseExercise, chooseRow, leaveCorrection, panelRows, selectedExercise, type RowSelection } from '../shared/workoutSelection'
+import { WORKOUT_LABELS, formatSessionLength, parseWeight, parseReps, backLabel, nextGroupMember, removeSetMessage, restAfterSet, restLeftMs, sessionBlocks, templateStartWeight, setPanelLine, setPanelRestLabel, upNextQueue } from '../shared/workoutDisplay'
 import { catalogueMeta, sessionRoles } from '../shared/nextSessionRecommendation'
 
 type PendingSetRemoval = { exerciseClientId: string; setClientId: string; done: boolean }
+
+function captureSessionPress(event: MouseEvent) {
+  const panel = event.target instanceof Element && event.target.closest('[role="dialog"]')
+  captureWorkoutClick(event, (panel && panel.getAttribute('aria-labelledby')) || undefined)
+}
 
 function readRecoveredFinish(uid: string | undefined) {
   try {
@@ -101,13 +111,13 @@ interface LogQuestion {
   enterWeight: () => void
 }
 
-function useLogQuestions(uid: string | undefined, active: ActiveWorkout | null, closureState: ClosureUiState) {
+function useLogQuestions(uid: string | undefined, active: ActiveWorkout | null, selection: RowSelection | null, closureState: ClosureUiState) {
   const questions = useRef(new Map<string, { id: string | number; isCurrent: () => boolean }>())
   const dismissLogQuestions = useCallback(() => {
     for (const { id } of questions.current.values()) toast.dismiss(id)
     questions.current.clear()
   }, [])
-  useLayoutEffect(() => dismissLogQuestions, [uid, active?.sessionId, closureState, dismissLogQuestions])
+  useLayoutEffect(() => dismissLogQuestions, [uid, active?.sessionId, selection, closureState, dismissLogQuestions])
   useLayoutEffect(() => {
     for (const [kind, { id, isCurrent }] of questions.current) {
       if (isCurrent()) continue
@@ -233,135 +243,136 @@ function changeSets(change: () => void, reveal?: () => void) {
   }, reveal !== undefined)
 }
 
-function MobileSessionLayout({ rowKey, blockKey, onHidden, revealRef }: {
+// Room between the highlight of the current set and the panel.
+const SET_GAP = 6
+
+function MobileSessionLayout({ rowKey, blockKey, nameKey, onNameHidden }: {
   rowKey: string | null
   blockKey: string
-  onHidden: (rowKey: string | null) => void
-  revealRef: RefObject<((button: HTMLButtonElement) => void) | null>
+  nameKey: string
+  onNameHidden: (nameKey: string | null) => void
 }) {
-  const { viewportBottomInset } = useMobileInteraction()
-  const previous = useRef<{
-    blockKey: string
-    top: number
-    offset: number
-    rowKey: string | null
-    rowY: number
-    rowHeight: number
-    viewport: number
-    blockHeight: number
-  } | null>(null)
+  const { compactFixedUi: typing, viewportBottomInset } = useMobileInteraction()
+  const previous = useRef<{ blockKey: string; rowKey: string | null; row: { top: number; bottom: number } | null; viewport: number } | null>(null)
+  // Where the list stood before the keyboard moved it, and where the keyboard put it.
+  const typedFrom = useRef<{ from: number; to: number } | null>(null)
   useLayoutEffect(() => {
     const header = document.querySelector('.workout-session-top')
     const panel = document.querySelector('.workout-set-panel')
     const block = document.querySelector('.workout-block')
-    const stack = block?.parentElement
+    const stack = block?.closest('.workout-exercise-stack')
     const shell = header?.closest<HTMLElement>('.workout-focus-shell')
     if (!header || !shell || !block || !stack) return
     const row = block.querySelector('.workout-set-row[data-current]')
     const labels = block.querySelector('.workout-set-header')
+    const name = block.querySelector('.workout-group-member[data-focused]') ?? block.querySelector('.workout-item-head')
+    const above = Array.from(stack.children).find((child) => child.contains(block))?.previousElementSibling
     let observer: IntersectionObserver | null = null
-    let observerSpec: string | null = null
-    let lastSessionTop = ''
-    let lastSessionBottom = ''
-    let lastBlockOffset = ''
-    const labelsHeight = () => labels && getComputedStyle(labels).position === 'sticky' ? labels.getBoundingClientRect().height : 0
+    let observed = ''
+    let lastTop = ''
+    let lastBottom = ''
     const watch = () => {
       const top = header.getBoundingClientRect().height
-      const rowTop = top + labelsHeight()
       const bottom = Math.max(0, window.innerHeight - (panel?.getBoundingClientRect().top ?? window.innerHeight))
-      const { top: blockTop, height: blockHeight } = block.getBoundingClientRect()
-      const offset = blockTop - stack.getBoundingClientRect().top
-      const bounds = row?.getBoundingClientRect()
+      if (lastTop !== `${top}px`) shell.style.setProperty('--session-top', lastTop = `${top}px`)
+      if (lastBottom !== `${bottom}px`) shell.style.setProperty('--session-bottom', lastBottom = `${bottom}px`)
+      const viewport = window.innerHeight - top - bottom
+      // Rotation can resize the window a frame before the fixed controls shrink. Keep the last usable viewport.
+      if (viewport < (row?.getBoundingClientRect().height ?? 1)) return
       const scroll = window.scrollY
-      const viewport = window.innerHeight - rowTop - bottom
-      const blockY = Math.max(0, scroll + blockTop - top)
-      const rowY = bounds ? scroll + bounds.top - rowTop : 0
-      const rowHeight = bounds?.height ?? 0
-      const topVal = `${top}px`
-      const bottomVal = `${bottom}px`
-      const offsetVal = `${offset}px`
-      if (topVal !== lastSessionTop) {
-        shell.style.setProperty('--session-top', topVal)
-        lastSessionTop = topVal
+      // The scroll at which an edge of it meets the bottom of the header.
+      const edges = (element: Element) => {
+        const box = element.getBoundingClientRect()
+        return { top: scroll + box.top - top, bottom: scroll + box.bottom - top }
       }
-      if (bottomVal !== lastSessionBottom) {
-        shell.style.setProperty('--session-bottom', bottomVal)
-        lastSessionBottom = bottomVal
-      }
-      if (offsetVal !== lastBlockOffset) {
-        stack.style.setProperty('--block-offset', offsetVal)
-        lastBlockOffset = offsetVal
-      }
+      const pinned = labels && getComputedStyle(labels).position === 'sticky' ? labels.getBoundingClientRect().height : 0
+      const spot = row && edges(row)
+      const at = spot && { top: spot.top - pinned, bottom: spot.bottom }
 
       const focused = document.activeElement
-      const readingAlert = focused?.closest('.session > [role="alert"]')
       const last = previous.current
       // Showing a closure alert moves the list away from the set without a user scroll.
-      previous.current = readingAlert ? null : { blockKey, top, offset, rowKey, rowY, rowHeight, viewport, blockHeight }
-      // Scroll anchoring can leave the block at the old header edge while the keyboard closes.
-      const alignBlock = last?.blockKey !== blockKey
-        ? last !== null || offset > 0
-        : Math.abs(blockTop - last.top) <= 1 || (last.offset !== offset && Math.abs(scroll - last.offset) <= 1)
-      // When the keyboard or timer resizes the viewport, respect a deliberate scroll away from this set.
-      // A set added below leaves this one where it was, so the page stays where Add set put it.
-      const grewBelow = last?.rowKey === rowKey && last.viewport === viewport && blockHeight > last.blockHeight + 1
-        && Math.abs(rowY - last.rowY) <= 1 && Math.abs(rowHeight - last.rowHeight) <= 1
-      const follow = last?.rowKey !== rowKey || (!grewBelow && last.rowY + last.rowHeight > scroll && last.rowY < scroll + last.viewport)
-      const target = rowHeight && follow
-        ? workoutScrollTarget(scroll, viewport, rowY, rowHeight, alignBlock ? blockY : undefined)
-        : alignBlock ? blockY : null
-      if (focused?.matches('.workout-session-list button:focus-visible')) {
+      const readingAlert = focused?.closest('.session > [role="alert"]')
+      previous.current = readingAlert ? null : { blockKey, rowKey, row: at, viewport }
+      const opened = last?.blockKey !== blockKey
+      // The set stays in view when the keyboard or the rest timer takes its place, unless the user has scrolled away from it.
+      const pushed = last?.row && at && last.row.top >= scroll - 1 && last.row.bottom <= scroll + last.viewport + 1
+        && (Math.abs(last.viewport - viewport) > 1 || Math.abs(last.row.top - at.top) > 1 || Math.abs(last.row.bottom - at.bottom) > 1)
+      if (opened) typedFrom.current = null
+      const typed = typedFrom.current
+      const restored = !typing && typed && Math.abs(scroll - typed.to) <= 1 ? typed.from : null
+      if (!typing) typedFrom.current = null
+
+      if (!opened && focused?.matches('.workout-session-list button:focus-visible')) {
         focused.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-      } else if (!readingAlert && target !== null && Math.abs(scroll - target) > 0.5) {
-        window.scrollTo({ top: target, behavior: 'instant' })
+      } else if (!readingAlert) {
+        let target = scroll
+        if (opened) {
+          const whole = edges(block)
+          target = revealScroll(scroll, viewport, at ? at.bottom + SET_GAP : whole.bottom, [...(above ? [edges(above).top] : []), whole.top, ...(at ? [at.top] : [])])
+        } else if (at && (pushed || restored !== null || last?.rowKey !== rowKey)) {
+          target = revealScroll(restored ?? scroll, viewport, at.bottom + SET_GAP, [at.top])
+        }
+        if (Math.abs(scroll - target) > 0.5) {
+          window.scrollTo({ top: target, behavior: 'instant' })
+          if (typing && !opened) typedFrom.current = { from: typed?.from ?? scroll, to: window.scrollY }
+        }
       }
 
-      if (!row || !rowKey || typeof IntersectionObserver === 'undefined') {
-        observer?.disconnect()
-        observer = null
-        observerSpec = null
-        return
-      }
-      const nextSpec = `${rowKey}:${Math.round(rowTop)}:${Math.round(bottom)}`
-      if (nextSpec === observerSpec && observer) return
+      if (!name) return
+      const seen = name.getBoundingClientRect()
+      const half = seen.top + seen.height / 2
+      onNameHidden(half < top || half > top + viewport ? nameKey : null)
+      const margin = `-${Math.round(top)}px 0px -${Math.round(bottom)}px 0px`
+      if (typeof IntersectionObserver === 'undefined' || observed === margin) return
+      observed = margin
       observer?.disconnect()
-      observerSpec = nextSpec
-      observer = new IntersectionObserver(([entry]) => onHidden(entry?.isIntersecting ? null : rowKey), { rootMargin: `-${Math.round(rowTop)}px 0px -${Math.round(bottom)}px 0px` })
-      observer.observe(row)
-    }
-    revealRef.current = (button) => {
-      showAboveSetPanel(button, panel)
-      if (!row || !rowKey || row.getBoundingClientRect().bottom > Math.round(header.getBoundingClientRect().height + labelsHeight())) return
-      // The panel names a set that is out of sight and grows by that line; the observer would add it only after a paint.
-      flushSync(() => onHidden(rowKey))
-      showAboveSetPanel(button, panel)
+      observer = new IntersectionObserver(([entry]) => onNameHidden(entry && entry.intersectionRatio >= 0.5 ? null : nameKey), { rootMargin: margin, threshold: 0.5 })
+      observer.observe(name)
     }
     watch()
     // The provider moves the panel by a CSS variable it sets after this effect runs.
     const frame = requestAnimationFrame(watch)
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
-    for (const node of [header, panel, labels, row, stack.firstElementChild]) if (node) resized?.observe(node)
+    for (const node of [header, panel, labels, row, stack]) if (node) resized?.observe(node)
     window.addEventListener('resize', watch)
     window.visualViewport?.addEventListener('resize', watch)
     return () => {
-      revealRef.current = null
       cancelAnimationFrame(frame)
       observer?.disconnect()
       resized?.disconnect()
       window.removeEventListener('resize', watch)
       window.visualViewport?.removeEventListener('resize', watch)
     }
-  }, [rowKey, blockKey, viewportBottomInset, onHidden, revealRef])
+  }, [rowKey, blockKey, nameKey, typing, viewportBottomInset, onNameHidden])
   return null
 }
 
+function setSelection(change: (previous: RowSelection | null) => RowSelection | null) {
+  useWorkoutStore.setState(state => {
+    const selection = change(state.selection)
+    return selection === state.selection ? state : { selection }
+  })
+}
+
+function watchNetwork(refresh: () => void) {
+  window.addEventListener('online', refresh)
+  window.addEventListener('offline', refresh)
+  return () => {
+    window.removeEventListener('online', refresh)
+    window.removeEventListener('offline', refresh)
+  }
+}
+
 export default function WorkoutPage() {
+  const online = useSyncExternalStore(watchNetwork, () => navigator.onLine)
   const { user } = useAuthStore()
   const uid = user?.uid
   const { profile } = useProfileStore()
   const units = profile?.units ?? 'kg'
   const {
     active,
+    selection,
     displaced,
     restTimer: rest,
     setLabel,
@@ -443,7 +454,7 @@ export default function WorkoutPage() {
     return () => { mountedRef.current = false }
   }, [])
   const activeSessionId = active?.sessionId
-  const { dismissLogQuestions, askToLog } = useLogQuestions(uid, ready && !staleSession ? active : null, closureState)
+  const { dismissLogQuestions, askToLog } = useLogQuestions(uid, ready && !staleSession ? active : null, selection, closureState)
   const [showPicker, setShowPicker] = useState(false)
   const [exerciseMenu, setExerciseMenu] = useState<string | null>(null)
   const [replacingClientId, setReplacingClientId] = useState<string | null>(null)
@@ -453,21 +464,17 @@ export default function WorkoutPage() {
   const scrolledBlockRef = useRef<string | null>(null)
   // The set whose tick is drawn as it is logged. Coming back to a set and leaving it again shows its tick as it is.
   const [drawnSetId, setDrawnSetId] = useState<string | null>(null)
-  const [hiddenRow, setHiddenRow] = useState<string | null>(null)
-  const revealAddSetRef = useRef<((button: HTMLButtonElement) => void) | null>(null)
-  const [manualExerciseClientId, setManualExerciseClientId] = useState<string | null>(null)
-  const [selectedSet, setSelectedSet] = useState<{ exerciseId: string; setId: string } | null>(null)
-  const [discardPrompt, setDiscardPrompt] = useState<{
-    kind: 'discard' | 'finish-empty'
+  const [hiddenName, setHiddenName] = useState<string | null>(null)
+  useLayoutEffect(() => () => setSelection(leaveCorrection), [])
+  const [prompt, setPrompt] = useState<{
+    kind: 'finish' | 'discard'
     uid: string
     session: ActiveWorkout
   } | null>(null)
-  function discardStillApplies() {
-    return discardPrompt?.uid === useAuthStore.getState().user?.uid
-      && discardPrompt?.session === useWorkoutStore.getState().active
-  }
-  if (discardPrompt && (staleSession || !discardStillApplies())) setDiscardPrompt(null)
   const keepTrainingRef = useRef<HTMLButtonElement>(null)
+  const promptValid = prompt && !staleSession && prompt.uid === user?.uid && prompt.session.sessionId === active?.sessionId
+    && prompt.session === useWorkoutStore.getState().active
+  if (prompt && !promptValid) setPrompt(null)
   const [sessionSheet, setSessionSheet] = useState<'options' | 'type' | 'plan' | null>(null)
   // The Shorten sheet belongs to one session; a session started in its place opens without it.
   const [cutFor, setCutFor] = useState(cutFromRoute)
@@ -477,14 +484,8 @@ export default function WorkoutPage() {
     if (cutFromRoute) setCutFor(cutFromRoute)
   }
   const cutOpen = cutFor !== null && cutFor === active?.sessionId
-  const confirmFinishEmpty = discardPrompt?.kind === 'finish-empty'
-  const [pendingFinish, setPendingFinish] = useState<{ uid: string; sessionId: string } | null>(null)
-  const pendingFinishMatches = pendingFinish !== null
-    && pendingFinish.uid === user?.uid
-    && pendingFinish.sessionId === active?.sessionId
   const [pendingExerciseRemoval, setPendingExerciseRemoval] = useState<{ sessionId: string; exerciseClientId: string; sets: string } | null>(null)
   const [pendingSetRemoval, setPendingSetRemoval] = useState<PendingSetRemoval | null>(null)
-  if (pendingFinish && (!pendingFinishMatches || staleSession)) setPendingFinish(null)
   if (pendingExerciseRemoval && staleSession) setPendingExerciseRemoval(null)
   if (pendingSetRemoval && staleSession) setPendingSetRemoval(null)
   const {
@@ -514,8 +515,7 @@ export default function WorkoutPage() {
     if (loadedUserExercises) useWorkoutStore.getState().setExerciseMeta(new Map(loadedUserExercises.map((entry) => [`user:${entry.id}`, entry])))
   }, [loadedUserExercises])
   const activeExercises = active?.exercises ?? null
-  const manualIndex = activeExercises?.findIndex((exercise, index) => getExerciseClientId(exercise, index) === manualExerciseClientId) ?? -1
-  const panelIndex = manualIndex >= 0 ? manualIndex : focusExerciseIndex(activeExercises ?? [])
+  const panelIndex = selectedExercise(active, selection)
   const panelExercise = activeExercises?.[panelIndex] ?? null
   const { panelHistory, historyFor, loadProgression } = useSessionProgression(uid, activeSessionId, panelExercise)
   const [sessionTemplate, setSessionTemplate] = useState<{ key: string; template: WorkoutTemplate | null } | null>(null)
@@ -529,9 +529,10 @@ export default function WorkoutPage() {
   }, [active, closureState, hasRouteRequest, location.pathname, navigate, ready, startFromRoute, startNewSession, uid])
 
   const focusSetWeight = useCallback((exerciseKey: string, setId: string) => {
+    const sessionId = useWorkoutStore.getState().active?.sessionId
+    if (!sessionId) return
     flushSync(() => {
-      setManualExerciseClientId(exerciseKey)
-      setSelectedSet({ exerciseId: exerciseKey, setId })
+      setSelection(prev => chooseRow(prev, sessionId, exerciseKey, setId, false))
     })
     // Sonner hands focus back to the element from before the toast when focus leaves it; let that happen first.
     const inToast = document.activeElement instanceof HTMLElement && document.activeElement.closest('[data-sonner-toaster]')
@@ -556,7 +557,9 @@ export default function WorkoutPage() {
     }
     const loggedExercise = currentActive?.exercises[exerciseIndex]
     const history = loggedExercise && historyFor(loggedExercise)
-    const slip = wasNotDone && !confirmed && loggedExercise ? weightSlip(currentSet.weight, history && lastSessionBest(history), units) : null
+    const previous = !history && loggedExercise && currentActive && previousSessionForLog(uid, currentActive.sessionId, loggedExercise)
+    const reference = history ? lastSessionBest(history) : previous ? lastSessionBest([previous]) : undefined
+    const slip = wasNotDone && !confirmed && loggedExercise ? weightSlip(currentSet.weight, reference, units) : null
     const unweighted = wasNotDone && !confirmed && loggedExercise
       && needsWeightConfirm(currentSet, { exerciseId: loggedExercise.exerciseId, exerciseSource: loggedExercise.exerciseSource, ...catalogueMeta(loggedExercise.exerciseId, loggedExercise.exerciseSource, userExerciseMeta) })
     if (currentActive && loggedExercise && currentSet && (unweighted || slip)) {
@@ -591,22 +594,22 @@ export default function WorkoutPage() {
         // The next exercise waits for "Go to", so the logged set and Undo stay on screen; a pair or circuit moves on by itself.
         // Inside an open round the next member takes the screen, even if this one was picked with Go to.
         const partner = next ? nextGroupMember(next.exercises, exerciseIndex) : null
-        if (next && partner !== null && partner !== exerciseIndex) setManualExerciseClientId(getExerciseClientId(next.exercises[partner]!, partner))
-        else if (completesExercise) setManualExerciseClientId(exerciseId)
+        if (next && partner !== null && partner !== exerciseIndex) {
+          setSelection(prev => chooseExercise(prev, next.sessionId, getExerciseClientId(next.exercises[partner]!, partner)))
+        } else if (next && completesExercise) setSelection(prev => chooseExercise(prev, next.sessionId, exerciseId))
+        else setSelection(leaveCorrection)
       }
-      setSelectedSet(null)
       if (kept && 'vibrate' in navigator) navigator.vibrate(12)
     } else {
       useWorkoutStore.getState().clearRestTimer()
       // The set taken back is the one to redo, also when a pair has moved on to the next round.
       const exercise = currentActive?.exercises[exerciseIndex]
-      if (exercise && currentSet) {
+      if (currentActive && exercise && currentSet) {
         const clientId = getExerciseClientId(exercise, exerciseIndex)
-        setManualExerciseClientId(clientId)
-        setSelectedSet({ exerciseId: clientId, setId: currentSet.clientId ?? String(setIndex) })
+        setSelection(prev => chooseRow(prev, currentActive.sessionId, clientId, currentSet.clientId ?? String(setIndex), false))
       }
     }
-  }, [askToLog, dismissLogQuestions, focusSetWeight, historyFor, isBackedUp, units, userExerciseMeta])
+  }, [askToLog, dismissLogQuestions, focusSetWeight, historyFor, isBackedUp, uid, units, userExerciseMeta])
 
   const handleAddRestTime = useCallback((deltaSec: number) => {
     useWorkoutStore.getState().addRestTimerSeconds(deltaSec)
@@ -615,6 +618,7 @@ export default function WorkoutPage() {
   const handleSkipRest = useCallback(() => useWorkoutStore.getState().skipRest(), [])
 
   const handleUpdateSet = useCallback((exerciseIndex: number, setIndex: number, field: 'weight' | 'reps', value: string) => {
+    clearWorkoutTouch()
     useWorkoutStore.getState().updateSet(exerciseIndex, setIndex, field, value)
   }, [])
 
@@ -664,7 +668,7 @@ export default function WorkoutPage() {
     if ('vibrate' in navigator) navigator.vibrate(8)
     changeSets(() => exerciseIndices.forEach((index) => useWorkoutStore.getState().addSet(index)), () => {
       if (isDesktop) button.scrollIntoView?.({ block: 'nearest', behavior: 'instant' })
-      else revealAddSetRef.current?.(button)
+      else showAboveSetPanel(button, document.querySelector('.workout-set-panel'))
     })
   }, [isDesktop])
 
@@ -693,9 +697,8 @@ export default function WorkoutPage() {
     const nextActive = useWorkoutStore.getState().active
     const addedExerciseIndex = (nextActive?.exercises.length ?? 0) - 1
     const addedExercise = nextActive?.exercises[addedExerciseIndex]
-    if (addedExercise) {
-      setManualExerciseClientId(getExerciseClientId(addedExercise, addedExerciseIndex))
-      setSelectedSet(null)
+    if (nextActive && addedExercise) {
+      setSelection(prev => chooseExercise(prev, nextActive.sessionId, getExerciseClientId(addedExercise, addedExerciseIndex)))
       loadProgression(addedExercise)
     }
     if (!user) return
@@ -738,7 +741,8 @@ export default function WorkoutPage() {
   useEffect(() => { loadExercises() }, [loadProgression, exerciseKeys])
 
   const saving = closureState === 'submitting'
-  const [openingSummary, setOpeningSummary] = useState<{ uid: string; locationKey: string } | null>(null)
+  const [openingSummary, setOpeningSummary] = useState<{ uid: string; locationKey: string; workout: FinishSnapshot } | null>(null)
+  const [checkingSave, setCheckingSave] = useState(false)
   const [finishFailed, setFinishFailed] = useState(false)
   if (finishFailed && activeSessionSyncStatus === 'idle') setFinishFailed(false)
   const closureLocked = closureState !== 'idle' && closureState !== 'closure_rejected'
@@ -760,6 +764,9 @@ export default function WorkoutPage() {
   async function submitFinish(intent: WorkoutClosureIntent, uid = user?.uid) {
     if (!uid || intent.action !== 'finish') return
     setFinishFailed(false)
+    setCheckingSave(!!intent.sessionRevision)
+    const workout = finishSnapshot(intent.session, intent.createdAt)
+    const stopTracking = trackFinish(uid, intent)
     try {
       const prepared = intent.sessionRevision
         ? { status: 'ready', sessionRevision: intent.sessionRevision } as const
@@ -771,10 +778,11 @@ export default function WorkoutPage() {
       }
 
       const result = await finishWorkoutLifecycle({
-        request: () => finalizeWorkout(intent.session.sessionId, prepared.sessionRevision),
+        request: () => finalizeWorkout(intent.session.sessionId, prepared.sessionRevision, intent.createdAt),
         clearConfirmed: () => {
           // Clearing the workout can render the empty route before navigation commits.
-          setOpeningSummary({ uid, locationKey: location.key })
+          if (!mountedRef.current) useDashboardStore.getState().invalidateDashboard(uid)
+          else if (workout) setOpeningSummary({ uid, locationKey: location.key, workout })
           return confirmClosure({ ...intent, sessionRevision: prepared.sessionRevision })
         },
       })
@@ -787,6 +795,7 @@ export default function WorkoutPage() {
       navigate(`/workout/${encodeURIComponent(result.workoutId)}`, {
         replace: true,
         state: {
+          finishing: workout && { uid, workout, checking: !!intent.sessionRevision },
           workoutResult: {
             workoutId: result.workoutId,
             status: result.status,
@@ -798,80 +807,45 @@ export default function WorkoutPage() {
       if (useAuthStore.getState().user?.uid !== uid) return
       console.error('[finish workout closure error]', error)
       await handleClosureError(error, 'finish')
+    } finally {
+      stopTracking()
     }
   }
 
-  async function doFinish() {
-    if (!active || !user || closureLocked) return
-    const intent = beginClosure('finish', active)
-    if (intent) await submitFinish(intent)
+  function requestReview(kind: 'finish' | 'discard', session = active) {
+    if (user && session && !closureLocked) setPrompt({ kind, uid: user.uid, session })
   }
 
-  function handleLogAllAndFinish(confirmed = false) {
-    setDiscardPrompt(null)
+  function saveLogged() {
+    if (!active || !user || closureLocked || useAuthStore.getState().user?.uid !== user.uid) return
     const current = useWorkoutStore.getState().active
-    if (!current || !user || closureLocked) return
-    const unweighted = confirmed ? null : firstUnweightedOpenSet(current.exercises, (exercise) => catalogueMeta(exercise.exerciseId, exercise.exerciseSource, userExerciseMeta))
-    if (unweighted) {
-      const exercise = current.exercises[unweighted.exerciseIndex]!
-      const exerciseKey = getExerciseClientId(exercise, unweighted.exerciseIndex)
-      const setKey = exercise.sets[unweighted.setIndex]?.clientId ?? String(unweighted.setIndex)
-      askToLog(current, {
-        log: () => handleLogAllAndFinish(true),
-        enterWeight: () => focusSetWeight(exerciseKey, setKey),
-      })
+    if (!current || current.sessionId !== active.sessionId) return
+    setPrompt(null)
+    if (current !== active) {
+      const shown = finishReview(active)
+      const latest = finishReview(current)
+      if (latest.total !== shown.total || JSON.stringify(latest.rows) !== JSON.stringify(shown.rows)) {
+        requestReview('finish', current)
+        return
+      }
+    }
+    if (!navigator.onLine || !current.exercises.some(exercise => exercise.sets.some(set => set.done))) {
+      requestReview('finish', current)
       return
     }
-    useWorkoutStore.getState().logOpenSets()
-    const logged = useWorkoutStore.getState().active
-    const intent = logged && beginClosure('finish', logged)
-    if (intent) void submitFinish(intent)
+    const intent = beginClosure('finish', current)
+    if (intent) void submitFinish(intent, user.uid)
   }
 
   function handleFinish() {
     if (!active || !user || closureLocked) return
-    const hasSets = active.exercises.some((exercise) => exercise.sets.some((set) => set.done))
-    if (!hasSets) {
-      setDiscardPrompt({ kind: 'finish-empty', uid: user.uid, session: active })
-      return
-    }
     if (navigator.onLine) void loadWorkoutDetailPage().catch(() => undefined)
-    const unfinished = active.exercises.reduce(
-      (count, exercise) => count + exercise.sets.filter((set) => !set.done).length,
-      0,
-    )
-    if (unfinished > 0) {
-      setPendingFinish({ uid: user.uid, sessionId: active.sessionId })
-      return
-    }
-    void doFinish()
-  }
-
-  function handleConfirmFinish(pending: { uid: string; sessionId: string }) {
-    if (closureLocked) return
-    const currentUser = useAuthStore.getState().user
-    const currentActive = useWorkoutStore.getState().active
-    if (
-      !currentUser
-      || currentUser.uid !== pending.uid
-      || !currentActive
-      || currentActive.sessionId !== pending.sessionId
-    ) return
-
-    const hasCompletedSets = currentActive.exercises.some(
-      (exercise) => exercise.sets.some((set) => set.done),
-    )
-    if (!hasCompletedSets) {
-      setDiscardPrompt({ kind: 'finish-empty', uid: currentUser.uid, session: currentActive })
-      return
-    }
-
-    const intent = beginClosure('finish', currentActive)
-    if (intent) void submitFinish(intent, currentUser.uid)
+    if (!navigator.onLine || !completedSets || completedSets !== totalSets) requestReview('finish')
+    else saveLogged()
   }
 
   function handleDiscard() {
-    if (user && active) setDiscardPrompt({ kind: 'discard', uid: user.uid, session: active })
+    requestReview('discard')
   }
 
   // The exercise's ⋯ offers Replace while nothing is logged; removing always asks.
@@ -901,8 +875,8 @@ export default function WorkoutPage() {
     store.replaceExercise(index, id, name, source)
     const replacement = useWorkoutStore.getState().active?.exercises[index]
     if (!replacement?.clientId || replacement.exerciseId !== id) return
-    if (manualExerciseClientId === clientId) setManualExerciseClientId(replacement.clientId)
-    setSelectedSet(null)
+    const replacementId = replacement.clientId
+    setSelection(prev => prev?.exerciseId === clientId ? chooseExercise(prev, prev.sessionId, replacementId) : leaveCorrection(prev))
     if (!user) return
     loadProgression(replacement)
     try {
@@ -947,9 +921,11 @@ export default function WorkoutPage() {
   }, [])
 
   async function handleConfirmDiscard() {
-    setDiscardPrompt(null)
-    if (!discardPrompt || closureLocked || !discardStillApplies()) return
-    await submitDiscard(discardPrompt.session)
+    if (!navigator.onLine) return
+    setPrompt(null)
+    if (!prompt || prompt.kind !== 'discard' || closureLocked || prompt.uid !== useAuthStore.getState().user?.uid
+      || prompt.session !== useWorkoutStore.getState().active) return
+    await submitDiscard(prompt.session)
   }
 
   async function submitDiscard(session: ActiveWorkout) {
@@ -1033,15 +1009,22 @@ export default function WorkoutPage() {
   const handleSelectPanelSet = useCallback((setIndex: number) => {
     const currentActive = useWorkoutStore.getState().active
     if (!currentActive) return
-    const currentManual = currentActive.exercises.findIndex((exercise, index) => getExerciseClientId(exercise, index) === manualExerciseClientId)
-    const index = currentManual >= 0 ? currentManual : focusExerciseIndex(currentActive.exercises)
+    const index = selectedExercise(currentActive, useWorkoutStore.getState().selection)
     const exercise = currentActive.exercises[index]
     const set = exercise?.sets[setIndex]
     if (!exercise || !set) return
     const clientId = getExerciseClientId(exercise, index)
-    setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
+    setSelection(prev => chooseRow(prev, currentActive.sessionId, clientId, set.clientId ?? String(setIndex), set.done))
     setDrawnSetId(null)
-  }, [manualExerciseClientId])
+  }, [])
+
+  const goToExercise = useCallback((index: number) => {
+    const session = useWorkoutStore.getState().active
+    const exercise = session?.exercises[index]
+    if (!session || !exercise) return
+    setSelection(prev => chooseExercise(prev, session.sessionId, getExerciseClientId(exercise, index)))
+    setDrawnSetId(null)
+  }, [])
 
   if (closureState === 'storage_unreadable' || closureState === 'storage_damaged') {
     return (
@@ -1201,7 +1184,12 @@ export default function WorkoutPage() {
     </>
   )
   if (!active && openingSummary && openingSummary.uid === uid && openingSummary.locationKey === location.key) {
-    return <WorkoutDetailSkeleton afterFinish />
+    return <WorkoutSaving workout={openingSummary.workout} checking={checkingSave} />
+  }
+  if (closureIntent?.action === 'finish' && (saving || closureState === 'closure_unconfirmed')) {
+    const workout = finishSnapshot(closureIntent.session, closureIntent.createdAt)
+    if (workout) return <WorkoutSaving workout={workout} checking={recoveryPending || checkingSave}
+      onCheck={saving || recoveryPending ? undefined : () => { void retryClosure() }} />
   }
   if (!active && closureLocked) return closureFeedback
 
@@ -1269,11 +1257,8 @@ export default function WorkoutPage() {
 
   const menuExercise = exerciseMenu ? active.exercises.find((exercise) => exercise.clientId === exerciseMenu) ?? null : null
   const replacing = replacingClientId ? active.exercises.find((exercise) => exercise.clientId === replacingClientId) ?? null : null
-  const loggableSets = loggableSetCount(active.exercises)
+  const review = promptValid ? finishReview(prompt.session) : null
   const totalSets = active.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0)
-  const unfinishedSets = active.exercises.reduce((sum, exercise) => (
-    sum + exercise.sets.filter((set) => !set.done).length
-  ), 0)
   const completedSets = active.exercises.reduce((sum, exercise) => (
     sum + exercise.sets.filter((set) => set.done && parseReps(set.reps) > 0).length
   ), 0)
@@ -1291,8 +1276,7 @@ export default function WorkoutPage() {
   const activeLabel = active.label?.trim() || 'Session in progress'
 
   const currentExerciseClientId = panelExercise ? getExerciseClientId(panelExercise, panelIndex) : null
-  const selectedSetId = selectedSet?.exerciseId === currentExerciseClientId ? selectedSet?.setId ?? null : null
-  const currentSetIndex = panelExercise ? panelSetIndex(panelExercise.sets, selectedSetId) : -1
+  const { currentSetIndex, back } = panelRows(active, panelIndex, selection)
   const queue = upNextQueue(active.exercises, panelIndex)
   const nextExerciseIndex = queue[0] ?? -1
   const blocks = sessionBlocks(active.exercises)
@@ -1304,28 +1288,22 @@ export default function WorkoutPage() {
     scrolledBlockRef.current = currentBlockKey
     if (!first || blocks[0] !== currentBlock) scrollWorkoutBlock(node, !first)
   }
-  const goToExercise = (index: number) => {
-    const exercise = active.exercises[index]
-    if (!exercise) return
-    setManualExerciseClientId(getExerciseClientId(exercise, index))
-    setSelectedSet(null)
-    setDrawnSetId(null)
-  }
   const selectMemberSet = (index: number, setIndex: number) => {
     const exercise = active.exercises[index]
     const set = exercise?.sets[setIndex]
     if (!exercise || !set) return
     const clientId = getExerciseClientId(exercise, index)
-    setManualExerciseClientId(clientId)
-    setSelectedSet({ exerciseId: clientId, setId: set.clientId ?? String(setIndex) })
+    setSelection(prev => chooseRow(prev, active.sessionId, clientId, set.clientId ?? String(setIndex), set.done))
     setDrawnSetId(null)
   }
   const panelSet = (currentSetIndex >= 0 ? panelExercise?.sets[currentSetIndex] : null) ?? null
   const currentRowKey = panelSet ? `${currentExerciseClientId}:${panelSet.clientId ?? currentSetIndex}` : null
   const panelTitle = setPanelLine(panelSet, currentSetIndex, panelExercise?.name ?? '',
     currentBlock?.kind === 'group' ? MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)] ?? '?' : null,
-    !isDesktop && hiddenRow !== null && hiddenRow === currentRowKey, nextExerciseIndex >= 0)
-  const back = panelExercise ? backTarget(active.exercises, panelIndex) : null
+    false, nextExerciseIndex >= 0)
+  // The header names the exercise only while its own name is scrolled away.
+  const nameKey = `${currentExerciseClientId}:${currentRowKey}`
+  const nameHidden = !isDesktop && panelExercise !== null && hiddenName === nameKey
   const cachedPlan = templateId
     ? (() => {
         const plans = useDashboardStore.getState().plans
@@ -1400,32 +1378,37 @@ export default function WorkoutPage() {
       onAdjustSet={handleAdjustSet}
       onUpdateSet={handleUpdateSet}
       onToggleSet={handleToggleSet}
-      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelectedSet(null))}
+      onClearSelection={() => (back && back.exerciseIndex !== panelIndex ? goToExercise(back.exerciseIndex) : setSelection(leaveCorrection))}
       onGoToExercise={goToExercise}
       onFinish={handleFinish}
     />
   )
   const ledgerItem = (exercise: WorkoutExercise, index: number) => {
     const clientId = getExerciseClientId(exercise, index)
+    const open = index === panelIndex
     return (
       <WorkoutExerciseLedgerItem
         key={clientId}
         exerciseClientId={clientId}
         exerciseIndex={index}
         fallbackExercise={exerciseSnapshotByClientId.get(clientId) ?? exercise}
-        panelSetIndex={currentSetIndex}
-        inlinePanel={isDesktop ? setPanel : undefined}
-        hintDismissed={dismissedHints.has(hintKey)}
-        hintKey={hintKey}
-        target={panelTarget}
-        suggestion={isDesktop ? hint : null}
+        open={open}
+        upNext={index === nextExerciseIndex && !firstTime}
+        onOpen={goToExercise}
+        blockRef={open && isDesktop ? currentBlockRef : undefined}
+        panelSetIndex={open ? currentSetIndex : -1}
+        inlinePanel={open && isDesktop ? setPanel : undefined}
+        hintDismissed={open && dismissedHints.has(hintKey)}
+        hintKey={open ? hintKey : ''}
+        target={open ? panelTarget : undefined}
+        suggestion={open && isDesktop ? hint : null}
         units={units}
         userId={user?.uid}
         sessionId={active.sessionId}
         onAddSet={handleAddSets}
         onApplySuggestion={handleApplySuggestion}
         onDismissSuggestion={handleDismissSuggestion}
-        drawnSetId={drawnSetId}
+        drawnSetId={open ? drawnSetId : null}
         onRemoveExercise={handleRemoveExercise}
         onRemoveSet={handleRemoveSet}
         onSelectSet={handleSelectPanelSet}
@@ -1434,21 +1417,15 @@ export default function WorkoutPage() {
     )
   }
   const position = currentBlock?.kind === 'group'
-    ? `${currentBlock.indices.length === 2 ? 'Superset' : 'Circuit'} · Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
+    ? `Set ${currentSetIndex + 1}${MEMBER_LETTERS[currentBlock.indices.indexOf(panelIndex)]}`
     : `Set ${currentSetIndex + 1} of ${panelExercise?.sets.length}`
-  const compactExercise = lowViewport ? panelExercise : null
   const compactLayout = visualViewportHeight < 340 ? 'short' : 'regular'
-  const exerciseOptions = panelExercise && (
-    <button type="button" className="workout-exercise-more" onClick={() => handleRemoveExercise(panelIndex)} aria-label={`More for ${panelExercise.name}`}>
-      <Ellipsis size={21} aria-hidden="true" />
-    </button>
-  )
   const syncInHeader = !isDesktop && !finishFailed && !confirming
   const syncNotice = !closureLocked && (
     <ActiveSessionSyncStatus
       status={activeSessionSyncStatus}
       finishFailed={finishFailed}
-      compact={syncInHeader && compactExercise !== null}
+      compact={syncInHeader && lowViewport}
       alertRef={finishFailed ? revealClosureAlert : undefined}
       onRetry={() => { if (finishFailed) handleFinish(); else void retryActiveSessionSync() }}
       onReload={() => { void reloadCurrentSession() }}
@@ -1467,14 +1444,24 @@ export default function WorkoutPage() {
         <ChevronLeft size={20} aria-hidden="true" />
       </button>
       <span id="workout-back-help" className="sr-only">Your workout keeps running</span>
-      <div className="workout-session-title">
-        {compactExercise ? <h1>{compactExercise.name}</h1> : <strong>{activeLabel}</strong>}
-        <small className="tabular-nums">
-          <ElapsedSessionTimer startedAt={active.startedAt} minutes />
-          {panelExercise && (panelSet || rest) && <> <span className="session-slash">/</span> {panelSet ? position : panelTitle}</>}
-        </small>
+      <div className="session-options">
+        <div className="workout-session-title">
+          <h1>{nameHidden ? panelExercise.name : activeLabel}</h1>
+          <small className="tabular-nums">
+            {!nameHidden && <ElapsedSessionTimer startedAt={active.startedAt} format={formatSessionLength} />}
+            {panelExercise && (panelSet || rest) && <>{!nameHidden && <> <span className="session-slash">/</span> </>}{panelSet ? position : panelTitle}</>}
+          </small>
+        </div>
+        <button
+          type="button"
+          className="workout-mobile-options-trigger"
+          onClick={() => setSessionSheet('options')}
+          aria-label="More workout options"
+          aria-haspopup="dialog"
+        >
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
       </div>
-      {compactExercise && exerciseOptions}
       <motion.button
         type="button"
         className="workout-desktop-finish"
@@ -1490,6 +1477,8 @@ export default function WorkoutPage() {
   return (
     <div
       className="workout-focus-shell session"
+      onMouseDownCapture={captureSessionPress}
+      onClickCapture={captureSessionPress}
       data-first={firstTime && panelTarget ? true : undefined}
       data-rest={rest !== null || undefined}
       data-compact={compact ? compactLayout : undefined}
@@ -1504,30 +1493,17 @@ export default function WorkoutPage() {
       <div className="workout-session-top">
         {sessionHeader}
         {syncInHeader && syncNotice}
-        {!isDesktop && panelExercise && !compactExercise && (
-          <div className="session-focus">
-            <h1 data-long={panelExercise.name.length > 30 || undefined}>{panelExercise.name}</h1>
-            {exerciseOptions}
+        {(totalSets > 0 || planDayAt >= 0) && (
+          <div className="session-info">
+            {planDayAt >= 0 && (
+              <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
+                Plan
+              </button>
+            )}
+            <span className="session-count">{totalSets > 0 && <><RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}</span>
+            <SessionTimeLine key={active.compression?.cut?.count} session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />
           </div>
         )}
-        <div className="session-info">
-          {planDayAt >= 0 && (
-            <button type="button" className="time-control-action workout-plan-trigger" onClick={() => setSessionSheet('plan')} aria-haspopup="dialog">
-              Plan
-            </button>
-          )}
-          <span className="session-count">{totalSets > 0 && <><RollingNumber value={completedSets} /> of {totalSets} {pluralize(totalSets, 'set', 'sets')}</>}</span>
-          {active.exercises.length > 0 && <SessionTimeLine session={active} userExercises={userExerciseMeta} onOpen={() => setCutFor(active.sessionId)} />}
-          <button
-            type="button"
-            className="workout-mobile-options-trigger"
-            onClick={() => setSessionSheet('options')}
-            aria-label="More workout options"
-            aria-haspopup="dialog"
-          >
-            <SlidersHorizontal size={20} aria-hidden="true" />
-          </button>
-        </div>
         {totalSets > 0 && <SetProgress segments={active.exercises.map(({ sets }) => ({ total: sets.length, done: sets.filter(set => set.done).length }))} />}
       </div>
 
@@ -1581,40 +1557,33 @@ export default function WorkoutPage() {
           ) : (
             <div className="workout-exercise-stack">
               {blocks.map((block) => {
-                if (block.kind === 'group' && !block.indices.includes(panelIndex)) {
-                  return <CollapsedGroup key={`group:${block.group}`} session={active} indices={block.indices} upNext={block.indices.includes(nextExerciseIndex)} onOpen={goToExercise} />
-                }
-                if (block.kind === 'group') {
-                  const key = `group:${block.group}`
-                  return (
-                    <div key={key} className="workout-block" ref={key === currentBlockKey ? currentBlockRef : undefined}>
-                      <GroupBlock
-                        session={active}
-                        indices={block.indices}
-                        currentIndex={panelIndex}
-                        panelSet={currentSetIndex}
-                        units={units}
-                        userId={user?.uid}
-                        userExercises={userExerciseMeta}
-                        inlinePanel={isDesktop ? setPanel : undefined}
-                        targets={sessionTargets}
-                        hint={isDesktop ? visibleHint : null}
-                        drawnSetId={drawnSetId}
-                        onSelect={selectMemberSet}
-                        onToggle={handleToggleSet}
-                        onRemove={handleRemoveExercise}
-                        onRemoveSet={handleRemoveSet}
-                        onAddRound={handleAddSets}
-                      />
-                    </div>
-                  )
-                }
-                const exercise = active.exercises[block.index]!
-                const clientId = getExerciseClientId(exercise, block.index)
-                return block.index === panelIndex ? (
-                  <div key={clientId} className="workout-block" ref={currentBlockRef}>{ledgerItem(exercise, block.index)}</div>
-                ) : (
-                  <CollapsedExercise key={clientId} exercise={exercise} units={units} upNext={block.index === nextExerciseIndex && !firstTime} onOpen={() => goToExercise(block.index)} />
+                if (block.kind === 'single') return ledgerItem(active.exercises[block.index]!, block.index)
+                const open = block === currentBlock
+                return (
+                  <GroupBlock
+                    key={`group:${block.group}`}
+                    selection={selection}
+                    open={open}
+                    upNext={block.indices.includes(nextExerciseIndex)}
+                    onOpen={goToExercise}
+                    blockRef={open && isDesktop ? currentBlockRef : undefined}
+                    session={active}
+                    indices={block.indices}
+                    currentIndex={panelIndex}
+                    panelSet={currentSetIndex}
+                    units={units}
+                    userId={user?.uid}
+                    userExercises={userExerciseMeta}
+                    inlinePanel={open && isDesktop ? setPanel : undefined}
+                    targets={sessionTargets}
+                    hint={open && isDesktop ? visibleHint : null}
+                    drawnSetId={drawnSetId}
+                    onSelect={selectMemberSet}
+                    onToggle={handleToggleSet}
+                    onRemove={handleRemoveExercise}
+                    onRemoveSet={handleRemoveSet}
+                    onAddRound={handleAddSets}
+                  />
                 )
               })}
               <button ref={addExerciseRef} type="button" className="workout-list-add" onClick={() => setShowPicker(true)}>
@@ -1628,7 +1597,8 @@ export default function WorkoutPage() {
       </div>
 
       {!isDesktop && setPanel}
-      {!isDesktop && setPanel && currentBlockKey && <MobileSessionLayout rowKey={currentRowKey} blockKey={currentBlockKey} onHidden={setHiddenRow} revealRef={revealAddSetRef} />}
+      {!isDesktop && setPanel && currentBlockKey && <MobileSessionLayout key={`layout:${active.sessionId}`} rowKey={currentRowKey} blockKey={currentBlockKey} nameKey={nameKey} onNameHidden={setHiddenName} />}
+      {!isDesktop && <RoomMotion key={`motion:${active.sessionId}`} at={`${currentBlockKey} ${currentRowKey}`} />}
 
       <AnimatePresence>
         {sessionSheet === 'plan' && sessionPlan && planDayAt >= 0 && (
@@ -1698,8 +1668,12 @@ export default function WorkoutPage() {
             session={active}
             userExercises={userExerciseMeta}
             disabled={closureLocked}
-            onCut={(choice, now) => useWorkoutStore.getState().cutRest(choice, now, userExerciseMeta)}
-            onFinish={handleFinish}
+            onCut={(choice, now) => {
+              const store = useWorkoutStore.getState()
+              if (store.active === active) store.cutRest(choice, now, userExerciseMeta)
+            }}
+            onFinish={saveLogged}
+            onDiscard={handleDiscard}
             onClose={() => setCutFor(null)}
           />
         )}
@@ -1749,86 +1723,50 @@ export default function WorkoutPage() {
       </AnimatePresence>
 
       <AnimatePresence>
-        {discardPrompt?.kind === 'discard' && (
+        {review && prompt?.kind === 'discard' && (
           <ConfirmDialog
             title="Discard workout?"
-            message="All data from this session will be lost."
+            message={online ? review.discard : 'No connection. Your workout is still open.'}
             confirmLabel="Discard workout"
-            cancelLabel="Back"
+            cancelLabel="Keep training"
             danger
+            preferCancel
+            confirmDisabled={closureLocked || !online}
             onConfirm={() => void handleConfirmDiscard()}
-            onCancel={() => setDiscardPrompt(null)}
+            onCancel={() => setPrompt(null)}
           />
         )}
       </AnimatePresence>
 
       <AnimatePresence>
-        {confirmFinishEmpty && loggableSets === 0 && (
-          <ConfirmDialog
-            title="Finish without saving?"
-            message="No sets are marked complete. The session will be discarded without saving a workout."
-            confirmLabel="Discard session"
-            cancelLabel="Back"
-            danger
-            onConfirm={() => void handleConfirmDiscard()}
-            onCancel={() => setDiscardPrompt(null)}
-          />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {confirmFinishEmpty && loggableSets > 0 && (
-          <BottomSheet
-            key="finish-empty-sheet"
-            title="Finish workout?"
-            description="No sets are marked complete."
-            initialFocusRef={keepTrainingRef}
-            onClose={() => setDiscardPrompt(null)}
-          >
-            <div className="finish-sheet-actions">
-              <button type="button" className="dialog-action" disabled={closureLocked} onClick={() => handleLogAllAndFinish()}>
-                Log {loggableSets} {pluralize(loggableSets, 'set', 'sets')} and finish
-              </button>
-              <button
-                type="button"
-                className="dialog-action"
-                data-quiet
-                disabled={closureLocked}
-                onClick={() => void handleConfirmDiscard()}
-              >
-                Discard session
-              </button>
-              <button ref={keepTrainingRef} type="button" className="dialog-action" data-quiet onClick={() => setDiscardPrompt(null)}>
-                Keep training
-              </button>
-            </div>
-          </BottomSheet>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {pendingFinishMatches && (
+        {review && prompt?.kind === 'finish' && (
           <BottomSheet
             key="finish-sheet"
-            title="Finish workout?"
-            description={`${completedSets} ${pluralize(completedSets, 'set', 'sets')} logged, ${unfinishedSets} not logged. Only logged sets are saved.`}
+            title={review.title}
+            description={!online && review.logged > 0
+              ? <span role="alert">No connection · {setCount(review.logged)} {isBackedUp(prompt.session) ? 'on this device' : 'logged'}</span>
+              : <>{review.detail} · <ElapsedSessionTimer startedAt={prompt.session.startedAt} format={formatWorkoutDuration} /></>}
             initialFocusRef={keepTrainingRef}
-            onClose={() => setPendingFinish(null)}
+            onClose={() => setPrompt(null)}
           >
+            {review.logged > 0 && (
+              <div className="finish-rows">
+                {review.rows.map(row => (
+                  <div key={row.index}><span>{row.name}</span><strong>{setCount(row.count)}</strong></div>
+                ))}
+              </div>
+            )}
             <div className="finish-sheet-actions">
-              <button
-                type="button"
-                className="dialog-action"
-                disabled={closureLocked}
-                onClick={() => {
-                  setPendingFinish(null)
-                  if (pendingFinish) handleConfirmFinish(pendingFinish)
-                }}
-              >
-                Save {completedSets} {pluralize(completedSets, 'set', 'sets')} and finish
-              </button>
-              <button ref={keepTrainingRef} type="button" className="dialog-action" data-quiet onClick={() => setPendingFinish(null)}>
+              {review.logged > 0 && (
+                <button type="button" className="dialog-action" disabled={closureLocked || !online} onClick={saveLogged}>
+                  {review.save}
+                </button>
+              )}
+              <button ref={keepTrainingRef} type="button" className="dialog-action" data-quiet={review.logged > 0 || undefined} onClick={() => setPrompt(null)}>
                 Keep training
+              </button>
+              <button type="button" className="dialog-action" data-quiet data-discard disabled={closureLocked} onClick={handleDiscard}>
+                Discard workout
               </button>
             </div>
           </BottomSheet>

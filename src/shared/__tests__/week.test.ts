@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { weekMeasure, workoutToday } from '../week'
 
 describe('workoutToday', () => {
-  it('finds the newest workout started earlier the same local day and nothing from yesterday', () => {
+  it('keeps the most recent result on the day it was finished, including a workout across midnight', () => {
     const now = new Date(2026, 10, 27, 20, 0)
     const morning = { id: 'today', startedAt: new Date(2026, 10, 27, 7, 30).getTime() }
     const lastNight = { id: 'yesterday', startedAt: new Date(2026, 10, 26, 23, 50).getTime() }
     expect(workoutToday([morning, lastNight], now)?.id).toBe('today')
     expect(workoutToday([lastNight], now)).toBeNull()
+    const overnight = { ...lastNight, finishedAt: new Date(2026, 10, 27, 0, 15).getTime() }
+    expect(workoutToday([overnight], now)).toBe(overnight)
+    expect(workoutToday([morning, overnight], now)).toBe(morning)
   })
 })
 

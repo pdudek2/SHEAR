@@ -10,6 +10,12 @@ describe('parseCompressionRecord', () => {
   it('keeps a valid record and drops unknown fields', () => {
     expect(parseCompressionRecord({ ...record, extra: 1 })).toEqual(record)
     expect(parseCompressionRecord({ ...record, breakDays: 40 })).toEqual({ ...record, breakDays: 40 })
+    const usual = { ...record, budgetMin: null, mode: 'usual', samples: 2, calibration: 'day', shortRest: false,
+      estimateMin: record.fullEstimateMin, exercises: [record.exercises[0]] }
+    expect(parseCompressionRecord(usual)).toEqual(usual)
+    for (const invalid of [{ budgetMin: 45 }, { samples: 1 }, { calibration: 'none' }, { breakDays: 18 }, { readiness: 'low' }]) {
+      expect(parseCompressionRecord({ ...usual, ...invalid })).toBeNull()
+    }
   })
 
   it('turns any malformed record into null', () => {

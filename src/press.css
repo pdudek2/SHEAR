@@ -1,19 +1,20 @@
 /* The look of a held control: at once under the finger, easing back after it. `data-pressed` comes from lib/press.ts;
    :active is late on touch, so it only serves the keyboard. */
-.workout-set-panel-action, .dialog-action, .time-chip { transition: filter .16s ease-out; }
+.workout-set-panel-action, .workout-result-done, .dialog-action, .time-chip { transition: filter .16s ease-out; }
 .rest-timer-action { transition: filter .16s ease-out, transform .16s ease-out, background-color .12s ease; }
 .workout-set-step, .workout-set-remove, .workout-exercise-more { transition: background-color .16s ease-out; }
 .workout-add-set { transition: background-color .16s ease-out, color .15s ease; }
 .workout-set-remove { border-radius: var(--radius-sm); }
-.flat-tabs button, .today-scale button, .today-mode button, .bottom-sheet-row, .workout-group .workout-set-toggle { transition: opacity .16s ease-out; }
+.flat-tabs button, .today-scale button, .today-mode button, .bottom-sheet-row, .workout-set-toggle { transition: opacity .16s ease-out; }
+button.train-fill-row, .session :is(.workout-list-row, .workout-group-pick, .workout-set-values) { border-radius: var(--radius-sm); transition: background-color .12s ease-out; }
 
 :is([data-pressed], :focus-visible:active):not(:disabled) {
   transition-duration: 0s;
-  &:is(.workout-set-panel-action, .dialog-action) { filter: brightness(.88); }
+  &:is(.workout-set-panel-action, .workout-result-done, .dialog-action) { filter: brightness(.88); }
   &:is(.time-chip, .rest-timer-action) { filter: brightness(1.3); }
   &.workout-set-step { background: var(--surface-3); }
-  &:is(.workout-set-remove, .workout-exercise-more, .workout-add-set) { background: rgba(255, 255, 255, .06); }
-  &:is(.flat-tabs button, .today-scale button, .today-mode button, .bottom-sheet-row, .workout-group .workout-set-toggle) { opacity: .6; }
+  &:is(.workout-set-remove, .workout-exercise-more, .workout-add-set, button.train-fill-row, .session .workout-list-row, .session .workout-group-pick[aria-pressed=false], .session .workout-set-values) { background-color: rgba(255, 255, 255, .06); }
+  &:is(.flat-tabs button, .today-scale button, .today-mode button, .bottom-sheet-row, .workout-set-toggle) { opacity: .6; }
   &:is(.active-workout-return-bar button) { opacity: .7; }
   @media (prefers-reduced-motion: no-preference) {
     &:is(.train-dock .workout-set-panel-action) { scale: .98; }

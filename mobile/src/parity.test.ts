@@ -6,7 +6,7 @@ import { lastWorkoutRead } from '../../src/shared/lastWorkoutRead'
 import { monthCalendar } from '../../src/shared/monthCalendar'
 import { buildProgression, progressionHintLabel } from '../../src/shared/progression'
 import { shouldDismissSheet } from '../../src/shared/motion'
-import { groupHistory, groupReference, historyAction, historyReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
+import { groupHistory, groupReference, historyAction, historyReference, logWeightReference, parseExerciseHistory, parsePreviousSets, startRead, readStateForKey, type ReadState, type ReadResult } from './scopedRead'
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
 test('shared rules keep Max, focus and history faithful beyond the screenshot fixture', () => {
@@ -125,6 +125,12 @@ test('a failed or cache-only empty history leaves the plan target readable', asy
     Promise.resolve({ data: empty, fromCache: true }),
     Promise.reject(new Error('offline')),
   ])
+  const members = ['a', 'b', 'c'].map(clientId => ({ clientId }))
+  assert.equal(logWeightReference(members, data, 'a'), 65)
+  assert.equal(logWeightReference(members, data, 'b'), 0)
+  assert.equal(logWeightReference(members, data, 'c'), undefined)
+  assert.equal(logWeightReference(members, data, 'removed'), undefined)
+  assert.equal(logWeightReference(members, [{ status: 'loading' }, data[0]!], 'b'), 65)
   assert.equal(historyReference(data[0]!, undefined, 'kg').value(0), '65 × 6')
   assert.equal(historyReference(data[0]!, undefined, 'kg').value(1), '—')
   assert.equal(historyAction([data[0]!, { status: 'ready', data: empty, fromCache: false }]), null)

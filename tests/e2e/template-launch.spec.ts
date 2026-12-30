@@ -344,7 +344,7 @@ test.describe('Chosen day on the server', () => {
     await panel.getByRole('button', { name: /^Log set 1 for Deadlift/ }).click()
     await page.getByRole('button', { name: 'Finish', exact: true }).first().click()
     const finalized = page.waitForResponse((response) => response.url().includes('/api/finalize-workout') && response.ok())
-    await page.getByRole('dialog', { name: 'Finish workout?' }).getByRole('button', { name: /^Save 1 set and finish/ }).click()
+    await page.getByRole('dialog', { name: /^Finish .+\?$/ }).getByRole('button', { name: /^Save 1 set and finish/ }).click()
     await finalized
     const workout = await firstOf(db.collection('workouts').where('userId', '==', uid))
     expect(workout).toMatchObject({ templateId: planId, planDayId: 'day-3' })
@@ -355,16 +355,17 @@ test.describe('Chosen day on the server', () => {
       const offered: string[] = []
       ;(window as unknown as { offered: string[] }).offered = offered
       new MutationObserver(() => {
-        const start = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')?.getAttribute('aria-label')
+        const button = document.querySelector('.train-dock .workout-set-panel-action:not([data-quiet])')
+        const start = button?.getAttribute('aria-label') ?? button?.textContent
         if (start && offered.at(-1) !== start) offered.push(start)
       }).observe(document.body, { childList: true, subtree: true, characterData: true })
     })
     await page.getByRole('button', { name: 'Back to Train' }).first().click()
-    await expect(page.getByText(/^Done · 1 set/)).toBeVisible({ timeout: 15_000 })
-    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start workout · Day 4'])
+    await expect(page.getByRole('button', { name: /View result · .+ · 1 set/ })).toBeVisible({ timeout: 15_000 })
+    expect(await page.evaluate(() => (window as unknown as { offered: string[] }).offered)).toEqual(['Start Day 4'])
 
     await page.goto('/dashboard')
-    await expect(page.getByRole('button', { name: 'Start workout · Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Start Day 4', exact: true })).toBeVisible({ timeout: 15_000 })
     const settled = (await docWhere(profile, (data) => data?.activePlan?.dayId === null))!.activePlan
     expect(settled).toEqual({ templateId: planId, dayId: null, setAt: workout.startedAt })
   })

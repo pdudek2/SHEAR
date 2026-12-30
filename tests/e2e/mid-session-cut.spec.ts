@@ -59,9 +59,12 @@ async function openSession(page: Page, request: APIRequestContext, fromPlan = fa
 
 async function openSheet(page: Page, request: APIRequestContext) {
   const opened = await openSession(page, request)
-  await page.getByRole('button', { name: 'Shorten', exact: true }).click()
-  const sheet = page.getByRole('dialog', { name: 'Shorten' })
-  await expect(sheet.getByText(/min of work left · 12 sets/)).toBeVisible()
+  // The workout shows inert until its session is confirmed; a locator click waits for that, a mouse click does not.
+  await page.getByRole('button', { name: 'Shorten', exact: true }).locator('svg').click()
+  const sheet = page.getByRole('dialog', { name: 'Adjust time' })
+  await expect(sheet.getByText(/7 sets logged/)).toBeVisible()
+  await expect(sheet.locator('.session-cut-total')).toContainText('12')
+  await expect(sheet.getByText('Bench Press')).toHaveCount(0)
   return { ...opened, sheet }
 }
 
@@ -70,16 +73,19 @@ test.describe('Shorten mid-session', () => {
 
   test('15 minutes left drops the covered row, runs the circuit and finishes with the cut on record', async ({ page, request }) => {
     test.skip(process.env.E2E_BACKEND !== 'emulator', 'Needs a fresh emulator account')
+    await page.clock.install()
     const { app, db, uid, sheet } = await openSheet(page, request)
     try {
-      await sheet.getByRole('radio', { name: '15 min' }).click()
+      await sheet.getByRole('button', { name: 'Select 15 minutes' }).click()
       // Shortening keeps exercises apart unless supersets are switched on.
-      await expect(sheet.getByRole('group', { name: 'Circuit', exact: true })).toHaveCount(0)
+      await expect(sheet.getByText('Circuit', { exact: true })).toHaveCount(0)
       await sheet.getByRole('switch', { name: 'Supersets' }).click()
-      await expect(sheet.getByText(/9 of 12 sets left · Same weights/)).toBeVisible()
-      await expect(sheet.getByRole('group', { name: 'Circuit', exact: true })).toBeVisible()
-      await expect(sheet.locator('.train-fill-row[data-state="cut"]')).toHaveText('Seated Cable Row3 sets')
-      await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
+      await expect(sheet.locator('.session-cut-total small')).toHaveText('12')
+      await expect(sheet.locator('.session-cut-total b')).toHaveText('9')
+      await expect(sheet.getByText('Circuit', { exact: true })).toBeVisible()
+      const out = sheet.locator('.cut-row').filter({ hasText: 'Seated Cable Row' })
+      await expect(out.getByRole('img', { name: '3 sets, out' })).toBeVisible()
+      await sheet.getByRole('button', { name: 'Shorten workout' }).click()
       await expect(sheet).toBeHidden()
 
       await expect.poll(async () => (await db.doc(`activeSessions/${uid}`).get()).data()?.compression?.cut?.leftMin, { timeout: 15_000 }).toBe(15)
@@ -94,6 +100,7 @@ test.describe('Shorten mid-session', () => {
       const panel = page.getByRole('region', { name: 'Current set' })
       for (const [letter, name] of [['A', 'Lateral Raise'], ['B', 'Dumbbell Curl'], ['C', 'Tricep Pushdown']]) {
         await expect(panel).toContainText(`${letter} · ${name}`)
+        await page.clock.fastForward(1000)
         await page.getByRole('button', { name: 'Log set' }).click()
       }
       // The rest bar names only the rest; the next round's first member shows again once it is skipped.
@@ -101,14 +108,23 @@ test.describe('Shorten mid-session', () => {
       await page.getByRole('button', { name: 'Skip rest' }).click()
       await expect(panel).toContainText('A · Lateral Raise')
       await page.getByRole('button', { name: 'Finish', exact: true }).first().click()
-      await page.getByRole('button', { name: /Save \d+ sets and finish/ }).click()
+      const review = page.getByRole('dialog', { name: 'Finish Upper Body?' })
+      await expect(review).toContainText('10 of 16 sets logged')
+      await review.getByRole('button', { name: 'Save 10 sets and finish' }).click()
       await expect.poll(async () => (await db.doc(`workouts/cut-${uid}`).get()).data()?.compression?.cut?.leftMin, { timeout: 20_000 }).toBe(15)
       const workout = (await db.doc(`workouts/cut-${uid}`).get()).data()!
+      expect(workout.sessionSetCount).toBe(16)
       expect(workout.exercises.map((exercise: { exerciseId: string }) => exercise.exerciseId)).not.toContain('seated-cable-row')
-      // The summary loads its chart; ending the test before it would abort that request.
       await expect(page.getByRole('heading', { name: 'Workout saved' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible()
       expect(workout.exercises.flatMap((exercise: { sets: unknown[] }) => exercise.sets)).toHaveLength(10)
+
+      await page.getByRole('button', { name: 'Done', exact: true }).dblclick()
+      await expect(page).toHaveURL('/dashboard')
+      await page.getByRole('button', { name: /View result/ }).click()
+      await expect(page).toHaveURL(`/workout/cut-${uid}`)
+      await expect(page.getByRole('heading', { name: 'Upper Body' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Done', exact: true })).toHaveCount(0)
+      expect((await db.doc(`activeSessions/${uid}`).get()).exists).toBe(false)
     } finally {
       await deleteApp(app)
     }
@@ -120,14 +136,18 @@ test.describe('Shorten mid-session', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const { app, db, uid, sheet } = await openSheet(page, request)
     try {
-      const minus = sheet.getByRole('button', { name: 'Five minutes earlier' })
+      await sheet.getByRole('button', { name: /Time available, switch/ }).click()
+      await sheet.getByRole('button', { name: /^Edit finish time / }).click()
+      const editor = page.getByRole('dialog', { name: 'Finish by' })
+      const minus = editor.getByRole('button', { name: 'Five minutes earlier' })
       const before = await minus.boundingBox()
       await minus.click()
       await minus.click()
-      // On a phone the control stays under the finger while the preview grows above it; the desktop dialog is centred.
       if (test.info().project.name === 'mobile') expect((await minus.boundingBox())?.y).toBe(before?.y)
-      await expect(sheet.getByText(/ of 12 sets left · Same weights/)).toBeVisible()
-      await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
+      await editor.getByRole('button', { name: 'Preview changes' }).click()
+      await expect(editor).toBeHidden()
+      await expect(sheet.locator('.session-cut-total small')).toHaveText('12')
+      await sheet.getByRole('button', { name: 'Shorten workout' }).click()
       await expect(sheet).toBeHidden()
       await expect.poll(async () => (await db.doc(`activeSessions/${uid}`).get()).data()?.compression?.cut?.clock, { timeout: 15_000 }).toBe(true)
     } finally {
@@ -153,9 +173,9 @@ test.describe('Shorten mid-session', () => {
       await expect(preview).toBeHidden()
 
       await page.getByRole('button', { name: 'Shorten', exact: true }).click()
-      const sheet = page.getByRole('dialog', { name: 'Shorten' })
-      await sheet.getByRole('radio', { name: '15 min' }).click()
-      await sheet.getByRole('button', { name: 'Shorten the rest' }).click()
+      const sheet = page.getByRole('dialog', { name: 'Adjust time' })
+      await sheet.getByRole('button', { name: 'Select 15 minutes' }).click()
+      await sheet.getByRole('button', { name: 'Shorten workout' }).click()
       await expect(sheet).toBeHidden()
       await expect.poll(async () => (await db.doc(`activeSessions/${uid}`).get()).data()?.compression?.cut?.leftMin, { timeout: 15_000 }).toBe(15)
 

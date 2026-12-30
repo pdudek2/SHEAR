@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import WeightInput from '../workout/WeightInput'
+import { displayWeightStringToKg, kgStringToDisplayWeight } from '../../shared/weightUnits'
 
 function StoredAsNumber() {
   const [weight, setWeight] = useState(0)
@@ -14,6 +15,19 @@ describe('WeightInput', () => {
     const input = screen.getByRole('spinbutton', { name: 'Weight' })
     for (const key of '0.5') fireEvent.change(input, { target: { value: `${(input as HTMLInputElement).value}${key}` } })
     expect(input).toHaveValue('0.5')
+  })
+
+  it('keeps both decimals while typing pounds, then shows the usual rounded weight on blur', () => {
+    function Pounds() {
+      const [kg, setKg] = useState('')
+      return <WeightInput units="lbs" value={kgStringToDisplayWeight(kg, 'lbs')} onValueChange={value => setKg(displayWeightStringToKg(value, 'lbs'))} />
+    }
+    render(<Pounds />)
+    const input = screen.getByRole('spinbutton')
+    fireEvent.change(input, { target: { value: '198,75' } })
+    expect(input).toHaveValue('198.75')
+    fireEvent.blur(input)
+    expect(input).toHaveValue('198.8')
   })
 
   it('selects the whole value when a focused field is tapped again, so typing replaces it', () => {

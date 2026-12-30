@@ -1,5 +1,5 @@
 import { Profiler } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import type { User } from 'firebase/auth'
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useNavigate } from 'react-router-dom'
 import { Toaster } from 'sonner'
@@ -8,6 +8,8 @@ import MobileInteractionProvider from '../../components/MobileInteractionProvide
 import { usePassiveActiveSessionSync } from '../../hooks/usePassiveActiveSessionSync'
 import { saveActiveSession, subscribeToActiveSession } from '../../lib/activeSessionService'
 import { getReadiness } from '../../lib/readinessService'
+import { getExerciseSessions } from '../../lib/exerciseDetailService'
+import { readProgressionSessions } from '../../lib/overloadService'
 import { MAX_ACTIVE_SESSION_AGE_MS } from '../../lib/sessionDuration'
 import * as templates from '../../lib/templateService'
 import { readWorkoutClosureIntent, writeWorkoutClosureIntent, type WorkoutClosureIntent } from '../../lib/workoutClosureIntent'
@@ -29,10 +31,10 @@ vi.mock('../../lib/workoutClosureService', async (importOriginal) => ({
 }))
 vi.mock('../../lib/workoutService', () => ({ getRecentWorkouts: async () => [] }))
 vi.mock('../../lib/userExercisesService', () => ({ getUserExercises: async () => [] }))
-vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: async () => [] }))
+vi.mock('../../lib/exerciseDetailService', () => ({ getExerciseSessions: vi.fn(async () => []) }))
 vi.mock('../../lib/readinessService', () => ({ getReadiness: vi.fn() }))
 vi.mock('../../lib/overloadService', () => ({
-  readProgressionSessions: async () => [{ finishedAt: Date.now(), sets: [{ weight: 40, reps: 8 }] }],
+  readProgressionSessions: vi.fn(async () => [{ finishedAt: Date.now(), sets: [{ weight: 40, reps: 8 }] }]),
 }))
 
 const bench = {
@@ -47,8 +49,12 @@ async function receive(workout: ActiveWorkout | null, fromCache = false) {
   await act(async () => onChange({ session: workout, sessionRevision: workout && crypto.randomUUID(), fromCache, hasPendingWrites: false }))
 }
 
+// The tap guard survives route changes. Give independent workouts disjoint event times.
+let sessionTime = session.startedAt
+
 beforeEach(async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ now: sessionTime })
+  sessionTime += 2_000
   localStorage.clear()
   vi.mocked(saveActiveSession).mockReset().mockImplementation(async (_uid, workout) => ({ session: workout, sessionRevision: 'saved' }) as never)
   vi.mocked(finalizeWorkout).mockReset().mockImplementation(async (workoutId) => ({ workoutId, status: 'materialized' }))
@@ -87,6 +93,19 @@ function askToLog(name = 'Log set 1 for Bench Press') {
   // Sonner mounts the question in a task and starts dismissing it on a later animation frame.
   act(() => { vi.advanceTimersByTime(0) })
 }
+
+it('checks against the displayed previous session while the progression read is pending', async () => {
+  vi.mocked(getExerciseSessions).mockResolvedValueOnce([{
+    id: 'previous', workoutId: 'old', startedAt: Date.now() - 86_400_000, label: null,
+    totalSets: 1, totalReps: 8, totalVolume: 360, bestSetWeight: 45, bestSetReps: 8,
+    sets: [{ weight: 45, reps: 8 }],
+  }])
+  vi.mocked(readProgressionSessions).mockReturnValueOnce(new Promise(() => {}))
+  await receive({ ...session, sessionId: 'fast-log' })
+  askToLog()
+  expect(screen.getByText('100 kg? Last time 45 kg')).toBeVisible()
+  expect(useWorkoutStore.getState().active?.exercises[0].sets[0].done).toBe(false)
+})
 
 it('cannot log the next set with an old weight confirmation when another device removes the first set', async () => {
   await receive(session)
@@ -134,16 +153,13 @@ it('does not send Enter weight to an exercise that replaced the one in the quest
   expect(screen.getByRole('spinbutton', { name: /Weight, Deadlift/ })).not.toHaveFocus()
 })
 
-it.each(['original', 'replacement'])('only logs and finishes the session that asked for confirmation (current session: %s)', async (sessionId) => {
+it('keeps all unlogged rows unlogged when Finish is cancelled, including weightless rows', async () => {
   await receive({ ...session, exercises: [unweighted] })
   fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
-  askToLog('Log 1 set and finish')
-  const log = screen.getByRole('button', { name: 'Log without weight' })
-  if (sessionId === 'replacement') await receive({ ...session, sessionId })
-  await act(async () => { fireEvent.click(log) })
-
-  if (sessionId === 'replacement') expect(useWorkoutStore.getState().active).toMatchObject({ ...session, sessionId })
-  else expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /and finish/i })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Keep training' }))
+  expect(useWorkoutStore.getState().active?.exercises[0].sets.every(set => !set.done)).toBe(true)
+  expect(finalizeWorkout).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -166,11 +182,16 @@ it.each([
   expect(finalizeWorkout).not.toHaveBeenCalled()
 })
 
-it.each(['minimizing', 'reviewing an old session', 'returning from the background'])('cannot log through a stale question after %s', async (action) => {
-  await receive(session)
+it.each(['minimizing', 'reviewing an old session', 'returning from the background', 'changing exercise', 'selecting another set'])('cannot log through a stale question after %s', async (action) => {
+  const started = action === 'changing exercise' ? { ...session, exercises: [bench, shoulders] } : session
+  await receive(started)
   askToLog()
   const log = screen.getByRole('button', { name: 'Log anyway' })
-  if (action === 'minimizing') {
+  if (action === 'changing exercise') {
+    fireEvent.click(screen.getByRole('button', { name: /^Overhead Press/ }))
+  } else if (action === 'selecting another set') {
+    fireEvent.click(screen.getByRole('button', { name: /^Edit set 2:/ }))
+  } else if (action === 'minimizing') {
     fireEvent.click(screen.getByRole('button', { name: 'Back to Train' }))
     expect(screen.getByRole('heading', { name: 'Train' })).toBeVisible()
   } else {
@@ -181,7 +202,7 @@ it.each(['minimizing', 'reviewing an old session', 'returning from the backgroun
   }
   fireEvent.click(log)
 
-  expect(useWorkoutStore.getState().active).toMatchObject(session)
+  expect(useWorkoutStore.getState().active).toMatchObject(started)
 })
 
 it('still logs the requested superset member when only its partner changed', async () => {
@@ -204,6 +225,145 @@ it('still logs the requested superset member when only its partner changed', asy
 
 const drawnTicks = () => document.querySelectorAll('.workout-set-toggle svg:not(.lucide)').length
 const threeSets = { ...bench, clientId: 'bench', sets: ['a', 'b', 'c'].map(clientId => ({ clientId, weight: '40', reps: '8', done: false })) }
+const shoulders = { ...threeSets, clientId: 'press', exerciseId: 'ohp', name: 'Overhead Press', sets: threeSets.sets.map(set => ({ ...set, clientId: 'ohp-' + set.clientId })) }
+
+const tap = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }), { detail: 1 })
+
+it.each([0, 1])('does not log the next set through Keep training with %i sets done', async (done) => {
+  await receive({ ...session, exercises: [threeSets] })
+  if (done) tap('Mark set 1 for Bench Press')
+  tap('Finish')
+  const hit = { detail: 1, clientX: 197, clientY: 810 }
+  fireEvent.click(screen.getByRole('button', { name: 'Keep training' }), hit)
+  act(() => vi.advanceTimersByTime(233))
+  const next = screen.getByRole('button', { name: /^Log set / })
+  fireEvent.click(next, hit)
+  expect(useWorkoutStore.getState().active?.exercises[0].sets.filter(s => s.done)).toHaveLength(done)
+  act(() => vi.advanceTimersByTime(70))
+  fireEvent.click(next, hit)
+  expect(useWorkoutStore.getState().active?.exercises[0].sets.filter(s => s.done)).toHaveLength(done + 1)
+})
+
+it('does not check a set moving under a repeated tap on the exercise name', async () => {
+  await receive({ ...session, exercises: [threeSets, shoulders] })
+  const at = (name: string | RegExp, y: number) => fireEvent.click(screen.getByRole('button', { name }), { detail: 1, clientX: 36, clientY: y })
+  at(/^Overhead Press/, 479)
+  act(() => vi.advanceTimersByTime(183))
+  at('Mark set 2 for Overhead Press', 475)
+  at('Mark set 1 for Overhead Press', 437)
+  expect(useWorkoutStore.getState().active?.exercises[1].sets.map(s => s.done)).toEqual([true, false, false])
+})
+
+it('guards the position of a check as the next set scrolls up and of Skip as Add set appears', async () => {
+  await receive({ ...session, exercises: [threeSets] })
+  const at = (name: string, clientX: number) => fireEvent.click(screen.getByRole('button', { name }), { detail: 1, clientX, clientY: 606 })
+  at('Mark set 1 for Bench Press', 40)
+  act(() => vi.advanceTimersByTime(184))
+  at('Mark set 2 for Bench Press', 41)
+  at('Skip rest', 345)
+  act(() => vi.advanceTimersByTime(183))
+  at('Add set', 344)
+  expect(useWorkoutStore.getState().active?.exercises[0].sets.map(s => s.done)).toEqual([true, false, false])
+})
+
+it('selects a superset member by name, keeping its chosen open row without logging a round', async () => {
+  const exercises = [...[threeSets, shoulders].map(exercise => ({ ...exercise, group: 'pair' })), { ...bench, name: 'Lunge', clientId: 'lunge', exerciseId: 'lunge' }]
+  await receive({ ...session, exercises })
+  tap(/^2B, Overhead Press/)
+  tap('Bench Press')
+  expect(screen.getByRole('button', { name: 'Log set 1 for Bench Press' })).toBeVisible()
+  tap('Overhead Press')
+  expect(screen.getByRole('button', { name: 'Log set 2 for Overhead Press' })).toBeVisible()
+  tap(/^Lunge/)
+  tap(/^Superset: Bench Press and Overhead Press/)
+  expect(screen.getByRole('button', { name: 'Log set 2 for Overhead Press' })).toBeVisible()
+  expect(useWorkoutStore.getState().active?.exercises).toMatchObject(exercises)
+})
+
+it('treats a second tap on the advancing button as part of the same press but keeps the steppers live', async () => {
+  await receive({ ...session, exercises: [threeSets] })
+  tap('Log set 1 for Bench Press')
+  tap('Adjust reps by -1')
+  tap('Adjust reps by -1')
+  act(() => vi.advanceTimersByTime(218))
+  const second = screen.getByRole('button', { name: 'Log set 2 for Bench Press' })
+  const delayed = createEvent.click(second, { detail: 1 })
+  act(() => vi.advanceTimersByTime(82))
+  fireEvent(second, delayed)
+  expect(useWorkoutStore.getState().active?.exercises[0].sets[1]).toMatchObject({ done: false, reps: '6' })
+  tap('Log set 2 for Bench Press')
+  expect(useWorkoutStore.getState().active?.exercises[0].sets[1]).toMatchObject({ done: true, reps: '6' })
+})
+
+it('guards the position of Log, Go to and Finish as the button changes beneath the finger', async () => {
+  await receive({ ...session, exercises: [threeSets, shoulders].map(exercise => ({ ...exercise, sets: exercise.sets.slice(0, 1) })) })
+  tap('Log set 1 for Bench Press')
+  act(() => vi.advanceTimersByTime(180))
+  tap('Go to Overhead Press')
+  act(() => vi.advanceTimersByTime(120))
+  tap('Go to Overhead Press')
+  tap('Log set 1 for Overhead Press')
+  expect(useWorkoutStore.getState().active?.exercises[1].sets[0].done).toBe(false)
+  act(() => vi.advanceTimersByTime(300))
+  tap('Log set 1 for Overhead Press')
+  tap('Finish workout')
+  await act(async () => vi.advanceTimersByTime(500))
+  expect(finalizeWorkout).not.toHaveBeenCalled()
+  expect(screen.getByRole('button', { name: 'Finish workout' })).toBeVisible()
+})
+
+it('ignores a second tap on the same check but lets the user mark a different row', async () => {
+  await receive({ ...session, exercises: [threeSets] })
+  tap('Mark set 1 for Bench Press')
+  act(() => vi.advanceTimersByTime(115))
+  tap('Unmark set 1 for Bench Press')
+  tap('Mark set 2 for Bench Press')
+  expect(useWorkoutStore.getState().active?.exercises[0].sets.map(s => s.done)).toEqual([true, true, false])
+  act(() => vi.advanceTimersByTime(300))
+  const check = (name: string) => fireEvent.click(screen.getByRole('button', { name }), { detail: 1, clientX: 40, clientY: 302 })
+  check('Unmark set 2 for Bench Press')
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Reps, Bench Press, set 2' }), { target: { value: '7' } })
+  check('Mark set 2 for Bench Press')
+  expect(useWorkoutStore.getState().active?.exercises[0].sets[1]).toMatchObject({ reps: '7', done: true })
+})
+
+it('keeps the unfinished row when leaving a correction and never logs on the way back', async () => {
+  await receive({ ...session, exercises: [{ ...threeSets, sets: threeSets.sets.map((set, i) => ({ ...set, done: i === 0 })) }, shoulders] })
+  tap(/^Edit set 3:/)
+  tap('Adjust reps by -1')
+  tap(/^Edit set 1:/)
+  tap(/^Overhead Press/)
+  tap(/^Bench Press/)
+  expect(screen.getByRole('spinbutton', { name: 'Reps, Bench Press, set 3' })).toHaveValue(7)
+  tap(/^Edit set 1:/)
+  tap('Back to set 3')
+  act(() => vi.advanceTimersByTime(118))
+  tap('Log set 3 for Bench Press')
+  expect(useWorkoutStore.getState().active?.exercises[0].sets.map(s => s.done)).toEqual([true, false, false])
+})
+
+it('resumes the chosen exercise and its unfinished set after leaving Train during a correction', async () => {
+  const workout = { ...session, exercises: [threeSets, { ...shoulders, sets: shoulders.sets.map((set, i) => ({ ...set, done: i === 0 })) }] }
+  await receive(workout)
+  tap(/^Overhead Press/)
+  tap(/^Edit set 3:/)
+  tap(/^Edit set 1:/)
+  tap('Back to Train')
+  cleanup()
+  await openWorkout()
+  await receive(workout)
+  expect(screen.getByRole('button', { name: 'Log set 3 for Overhead Press' })).toBeVisible()
+})
+
+it('does not turn a remembered open row into a correction when the row is logged elsewhere', async () => {
+  await receive({ ...session, exercises: [threeSets, shoulders] })
+  fireEvent.click(screen.getByRole('button', { name: /^Edit set 3:/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Overhead Press/ }))
+  const sets = threeSets.sets.map((set, i) => ({ ...set, done: i === 2 }))
+  await receive({ ...session, exercises: [{ ...threeSets, sets }, shoulders] })
+  fireEvent.click(screen.getByRole('button', { name: /^Bench Press/ }))
+  expect(screen.getByRole('button', { name: 'Log set 1 for Bench Press' })).toBeVisible()
+})
 
 it('draws the tick when a set is logged, not again after a look at that set', async () => {
   await receive({ ...session, exercises: [threeSets] })
@@ -230,7 +390,7 @@ it('does not draw another set’s tick when a set above it is removed', async ()
 
 it('confirms a logged set with a drawn tick and a buzz only when this device kept it', async () => {
   const vibrate = vi.fn()
-  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { vibrate }))
+  vi.stubGlobal('navigator', { vibrate, onLine: navigator.onLine })
   const setItem = Storage.prototype.setItem
   let full = false
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
@@ -310,7 +470,8 @@ it.each(['ordinary', 'restart', 'legacy restart'])('retries the original discard
     vi.mocked(discardWorkoutSession).mockRejectedValueOnce(new WorkoutClosureError('ambiguous', 'Interrupted'))
     if (choice === 'ordinary') {
       await press('Finish')
-      await press('Discard session')
+      await press('Discard workout')
+      await press('Discard workout')
     } else {
       await receive(session)
       await press('Discard and start again')
@@ -362,7 +523,7 @@ it('opens the recovered summary without a new workout frame after starting from 
   vi.mocked(finalizeWorkout).mockRejectedValueOnce(new WorkoutClosureError('ambiguous', 'No answer'))
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Finish' })) })
   await receive(null)
-  expect(screen.getByText('Could not confirm session closure.')).toBeVisible()
+  expect(screen.getByText('Save not confirmed')).toBeVisible()
 
   await act(() => router.navigate(-1))
   await receive(null)
@@ -370,7 +531,9 @@ it('opens the recovered summary without a new workout frame after starting from 
   vi.mocked(finalizeWorkout).mockImplementationOnce(() => new Promise(resolve => { answer = resolve }))
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start workout' })) })
   await receive(null)
-  expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'saved'], ['original', 'saved']])
+  const requestedAt = vi.mocked(finalizeWorkout).mock.calls[0]![2]
+  expect(requestedAt).toEqual(expect.any(Number))
+  expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'saved', requestedAt], ['original', 'saved', requestedAt]])
   expect(router.state.location.state).toBeNull()
 
   frames.length = 0
@@ -386,15 +549,14 @@ const superset = [{ ...oneSet, group: 'g1' }, { ...oneSet, group: 'g1', exercise
 
 it.each([
   // Third: set 1 no longer fits beside the new one, and the longer list must not pull the page back to it.
-  // Fourth: set 1 is out of sight, so the panel names it and grows; the button stays above it in the same tap.
-  ['Add set', [oneSet], [0, 17, 61, 155, 199], 'Bench Press · set 1'],
-  ['Add round', superset, [61, 199, 287], 'A · Bench Press · round 1'],
-])('scrolls after %s on a phone only as far as the button is under the panel', async (name, exercises, positions, status) => {
+  // The name is out of sight from the third on, so the header takes it over; the panel never grows for it.
+  ['Add set', [oneSet], [0, 17, 61, 105, 149], 'Bench PressSet 1 of 6'],
+  ['Add round', superset, [61, 149, 237], 'Bench PressSet 1A'],
+])('scrolls after %s on a phone only as far as the button is under the panel', async (name, exercises, positions, context) => {
   cleanup()
   const ROW = 44
   const HEADER = 100
   const PANEL_TOP = 300
-  const STATUS = 50
   let keyboard = 0
   let scroll = 0
   let resized = () => {}
@@ -415,10 +577,11 @@ it.each([
     const list = HEADER + 40.625 - scroll
     const box = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect
     if (this.matches('.workout-session-top')) return box(0, HEADER)
-    if (this.matches('.workout-set-panel')) return box(PANEL_TOP - keyboard - (/(set|round) 1$/.test(this.querySelector('.workout-set-panel-status')?.textContent ?? '') ? STATUS : 0), 300)
+    if (this.matches('.workout-set-panel')) return box(PANEL_TOP - keyboard, 300)
     if (this.matches('.workout-set-row')) return box(list + rows.indexOf(this) * ROW, ROW)
     if (this.matches('.workout-add-set')) return box(list + rows.length * ROW, ROW)
-    if (this.matches('.workout-block, .workout-exercise-stack')) return box(list, (rows.length + 1) * ROW)
+    if (this.matches('.workout-item-head, .workout-group-member')) return box(list - 40, 40)
+    if (this.matches('.workout-block, .workout-exercise-stack')) return box(list - 40, (rows.length + 1) * ROW + 40)
     return box(0, 0)
   })
   try {
@@ -433,7 +596,7 @@ it.each([
     }
 
     for (const position of positions) expect(add()).toEqual([position, position])
-    expect(document.querySelector('.workout-set-panel-status')).toHaveTextContent(status)
+    expect(document.querySelector('.workout-session-title')).toHaveTextContent(context)
     expect(useWorkoutStore.getState().active?.exercises.map(({ sets }) => sets.length)).toEqual(exercises.map(() => 1 + positions.length))
     keyboard = 80
     act(() => { resized(); vi.advanceTimersByTime(500) })
@@ -444,6 +607,59 @@ it.each([
     vi.unstubAllGlobals()
     if (scrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView)
     else delete (Element.prototype as Partial<Element>).scrollIntoView
+  }
+})
+
+it('opens an exercise in its place with the row before it, and gives the list back when the keyboard closes', async () => {
+  cleanup()
+  const ROW = 48
+  const HEADER = 112
+  let panelTop = 640
+  let scroll = 0
+  let resized = () => {}
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback }
+    observe() {}
+    disconnect() {}
+  })
+  vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => scroll)
+  vi.spyOn(window, 'scrollTo').mockImplementation(((options: ScrollToOptions) => { scroll = options.top! }) as typeof window.scrollTo)
+  // Names, sets and Add set stand one under another, each a row tall.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const box = (top: number, height: number) => ({ top, height, bottom: top + height }) as DOMRect
+    if (this.matches('.workout-session-top')) return box(0, HEADER)
+    if (this.matches('.workout-set-panel')) return box(panelTop, 300)
+    const lines = [...document.querySelectorAll('.workout-item-head, .workout-set-row, .workout-add-set, .workout-list-add')]
+    const own = lines.filter((line) => line === this || this.contains(line))
+    return own.length ? box(HEADER + lines.indexOf(own[0]!) * ROW - scroll, own.length * ROW) : box(0, 0)
+  })
+  try {
+    await openWorkout()
+    await receive({ ...session, exercises: [threeSets, shoulders, { ...shoulders, clientId: 'row', name: 'Barbell Row' }] })
+    act(() => { vi.advanceTimersToNextFrame() })
+    const title = () => document.querySelector('.workout-session-title')!.textContent
+    scroll = 60
+    fireEvent.click(screen.getByRole('button', { name: /^Overhead Press/ }))
+    expect(scroll).toBe(0)
+    expect([...document.querySelectorAll('.workout-item-title')].map((name) => name.textContent)).toEqual(['Bench Press', 'Overhead Press', 'Barbell Row'])
+    fireEvent.click(screen.getByRole('button', { name: /^Edit set 3:/ }))
+    expect(scroll).toBe(0)
+    expect(title()).not.toContain('Overhead Press')
+
+    // 100 px are left above the keyboard, room for the set alone, so the header names the exercise.
+    panelTop = HEADER + 100
+    const weight = screen.getByRole('spinbutton', { name: 'Weight, Overhead Press, set 3, kg' })
+    act(() => weight.focus())
+    act(() => resized())
+    expect(scroll).toBe(5 * ROW + 6 - 100)
+    expect(title()).toBe('Overhead PressSet 3 of 3')
+    panelTop = 640
+    act(() => { weight.blur(); vi.advanceTimersByTime(20); resized() })
+    expect(scroll).toBe(0)
+    expect(title()).not.toContain('Overhead Press')
+  } finally {
+    cleanup()
+    vi.unstubAllGlobals()
   }
 })
 
@@ -512,7 +728,7 @@ describe('when the browser refuses the closure request storage', () => {
 
   it.each([
     ['finish', logged, ['Finish']],
-    ['discard', session, ['Finish', 'Discard session']],
+    ['discard', session, ['Finish', 'Discard workout', 'Discard workout']],
   ])('sends no %s, says why and still saves the last edit', async (_action, workout, buttons) => {
     writeWorkoutClosureIntent('user-2', pendingFinish)
     await receive(workout)
@@ -566,14 +782,14 @@ describe('when the browser refuses the closure request storage', () => {
     refuse('setItem')
     await openWorkout()
     await receive(logged)
-    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
+    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision', pendingFinish.createdAt]])
 
     expect(readWorkoutClosureIntent('user-1')).toEqual(pendingFinish)
     localStorage.removeItem('ironlog:workout-closure:user-1')
-    await press('Try again')
+    await press('Check save')
     expect(finalizeWorkout).toHaveBeenCalledOnce()
     expect(screen.getByText(/earlier request may still go through/)).toBeInTheDocument()
-    expect(screen.getByText('Could not confirm session closure.')).toBeVisible()
+    expect(screen.getByText('Save not confirmed')).toBeVisible()
     expect(saveActiveSession).not.toHaveBeenCalled()
   })
 
@@ -585,7 +801,8 @@ describe('when the browser refuses the closure request storage', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(400) })
     expect(savedReps()).toEqual(['9'])
     await press('Finish')
-    await press('Discard session')
+    await press('Discard workout')
+    await press('Discard workout')
     const sentEarly = vi.mocked(discardWorkoutSession).mock.calls.length
 
     if (result === 'refused') refuse('setItem')
@@ -637,7 +854,7 @@ describe('when the browser refuses the closure request storage', () => {
     localStorage.setItem(key, JSON.stringify({ uid: 'user-1', intent: pendingFinish }))
     await press('Try again')
     await receive(logged)
-    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
+    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision', pendingFinish.createdAt]])
   })
 
   it('does not take an unreadable request for a missing one', async () => {
@@ -655,7 +872,7 @@ describe('when the browser refuses the closure request storage', () => {
     storage.mockRestore()
     await press('Try again')
     await receive(logged)
-    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision']])
+    expect(vi.mocked(finalizeWorkout).mock.calls).toEqual([['original', 'sent-revision', pendingFinish.createdAt]])
     expect(screen.getByRole('heading', { name: 'Saved workout' })).toBeVisible()
   })
 

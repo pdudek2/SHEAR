@@ -9,6 +9,7 @@ interface ConfirmDialogProps {
   confirmLabel?: string
   cancelLabel?: string
   danger?: boolean
+  preferCancel?: boolean
   confirmDisabled?: boolean
   onConfirm: () => void
   onCancel: () => void
@@ -21,6 +22,7 @@ export default function ConfirmDialog({
   confirmLabel = 'Yes',
   cancelLabel = 'Cancel',
   danger = false,
+  preferCancel = false,
   confirmDisabled = false,
   onConfirm,
   onCancel,
@@ -69,13 +71,14 @@ export default function ConfirmDialog({
       >
         <h2 id={titleId}>{title}</h2>
         <p id={descriptionId}>{message}</p>
-        <div className="confirm-dialog-actions">
-          <button ref={cancelButtonRef} type="button" className="dialog-action" data-quiet onClick={onCancel}>
+        <div className="confirm-dialog-actions" data-prefer-cancel={preferCancel || undefined}>
+          <button ref={cancelButtonRef} type="button" className="dialog-action" data-quiet={!preferCancel || undefined} onClick={onCancel}>
             {cancelLabel}
           </button>
           <motion.button
             type="button"
             className="dialog-action"
+            data-quiet={preferCancel || undefined}
             onClick={onConfirm}
             disabled={confirmDisabled}
             whileTap={confirmDisabled ? undefined : { scale: 0.97 }}

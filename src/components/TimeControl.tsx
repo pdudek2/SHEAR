@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } 
 import { ArrowRightLeft, Clock } from 'lucide-react'
 import { animate, AnimatePresence, motion, useMotionValue, useTransform, type MotionValue } from 'framer-motion'
 import BottomSheet from './BottomSheet'
-import { pickBudget, type CutPick } from '../shared/sessionCut'
+import { CUT_STEP_MS, cutClock, pickBudget, type CutPick } from '../shared/sessionCut'
 import type { NextSessionRecommendation } from '../shared/nextSessionRecommendation'
 import { finishTime, isScaleDrag, MAX_BUDGET, scalePoint, todayScale } from '../shared/todayScale'
 import { settleSpeed, TODAY_MOTION } from '../shared/motion'
@@ -83,6 +83,110 @@ function ScaleMark({ x }: { x: MotionValue<string> }) {
   return <span className="today-scale-mark" aria-hidden="true"><motion.i style={{ x }} /></span>
 }
 
+// The times as one scale, tapped or dragged. `T` is the owner's whole choice, so a cancelled drag gives it back as it was.
+export function TimeScale<T extends object>({ name, basis, points: offered, selected, choice, clock, disabled = false, label, blocked = () => false, onSelect, onEdit, onPreview }: {
+  name: string
+  // What the points were worked out from: when it changes, the points held under a finger give way.
+  basis: string
+  points: number[]
+  selected: number
+  choice: T
+  clock: boolean
+  disabled?: boolean
+  label: (min: number) => string
+  blocked?: (min: number) => boolean
+  onSelect: (min: number) => void
+  onEdit: () => void
+  // A time passed on the way; null is back on the time the drag began with, `from`.
+  onPreview: (min: number | null, from: T) => void
+}) {
+  const drag = useRef<{ pointer: number; x: number; y: number; left: number; width: number; index: number; min: number; from: T | null } | null>(null)
+  // The points stay put under the finger.
+  const [held, setHeld] = useState<{ points: number[]; index: number; basis: string } | null>(null)
+  const dragged = useRef(false)
+  const hold = held?.basis === basis ? held : null
+  const points = hold?.points ?? offered
+  const index = hold?.index ?? points.indexOf(selected)
+  const mark = useScaleMark((index + 0.5) * 100 / points.length, 50 / points.length, held !== null)
+  function preview({ min, from }: { min: number; from: T }, at: number) {
+    onPreview(points[at] === min ? null : points[at]!, from)
+  }
+  function follow(event: PointerEvent<HTMLElement>) {
+    const start = drag.current
+    if (!start || disabled || event.pointerId !== start.pointer) return
+    let { from } = start
+    if (!from && event.pointerType === 'mouse' && event.buttons === 0) {
+      drag.current = null
+      return
+    }
+    const grabbing = !from
+    if (!from) {
+      if (!isScaleDrag(event.clientX - start.x, event.clientY - start.y, 6)) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      const rect = event.currentTarget.getBoundingClientRect()
+      from = choice
+      Object.assign(start, { from, left: rect.left, width: rect.width, index, min: selected })
+      setHeld({ points, index, basis })
+    }
+    if (start.width <= 0) return
+    const at = Math.max(0, Math.min(1, (event.clientX - start.left) / start.width))
+    if (grabbing) mark.grab(at * 100)
+    else mark.follow(at * 100)
+    const next = scalePoint(at, points.length)
+    if (next === start.index || blocked(points[next]!)) return
+    start.index = next
+    setHeld({ points, index: next, basis })
+    preview({ min: start.min, from }, next)
+  }
+  function release(event: PointerEvent<HTMLElement>, cancelled: boolean) {
+    const start = drag.current
+    if (!start || event.pointerId !== start.pointer) return
+    drag.current = null
+    const { from } = start
+    if (!from) return
+    dragged.current = true
+    window.setTimeout(() => { dragged.current = false })
+    setHeld(null)
+    if (disabled) return
+    if (cancelled) onPreview(null, from)
+    // A last move not on screen yet goes out with the release, so a Start right after it takes the same time.
+    else if (start.index !== index && points[start.index] !== undefined) preview({ min: start.min, from }, start.index)
+  }
+  return (
+    <div className="today-scale" role="group" aria-label={name} data-clock={clock}
+      onPointerDown={event => {
+        if (event.button === 0 && event.isPrimary && !drag.current?.from && !disabled) {
+          drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: 0, width: 0, index, min: selected, from: null }
+        }
+      }}
+      onPointerMove={follow}
+      onPointerUp={event => release(event, false)}
+      onPointerCancel={event => release(event, true)}
+      onLostPointerCapture={event => {
+        // A touch starts out captured by the label under it, whose loss to the scale bubbles up here.
+        if (event.target === event.currentTarget) release(event, true)
+      }}
+      onClickCapture={event => {
+        // Some browsers click the time under the pointer when a drag ends; keyboard clicks have no detail.
+        if (dragged.current && event.detail > 0) event.stopPropagation()
+      }}>
+      {points.map((min, i) => {
+        const active = i === index
+        const text = label(min)
+        return (
+          <button type="button" key={i} aria-pressed={active}
+            disabled={blocked(min)}
+            aria-label={`${active ? 'Edit' : 'Select'} ${clock ? 'finish time ' + text : text + ' minutes'}`}
+            onClick={() => active ? onEdit() : blocked(min) || onSelect(min)}>
+            <span>{text}</span>{active && !clock && <small>min</small>}
+          </button>
+        )
+      })}
+      <ScaleMark x={mark.x} />
+    </div>
+  )
+}
+
 interface TimeProps {
   today: NextSessionRecommendation
   choice: TodayChoice
@@ -100,71 +204,14 @@ interface TimeProps {
 
 export function TrainTimeControl({ today, minimum, usual, full, selected, choice, now, canMerge, disabled = false, onPick, onBack }: TimeProps) {
   const [editing, setEditing] = useState(false)
-  const drag = useRef<{ pointer: number; x: number; y: number; left: number; width: number; index: number; min: number; from: TodayChoice | null } | null>(null)
-  // The points stay put under the finger; a day that got another length replaces them.
-  const [held, setHeld] = useState<{ points: number[]; index: number; usual: number; full: number } | null>(null)
-  const dragged = useRef(false)
   const { compression } = today
   const { pick } = choice
   const grouped = !choice.straight
   const clock = pick?.kind === 'clock'
-  const hold = held?.usual === usual && held.full === full ? held : null
-  const points = hold?.points ?? todayScale(minimum, full, selected, usual)
-  const index = hold?.index ?? points.indexOf(selected)
-  const mark = useScaleMark((index + 0.5) * 100 / points.length, 50 / points.length, held !== null)
   const passed = clock && pick.at <= now
   const warning = passed || !compression.fits
   const estimate = Math.round(compression.estimateSec / 60)
-  const blocked = (min: number) => min > MAX_BUDGET && (clock || (min !== full && min !== usual))
   const pickOf = (min: number): CutPick => clock ? asClock(min) : { kind: 'left', min }
-  function select(min: number) {
-    if (!blocked(min)) onPick(pickOf(min))
-  }
-  function preview({ min, from }: { min: number; from: TodayChoice }, at: number) {
-    if (points[at] === min) onBack(from)
-    else onPick(pickOf(points[at]!), undefined, from)
-  }
-  function follow(event: PointerEvent<HTMLElement>) {
-    const start = drag.current
-    if (!start || disabled || event.pointerId !== start.pointer) return
-    let { from } = start
-    if (!from && event.pointerType === 'mouse' && event.buttons === 0) {
-      drag.current = null
-      return
-    }
-    const grabbing = !from
-    if (!from) {
-      if (!isScaleDrag(event.clientX - start.x, event.clientY - start.y, 6)) return
-      event.currentTarget.setPointerCapture(event.pointerId)
-      const rect = event.currentTarget.getBoundingClientRect()
-      from = choice
-      Object.assign(start, { from, left: rect.left, width: rect.width, index, min: selected })
-      setHeld({ points, index, usual, full })
-    }
-    if (start.width <= 0) return
-    const at = Math.max(0, Math.min(1, (event.clientX - start.left) / start.width))
-    if (grabbing) mark.grab(at * 100)
-    else mark.follow(at * 100)
-    const next = scalePoint(at, points.length)
-    if (next === start.index || blocked(points[next]!)) return
-    start.index = next
-    setHeld({ points, index: next, usual, full })
-    preview({ min: start.min, from }, next)
-  }
-  function release(event: PointerEvent<HTMLElement>, cancelled: boolean) {
-    const start = drag.current
-    if (!start || event.pointerId !== start.pointer) return
-    drag.current = null
-    const { from } = start
-    if (!from) return
-    dragged.current = true
-    window.setTimeout(() => { dragged.current = false })
-    setHeld(null)
-    if (disabled) return
-    if (cancelled) onBack(from)
-    // A last move not on screen yet goes out with the release, so a Start right after it takes the same time.
-    else if (start.index !== index && points[start.index] !== undefined) preview({ min: start.min, from }, start.index)
-  }
   const label = (min: number) => clock ? clockLabel(min === selected ? pick.at : deadline(now, min)) : String(min)
   return (
     <>
@@ -177,44 +224,21 @@ export function TrainTimeControl({ today, minimum, usual, full, selected, choice
           {passed ? 'Time passed' : warning ? `Minimum ${minimum} min` : clock || Math.abs(estimate - selected) > 1 ? `~${estimate} min` : null}
         </span>
       </div>
-      <div className="today-scale" role="group" aria-label="Training time" data-clock={clock}
-        onPointerDown={event => {
-          if (event.button === 0 && event.isPrimary && !drag.current?.from && !disabled) {
-            drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: 0, width: 0, index, min: selected, from: null }
-          }
-        }}
-        onPointerMove={follow}
-        onPointerUp={event => release(event, false)}
-        onPointerCancel={event => release(event, true)}
-        onLostPointerCapture={event => {
-          // A touch starts out captured by the label under it, whose loss to the scale bubbles up here.
-          if (event.target === event.currentTarget) release(event, true)
-        }}
-        onClickCapture={event => {
-          // Some browsers click the time under the pointer when a drag ends; keyboard clicks have no detail.
-          if (dragged.current && event.detail > 0) event.stopPropagation()
-        }}>
-        {points.map((min, i) => {
-          const active = i === index
-          const text = label(min)
-          return (
-            <button type="button" key={i} aria-pressed={active}
-              disabled={blocked(min)}
-              aria-label={`${active ? 'Edit' : 'Select'} ${clock ? 'finish time ' + text : text + ' minutes'}`}
-              onClick={() => active ? setEditing(true) : select(min)}>
-              <span>{text}</span>{active && !clock && <small>min</small>}
-            </button>
-          )
-        })}
-        <ScaleMark x={mark.x} />
-      </div>
+      <TimeScale name="Training time" basis={`${usual}:${full}`} points={todayScale(minimum, full, selected, usual)} selected={selected} choice={choice} clock={clock} disabled={disabled}
+        label={label}
+        blocked={min => min > MAX_BUDGET && (clock || (min !== full && min !== usual))}
+        onSelect={min => onPick(pickOf(min))}
+        onEdit={() => setEditing(true)}
+        onPreview={(min, from) => min === null ? onBack(from) : onPick(pickOf(min), undefined, from)} />
       {grouped && (
         <div className="today-options">
           <button type="button" onClick={() => onPick(pick, false)}>Undo supersets</button>
         </div>
       )}
       <AnimatePresence>
-        {editing && <TimeEditor now={now} canMerge={canMerge} grouped={grouped} clock={clock} initial={label(selected)} minimum={minimum} onClose={() => setEditing(false)}
+        {editing && <TimeEditor now={now} canMerge={canMerge} grouped={grouped} clock={clock} initial={label(selected)}
+          describe={(value, at) => (pickBudget(value, at) ?? 0) < minimum ? `Minimum ${minimum} min` : 'Only for this workout'}
+          onClose={() => setEditing(false)}
           onApply={(value, merge) => {
             onPick(value, merge)
             setEditing(false)
@@ -224,39 +248,57 @@ export function TrainTimeControl({ today, minimum, usual, full, selected, choice
   )
 }
 
-function TimeEditor({ now, canMerge, grouped, clock, initial, minimum, onApply, onClose }: {
+export function TimeEditor({ now, canMerge = false, grouped = false, clock, initial, title = clock ? 'Finish by' : 'Available minutes', action = 'Apply', steps = false, describe, onApply, onClose }: {
   now: number
-  canMerge: boolean
-  grouped: boolean
+  canMerge?: boolean
+  grouped?: boolean
   clock: boolean
   initial: string
-  minimum: number
+  title?: string
+  action?: string
+  // Five minutes either way beside a finish time.
+  steps?: boolean
+  // The line under a readable time; null turns the time down.
+  describe: (value: NonNullable<CutPick>, at: number) => string | null
   onApply: (value: NonNullable<CutPick>, merge: boolean) => void
   onClose: () => void
 }) {
   const [merge, setMerge] = useState(grouped)
   const [value, setValue] = useState(initial)
   const ref = useRef<HTMLInputElement>(null)
-  const title = clock ? 'Finish by' : 'Available minutes'
   const read = (at: number): CutPick => clock ? finishTime(value, at)
     : /^\d{1,3}$/.test(value) && +value > 0 && +value <= MAX_BUDGET ? { kind: 'left', min: +value } : null
   const valid = read(now)
+  const line = valid && describe(valid, now)
+  const step = (by: number) => {
+    const at = (valid?.kind === 'clock' ? valid.at : cutClock(5, now)) + by * CUT_STEP_MS
+    setValue(clockLabel(Math.max(cutClock(1, now), Math.min(Math.floor(now / 60_000 + MAX_BUDGET) * 60_000, at))))
+  }
+  const field = (
+    <input aria-label={title} ref={ref} type={clock ? 'time' : 'text'} inputMode={clock ? undefined : 'numeric'}
+      onFocus={event => { if (!clock) event.target.select() }}
+      value={value} onChange={event => setValue(event.target.value)} />
+  )
   return (
     <BottomSheet title={title} initialFocusRef={ref} onClose={onClose}>
-      <form className="today-time-editor" onSubmit={event => {
+      <form className="today-time-editor" data-steps={steps || undefined} onSubmit={event => {
         event.preventDefault()
-        const next = read(Date.now())
-        if (next) onApply(next, merge)
+        const at = Date.now()
+        const next = read(at)
+        if (next && describe(next, at)) onApply(next, merge)
       }}>
-        <input aria-label={title} ref={ref} type={clock ? 'time' : 'text'} inputMode={clock ? undefined : 'numeric'}
-          onFocus={event => { if (!clock) event.target.select() }}
-          value={value} onChange={event => setValue(event.target.value)} />
-        <p role="status">{!valid ? clock ? 'Choose a time within the next four hours.' : 'Enter 1–240 minutes.'
-          : (pickBudget(valid, now) ?? 0) < minimum ? `Minimum ${minimum} min` : 'Only for this workout'}</p>
+        {clock && steps ? (
+          <div className="time-steps">
+            <button type="button" aria-label="Five minutes earlier" onClick={() => step(-1)}>−5</button>
+            {field}
+            <button type="button" aria-label="Five minutes later" onClick={() => step(1)}>+5</button>
+          </div>
+        ) : field}
+        <p role="status">{line ?? (clock ? 'Choose a time within the next four hours.' : 'Enter 1–240 minutes.')}</p>
         {canMerge && <label className="train-time-switch">Supersets<input type="checkbox" role="switch" checked={merge} onChange={event => setMerge(event.target.checked)} /></label>}
         <div className="train-dock-actions">
           <button type="button" onClick={onClose}>Cancel</button>
-          <button disabled={!valid} className="workout-set-panel-action">Apply</button>
+          <button disabled={!line} className="workout-set-panel-action">{action}</button>
         </div>
       </form>
     </BottomSheet>

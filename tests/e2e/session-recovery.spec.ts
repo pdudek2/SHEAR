@@ -95,13 +95,18 @@ test('finish without a network says so in view and finishes once it is back', as
   await expectedBrowserDiagnostics.during('intentional offline finish', isExpectedFirestoreOfflineDiagnostic, async () => {
     await context.setOffline(true)
     try {
-      await finish()
-      const warning = page.getByRole('alert').filter({ hasText: 'Could not finish the workout.' })
-      await expect(warning).toBeFocused()
-      await expect(page.locator('.finish-sheet-actions')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Finish', exact: true }).click()
+      const sheet = page.getByRole('dialog', { name: /^Finish / })
+      const warning = sheet.getByRole('alert')
+      await expect(warning).toContainText('No connection')
       await expect(warning).toBeInViewport({ ratio: 1 })
+      await expect(sheet.getByRole('button', { name: 'Save 1 set and finish' })).toBeDisabled()
+      const keep = sheet.getByRole('button', { name: 'Keep training' })
+      await expect(keep).toBeFocused()
       await page.screenshot({ path: testInfo.outputPath('finish-offline.png'), scale: 'css' })
       expect(await readLifecycleActiveSession()).not.toBeNull()
+      await keep.click()
+      await expect(sheet).toHaveCount(0)
       if (mobile) {
         const reps = page.getByLabel('Reps, Phase 1 Bench Press, set 6')
         await reps.focus()

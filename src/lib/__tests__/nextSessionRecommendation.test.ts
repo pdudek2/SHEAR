@@ -4,7 +4,9 @@ import type { WorkoutTemplate } from '../templateService'
 import type { WorkoutSummary } from '../workoutService'
 import { buildNextSessionRecommendation } from '../nextSessionRecommendation'
 import { buildProgression } from '../../shared/progression'
-import { breakSets, carryLoggedWeight } from '../../shared/nextSessionRecommendation'
+import { breakSets, carryLoggedWeight, todayLaunch } from '../../shared/nextSessionRecommendation'
+import { parseCompressionRecord } from '../../shared/compressionRecord'
+import { planCut } from '../../shared/sessionCut'
 
 const NOW = Date.UTC(2026, 7, 10, 12)
 
@@ -187,6 +189,21 @@ describe("today's launch on the Upper day", () => {
     expect(next.record!.exercises.find((entry) => entry.exerciseId === 'lat-pulldown')!.sets).toBe(0)
     const otherDay = buildNextSessionRecommendation(upper, 0, null, history, NOW, 'kg', { templateId: upper.id, planDayId: 'lower', budgetMin: 45 })
     expect(otherDay.calibration).toMatchObject({ source: 'user', samples: 2 })
+
+    const shortDays = history.map(workout => done(workout.startedAt, [['bench-press', 1]]))
+    const usual = buildNextSessionRecommendation(upper, 0, null, shortDays, NOW, 'kg', day)
+    expect(usual.calibration.factor).toBe(0.75)
+    const launch = todayLaunch(usual, false, { budgetMin: null, proposals: [] })
+    const active = planCut({
+      startedAt: NOW,
+      exercises: upper.days[0]!.exercises.map(({ exerciseId, exerciseSource, sets }) =>
+        ({ exerciseId, exerciseSource, sets: Array.from({ length: sets }, () => ({ done: false })) })),
+      compression: parseCompressionRecord(launch?.compression),
+    }, { leftMin: null, clock: false, straight: true }, NOW)
+    expect(active.pace).toBeCloseTo(usual.calibration.factor, 3)
+    expect(active.result.fullEstimateSec).toBeLessThan(usual.compression.fullEstimateSec)
+    expect(launch?.items).toEqual(upper.days[0]!.exercises.map(({ sets }, dayExerciseIndex) => ({ dayExerciseIndex, sets })))
+    expect(launch?.proposals).toBeUndefined()
   })
 
   it('holds the weight of an exercise the last start cut, like the session hint from exerciseSessions', () => {

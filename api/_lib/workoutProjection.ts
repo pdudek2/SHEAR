@@ -1,6 +1,8 @@
 import { isAssistedExercise, leastAssistedSet } from '../../src/shared/assistance.js'
 import type { WorkoutMutationGuard, WorkoutMutationState } from '../../src/shared/workoutMutation.js'
 import { parseWorkoutMutationGuard, validateMutationOperationId, workoutContentBaseline, mutationRequestHash, requireMatchingReceipt, workoutConflict, operationSuperseded } from './workoutMutationGuard.js'
+import { FieldValue } from 'firebase-admin/firestore'
+import { partialSessionSets, workoutSetCount } from '../../src/shared/workoutLimits.js'
 import { adminDb } from './firebaseAdmin.js'
 import type {
   DocumentReference,
@@ -43,6 +45,7 @@ interface StoredWorkoutMetadata {
 }
 
 interface StoredWorkout extends StoredWorkoutMetadata {
+  sessionSetCount?: number
   exercises: WorkoutExercise[]
   compression: CompressionRecord | null
 }
@@ -449,6 +452,8 @@ export async function updateFinishedWorkoutForUser(
 
     transaction.update(workoutRef, {
       label: nextWorkout.label,
+      ...(existingWorkout.sessionSetCount && workoutSetCount(existingWorkout.exercises) !== workoutSetCount(nextWorkout.exercises)
+        ? { sessionSetCount: FieldValue.delete() } : {}),
       exercises: boundSetTimes(keepGroups(nextWorkout.exercises, existingWorkout.exercises), existingWorkout.startedAt),
       materialized: false,
     })
@@ -668,7 +673,7 @@ export async function readWorkoutMutationState(
     } : null
     return {
       status: stored ? 'available' : 'gone',
-      workout: stored ? { id, startedAt: stored.startedAt, finishedAt: stored.finishedAt, label: stored.label, exercises: stored.exercises, materialized: stored.materialized } : null,
+      workout: stored ? { id, startedAt: stored.startedAt, finishedAt: stored.finishedAt, label: stored.label, exercises: stored.exercises, ...partialSessionSets(stored.sessionSetCount, stored.exercises), materialized: stored.materialized } : null,
       baseline: stored ? workoutContentBaseline(id, stored) : null,
       projection: fence?.projectionState ?? (stored ? stored.materialized ? 'ready' : 'pending' : 'absent'),
       operation,
@@ -704,6 +709,7 @@ function parseStoredWorkout(raw: unknown): StoredWorkout {
     label: validateWorkoutLabel(record.label),
     materialized: record.materialized === true,
     exercises,
+    ...partialSessionSets(record.sessionSetCount, exercises),
     compression: parseCompressionRecord(record.compression),
   }
 }

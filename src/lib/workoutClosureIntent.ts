@@ -29,6 +29,58 @@ interface StoredWorkoutClosureIntent {
 
 const STORAGE_KEY_PREFIX = 'ironlog:workout-closure:'
 
+const listeners = new Set<() => void>()
+let sending: { uid: string; sessionId: string; createdAt: number; label: string } | null = null
+
+// A reload can retry the stored intent. Only this live request knows it is still running.
+export function trackFinish(uid: string, intent: Extract<WorkoutClosureIntent, { action: 'finish' }>) {
+  const request = {
+    uid, sessionId: intent.session.sessionId, createdAt: intent.createdAt,
+    label: intent.sessionRevision ? 'Checking save…' : 'Saving workout…',
+  }
+  sending = request
+  listeners.forEach(refresh => refresh())
+  return () => {
+    if (sending !== request) return
+    sending = null
+    listeners.forEach(refresh => refresh())
+  }
+}
+
+export function subscribeWorkoutClosure(refresh: () => void) {
+  listeners.add(refresh)
+  window.addEventListener('storage', refresh)
+  return () => {
+    listeners.delete(refresh)
+    window.removeEventListener('storage', refresh)
+  }
+}
+
+export function pendingFinishSnapshot(uid?: string) {
+  let previous: string | null = null
+  let flight: typeof sending = null
+  let current: { session: ActiveWorkout; busy: string | null } | null = null
+  return () => {
+    if (!uid) return null
+    try {
+      const raw = getLocalStorage().getItem(storageKey(uid))
+      if (raw !== previous || flight !== sending) {
+        const intent = parseClosure(uid, raw)
+        current = intent?.action === 'finish' ? {
+          session: intent.session,
+          busy: sending?.uid === uid && sending.sessionId === intent.session.sessionId
+            && sending.createdAt === intent.createdAt ? sending.label : null,
+        } : null
+        flight = sending
+        previous = raw
+      }
+      return current
+    } catch {
+      return 'unreadable' as const
+    }
+  }
+}
+
 export class ClosureChangedError extends Error {
   constructor() {
     super('Another workout request is pending. Reopen the workout to check it.')
@@ -49,6 +101,7 @@ export function writeWorkoutClosureIntent(
   if (current === value) return
   if (current !== null && (!previous || current !== serializeClosure(uid, previous))) throw new ClosureChangedError()
   storage.setItem(key, value)
+  listeners.forEach(refresh => refresh())
 }
 
 export class DamagedClosureError extends Error {
@@ -62,7 +115,10 @@ export function readWorkoutClosureIntent(
   uid: string,
   storage: Storage = getLocalStorage(),
 ): WorkoutClosureIntent | null {
-  const raw = storage.getItem(storageKey(uid))
+  return parseClosure(uid, storage.getItem(storageKey(uid)))
+}
+
+function parseClosure(uid: string, raw: string | null): WorkoutClosureIntent | null {
   if (raw === null) return null
 
   let stored: unknown
@@ -101,6 +157,7 @@ export function clearWorkoutClosureIntent(
     const key = storageKey(uid)
     if (target.getItem(key) !== serializeClosure(uid, expected)) return
     target.removeItem(key)
+    listeners.forEach(refresh => refresh())
   } catch (error) {
     // The server recognizes a repeat of a settled request, so a leftover must not undo a confirmed outcome.
     console.error('[workout closure storage error]', error)

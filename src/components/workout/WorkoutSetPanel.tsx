@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { workoutClick } from '../../shared/workoutPress'
 import type { WorkoutSet } from '../../store/workoutStore'
 import type { Units } from '../../lib/userProfile'
 import WeightInput from './WeightInput'
@@ -76,6 +77,13 @@ export default function WorkoutSetPanel({
   onFinish,
 }: WorkoutSetPanelProps) {
   const syncMobileFocus = useSyncMobileFocus()
+  const onAction = workoutClick(() => {
+    if (!set) return nextExercise ? onGoToExercise(nextExercise.index) : onFinish()
+    if (set.done) return onClearSelection()
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
+    syncMobileFocus()
+    onToggleSet(exerciseIndex, setIndex)
+  })
   const setNumber = setIndex + 1
   const steppedWeight = useRef(0)
   const steppedReps = useRef(0)
@@ -141,19 +149,14 @@ export default function WorkoutSetPanel({
             </div>
           </div>
           {set.done ? (
-            <button type="button" className="workout-set-panel-action" data-quiet onClick={onClearSelection}>
+            <button type="button" className="workout-set-panel-action" data-quiet onClick={onAction}>
               {backTo ?? 'Done'}
             </button>
           ) : (
             <button
               type="button"
               className="workout-set-panel-action"
-              onClick={() => {
-                // A focused field lets go; a keyboard user on this button stays on it for the next set.
-                if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur()
-                syncMobileFocus()
-                onToggleSet(exerciseIndex, setIndex)
-              }}
+              onClick={onAction}
               aria-label={`Log set ${setNumber} for ${exerciseName}`}
             >
               Log set
@@ -161,11 +164,11 @@ export default function WorkoutSetPanel({
           )}
         </div>
       ) : nextExercise ? (
-        <button type="button" className="workout-set-panel-action" data-next onClick={() => onGoToExercise(nextExercise.index)}>
+        <button type="button" className="workout-set-panel-action" data-next onClick={onAction}>
           Go to {nextExercise.name}
         </button>
       ) : (
-        <button type="button" className="workout-set-panel-action" onClick={onFinish} disabled={finishing}>
+        <button type="button" className="workout-set-panel-action" onClick={onAction} disabled={finishing}>
           {finishing ? 'Finishing…' : 'Finish workout'}
         </button>
       )}

@@ -1,3 +1,13 @@
+import { formatWorkoutDuration, hasRecordedDuration } from '../shared/sessionDuration'
+import { workoutSetCount } from '../shared/workoutLimits'
+
+export function workoutReceipt(workout: { startedAt: number; finishedAt: number; exercises: { sets: unknown[] }[] }): string {
+  const count = workoutSetCount(workout.exercises)
+  const duration = hasRecordedDuration(workout.startedAt, workout.finishedAt)
+    ? ' · ' + formatWorkoutDuration(workout.startedAt, workout.finishedAt) : ''
+  return `${count} ${count === 1 ? 'set' : 'sets'}${duration}`
+}
+
 export function workoutTitle(workout: { label?: string | null; exercises: { name: string }[] }): string {
   if (workout.label?.trim()) return workout.label.trim()
   const names = workout.exercises.map((exercise) => exercise.name.trim()).filter(Boolean)

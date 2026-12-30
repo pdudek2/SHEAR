@@ -125,6 +125,7 @@ describe('workoutSteps', () => {
     expect(steps.bars.at(-1)).toMatchObject({ current: true, height: 1 })
     expect(steps).toMatchObject({ best: true, delta: 5 })
     expect(stepsNote(steps, kg)).toBe('New best, 5 kg above your previous best')
+    expect(workoutSteps(workout('w', 1, 90), [session('b', 48, 80)], { fromCache: true })).toBeNull()
   })
 
   it('compares with the last session when it is no best, and ignores later sessions', () => {
@@ -147,5 +148,9 @@ describe('workoutSteps', () => {
 
     expect(steps.bars).toHaveLength(12)
     expect(steps.best).toBe(false)
+
+    const recent = Array.from({ length: 40 }, (_, i) => session(`s${i}`, i + 2, i === 0 ? 80 : 90))
+    expect(workoutSteps(workout('w', 1, 100), recent)).toMatchObject({ best: false, delta: 20 })
+    expect(workoutSteps(workout('w', 1, 100), recent.slice(0, -1))).toMatchObject({ best: true, delta: 10 })
   })
 })

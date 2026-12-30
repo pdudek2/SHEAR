@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import type { User } from 'firebase/auth'
 import { MemoryRouter } from 'react-router-dom'
@@ -7,9 +7,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BottomNav from '../../components/BottomNav'
 import MobileInteractionProvider from '../../components/MobileInteractionProvider'
 import TopNav from '../../components/TopNav'
+import { clearWorkoutClosureIntent, writeWorkoutClosureIntent } from '../../lib/workoutClosureIntent'
 import { readActiveSessionBackup, writeActiveSessionBackup } from '../../lib/activeSessionBackup'
 import type { WorkoutSummary } from '../../lib/workoutService'
 import type { WorkoutTemplate } from '../../lib/templateService'
+import { workoutClick } from '../../shared/workoutPress'
 import { useAuthStore } from '../../store/authStore'
 import { useDashboardStore } from '../../store/dashboardStore'
 import { useProfileStore } from '../../store/profileStore'
@@ -475,6 +477,57 @@ describe('Dashboard workout projection status', () => {
     expect(useWorkoutStore.getState().active).toBeNull()
   })
 
+  it('offers only the frozen result while Finish is unresolved, even if the active document goes away', async () => {
+    const session: ActiveWorkout = {
+      sessionId: 'finishing', startedAt: Date.now() - 65_000, label: 'Pull',
+      exercises: [
+        { exerciseId: 'deadlift', exerciseSource: 'global', name: 'Deadlift', sets: [{ weight: '152.5', reps: '5', done: true }] },
+        { exerciseId: 'curl', exerciseSource: 'global', name: 'Curl', sets: [{ weight: '15', reps: '8', done: false }] },
+      ],
+    }
+    const intent = { session, action: 'finish' as const, createdAt: Date.now(), sessionRevision: 'confirmed' }
+    const history = deferred<WorkoutSummary[]>()
+    useDashboardStore.getState().setSnapshot('user-1', { workouts: [], streak: 0 })
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    useWorkoutStore.getState().hydrateFromDoc(session)
+    writeWorkoutClosureIntent('user-1', intent)
+    render(<DashboardPage />)
+    const check = await screen.findByRole('button', { name: 'Check save' })
+    expect(screen.getByText('Deadlift')).toBeInTheDocument()
+    expect(screen.queryByText('Curl')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Shorten|Return to workout/ })).toBeNull()
+    act(() => useWorkoutStore.getState().clearWorkout())
+    expect(check).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Start/ })).toBeNull()
+    fireEvent.click(check)
+    expect(mocks.navigate).toHaveBeenCalledWith('/workout/new')
+    mocks.getRecentWorkouts.mockReturnValue(history.promise)
+    act(() => clearWorkoutClosureIntent('user-1', intent))
+    expect(screen.queryByRole('button', { name: /^Start/ })).toBeNull()
+    await act(async () => history.resolve([{
+      ...pendingWorkout, id: session.sessionId, startedAt: session.startedAt, finishedAt: intent.createdAt, label: session.label!, materialized: true,
+    }]))
+    expect(await screen.findByRole('button', { name: /View result/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Start empty workout' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Check save' })).toBeNull()
+  })
+
+  it('does not replace a damaged pending request with Start on Today', async () => {
+    mocks.getRecentWorkouts.mockResolvedValue([])
+    const key = 'ironlog:workout-closure:user-1'
+    localStorage.setItem(key, '{"uid":"user-1","intent":')
+    render(<DashboardPage />)
+    const open = await screen.findByRole('button', { name: 'Check workout' })
+    expect(screen.queryByRole('button', { name: /^Start/ })).toBeNull()
+    expect(screen.getByRole('alert')).toBeVisible()
+    expect(localStorage.getItem(key)).toBe('{"uid":"user-1","intent":')
+    fireEvent.click(open)
+    expect(mocks.navigate).toHaveBeenCalledWith('/workout/new')
+    localStorage.removeItem(key)
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key })) })
+    expect(await screen.findByRole('button', { name: 'Start empty workout' })).toBeVisible()
+  })
+
   it('removes the local backup when the authoritative remote session disappears', async () => {
     const session: ActiveWorkout = {
       sessionId: 'remote-session',
@@ -505,6 +558,13 @@ describe('Dashboard workout projection status', () => {
     render(<DashboardPage />)
 
     const workoutCta = await screen.findByRole('button', { name: 'Start empty workout' })
+    const secondTap = createEvent.click(workoutCta, { detail: 2, clientX: 185, clientY: 750 })
+    const done = workoutClick(() => undefined, 'train')
+    done({ detail: 1, clientX: 185, clientY: 750, timeStamp: secondTap.timeStamp - 95 })
+    fireEvent(workoutCta, secondTap)
+    expect(workoutCta).toBeEnabled()
+    expect(mocks.preloadRouteByPath).not.toHaveBeenCalled()
+
     fireEvent.click(workoutCta)
     fireEvent.click(workoutCta)
 
@@ -613,7 +673,7 @@ describe('Dashboard workout projection status', () => {
     expect(mocks.navigate).toHaveBeenLastCalledWith('/workout/new', { state: { cut: 'active-session' } })
   })
 
-  it('puts today\'s finished workout on top and the next day under it, quieter, with the week count once', async () => {
+  it('pairs the next workout with its Start button and links the last result, including after reaching the weekly goal', async () => {
     // Today also in the first hour after midnight.
     const startedAt = Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 3_600_000)
     const done = { ...pendingWorkout, startedAt, finishedAt: startedAt + 45 * 60_000, materialized: true, templateId: 'template-1', planDayId: 'push' }
@@ -626,22 +686,22 @@ describe('Dashboard workout projection status', () => {
 
     const first = render(<DashboardPage />)
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'Push day' })).toBeInTheDocument()
-    expect(screen.getByText(/^Done · 1 set · 45 min$/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 2, name: 'Next Pull' })).toBeInTheDocument()
-    expect(document.querySelector('.train-fill')).toHaveAttribute('data-quiet')
-    expect(document.querySelector('.train-plan-row')).toHaveTextContent(/^Push PullChange$/)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Pull' })).toBeInTheDocument()
+    const previous = screen.getByRole('button', { name: /Push day · 1 set · 45 min/ })
+    expect(document.querySelector('.train-fill')).not.toHaveAttribute('data-quiet')
+    expect(document.querySelector('.train-plan-row')).toHaveTextContent('Push Pull · Day 2 of 2')
     expect(screen.getByRole('button', { name: 'Change workout' })).toBeEnabled()
     expect(screen.getAllByText('1 of 3')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Start workout · Pull' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Start Pull' })).toBeEnabled()
+    fireEvent.click(previous)
+    expect(mocks.navigate).toHaveBeenCalledWith(`/workout/${done.id}`, { state: { from: 'train', workoutPreview: done, previewUid: 'user-1' } })
     first.unmount()
 
-    // A closed week keeps the plan's name on the line, also for a one-day plan, whose name the title no longer carries.
     mocks.getRecentWorkouts.mockResolvedValue(['a', 'b', 'c'].map((id) => ({ ...done, id })))
     mocks.getTemplates.mockResolvedValue([{ ...plan, days: plan.days.slice(0, 1) }])
     render(<DashboardPage />)
-    expect(await screen.findByRole('heading', { level: 1, name: 'Week done' })).toBeInTheDocument()
-    expect(document.querySelector('.train-plan-row')).toHaveTextContent(/^Push PullChange$/)
+    expect(await screen.findByRole('button', { name: 'Start Push Pull' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Push day · 1 set · 45 min/ })).toBeEnabled()
   })
 
   it('retries a pending workout on reconnect after a failed automatic retry', async () => {
@@ -1192,7 +1252,7 @@ describe('Dashboard workout projection status', () => {
     cleanup()
     mocks.getRecentWorkouts.mockResolvedValue([{ ...pendingWorkout, startedAt: saved!.setAt + 1, finishedAt: saved!.setAt + 2, templateId: 'template-1', planDayId: 'lower', materialized: true }])
     render(<DashboardPage />)
-    expect(await screen.findByRole('button', { name: 'Start workout · Upper A' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Start Upper A' })).toBeInTheDocument()
     await waitFor(() => expect(mocks.saveActivePlan).toHaveBeenCalledWith('user-1', { templateId: 'template-1', dayId: null, setAt: saved!.setAt + 1 }))
   })
 
@@ -1380,7 +1440,17 @@ describe('Dashboard workout projection status', () => {
       fireEvent.click(screen.getByText('Apply'))
       expect(screen.getAllByRole('button', { name: 'Skip today' })).toHaveLength(1)
       expect(screen.queryByRole('button', { name: /^Start / })).toBeNull()
-      fireEvent.click(screen.getByRole('button', { name: /^Use .* min$/ }))
+      const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Skip today' }), { detail: 1 })
+        expect(screen.getByRole('button', { name: 'Skip today' })).toBeEnabled()
+      } finally {
+        offline.mockRestore()
+      }
+      act(() => vi.advanceTimersByTime(75))
+      fireEvent.click(screen.getByRole('button', { name: /^Use .* min$/ }), { detail: 1 })
+      act(() => vi.advanceTimersByTime(180))
+      fireEvent.click(screen.getByRole('button', { name: /^Start / }), { detail: 2 })
       expect(mocks.requestTemplateLaunch).not.toHaveBeenCalled()
       expect(screen.getByRole('button', { name: /^Start / })).toBeEnabled()
       fireEvent.click(screen.getByRole('button', { name: /^Edit .* minutes$/ }))

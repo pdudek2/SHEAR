@@ -24,12 +24,7 @@ function workoutExerciseEntry(page: Page, exerciseName: string) {
  *   - navigating AWAY from workout does NOT discard the session
  *   - session persists in Firestore (activeSessions/{uid})
  *   - returning to /workout/new restores the session
- *   - discard only happens via the explicit workout options → "Discard workout" confirm dialog flow
- *
- * Button naming in WorkoutPage:
- *   - Trigger: mobile options menu OR desktop "Cancel" action
- *   - Confirm button (inside dialog): "Discard workout"
- *   - Cancel button (inside dialog): "Back"
+ *   - discard requires explicit confirmation, including when reached from Finish
  *
  * Important: fresh navigation without an active document remains idle until the user
  * explicitly starts a session. This prevents reloads on another device from recreating
@@ -55,7 +50,7 @@ async function startFreshSession(page: Page): Promise<string> {
     await expect(addExBtn).toBeVisible({ timeout: 15_000 })
   } else if (await activeSession.isVisible()) {
     const confirmDialog = await openWorkoutDiscardDialog(page)
-    await expect(confirmDialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(confirmDialog.getByRole('button', { name: 'Keep training', exact: true })).toBeVisible()
     const confirmDiscard = confirmDialog.getByRole('button', { name: 'Discard workout', exact: true })
     await expect(confirmDiscard).toBeVisible()
     await confirmDiscard.click()
@@ -129,8 +124,8 @@ test.describe('Workout navigation guard', () => {
     await startFreshSession(page)
 
     const confirmDialog = await openWorkoutDiscardDialog(page)
-    await expect(page.getByText('All data from this session will be lost.')).toBeVisible()
-    await expect(confirmDialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(confirmDialog).toContainText('No sets logged')
+    await expect(confirmDialog.getByRole('button', { name: 'Keep training', exact: true })).toBeVisible()
     const confirmDiscard = confirmDialog.getByRole('button', { name: 'Discard workout', exact: true })
     await expect(confirmDiscard).toBeVisible()
 
@@ -153,10 +148,9 @@ test.describe('Workout navigation guard', () => {
     const confirmDialog = await openWorkoutDiscardDialog(page)
 
     await expect(confirmDialog.getByRole('button', { name: 'Discard workout', exact: true })).toBeVisible()
-    const returnButton = confirmDialog.getByRole('button', { name: 'Back', exact: true })
+    const returnButton = confirmDialog.getByRole('button', { name: 'Keep training', exact: true })
     await expect(returnButton).toBeVisible()
 
-    // Click "Back" inside dialog (cancel — keeps session)
     await returnButton.click()
 
     // Dialog should close

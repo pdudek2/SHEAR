@@ -33,6 +33,7 @@ export interface StepSession {
 
 const DAY_MS = 86_400_000
 const MAX_STEPS = 12
+export const STEP_SESSION_LIMIT = 40
 
 export function topSet(exercise: MomentExercise): MomentSet {
   return exercise.sets.reduce((top, set) => (
@@ -87,7 +88,8 @@ export function mainExercise<T extends MomentExercise>(workout: { exercises: T[]
   )) ?? null
 }
 
-export function workoutSteps(workout: MomentWorkout, sessions: StepSession[]) {
+export function workoutSteps(workout: MomentWorkout, sessions: StepSession[], { fromCache = false } = {}) {
+  if (fromCache) return null
   const exercise = mainExercise(workout)
   if (!exercise) return null
   const top = topSet(exercise)
@@ -104,7 +106,8 @@ export function workoutSteps(workout: MomentWorkout, sessions: StepSession[]) {
   // The floor keeps a small change readable as a step instead of a flat line.
   const height = (weight: number) => (span === 0 ? 0.6 : 0.3 + 0.7 * (weight - lowest) / span)
   const previousBest = Math.max(...earlier.map((session) => session.bestSetWeight))
-  const best = top.weight > previousBest
+  // A full page can hide an older, heavier lift.
+  const best = sessions.length < STEP_SESSION_LIMIT && top.weight > previousBest
 
   return {
     exerciseName: exercise.name,

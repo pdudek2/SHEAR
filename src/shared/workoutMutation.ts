@@ -12,6 +12,7 @@ export interface EditableWorkout extends WorkoutEditContent {
   startedAt: number
   finishedAt: number
   materialized: boolean
+  sessionSetCount?: number
 }
 export interface WorkoutMutationState {
   status: 'available' | 'gone'

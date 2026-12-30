@@ -12,11 +12,14 @@ export function addLocalDays(date: Date, days: number): Date {
   return next
 }
 
-// The newest workout started on the same local day as `now` (lists come newest first), or null.
-export function workoutToday<T extends { startedAt: number }>(workouts: T[], now: Date): T | null {
+// A session crossing midnight still has its receipt on Today. Week and history stay on its start date.
+export function workoutToday<T extends { startedAt: number; finishedAt?: number }>(workouts: T[], now: Date): T | null {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   const end = addLocalDays(new Date(start), 1).getTime()
-  return workouts.find((workout) => workout.startedAt >= start && workout.startedAt < end) ?? null
+  return workouts.find(workout => {
+    const date = Math.max(workout.startedAt, workout.finishedAt ?? 0)
+    return date >= start && date < end
+  }) ?? null
 }
 
 export function startOfWeek(date: Date): Date {

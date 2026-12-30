@@ -42,6 +42,23 @@ describe('BottomSheet', () => {
     await waitFor(() => expect(sheet.style.transform).toBe('none'))
   })
 
+  it('the second tap of a double tap on its button lands on the scrim and does not close it', async () => {
+    const onClose = vi.fn()
+    const shownAt = vi.spyOn(performance, 'now').mockReturnValue(5000)
+    await open(onClose)
+    shownAt.mockRestore()
+    const tapAt = (timeStamp: number) => {
+      const scrim = document.querySelector('.bottom-sheet-scrim')!
+      const event = createEvent.click(scrim)
+      Object.defineProperty(event, 'timeStamp', { value: timeStamp })
+      fireEvent(scrim, event)
+    }
+    tapAt(5150)
+    expect(onClose).not.toHaveBeenCalled()
+    tapAt(5300)
+    expect(onClose).toHaveBeenCalledOnce()
+  })
+
   // Framer runs the sheet in percent and leaves it at '0%', so this one needs its real animation.
   describe('with its real animation', () => {
     beforeEach(() => {

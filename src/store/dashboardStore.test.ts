@@ -123,6 +123,13 @@ describe('dashboard snapshot after an edit or delete elsewhere', () => {
     }
 
     const baseline = fullWorkout()
+    seed(baseline)
+    useDashboardStore.setState({ progress: null, history: null })
+    useDashboardStore.getState().patchWorkout('u1', 'orbit-17', fullWorkout(), { confirmedRead: true })
+    expect(useDashboardStore.getState().dayHistory).not.toBeNull()
+    useDashboardStore.getState().patchWorkout('u1', 'orbit-17', fullWorkout({ label: 'Updated' }), { confirmedRead: true })
+    expect(useDashboardStore.getState().dayHistory).toBeNull()
+
     const epochBefore = seed(baseline)
     useDashboardStore.getState().patchWorkout('u1', 'orbit-17', fullWorkout(), { confirmedRead: true })
     expect(useDashboardStore.getState().progress).not.toBeNull()

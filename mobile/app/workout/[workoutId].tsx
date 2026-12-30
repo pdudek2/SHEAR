@@ -1,8 +1,7 @@
-import archiveLight from '../../../src/assets/today/full.webp'
-import galleryLight from '../../../src/assets/session/Gallery.webp'
+import { ResultDock, ResultEntry, ResultHeader, WorkoutSaving } from '../../src/WorkoutResult'
 import WorkoutDraftRecovery from '../../src/WorkoutDraftRecovery'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { HeaderScreen } from '../../src/HeaderScreen'
 import { StatusBar } from 'expo-status-bar'
@@ -10,25 +9,22 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 
 import { exercises as exerciseCatalog } from '../../../data/exercises'
 import { EXERCISE_CATEGORY_LABELS, getEquipmentLabel } from '../../../src/lib/exerciseLabels'
-import { formatSavedWorkoutDate, savedBest } from '../../../src/shared/workoutHistory'
+import { workoutTap } from '../../../src/shared/workoutPress'
 import { mainExercise } from '../../../src/shared/workoutMoments'
-import { countsTowardVolume, workoutVolume } from '../../../src/shared/progress'
+import { countsTowardVolume } from '../../../src/shared/progress'
 import { kgToDisplayWeight } from '../../../src/shared/weightUnits'
 import { readExerciseMetadata, readSavedWorkout } from '../../src/firebase'
 import { useSessionRead } from '../../src/useSessionRead'
 import { useActiveRuntime, useAuthRuntime, useOptionalClosureRuntime } from '../../src/runtime'
 import ActiveWorkoutReturnBar from '../../src/ActiveWorkoutReturnBar'
-import { formatWorkoutDuration, hasRecordedDuration, workoutFocusLabel, workoutSetVolumeLabel } from '../../src/history'
+import { workoutFocusLabel, workoutSetVolumeLabel } from '../../src/history'
 import { workoutTitle } from '../../../src/lib/workoutCopy'
 import { colors } from '../../src/theme'
-import { BrandMark, Icon } from '../../src/icons'
+import { Icon } from '../../src/icons'
 import { WorkoutSteps } from '../../src/WorkoutSteps'
 import { BottomSheet } from '../../src/BottomSheet'
-import { SetProgress } from '../../src/SetProgress'
 import { WorkoutResultSkeleton } from '../../src/WorkoutResultSkeleton'
-import BottomNavigation from '../../src/BottomNavigation'
 import { Reveal } from '../../src/Reveal'
-import { pluralize } from '../../../src/lib/pluralize'
 
 export default function SavedWorkoutScreen() {
   const { workoutId: routeId, saved, from } = useLocalSearchParams<{ workoutId: string; saved?: string; from?: string }>()
@@ -38,7 +34,6 @@ export default function SavedWorkoutScreen() {
   const active = useActiveRuntime()
   const closure = useOptionalClosureRuntime()
   const router = useRouter()
-  const { width } = useWindowDimensions()
   const uid = user?.uid ?? null
   const workoutLoader = useCallback(() => uid && validWorkoutId
     ? readSavedWorkout(uid, workoutId)
@@ -50,6 +45,10 @@ export default function SavedWorkoutScreen() {
 
   // Like web, only the navigation that follows Finish shows the result, and its Back leaves for Train.
   const resultIsValid = saved === '1' && closure?.completed?.action === 'finish' && closure.completed.workoutId === workoutId
+  const prepareToday = resultIsValid && !!workout
+  useFocusEffect(useCallback(() => {
+    if (prepareToday) router.prefetch('/dashboard')
+  }, [prepareToday, router]))
   const origin = from === 'exercise' ? 'Exercise' : from === 'train' ? 'Train' : from === 'progress' ? 'Progress' : 'History'
   const progressExercise = workout?.materialized ? mainExercise(workout) : null
   const back = () => {
@@ -78,9 +77,9 @@ export default function SavedWorkoutScreen() {
   // A labelled session already names its focus; the top muscle only helps an unlabelled one.
   const focusLabel = workout?.label?.trim() ? null : workoutFocusLabel(workout?.exercises.map((exercise) => exercise.exerciseId
     ? exerciseMap.get(`${exercise.exerciseSource}:${exercise.exerciseId}`)?.category : undefined) ?? [])
-  const totalSets = workout?.exercises.reduce((sum, exercise) => sum + exercise.sets.length, 0) ?? 0
-  const totalReps = workout?.exercises.reduce((sum, exercise) => sum + exercise.sets.reduce((inner, set) => inner + set.reps, 0), 0) ?? 0
-  const volume = workoutVolume(workout?.exercises ?? [])
+  if (user && resultIsValid && workoutRead.state.status === 'loading' && closure.preview && closure.preview.id === workoutId) {
+    return <WorkoutSaving workout={closure.preview} units={active.state.units} />
+  }
 
   if (!user) return (
     <SafeAreaView edges={['top']} style={styles.screen}>
@@ -131,22 +130,7 @@ export default function SavedWorkoutScreen() {
         </View>}
 
         {workout && <>
-            <View style={[styles.hero, !resultIsValid && styles.archive]}>
-              <Image source={resultIsValid ? galleryLight : archiveLight} fadeDuration={0} style={resultIsValid ? styles.room : [styles.archiveRoom, { width }]} resizeMode={resultIsValid ? 'cover' : 'stretch'} />
-              <View style={[StyleSheet.absoluteFill, resultIsValid ? styles.fade : styles.archiveFade]} />
-              {resultIsValid && <View style={styles.byline}><BrandMark width={23} /><Text style={styles.date}>{formatSavedWorkoutDate(workout.startedAt)}</Text></View>}
-              <Text style={styles.complete}>{resultIsValid ? 'Workout complete' : formatSavedWorkoutDate(workout.startedAt) + (focusLabel ? ' · ' + focusLabel : '')}</Text>
-              <View style={styles.resultHeading}>
-                <Text accessibilityRole="header" style={styles.resultName}>{heroLabel}</Text>
-                {hasRecordedDuration(workout.startedAt, workout.finishedAt) && <Text style={styles.duration}>{formatWorkoutDuration(workout.startedAt, workout.finishedAt)}</Text>}
-              </View>
-            </View>
-            <View accessibilityLabel="Workout summary" style={styles.resultFacts}>
-              <ResultFact label={pluralize(totalSets, 'Set', 'Sets')} value={String(totalSets)} />
-              <ResultFact label={pluralize(totalReps, 'Rep', 'Reps')} value={String(totalReps)} />
-              <ResultFact label={`Volume · ${active.state.units}`} value={kgToDisplayWeight(volume, active.state.units).toLocaleString('en-US')} right />
-            </View>
-            <SetProgress exercises={workout.exercises} />
+          <ResultHeader workout={workout} units={active.state.units} status={resultIsValid ? 'saved' : 'archive'} focusLabel={focusLabel} />
           {!workout.materialized && <Text accessibilityLiveRegion="polite" style={styles.projectionStatus}>Stats are still syncing.</Text>}
 
           <View style={styles.exerciseList}>
@@ -155,20 +139,12 @@ export default function SavedWorkoutScreen() {
               const category = exerciseData?.category ? EXERCISE_CATEGORY_LABELS[exerciseData.category] ?? exerciseData.category : null
               const equipment = exerciseData?.equipment ? getEquipmentLabel(exerciseData.equipment) : null
               const open = openExercises.includes(index)
-              const summary = savedBest(exercise, active.state.units, resultIsValid)
-              const setCount = `${exercise.sets.length} ${pluralize(exercise.sets.length, 'set', 'sets')}`
               const volumeCounts = countsTowardVolume(exercise.exerciseId, exercise.exerciseSource)
-              return <View key={`${exercise.exerciseSource}:${exercise.exerciseId ?? exercise.name}:${index}`} style={[styles.exercisePanel, resultIsValid ? styles.resultExercise : styles.archiveExercise]}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityLabel={`${exercise.name}, ${setCount}, ${summary}`}
-                  onPress={() => setOpenExercises(open ? openExercises.filter((item) => item !== index) : [...openExercises, index])} style={styles.exerciseRow}>
-                  <View style={styles.exerciseRowCopy}>
-                    <Text style={[styles.exerciseName, resultIsValid ? styles.resultExerciseName : styles.archiveName]}>{exercise.name}</Text>
-                    <Text style={styles.taxonomy}>{setCount}{open ? [category, equipment].filter(Boolean).map(item => ' · ' + item).join('') : !resultIsValid && exercise.sets.length > 1 ? ' · Best set' : ''}</Text>
-                  </View>
-                  <Text style={resultIsValid ? styles.resultBest : styles.archiveBest}>{summary}</Text>
-                  <View style={open ? styles.chevronOpen : undefined}><Icon name="chevron-down" size={16} /></View>
-                </Pressable>
-                {!resultIsValid && volumeCounts && exercise === progressExercise && uid && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} archiveExpanded={open} />}
+              return <ResultEntry key={`${exercise.exerciseSource}:${exercise.exerciseId ?? exercise.name}:${index}`}
+                exercise={exercise} units={active.state.units} open={open} archive={!resultIsValid}
+                taxonomy={[category, equipment].filter(Boolean).map(item => ' · ' + item).join('')}
+                onToggle={() => setOpenExercises(open ? openExercises.filter((item) => item !== index) : [...openExercises, index])}>
+                {volumeCounts && exercise === progressExercise && uid && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} expanded={open} />}
                 <Reveal open={open}><View accessibilityLabel={`Sets: ${exercise.name}`} style={styles.table}>
                   <View style={styles.tableHeader}>
                     <Text style={[styles.cell, styles.indexCell, styles.headerCell]}>Set</Text>
@@ -183,16 +159,12 @@ export default function SavedWorkoutScreen() {
                     <Text style={styles.cell}>{volumeCounts ? workoutSetVolumeLabel(set.weight, set.reps, active.state.units) : '—'}</Text>
                   </View>)}
                 </View></Reveal>
-              </View>
+              </ResultEntry>
             })}
           </View>
         </>}
-        {resultIsValid && workout && uid && progressExercise && countsTowardVolume(progressExercise.exerciseId, progressExercise.exerciseSource) && <WorkoutSteps uid={uid} workout={workout} units={active.state.units} />}
       </ScrollView>
-      {resultIsValid && <View style={styles.doneDock}>
-        <Pressable accessibilityRole="button" onPress={back} style={({ pressed }) => [styles.done, pressed && styles.donePressed]}><Text style={styles.doneText}>Done</Text></Pressable>
-      </View>}
-      {resultIsValid && <BottomNavigation savedWorkout />}
+      {resultIsValid && <ResultDock done={workoutTap(back, 'train')} />}
       {moreOpen && <BottomSheet title={heroLabel} onClose={() => setMoreOpen(false)}>
         {(close) => <Pressable accessibilityRole="button" onPress={() => close(() => router.push({ pathname: '/workout-edit/[workoutId]', params: { workoutId, action: 'delete' } }))} style={styles.sheetRow}>
           <Text style={styles.sheetRowQuiet}>Delete workout</Text><Icon name="trash" size={16} />
@@ -200,13 +172,6 @@ export default function SavedWorkoutScreen() {
       </BottomSheet>}
     </HeaderScreen>
   )
-}
-
-function ResultFact({ label, value, right }: { label: string; value: string; right?: boolean }) {
-  return <View style={{ maxWidth: '46%', alignItems: right ? 'flex-end' : 'flex-start', gap: 3 }}>
-    <Text style={styles.date}>{label}</Text>
-    <Text numberOfLines={1} adjustsFontSizeToFit style={styles.number}>{value}</Text>
-  </View>
 }
 
 const styles = StyleSheet.create({
@@ -220,39 +185,9 @@ const styles = StyleSheet.create({
   navRow: { alignItems: 'center', flexDirection: 'row', minHeight: 62, paddingHorizontal: 20, marginHorizontal: -20, backgroundColor: colors.surface },
   backButton: { alignItems: 'center', flexDirection: 'row', minHeight: 44, marginLeft: -5 },
   backText: { color: colors.secondary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 15 },
-  archive: { minHeight: 153, paddingBottom: 30 },
-  archiveRoom: { ...StyleSheet.absoluteFill, height: 153 },
-  archiveFade: { experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}00 55%, ${colors.background})` },
-  archiveExercise: { paddingVertical: 8.5 },
-  archiveName: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 19, lineHeight: 24, letterSpacing: -0.5 },
-  archiveBest: { color: colors.secondary, fontFamily: 'InstrumentSans_500Medium', fontSize: 16 },
-  hero: { marginHorizontal: -20, minHeight: 224, paddingHorizontal: 20, backgroundColor: colors.surface },
-  room: { position: 'absolute', top: 64, width: '100%', height: 160, left: 0 },
-  fade: { experimental_backgroundImage: `linear-gradient(180deg, ${colors.surface}, transparent 40%, transparent 65%, ${colors.background})` },
-  byline: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 64 },
-  date: { color: colors.secondary, fontSize: 15, fontFamily: 'InstrumentSans_400Regular' },
-  complete: { marginTop: 40, fontSize: 15, fontFamily: 'InstrumentSans_400Regular', color: colors.text },
-  resultHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 5 },
-  resultName: { flex: 1, color: colors.text, fontSize: 43, fontFamily: 'InstrumentSans_700Bold', letterSpacing: -2 },
-  duration: { color: colors.text, fontSize: 22, fontFamily: 'InstrumentSans_600SemiBold' },
-  resultFacts: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 16 },
-  number: { color: colors.text, fontSize: 27, fontFamily: 'InstrumentSans_600SemiBold', letterSpacing: -0.8 },
-  resultExercise: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingVertical: 6.5 },
-  resultExerciseName: { fontFamily: 'InstrumentSans_600SemiBold', fontSize: 17, letterSpacing: -0.4, marginBottom: 4 },
-  resultBest: { color: colors.accent, fontSize: 15, fontFamily: 'InstrumentSans_400Regular' },
-  doneDock: { paddingHorizontal: 20, paddingVertical: 12 },
-  done: { alignItems: 'center', backgroundColor: colors.primaryStart, borderRadius: 11, justifyContent: 'center', minHeight: 54 },
-  donePressed: { opacity: 0.8 },
-  doneText: { color: colors.onPrimary, fontFamily: 'InstrumentSans_600SemiBold', fontSize: 16 },
   projectionStatus: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 12, lineHeight: 18, marginTop: 9 },
   exerciseList: { minWidth: 0 },
-  exercisePanel: { paddingVertical: 2 },
-  exerciseRow: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 56 },
-  exerciseRowCopy: { flex: 1, minWidth: 0 },
-  exerciseName: { color: colors.text, fontFamily: 'InstrumentSans_500Medium', fontSize: 15, lineHeight: 20 },
-  taxonomy: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, lineHeight: 18, marginTop: 1 },
   exerciseTotals: { color: colors.muted, fontFamily: 'InstrumentSans_400Regular', fontSize: 14, fontVariant: ['tabular-nums'] },
-  chevronOpen: { transform: [{ rotate: '180deg' }] },
   table: { marginHorizontal: 0 },
   tableHeader: { alignItems: 'center', flexDirection: 'row', minHeight: 32 },
   tableRow: { alignItems: 'center', flexDirection: 'row', minHeight: 36 },

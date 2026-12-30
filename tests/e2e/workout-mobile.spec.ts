@@ -94,7 +94,7 @@ async function discardSessionIfPresent(page: Page): Promise<void> {
 
   if (workoutState === 'active-session') {
     const confirmDialog = await openWorkoutDiscardDialog(page)
-    await expect(confirmDialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(confirmDialog.getByRole('button', { name: 'Keep training', exact: true })).toBeVisible()
     const confirmDiscard = confirmDialog.getByRole('button', { name: 'Discard workout', exact: true })
     await expect(confirmDiscard).toBeVisible()
     await confirmDiscard.click()
@@ -106,7 +106,7 @@ async function discardSessionIfPresent(page: Page): Promise<void> {
     await startButton.click()
     await expect(addExerciseButton).toBeVisible({ timeout: 15_000 })
     const confirmDialog = await openWorkoutDiscardDialog(page)
-    await expect(confirmDialog.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(confirmDialog.getByRole('button', { name: 'Keep training', exact: true })).toBeVisible()
     const confirmDiscard = confirmDialog.getByRole('button', { name: 'Discard workout', exact: true })
     await expect(confirmDiscard).toBeVisible()
     await confirmDiscard.click()
@@ -141,13 +141,14 @@ async function addExercise(page: Page, search: string): Promise<void> {
   await expect(page.locator('.bottom-sheet')).toHaveCount(0, { timeout: 5_000 })
 }
 
-async function expectBlockBelowWorkoutHeader(page: Page) {
-  const gap = await page.locator('.workout-block').evaluate(async (block) => {
-    await document.fonts.ready
-    const header = document.querySelector('.workout-session-top')!
-    return block.getBoundingClientRect().top - header.getBoundingClientRect().bottom
-  })
-  expect(Math.abs(gap)).toBeLessThanOrEqual(1)
+// The open exercise stands in the list with its name, its current set and the row before it in view.
+async function expectOpenExerciseInView(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  await expect(page.locator('.workout-item-body')).toHaveCount(1)
+  await expectFullyInViewport(page, page.locator('.workout-exercise-card').getByRole('heading', { name }), `${name} heading`)
+  await expectFullyInViewport(page, page.locator('.workout-set-row[data-current]'), `${name} current set`)
+  const before = page.locator('.workout-item:has(+ .workout-block)')
+  if (await before.count()) await expectFullyInViewport(page, before, `Row before ${name}`)
 }
 
 test.describe('Active workout shell reduction', () => {
@@ -178,10 +179,10 @@ test.describe('Active workout shell reduction', () => {
     await addExercise(page, 'Squat')
 
     const exerciseCard = page.locator('.workout-exercise-card').first()
-    await expectBlockBelowWorkoutHeader(page)
+    await expectOpenExerciseInView(page, 'Squat')
     const exerciseIndicatorLayout = await exerciseCard.evaluate((card) => {
       const cardBox = card.getBoundingClientRect()
-      const headerBox = document.querySelector<HTMLElement>('.session-focus')?.getBoundingClientRect()
+      const headerBox = card.querySelector<HTMLElement>('.workout-item-head')?.getBoundingClientRect()
       return {
         sideIndicator: window.getComputedStyle(card, '::before').content,
         headerInset: headerBox ? headerBox.left - cardBox.left : undefined,
@@ -259,19 +260,25 @@ test.describe('Active workout shell reduction', () => {
     await currentSetPanel(page).getByRole('button', { name: 'Go to Bench Press' }).click()
     await expect(onlyCard).toContainText('Bench Press')
     await expect(currentSetPanel(page).getByRole('button', { name: /^Log set 1 for Bench Press/ })).toBeVisible()
-    await expectBlockBelowWorkoutHeader(page)
+    await expectOpenExerciseInView(page, 'Bench Press')
 
     await page.setViewportSize({ width: 360, height: 780 })
     await waitForActiveSessionWrite(page, 'Bench Press')
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Bench Press' })).toBeVisible()
-    await expectBlockBelowWorkoutHeader(page)
+    await expectOpenExerciseInView(page, 'Bench Press')
     await addExercise(page, 'Incline Dumbbell Press')
     await expect(page.getByRole('heading', { name: 'Incline Dumbbell Press' })).toBeVisible()
-    await expectBlockBelowWorkoutHeader(page)
+    await expectOpenExerciseInView(page, 'Incline Dumbbell Press')
+    await page.getByRole('button', { name: /^Edit set 3:/ }).tap()
     await page.locator('.workout-list-row').filter({ hasText: 'Bench Press' }).click()
     await expect(page.getByRole('heading', { name: 'Bench Press' })).toBeVisible()
-    await expectBlockBelowWorkoutHeader(page)
+    await expectOpenExerciseInView(page, 'Bench Press')
+    await page.getByRole('button', { name: 'Back to Train' }).tap()
+    // Both screens have a row with this name.
+    await expect(page.getByRole('button', { name: 'Return to workout' })).toBeVisible()
+    await page.getByRole('button', { name: /^Incline Dumbbell Press/ }).tap()
+    await expect(currentSetPanel(page).getByRole('button', { name: 'Log set 3 for Incline Dumbbell Press' })).toBeVisible()
   })
 
   test('mobile full rest timer keeps the final workout action above an opaque dock', async ({ page, cleanup }, testInfo) => {

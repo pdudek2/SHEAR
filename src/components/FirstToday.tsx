@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import { ArrowRight, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
+import { workoutMove } from '../shared/workoutPress'
 import { starterPlanInput, importPlanText } from '../shared/planImport'
 import { readLandingPlan } from '../lib/landingPlanStorage'
 import { useAuthStore } from '../store/authStore'
@@ -37,7 +38,8 @@ export function StarterChoice({ starter }: { starter: ReturnType<typeof useStart
   )
 }
 
-export default function FirstToday({ onCreated, onEmpty, opening }: {
+export default function FirstToday({ onCreated, onEmpty, opening, result }: {
+  result?: ReactNode
   onCreated: () => void
   onEmpty: () => void
   opening: boolean
@@ -50,22 +52,24 @@ export default function FirstToday({ onCreated, onEmpty, opening }: {
   const landing = text && importPlanText(text, [], profile?.units)
   return (
     <section className="first-today">
-      <header>
+      {result ?? <header>
         <h1 className="train-title">Hi, {profile?.displayName || 'athlete'}</h1>
         <p>How do you want to start?</p>
-      </header>
-      <h2>Use your own plan</h2>
-      <p>{landing ? 'The plan you pasted is ready. Check it, then save it.' : 'From notes, a spreadsheet or another app.'}</p>
-      <button className="today-primary" onClick={() => navigate('/templates/new', {
+      </header>}
+      {(!result || landing) && <>
+        <h2>Use your own plan</h2>
+        <p>{landing ? 'The plan you pasted is ready. Check it, then save it.' : 'From notes, a spreadsheet or another app.'}</p>
+      </>}
+      <button className={result ? 'first-route' : 'today-primary'} onClick={() => navigate('/templates/new', {
         state: { returnTo: '/dashboard', planText: landing ? text : '', pasted: landing || null, ownerUid: uid },
-      })}>{landing ? 'Save your pasted plan' : 'Paste a plan'}</button>
+      })}>{landing ? 'Save your pasted plan' : 'Paste a plan'}{result && <ChevronRight size={18} />}</button>
       <StarterChoice starter={starter} />
       <button className="first-route" onClick={() => navigate('/templates/new', { state: { returnTo: '/dashboard' } })}>
         <span>Build a plan<small>Choose your own exercises</small></span><ChevronRight size={18} />
       </button>
-      <button className="first-empty" onClick={onEmpty} disabled={opening}>
+      {!result && <button className="first-empty" onClick={workoutMove(onEmpty, 'train')} disabled={opening}>
         {opening ? 'Opening workout…' : 'Start empty workout'}<ArrowRight size={21} />
-      </button>
+      </button>}
     </section>
   )
 }

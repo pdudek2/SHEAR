@@ -11,6 +11,7 @@ import { useRest } from './restClock'
 import { RestFill } from './RestFill'
 import { useRestClock } from './useRestClock'
 import { colors } from './theme'
+import { pendingFinish } from './trainFit'
 
 export function useElapsed(startedAt: number | undefined) {
   const [now, setNow] = useState(Date.now())
@@ -30,20 +31,26 @@ export function useReturnBar() {
   // Signed out, the closure provider is gone while the screens below Profile still render once.
   const closure = useOptionalClosureRuntime()
   const pathname = usePathname()
-  if (!closure) return { session: null, visible: false }
+  if (!closure) return { session: null, visible: false, pending: null }
+  const finish = pendingFinish(closure.closure)
   const session = state.status === 'ready' ? state.session : null
   const justFinished = session && closure.completed
     && (closure.completed.action === 'finish' ? closure.completed.workoutId : closure.completed.sessionId) === session.sessionId
   // Without the session a failed closure has no other way back to the workout screen, where it is resolved.
   const unresolved = closure.closure.status !== 'ready' && closure.closure.status !== 'loading'
   // Train's dock returns to the workout instead.
-  const hidden = justFinished || pathname === '/' || (session && pathname === '/dashboard') || (!session && !unresolved)
-  return { session: justFinished ? null : session, visible: !hidden }
+  const hidden = justFinished || pathname === '/' || ((session || finish) && pathname === '/dashboard') || (!session && !unresolved)
+  const pending = finish && {
+    label: closure.preview?.id === finish.sessionId ? closure.preview.label : null,
+    action: finish.action,
+    retry: finish.retry ? closure.retry : null,
+  }
+  return { session: justFinished || pending ? null : session, visible: !hidden, pending }
 }
 
 // The running workout as one row: name, time and the rest left, the whole row returns. Its top edge is the rest line.
 export default function ActiveWorkoutReturnBar({ onRequestExit, top = false, divided = false }: { onRequestExit?: NavigationExit; top?: boolean; divided?: boolean } = {}) {
-  const { session, visible } = useReturnBar()
+  const { session, visible, pending } = useReturnBar()
   const router = useRouter()
   const isFocused = useIsFocused()
   const current = useRest()
@@ -53,14 +60,19 @@ export default function ActiveWorkoutReturnBar({ onRequestExit, top = false, div
   const rest = clock?.finished ? null : timer
   const elapsed = session ? formatElapsed(session.startedAt, now) : ''
   if (!visible) return null
-  const back = () => router.dismissTo('/')
-  const label = session ? session.label?.trim() || 'Workout' : 'Workout needs attention'
-  return <Pressable accessibilityRole="button" accessibilityLabel={`Return to workout, ${label}${session ? `, ${elapsed}` : ''}${rest ? `, rest ${clock!.text}` : ''}`}
+  const back = () => {
+    router.dismissTo('/')
+    void pending?.retry?.()
+  }
+  const label = pending ? pending.label || 'Workout' : session ? session.label?.trim() || 'Workout' : 'Workout needs attention'
+  const action = pending?.action ?? (session ? 'Resume' : 'Review workout')
+  const description = session ? `Return to workout, ${label}, ${elapsed}${rest ? `, rest ${clock!.text}` : ''}` : `${action}, ${label}`
+  return <Pressable accessibilityRole="button" accessibilityLabel={description}
     onPress={() => onRequestExit ? onRequestExit(back) : back()}
     style={({ pressed }) => [styles.row, (divided || top) && styles.divided, top && styles.rowTop, pressed && styles.pressed]}>
     {rest && <RestFill startedAt={rest.startedAt} totalSec={rest.totalSec} style={styles.restLine} />}
     <Text numberOfLines={1} style={styles.title}>{label}{session && <Text style={styles.meta}>  {elapsed}{rest ? ` · rest ${clock!.text}` : ''}</Text>}</Text>
-    <Text style={styles.returnText}>Resume</Text>
+    <Text style={styles.returnText}>{action}</Text>
     <Icon name="chevron-right" size={16} color={colors.text} />
   </Pressable>
 }

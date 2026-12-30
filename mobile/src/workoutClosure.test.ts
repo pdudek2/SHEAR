@@ -8,6 +8,7 @@ import {
   closureFailure,
   emptySessionView,
   requestClosure,
+  type FinishPreview,
   type ClosureIntent,
   type ClosureIntentStorage,
   type ClosureResult,
@@ -63,20 +64,26 @@ function session(sessionId = 'session-a', sessionRevision: string | null = 'revi
     sessionRevision,
     startedAt: 1,
     templateId: null,
-    exercises: [],
+    exercises: [{
+      clientId: 'row', exerciseId: 'bench-press', exerciseSource: 'global', name: 'Bench Press',
+      sets: [
+        { clientId: 'a', weight: '80', reps: '5', done: true },
+        { clientId: 'b', weight: '85', reps: '6', done: false },
+      ],
+    }],
   }
 }
 
 function harness(uid = 'user-a', slots = new MemorySlots(), journal = new ClosureIntentJournal(slots)) {
   const calls: ClosureIntent[] = []
   const requests: ReturnType<typeof deferred<ClosureResult>>[] = []
-  const states: Array<{ state: ClosureState; completed: ClosureResult | null }> = []
+  const states: Array<{ state: ClosureState; completed: ClosureResult | null; preview: FinishPreview | null }> = []
   const controller = new WorkoutClosureController(uid, journal, (intent) => {
     calls.push(intent)
     const request = deferred<ClosureResult>()
     requests.push(request)
     return request.promise
-  }, (state, completed) => states.push({ state, completed }))
+  }, (state, completed, preview) => states.push({ state, completed, preview }))
   return { controller, slots, journal, calls, requests, states }
 }
 
@@ -106,7 +113,7 @@ function requestDependencies(respond: (url: string, body: unknown) => Response |
 test('finish posts the saved revision and validates the echoed workout id', async () => {
   const { calls, dependencies } = requestDependencies(() => json(200, { workoutId: 'session-a', status: 'materialized' }))
   assert.deepEqual(await requestClosure(finish, dependencies), { action: 'finish', workoutId: 'session-a', status: 'materialized' })
-  assert.deepEqual(calls, [{ url: 'http://api.test/api/finalize-workout', body: { sessionId: 'session-a', sessionRevision: 'revision-a' }, auth: 'Bearer token-a' }])
+  assert.deepEqual(calls, [{ url: 'http://api.test/api/finalize-workout', body: { sessionId: 'session-a', sessionRevision: 'revision-a', requestedAt: finish.createdAt }, auth: 'Bearer token-a' }])
 
   const wrongId = requestDependencies(() => json(200, { workoutId: 'other', status: 'materialized' }))
   await assert.rejects(requestClosure(finish, wrongId.dependencies), (error) => closureFailure(error) === 'closure_unconfirmed')
@@ -234,6 +241,18 @@ test('read failure and corruption stay locked until a fresh read succeeds', asyn
   assert.equal(lastState(h.states).status, 'ready')
 })
 
+test('Finish without a logged set cannot create an intent, even for sets with planned values', async () => {
+  const h = harness()
+  await h.controller.start()
+  const day = session()
+  day.exercises[0]!.sets[0]!.done = false
+  const refused = h.controller.startClosure('finish', day)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.slots.writeCount, 0)
+  assert.equal(await refused, 'not_ready')
+  assert.equal(h.controller.canEdit(), true)
+})
+
 test('an initial intent write failure makes no API call and offers a safe return to editing', async () => {
   const slots = new MemorySlots()
   const h = harness('user-a', slots)
@@ -320,9 +339,17 @@ test('a recovered ambiguous intent stays locked when retry persistence fails', a
   const h = harness('user-a', slots)
   await h.controller.start()
   assert.equal(emptySessionView(lastState(h.states)), 'empty')
-  const sending = h.controller.startClosure('finish', session())
+  const pressedAt = Date.now() - 12_000
+  const sending = h.controller.startClosure('finish', session(), pressedAt)
   await wait()
   assert.equal(emptySessionView(lastState(h.states)), 'saving')
+  const preview = h.states.at(-1)?.preview
+  assert.equal(preview?.sessionSetCount, 2)
+  assert.equal(preview?.finishedAt, pressedAt)
+  assert.equal(h.calls[0]?.createdAt, pressedAt)
+  assert.deepEqual(preview?.exercises[0]!.sets, [{ weight: 80, reps: 5 }])
+  assert.equal(preview?.checking, undefined)
+  assert.equal(h.states.at(-1)?.completed, null)
   h.requests[0]!.reject(new Error('API may have finished the workout'))
   await sending
   assert.equal(lastState(h.states).status, 'closure_unconfirmed')
@@ -332,6 +359,8 @@ test('a recovered ambiguous intent stays locked when retry persistence fails', a
   slots.failWrite = true
   await h.controller.retry()
   assert.equal(lastState(h.states).status, 'retry_storage_failed')
+  assert.deepEqual(h.states.at(-1)?.preview, { ...preview, checking: true })
+  assert.equal(h.states.at(-1)?.completed, null)
   assert.equal(emptySessionView(lastState(h.states)), 'notice')
   assert.equal(h.controller.canEdit(), false)
   assert.equal(h.calls.length, 1)
@@ -493,20 +522,31 @@ test('a finish left pending by a restart is sent once on start and releases the 
   assert.equal((await new ClosureIntentJournal(slots).load('user-a')).status, 'empty')
 })
 
-test('a pending finish that still cannot be confirmed on start stays locked without a second request', async () => {
-  const slots = new MemorySlots()
-  const seeding = new ClosureIntentJournal(slots)
-  await seeding.load('user-a')
-  await seeding.writeIntent('user-a', finish)
-  const h = harness('user-a', slots)
-  const starting = h.controller.start()
-  await wait()
-  h.requests[0]!.reject(new Error('offline'))
-  await starting
-  assert.equal(lastState(h.states).status, 'closure_unconfirmed')
-  assert.equal(h.controller.canEdit(), false)
-  assert.deepEqual(h.calls, [finish])
-})
+for (const status of ['auth_required', 'closure_unconfirmed'] as const) {
+  test(`a pending finish stays locked on restart during ${status}`, async () => {
+    const slots = new MemorySlots()
+    const seeding = new ClosureIntentJournal(slots)
+    await seeding.load('user-a')
+    await seeding.writeIntent('user-a', finish)
+    const h = harness('user-a', slots)
+    const starting = h.controller.start()
+    await wait()
+    h.requests[0]!.reject(status === 'auth_required' ? new ClosureRequestError('definitive', 'Sign in', 401) : new Error('offline'))
+    await starting
+    assert.equal(lastState(h.states).status, status)
+    assert.equal(h.controller.canEdit(), false)
+    h.controller.recoverFinishPreview(session('session-b'))
+    h.controller.recoverFinishPreview(session('session-a', 'revision-b'))
+    assert.equal(h.states.at(-1)?.preview, null)
+    h.controller.recoverFinishPreview(session())
+    const restored = h.states.at(-1)?.preview
+    assert.equal(restored?.id, finish.sessionId)
+    assert.equal(restored?.finishedAt, finish.createdAt)
+    assert.equal(restored?.checking, true)
+    assert.deepEqual(restored?.exercises[0]?.sets, [{ weight: 80, reps: 5 }])
+    assert.deepEqual(h.calls, [finish])
+  })
+}
 
 test('a pending discard waits for the user on start', async () => {
   const slots = new MemorySlots()

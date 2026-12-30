@@ -1,5 +1,5 @@
 // No runtime imports: the API imports this file. Rules: PRODUCT.md, „Specyfikacja punktu 3”.
-export type CompressionMode = 'readiness' | 'compressed' | 'straight' | 'maintenance'
+export type CompressionMode = 'usual' | 'readiness' | 'compressed' | 'straight' | 'maintenance'
 
 export interface CompressionEntry {
   dayExerciseIndex: number
@@ -34,12 +34,12 @@ export interface SessionCutRecord {
   estimateMin: number
   clock: boolean
   count: number
-  // The record exists only because of the cut (a usual start or a session without a plan).
+  // The record exists only because of the cut, with no starting pace to carry forward.
   only: boolean
   pace: 'session' | 'record' | 'cold'
 }
 
-export interface CompressionProposal { budgetMin: number | null; mode: CompressionMode | 'usual' }
+export interface CompressionProposal { budgetMin: number | null; mode: CompressionMode }
 
 const SAME = 0.01
 
@@ -69,7 +69,7 @@ export function isShortened(
 }
 
 export const GROUP_PATTERN = /^[A-Za-z0-9_-]{1,16}$/
-const MODES: readonly string[] = ['readiness', 'compressed', 'straight', 'maintenance']
+const MODES: readonly string[] = ['usual', 'readiness', 'compressed', 'straight', 'maintenance']
 const SOURCES: readonly string[] = ['day', 'user', 'none']
 const READINESS: readonly string[] = ['low', 'mid', 'high']
 const MAX_ENTRIES = 20
@@ -88,6 +88,8 @@ export function parseCompressionRecord(raw: unknown): CompressionRecord | null {
     || !SOURCES.includes(raw.calibration as string) || !(raw.readiness === null || READINESS.includes(raw.readiness as string))
     || !(raw.breakDays === undefined || int(raw.breakDays, 15, 3650))
     || !Array.isArray(raw.exercises) || raw.exercises.length > MAX_ENTRIES) return null
+  if (raw.mode === 'usual' && (raw.budgetMin !== null || raw.samples < 2 || raw.calibration === 'none'
+    || raw.breakDays !== undefined || raw.readiness === 'low')) return null
   const exercises: CompressionEntry[] = []
   for (const entry of raw.exercises) {
     if (!isRecord(entry) || !int(entry.dayExerciseIndex, 0, MAX_ENTRIES - 1) || typeof entry.exerciseId !== 'string' || !entry.exerciseId || entry.exerciseId.length > 160
@@ -113,7 +115,7 @@ export function parseProposals(raw: unknown): CompressionProposal[] | null {
   if (!Array.isArray(raw) || !raw.length || raw.length > MAX_PROPOSALS) return null
   const proposals: CompressionProposal[] = []
   for (const item of raw) {
-    if (!isRecord(item) || !budget(item.budgetMin) || !(item.mode === 'usual' || MODES.includes(item.mode as string))) return null
+    if (!isRecord(item) || !budget(item.budgetMin) || !MODES.includes(item.mode as string)) return null
     proposals.push({ budgetMin: item.budgetMin, mode: item.mode as CompressionProposal['mode'] })
   }
   return proposals

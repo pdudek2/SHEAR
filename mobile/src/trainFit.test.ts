@@ -3,33 +3,63 @@ import test from 'node:test'
 
 import { buildNextSessionRecommendation } from '../../src/shared/nextSessionRecommendation'
 import { prepareTodayStart } from '../../src/shared/todayScale'
-import { dashboardLiveView, entryDestination, finishTransitionView, isCompactTodayViewport, launchOpenDecision, plansViewPending, rowsToHide, savedCutShown, savedStart, shouldRetryActiveOnLaunch, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainHandoverView, trainTarget, trainNameSize, trainRowHeight, trainRowLabel, weightsKey, workoutVisit } from './trainFit'
+import { dashboardLiveView, entryDestination, finishTransitionView, pendingFinish, resultDuringFinish, isCompactTodayViewport, launchOpenDecision, plansViewPending, rowsToHide, savedCutShown, savedStart, shouldRetryActiveOnLaunch, spendChoice, trainChoiceLocked, trainCutRowHeight, trainDock, trainHandoverView, trainTarget, trainNameSize, trainRowHeight, trainRowLabel, weightsKey, workoutVisit } from './trainFit'
+
+test('removing the server session before the Finish reply never blanks its preview', () => {
+  const preview = { id: 'one', label: 'Push', startedAt: 1, finishedAt: 2, exercises: [] }
+  const intent = { sessionId: 'one', action: 'finish' as const, sessionRevision: 'a', createdAt: 2 }
+  const state = { preview, preparing: null, handingOff: null, closure: { status: 'ready' as const } }
+  for (const status of ['submitting', 'closure_unconfirmed'] as const) {
+    const closing = { ...state, closure: { status, intent, locked: true as const } }
+    assert.equal(pendingFinish(closing.closure)?.sessionId, 'one')
+    assert.equal(pendingFinish(closing.closure)?.retry, status === 'closure_unconfirmed')
+    assert.equal(pendingFinish({ ...closing.closure, intent: { ...intent, action: 'discard' } }), null)
+    assert.equal(resultDuringFinish(closing), preview)
+    assert.equal(resultDuringFinish({ ...closing, sessionId: 'one' }), preview)
+    assert.equal(resultDuringFinish({ ...closing, preview: { ...preview, id: 'other' } }), null)
+    assert.equal(resultDuringFinish({ ...closing, preview: null }), null)
+  }
+  for (const status of ['auth_required', 'closure_failed', 'retry_storage_failed', 'resolution_storage_failed'] as const) {
+    const closure = { status, intent, locked: true as const }
+    assert.equal(pendingFinish(closure)?.sessionId, 'one')
+    assert.equal(pendingFinish(closure)?.retry, false)
+    assert.equal(resultDuringFinish({ ...state, closure, sessionId: 'one' }), preview)
+    assert.equal(pendingFinish({ ...closure, intent: { ...intent, action: 'discard' } }), null)
+  }
+  assert.equal(pendingFinish({ status: 'intent_storage_failed', intent, locked: false }), null)
+  assert.equal(pendingFinish({ status: 'active_session_changed', intent, locked: true }), null)
+  const handoff = { ...state, handingOff: { action: 'finish' as const, workoutId: 'one', status: 'materialized' as const } }
+  assert.equal(resultDuringFinish(handoff), preview)
+  assert.equal(resultDuringFinish({ ...handoff, sessionId: 'next' }), null)
+  assert.equal(pendingFinish(state.closure), null)
+  assert.equal(resultDuringFinish(state), null)
+  assert.equal(resultDuringFinish({ ...state, preparing: preview, sessionId: 'one' }), preview)
+  assert.equal(resultDuringFinish({ ...state, preparing: preview, sessionId: 'other' }), null)
+})
 
 test('reloading the same workout is not a new visit, but leaving the screen is', () => {
   const startedAt = 100
   const ready = { status: 'ready' as const, session: { sessionId: 'one', sessionRevision: 'v1', startedAt, templateId: null, exercises: [] } }
   const now = startedAt + 12 * 3600000
-  const current = workoutVisit(null, ready, null, null, now).visit
-  const retry = workoutVisit(current, { status: 'loading', session: null }, null, null, now + 1)
-  assert.equal(workoutVisit(retry.visit, ready, null, null, now + 1).resume, false)
-  assert.equal(workoutVisit(null, ready, null, null, now + 1).resume, true)
-  assert.equal(workoutVisit(current, { status: 'empty', session: null }, null, null, now + 1).visit, null)
+  const current = workoutVisit(null, ready, null, now).visit
+  const retry = workoutVisit(current, { status: 'loading', session: null }, null, now + 1)
+  assert.equal(workoutVisit(retry.visit, ready, null, now + 1).resume, false)
+  assert.equal(workoutVisit(null, ready, null, now + 1).resume, true)
+  assert.equal(workoutVisit(current, { status: 'empty', session: null }, null, now + 1).visit, null)
 })
 
-test('a stale return waits for a confirmed finish or the current exercise form, never another workout', () => {
+test('a stale return waits for the current exercise form, never another workout', () => {
   const exercise = { clientId: 'row', exerciseId: 'bench', exerciseSource: 'global' as const, name: 'Bench', sets: [] }
   const session = { sessionId: 'one', sessionRevision: 'v1', startedAt: 100, templateId: null, exercises: [exercise] }
   const ready = { status: 'ready' as const, session }
   const now = session.startedAt + 13 * 3600000
-  const finish = workoutVisit(null, ready, 'one', null, now)
-  assert.equal(finish.resume, false)
-  assert.equal(workoutVisit(finish.visit, ready, null, null, now).resume, true)
+  assert.equal(workoutVisit(null, ready, null, now).resume, true)
   const replace = { sessionId: 'one', replaceId: 'row' }
-  assert.equal(workoutVisit(null, ready, null, { sessionId: 'one' }, now).resume, false)
-  assert.equal(workoutVisit(null, ready, null, replace, now).replacing, exercise)
-  assert.equal(workoutVisit(null, ready, null, replace, now).resume, false)
-  assert.equal(workoutVisit(null, ready, null, { ...replace, replaceId: 'missing' }, now).resume, true)
-  const changed = workoutVisit(null, { ...ready, session: { ...session, sessionId: 'two' } }, 'one', replace, now)
+  assert.equal(workoutVisit(null, ready, { sessionId: 'one' }, now).resume, false)
+  assert.equal(workoutVisit(null, ready, replace, now).replacing, exercise)
+  assert.equal(workoutVisit(null, ready, replace, now).resume, false)
+  assert.equal(workoutVisit(null, ready, { ...replace, replaceId: 'missing' }, now).resume, true)
+  const changed = workoutVisit(null, { ...ready, session: { ...session, sessionId: 'two' } }, replace, now)
   assert.equal(changed.replacing, null)
   assert.equal(changed.resume, true)
 })
@@ -85,8 +115,10 @@ test('a start that failed offline keeps its notice in the dock, never Start', ()
   assert.equal(trainDock('empty', 'loading', 'ready'), null)
   assert.equal(trainDock('ready', 'ready', 'retry'), null)
   assert.equal(trainDock('loading', 'ready', 'retry'), null)
-  // Offline the session is unconfirmed: a plain visit offers nothing, a failed start its notice, also while Try again runs.
-  assert.equal(trainDock('cache-miss', 'ready', 'ready'), null)
+  assert.equal(trainDock('cache-miss', 'ready', 'ready'), 'retry-session')
+  assert.equal(trainDock('error', 'ready', 'ready'), 'retry-session')
+  assert.equal(trainDock('cache-miss', 'submitting', 'ready'), null)
+  assert.equal(trainDock('error', 'closure_unconfirmed', 'ready'), null)
   assert.equal(trainDock('cache-miss', 'ready', 'retry'), 'failed-start')
   assert.equal(trainDock('cache-miss', 'ready', 'corrupt'), 'failed-start')
   assert.equal(trainDock('cache-miss', 'ready', 'starting'), 'failed-start')

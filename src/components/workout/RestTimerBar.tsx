@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { useRestClock } from '../../hooks/useRestClock'
 import { restClock, restJustEnded } from '../../shared/workoutDisplay'
+import { workoutMove } from '../../shared/workoutPress'
 import RestLine from './RestLine'
 
 interface RestTimerBarProps {
@@ -68,7 +69,7 @@ export default function RestTimerBar({ rest, onAddTime, onSkip, variant = 'full'
             )}
             <button
               type="button"
-              onClick={onSkip}
+              onClick={workoutMove(onSkip)}
               className="rest-timer-action rest-timer-skip"
               aria-label="Skip rest"
             >
@@ -78,7 +79,7 @@ export default function RestTimerBar({ rest, onAddTime, onSkip, variant = 'full'
         ) : (
           <button
             type="button"
-            onClick={onSkip}
+            onClick={workoutMove(onSkip)}
             className="rest-timer-action rest-timer-skip"
             aria-label="Close"
           >

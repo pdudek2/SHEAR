@@ -172,7 +172,7 @@ test.describe('Train tasks on a phone', () => {
     await atTop(page)
     await tap(page.getByRole('region', { name: 'Active workout' }).getByRole('button', { name: /^~\d+ min left, Shorten$/ }), taps)
     await expect(page).toHaveURL('/workout/new')
-    await expect(page.getByRole('dialog', { name: 'Shorten' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Adjust time' })).toBeVisible()
     expect(taps.count).toBe(3)
     expect((await session(db, uid))?.sessionId).toBe(`train-${uid}`)
   })
@@ -328,7 +328,9 @@ test.describe('Train tasks on a phone', () => {
     ])
 
     await atTop(page)
-    await expect(page.getByRole('main')).toContainText('Done · 4 sets')
+    await expect(page.getByRole('button', { name: /View result · Legs · 4 sets/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Push' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start Push' })).toBeEnabled()
     await expect(page.getByRole('group', { name: 'This week' })).toContainText('1 of 3')
     expect(await weekCounts(page, '1 of 3')).toHaveLength(1)
     const taps = { count: 0 }

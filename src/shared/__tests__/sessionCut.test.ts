@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { exercises as catalogue } from '../../../data/exercises'
 import { compressDay, exerciseRoles, sessionPace } from '../compression'
 import { isShortened, parseCompressionRecord, type CompressionRecord } from '../compressionRecord'
-import { applyCut, cutRest, cutSheet, finishByClock, offeredMinutes, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
+import { applyCut, cutClock, cutPoints, cutRest, cutSheet, finishByClock, offeredMinutes, pickBudget, planCut, type CutChoice, type CutPlan } from '../sessionCut'
 import { buildNextSessionRecommendation, catalogueMeta } from '../nextSessionRecommendation'
 
 const T0 = 1_800_000_000_000
@@ -299,15 +299,59 @@ describe('cutSheet', () => {
   const day = session([['bench-press', 4, 0], ['lat-pulldown', 4, 0], ['treadmill', 1, 0]])
   const at = T0 + 60_000
   const twenty = { kind: 'left', min: 20 } as const
-  it('drops a minutes pick its chip left, instead of keeping it as a time that does not fit', () => {
+  it('keeps the explicit budget and previews the shortest alternative when supersets are turned off', () => {
     expect(cutSheet(day, twenty, true, at)).toMatchObject({ shorter: [30, 20], pick: twenty, canMerge: true, choice: { leftMin: 20, straight: false } })
-    // Supersets off: 20 minutes no longer fit, so there is nothing to preview or apply.
-    expect(cutSheet(day, twenty, false, at)).toMatchObject({ shorter: [30], pick: null, canMerge: false, choice: { leftMin: null }, plan: null })
+    expect(cutSheet(day, twenty, false, at)).toMatchObject({ shorter: [30], pick: twenty, canMerge: true, choice: { leftMin: 20, straight: true }, mismatch: true, alternative: 'discard' })
   })
 
-  it('offers no superset-only minutes while the Supersets switch is hidden', () => {
+  it('keeps recommendations separate from the minutes someone typed', () => {
     expect(cutSheet(day, { kind: 'left', min: 30 }, true, at)).toMatchObject({ shorter: [30], canMerge: false, choice: { leftMin: 30, straight: true } })
-    // 15 minutes do not fit even as a superset: the pick goes, and with it the switch and the 20 only supersets fit.
-    expect(cutSheet(day, { kind: 'left', min: 15 }, true, at)).toMatchObject({ shorter: [30], pick: null, canMerge: false })
+    expect(cutSheet(day, { kind: 'left', min: 15 }, false, at)).toMatchObject({ shorter: [30], choice: { leftMin: 15, straight: true }, mismatch: true })
+  })
+
+  it('keeps exact selections on the scale without removing the full option, even below ten minutes', () => {
+    expect(cutPoints([30, 20, 15, 10], 44, 13)).toEqual([10, 13, 20, 30, 44])
+    expect(cutPoints([30, 20, 15, 10], 44, 44)).toEqual([10, 15, 20, 30, 44])
+    expect(cutPoints([], 7, null)).toEqual([3, 7])
+    expect(cutPoints([], 1, 0)).toEqual([0, 1])
+  })
+
+  it('shows no bulk-log path at zero, even when the remaining budget is too short', () => {
+    const preview = cutSheet(day, { kind: 'left', min: 2 }, false, at)
+    expect(preview.logged).toBe(0)
+    expect(preview.action).not.toBe('save')
+    expect(preview.alternative).toBe('discard')
+  })
+
+  it('can finish with a completed exercise without first deleting the rest of the session', () => {
+    const push = (n: number) => session([['bench-press', 4, n], ['ohp', 3, 0], ['incline-bench', 3, 0], ['db-lateral-raise', 3, 0], ['tricep-pushdown', 3, 0]])
+    const tiny = { kind: 'left', min: 1 } as const
+    const end = cutSheet(push(4), tiny, false, at)
+    expect(end).toMatchObject({ action: 'save', stop: true, logged: 4, plan: { openAfter: 0 } })
+    const live = timed(push(1), [[1]])
+    const preview = cutSheet(live, tiny, false, at)
+    expect(preview).toMatchObject({ action: 'cut', mismatch: true, alternative: 'save', logged: 1 })
+    const accepted = cutRest(live, preview.choice, at)
+    expect(accepted).toMatchObject({ compression: { cut: { leftMin: preview.minutes } } })
+    expect(cutSheet(accepted, null, false, at).minutes).toBe(preview.minutes)
+    expect(cutSheet(push(3), tiny, false, at).key).not.toBe(end.key)
+  })
+
+  it('invalidates a pending choice if an exercise changes identity with the same counts', () => {
+    const day = upper([1])
+    const original = cutSheet(day, null, false, at)
+    const replacement = { ...day, exercises: day.exercises.map(row => ({ ...row, exerciseSource: 'user' as const })) }
+    expect(cutSheet(replacement, null, false, at).key).not.toBe(original.key)
+  })
+
+  it('keeps a clock aligned to whole minutes, invalidates a changed preview and refuses an expired action', () => {
+    const open = upper([1])
+    const time = at + 28340
+    const pick = { kind: 'clock', at: cutClock(15, time) } as const
+    const shown = cutSheet(open, pick, false, time)
+    expect(shown.choice.leftMin).toBe(15)
+    expect(shown.key).toBe(cutSheet(open, pick, false, time + 50).key)
+    expect(shown.key).not.toBe(cutSheet(open, pick, false, time + 13 * 60_000).key)
+    expect(cutSheet(open, pick, false, pick.at)).toMatchObject({ action: 'edit', passed: true, plan: null })
   })
 })

@@ -141,6 +141,9 @@ test('distinguishes cache absence and stale content from authoritative state', a
   h.listeners[0]!.next({ ...snapshot('user-a'), fromCache: true })
   await wait()
   assert.equal(ready(h.states).stale, true)
+  // Offline after a restart a pending Finish still shows its result from this copy; closing needs the server's.
+  assert.equal(h.controller.unchangedSession(), ready(h.states).session)
+  assert.equal(h.controller.savedSession(), null)
   h.listeners[0]!.next(snapshot('user-a'))
   await wait()
   assert.equal(ready(h.states).syncStatus, 'saved')
@@ -208,7 +211,7 @@ test('re-entering the current value clears only that field without another journ
 test('a step queued before a refusal cannot clear it, a later one can', async () => {
   const steps = {
     weight: (c: ActiveSessionController) => c.adjustSet('exercise-user-a', 'set-user-a', 'weight', 2.5),
-    addSet: (c: ActiveSessionController) => c.addSet('exercise-user-a'),
+    addSet: (c: ActiveSessionController) => c.addSets(['exercise-user-a']),
   }
   for (const [name, step] of Object.entries(steps)) {
     const h = harness()
@@ -228,6 +231,32 @@ test('a step queued before a refusal cannot clear it, a later one can', async ()
     assert.equal(ready(h.states).rejectedEdits, undefined, name)
     h.controller.dispose()
   }
+})
+
+test('adding a round cannot leave half of it in the offline journal after a write failure', async () => {
+  const h = harness()
+  h.controller.start('user-a')
+  await settle()
+  const data = session('user-a')
+  const first = { ...data.exercises[0]!, group: 'pair' }
+  const second = { ...first, exerciseId: 'ohp', name: 'Overhead Press', clientId: 'b', sets: [{ ...first.sets[0]!, clientId: 'b1', weight: '40' }] }
+  h.listeners[0]!.next({ ...snapshot('user-a'), data: { ...data, exercises: [first, second] } })
+  await settle()
+  const ids = ready(h.states).session.exercises.map(e => e.clientId)
+  const addRound = () => h.controller.addSets(ids)
+  const gate = deferred<void>()
+  h.slots.writeGate = gate.promise
+  const pending = addRound()
+  gate.reject(new Error('disk full'))
+  await pending
+  assert.deepEqual(ready(h.states).session.exercises.map(e => e.sets.length), [1, 1])
+  assert.equal(ready(h.states).syncStatus, 'storage-error')
+  assert.deepEqual(await new TwoSlotSessionJournal(h.slots).load('user-a'), { status: 'empty' })
+  await addRound()
+  const restored = await new TwoSlotSessionJournal(h.slots).load('user-a')
+  assert.equal(restored.status, 'draft')
+  assert.deepEqual(restored.draft.session.exercises.map(e => e.sets.map(s => s.weight)), [['65', '65'], ['40', '40']])
+  h.controller.dispose()
 })
 
 test('logging a set queued behind its rejected input cannot log the older value', async () => {
@@ -253,7 +282,7 @@ test('logging a set queued behind its rejected input cannot log the older value'
 test('only a persisted removal clears refusals for the removed set or exercise', async () => {
   const h = harness()
   await loadServer(h)
-  h.controller.addSet('exercise-user-a')
+  h.controller.addSets(['exercise-user-a'])
   const other = h.controller.addExercise('bench-press', 'Bench Press', 'global')
   await settle()
   const [first, second] = ready(h.states).session.exercises
@@ -276,31 +305,26 @@ test('only a persisted removal clears refusals for the removed set or exercise',
   h.controller.dispose()
 })
 
-test('a refused log all is resolved only after the requested sets are logged by hand', async () => {
+test('a refused log prevents finishing even when another set has synced', async () => {
   const h = harness()
   await loadServer(h)
   const data = session('user-a')
   const sets = data.exercises[0]!.sets
-  sets.push({ ...sets[0]!, clientId: 'second' }, { ...sets[0]!, clientId: 'blank', reps: '' })
+  sets.push({ ...sets[0]!, clientId: 'second' })
   h.listeners[0]!.next({ ...snapshot('user-a'), data })
   await settle()
   h.slots.failWrite = true
-  assert.equal(await h.controller.logOpenSets(), null)
+  assert.equal(await h.controller.setDone('exercise-user-a', 'second', true), null)
   h.slots.failWrite = false
   await h.controller.setDone('exercise-user-a', 'set-user-a', true)
-  assert.deepEqual(ready(h.states).rejectedEdits, [['logOpenSets']])
-  h.slots.failWrite = true
-  assert.equal(await h.controller.setDone('exercise-user-a', 'second', true), null)
-  assert.equal(ready(h.states).rejectedEdits?.length, 2)
-  h.slots.failWrite = false
-  await h.controller.setDone('exercise-user-a', 'second', true)
-  assert.equal(ready(h.states).rejectedEdits, undefined)
-  assert.equal(h.controller.savedSession(), null)
+  assert.deepEqual(ready(h.states).rejectedEdits, [['done', 'exercise-user-a', 'second']])
   await advance(400)
   const { session: sent, requested } = h.saves[0]!
   h.listeners[0]!.next({ ...snapshot('user-a'), data: { ...data, ...sent, sessionRevision: requested } })
   await settle()
-  assert.deepEqual(h.controller.savedSession()?.exercises[0]!.sets.map(set => set.done), [true, true, false])
+  assert.equal(await h.controller.prepareFinish(ready(h.states).session), null)
+  await h.controller.setDone('exercise-user-a', 'second', true)
+  assert.equal(ready(h.states).rejectedEdits, undefined)
   h.controller.dispose()
 })
 
@@ -343,20 +367,86 @@ test('recovering an earlier edit cannot acknowledge a set the device refused', a
   }
 })
 
-test('a refused weight correction leaves the next open set eligible when entered again', async () => {
+test('a refused edit on a logged set keeps failure semantics and retrying changes only that set', async () => {
   const h = harness()
   await loadServer(h)
-  h.controller.addSet('exercise-user-a')
+  h.controller.addSets(['exercise-user-a'])
   const logged = await h.controller.setDone('exercise-user-a', 'set-user-a', true)
   assert.equal(logged?.exercises[0]!.sets[0]!.done, true)
   const correct = () => h.controller.updateSet('exercise-user-a', 'set-user-a', 'weight', '70')
   h.slots.failWrite = true
   correct()
   await settle()
+  assert.equal(ready(h.states).syncStatus, 'storage-error')
+  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => set.weight), ['65', '65'])
+  assert.deepEqual(ready(h.states).rejectedEdits, [['weight', 'exercise-user-a', 'set-user-a']])
+  assert.equal(h.controller.savedSession(), null)
   h.slots.failWrite = false
   correct()
   await settle()
-  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => set.weight), ['70', '70'])
+  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => [set.weight, set.done]), [['70', true], ['65', false]])
+  assert.equal(ready(h.states).rejectedEdits, undefined)
+  assert.equal(ready(h.states).syncStatus, 'local')
+  const stored = await new TwoSlotSessionJournal(h.slots).load('user-a')
+  assert.equal(stored.status, 'draft')
+  if (stored.status === 'draft') assert.deepEqual(stored.draft.session.exercises[0]!.sets.map(set => set.weight), ['70', '65'])
+  h.controller.dispose()
+})
+
+test('ordered journal writes and failure semantics hold during multi-digit and stepper edits on a logged set', async () => {
+  const h = harness()
+  await loadServer(h)
+  const base = session('user-a', 'revision-2')
+  const data = {
+    ...base,
+    exercises: [{
+      ...base.exercises[0]!,
+      sets: [
+        { clientId: 's0', weight: '80', reps: '5', done: true, completedAt: 10 },
+        { clientId: 's1', weight: '80', reps: '5', done: false },
+        { clientId: 's2', weight: '80', reps: '5', done: true, completedAt: 20 },
+      ],
+    }],
+  }
+  h.listeners[0]!.next({ ...snapshot('user-a', 'revision-2'), data })
+  await settle()
+
+  // Queued multi-digit edits after a failed first write preserve order, resolve the input target, and never touch other sets.
+  const firstGate = deferred<void>()
+  h.slots.writeGate = firstGate.promise
+  const beforeTyping = h.states.length
+  h.controller.updateSet('exercise-user-a', 's0', 'weight', '7')
+  h.controller.updateSet('exercise-user-a', 's0', 'weight', '75')
+  h.controller.updateSet('exercise-user-a', 's0', 'weight', '75.5')
+  firstGate.reject(new Error('disk full'))
+  await settle()
+  for (const state of h.states.slice(beforeTyping)) {
+    if (state.status !== 'ready') continue
+    assert.deepEqual(state.session.exercises[0]!.sets.slice(1).map(set => [set.weight, set.done]), [['80', false], ['80', true]])
+  }
+  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => set.weight), ['75.5', '80', '80'])
+  assert.equal(ready(h.states).rejectedEdits, undefined)
+  const typedDraft = await new TwoSlotSessionJournal(h.slots).load('user-a')
+  assert.equal(typedDraft.status, 'draft')
+  if (typedDraft.status === 'draft') assert.deepEqual(typedDraft.draft.session.exercises[0]!.sets.map(set => set.weight), ['75.5', '80', '80'])
+
+  // A step queued behind a failed step applies only once to the logged set and keeps the refusal until a later step succeeds.
+  const stepGate = deferred<void>()
+  h.slots.writeGate = stepGate.promise
+  h.controller.adjustSet('exercise-user-a', 's0', 'weight', -2.5)
+  h.controller.adjustSet('exercise-user-a', 's0', 'weight', -2.5)
+  stepGate.reject(new Error('disk full'))
+  await settle()
+  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => set.weight), ['73', '80', '80'])
+  assert.deepEqual(ready(h.states).rejectedEdits, [['weight', 'exercise-user-a', 's0']])
+
+  h.controller.adjustSet('exercise-user-a', 's0', 'weight', -2.5)
+  await settle()
+  assert.deepEqual(ready(h.states).session.exercises[0]!.sets.map(set => set.weight), ['70.5', '80', '80'])
+  assert.equal(ready(h.states).rejectedEdits, undefined)
+  await advance(400)
+  assert.equal(h.saves.length, 1)
+  assert.deepEqual(h.saves[0]!.session.exercises[0]!.sets.map(set => [set.weight, set.done]), [['70.5', true], ['80', false], ['80', true]])
   h.controller.dispose()
 })
 
@@ -497,10 +587,10 @@ test('closure checks the live revision and refuses queued edits and listener eve
   const latest = ready(h.states).session
   assert.equal(h.controller.savedSession(initial), null)
   assert.equal(h.controller.savedSession(), latest)
-  const staleLog = h.controller.logOpenSets(initial)
+  const staleFinish = h.controller.prepareFinish(initial)
   await settle()
   assert.equal(h.slots.writeCount, 0)
-  assert.equal(await staleLog, null)
+  assert.equal(await staleFinish, null)
   const disk = deferred<void>()
   h.slots.writeGate = disk.promise
   h.controller.setDone('exercise-user-a', 'set-user-a', true)
@@ -854,108 +944,96 @@ test('label-only and exercise add/remove edits are saved as draft changes', asyn
   assert.deepEqual(ready(h.states).session.exercises.map(({ clientId }) => clientId), [addedId])
 })
 
-test('log all hands back the session only once the server holds the logged sets, and nothing when none can be logged', async () => {
-  const h = harness()
-  await loadServer(h)
-  const saved: (ActiveWorkout | null)[] = []
-  void h.controller.logOpenSets().then((value) => { saved.push(value) })
-  await wait()
-  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
-  h.controller.retrySave()
-  await wait()
-  assert.equal(saved.length, 0)
-  h.saves[0]!.result.resolve()
-  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
-  await wait(30)
-  assert.equal(saved[0]?.sessionRevision, 'request-1')
-  assert.equal(saved[0]?.exercises[0]!.sets[0]!.done, true)
-  assert.equal(await h.controller.logOpenSets(), null)
-})
+async function finishDuringSync(h: ReturnType<typeof harness>, signal?: AbortSignal) {
+  const { session: initial } = await loadServer(h)
+  assert.equal(await h.controller.prepareFinish(initial), null)
+  const data = session('user-a')
+  const sets = data.exercises[0]!.sets
+  sets.push({ ...sets[0]!, clientId: 'second' })
+  h.listeners[0]!.next({ ...snapshot('user-a'), data })
+  await settle()
+  const edited = await h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  assert.ok(edited)
+  const result = h.controller.prepareFinish(edited, signal)
+  await advance(0)
+  assert.equal(h.saves.length, 1)
+  return { edited, result, save: h.saves[0]! }
+}
 
-test('log all whose save fails hands back nothing, keeps the sets logged, and lets editing resume', async () => {
+test('Finish drains a pending log once, locks editing and leaves every other set open', async () => {
   const h = harness()
-  await loadServer(h)
-  const result = h.controller.logOpenSets()
-  await wait()
-  h.controller.retrySave()
-  await wait()
-  h.saves[0]!.result.reject(new Error('permission-denied'))
-  assert.equal(await result, null)
-  assert.equal(ready(h.states).syncStatus, 'failed')
-  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
+  const { edited, result, save } = await finishDuringSync(h)
+  assert.equal(await h.controller.prepareFinish(edited), null)
   h.controller.setLabel('Pull')
-  await wait()
-  assert.equal(ready(h.states).session.label, 'Pull')
-})
-
-test('log all refuses edits while its save is in flight, so the session it hands back is the one asked for', async () => {
-  const h = harness()
-  const initial = await loadServer(h)
-  const exercise = initial.session.exercises[0]!
-  const saved: (ActiveWorkout | null)[] = []
-  void h.controller.logOpenSets().then((value) => { saved.push(value) })
-  await wait()
-  h.controller.retrySave()
-  await wait()
-  h.controller.setLabel('Pull')
-  h.controller.setDone(exercise.clientId, exercise.sets[0]!.clientId, false)
-  assert.equal(await h.controller.logOpenSets(), null)
-  await wait()
+  await settle()
   assert.equal(ready(h.states).session.label, 'Push')
-  assert.equal(ready(h.states).session.exercises[0]!.sets[0]!.done, true)
+  assert.deepEqual(save.session.exercises[0]!.sets.map(set => set.done), [true, false])
+  save.result.reject({ transient: true })
+  await settle()
+  assert.equal(h.controller.savedSession(), null)
+  const remote = { ...session('user-a'), ...save.session, sessionRevision: save.requested }
+  h.listeners[0]!.next({ ...snapshot('user-a'), data: remote })
+  const confirmed = await result
+  assert.equal(confirmed?.sessionRevision, save.requested)
+  assert.equal(h.controller.savedSession(), confirmed)
+  assert.deepEqual(confirmed?.exercises[0]!.sets.map(set => set.done), [true, false])
   assert.equal(h.saves.length, 1)
-  h.saves[0]!.result.resolve()
-  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
-  await wait(30)
-  assert.equal(saved.length, 1)
-  assert.equal(saved[0]?.label, 'Push')
-  assert.equal(saved[0]?.exercises[0]!.sets[0]!.done, true)
-  h.controller.setLabel('Pull')
-  await wait()
-  assert.equal(ready(h.states).session.label, 'Pull')
+  h.controller.dispose()
 })
 
-test('log all whose save answer is lost still hands back the session once, on the revision the server holds', async () => {
+test('Finish waits for a new edit queued behind an in-flight write', async () => {
   const h = harness()
   await loadServer(h)
-  const saved: (ActiveWorkout | null)[] = []
-  void h.controller.logOpenSets().then((value) => { saved.push(value) })
-  await wait()
-  h.controller.retrySave()
-  await wait()
-  h.saves[0]!.result.reject({ transient: true })
-  await wait()
-  assert.equal(saved.length, 0)
-  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
-  await wait(400)
-  assert.equal(saved.length, 1)
-  assert.equal(saved[0]?.sessionRevision, 'request-1')
-  assert.equal(h.saves.length, 1)
+  h.controller.setLabel('Upper')
+  await settle()
+  await advance(400)
+  const first = h.saves[0]!
+  const edited = await h.controller.setDone('exercise-user-a', 'set-user-a', true)
+  assert.ok(edited)
+  const result = h.controller.prepareFinish(edited)
+  h.listeners[0]!.next({ ...snapshot('user-a'), data: { ...session('user-a'), ...first.session, sessionRevision: first.requested } })
+  await advance(0)
+  assert.equal(h.saves.length, 2)
+  const last = h.saves[1]!
+  assert.equal(last.session.exercises[0]!.sets[0]!.done, true)
+  h.listeners[0]!.next({ ...snapshot('user-a'), data: { ...session('user-a'), ...last.session, sessionRevision: last.requested } })
+  assert.equal((await result)?.sessionRevision, last.requested)
+  h.controller.dispose()
 })
 
-test('log all whose save never settles gives up after its wait, and a late acknowledgement does not finish', async () => {
-  const h = harness({ finishWaitMs: 60 })
-  await loadServer(h)
-  const saved: (ActiveWorkout | null)[] = []
-  void h.controller.logOpenSets().then((value) => { saved.push(value) })
-  await wait()
-  h.controller.retrySave()
-  await wait(80)
-  assert.deepEqual(saved, [null])
-  h.controller.setLabel('Pull')
-  await wait()
-  assert.equal(ready(h.states).session.label, 'Pull')
-  h.saves[0]!.result.resolve()
-  h.listeners[0]!.next({ ...snapshot('user-a', 'request-1'), data: { ...session('user-a', 'request-1'), exercises: h.saves[0]!.session.exercises } })
-  await wait(30)
-  assert.deepEqual(saved, [null])
+test('an aborted, refused, stale or timed-out flush never authorizes a late Finish', async () => {
+  for (const reason of ['abort', 'reject', 'timeout', 'conflict', 'dispose', 'mismatch']) {
+    const h = harness({ finishWaitMs: 60 })
+    const cancel = new AbortController()
+    const { result, save } = await finishDuringSync(h, cancel.signal)
+    const confirmed = { ...session('user-a'), ...save.session, sessionRevision: save.requested }
+    if (reason === 'abort') cancel.abort()
+    if (reason === 'timeout') await advance(60)
+    if (reason === 'dispose') h.controller.dispose()
+    if (reason === 'reject') save.result.reject(new Error('permission-denied'))
+    if (reason === 'conflict') h.listeners[0]!.next(snapshot('user-a', 'web'))
+    if (reason === 'mismatch') h.listeners[0]!.next({ ...snapshot('user-a'), data: { ...confirmed, label: 'Pull' } })
+    assert.equal(await result, null, reason)
+    if (reason !== 'dispose' && reason !== 'conflict') {
+      h.listeners[0]!.next({ ...snapshot('user-a'), data: confirmed })
+      await settle()
+      h.controller.setLabel('Recovered')
+      await settle()
+      assert.equal(ready(h.states).session.label, 'Recovered')
+    }
+    h.controller.dispose()
+  }
 })
 
 test('a cut that changes only the compression record is saved, not dropped as unchanged content', async () => {
   const h = harness()
   await loadServer(h)
+  const before = ready(h.states).session
+  h.controller.cutRest({ ...before, label: 'Superseded preview' }, { leftMin: 2, clock: false, straight: false }, 61_000)
+  await wait()
+  assert.equal(ready(h.states).session.compression, before.compression)
   // One open Bench set does not fit in 2 min; the only change left is the shorter rests, so only the record changes.
-  h.controller.cutRest({ leftMin: 2, clock: false, straight: false }, 61_000)
+  h.controller.cutRest(before, { leftMin: 2, clock: false, straight: false }, 61_000)
   await wait()
   const cut = ready(h.states).session
   assert.equal(cut.compression?.shortRest, true)
