@@ -309,6 +309,64 @@ describe('parsePlanText: days, title and skipped lines', () => {
   })
 })
 
+describe('parsePlanText: several exercises in one line', () => {
+  const read = (text: string) => {
+    const plan = parsePlanText(text)
+    return [
+      ...plan.days.map((day) => `${day.name}: ${day.exercises.map((row) => `${row.match.status === 'matched' ? row.match.exercise.name : `? ${row.name}`} ${row.sets}x${row.targetReps}`
+        + `${row.targetWeight ? ` ${row.targetWeight}` : ''}${row.check ? ' (check)' : ''}`).join(', ')}`),
+      ...plan.skipped.map((entry) => `${entry.reason}: ${entry.source}`),
+    ]
+  }
+
+  it.each([
+    ['B: Barbell Row 3x10 40 kg, Deadlift 3x5 80 kg', ['B: Barbell Row 3x10 40, Deadlift 3x5 80']],
+    ['pon – przysiad 60 3x8 (ostatnia tylko 6), ławka 45 8/8/7, wiosło hantlem 18 na rękę 3x10, plank 2x ok. 40 s',
+      ['pon: Squat 3x8 60 (check), Bench Press 3x8 45 (check), Dumbbell Row 3x10 18 (check)', 'measured: plank 2x ok. 40 s']],
+    ['Pon: przysiad 3x8 60kg, ławka 3x8 45kg. Śr: martwy ciąg 3x5 80kg', ['Pon: Squat 3x8 60, Bench Press 3x8 45', 'Śr: Deadlift 3x5 80']],
+    ['Mon - Upper: Bench press 4x6, Dips 3x8 | Tue - Lower: Squat 4x6, Leg curl 3x12', ['Mon - Upper: Bench Press 4x6, Dips 3x8', 'Tue - Lower: Squat 4x6, Leg Curl 3x12']],
+    ['Push: Bench press 4x8; Dips 3x10\nPull: Barbell row 4x8; Pull-ups 3x8', ['Push: Bench Press 4x8, Dips 3x10', 'Pull: Barbell Row 4x8, Pull-up 3x8']],
+    ['1. Squat 3x5 100kg 2. Bench press 3x8 20 3. Deadlift 1x5', ['Day 1: Squat 3x5 100, Bench Press 3x8 20, Deadlift 1x5']],
+    ['A1 Bench press 3x10 60kg / A2 Barbell row 3x10 50kg', ['Day 1: Bench Press 3x10 60, Barbell Row 3x10 50']],
+    ['T1 Bench press 1x8 65%, 3x4 85%; T2 Squat 5x3 70%', ['Day 1: Bench Press 4x4, Squat 5x3']],
+    ['3x10 squat, 3x8 bench press 3x5 deadlift', ['Day 1: Squat 3x10, Bench Press 3x8, Deadlift 3x5']],
+    ['Squat 3 sets of 5, bench press 3 sets: 10, 8, 6', ['Day 1: Squat 3x5, Bench Press 3x10']],
+    ['Rozgrzewka 10 min, przysiad 3x5 100kg, treadmill 20 min', ['Day 1: Squat 3x5 100', 'comment: Rozgrzewka 10 min', 'measured: treadmill 20 min']],
+    // A name the library does not know, or one without sets, is asked about or listed; its numbers never move.
+    ['Squat 3x5 100kg, zercher hold 3x5 60kg, Deadlift', ['Day 1: Squat 3x5 100, ? zercher hold 3x5 60', 'outOfRange: Deadlift']],
+    ['Squat 3x5 100kg slow eccentric 2x8 80kg', ['Day 1: Squat 5x5 100 (check)']],
+    ['Maszyna 12 3x8', ['Day 1: ? Maszyna 12 3x8 (check)']],
+    // One exercise with several set groups stays one.
+    ['Squat 1x5 @ 140kg, back-off 3x8 @ 115kg, rest 3 min', ['Day 1: Squat 4x8 115']],
+    ['Squat 3x5 100kg, focus on depth, 2x5 80kg', ['Day 1: Squat 5x5 100']],
+    ['Lat pulldown 3x10 / pull-ups', ['Day 1: Lat Pulldown 3x10']],
+    ['Warm-up: bike 5 min, push-ups 2x10', ['warmUp: Warm-up: bike 5 min, push-ups 2x10']],
+  ])('%s', (text, expected) => {
+    expect(read(text)).toEqual(expected)
+  })
+
+  it('reads a weight without a unit in the one unit its line uses, and asks when that is not the user\'s unit', () => {
+    const rows = parsePlanText('Squat 3x5 225, pull-ups 3x8, bench press 3x5 185 lbs').days[0]!.exercises
+    expect(rows.map((row) => [row.targetWeight, row.check])).toEqual([[102.06, 'Squat 3x5 225'], [0, null], [83.91, null]])
+  })
+
+  it('stays quick on a whole notebook pasted as one line', () => {
+    const calls = 'Squat 3x5 100kg slow tempo '.repeat(700)
+    const started = performance.now()
+    parsePlanText(calls)
+    expect(performance.now() - started).toBeLessThan(3000)
+  })
+
+  it('keeps every catalogue exercise with its own numbers next to any separator', () => {
+    const joined = exercises.flatMap((exercise, index) => {
+      const next = exercises[(index + 1) % exercises.length]!
+      return [', ', '; ', ' + ', ' / ', ' – ', '. ', ' '].map((separator) => `${exercise.name} 3x8 40 kg${separator}${next.name} 4x6 60 kg`)
+        .filter((text) => read(text).join() !== `Day 1: ${exercise.name} 3x8 40, ${next.name} 4x6 60`)
+    })
+    expect(joined).toEqual([])
+  })
+})
+
 describe('parsePlanText: time and distance are never reps or weight', () => {
   const measured = (text: string) => parsePlanText(text).skipped.filter((entry) => entry.reason === 'measured').map((entry) => entry.line)
   const names = (text: string) => parsePlanText(text).days.map((day) => [day.name, ...day.exercises.map((exercise) => `${exercise.name} ${exercise.sets}x${exercise.targetReps}`)])

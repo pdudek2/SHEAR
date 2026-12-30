@@ -32,7 +32,7 @@ export function PlanReview({ draft, day, onDay, onMatch, onEdit, onText, onSave,
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{item.name}</Text>
           {item.unmatched?.reason === 'duplicate' && <Text style={styles.warning}>{unmatchedHint.duplicate}</Text>}
-          {item.check && <Text style={styles.warning}>{CHECK_HINT} · {item.check}</Text>}
+          {item.check ? <Text style={styles.warning}>{CHECK_HINT} · {item.check}</Text> : !!item.detail && <Text style={styles.copy}>{item.detail}</Text>}
         </View>
         <View style={{ alignItems: 'flex-end' }}>
           <Text style={styles.link}>{item.sets} × {item.targetReps}</Text>

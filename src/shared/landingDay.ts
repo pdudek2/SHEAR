@@ -28,11 +28,11 @@ export const EXAMPLE_DAY: LandingDay = {
 
 // Lines the catalogue does not know still count toward the time.
 export function landingDays(parsed: ParsedPlan): LandingDay[] {
-  return parsed.days.flatMap((day) => {
+  return parsed.days.flatMap((day, dayIndex) => {
     // A typo match waits for the user's look in the app; with nobody to ask, the landing keeps the written name.
-    const exercises = day.exercises.map((exercise): LandingExercise => (exercise.match.status === 'matched' && exercise.match.via !== 'typo' && meta.has(exercise.match.exercise.exerciseId)
+    const exercises = day.exercises.map((exercise, index): LandingExercise => (exercise.match.status === 'matched' && exercise.match.via !== 'typo' && meta.has(exercise.match.exercise.exerciseId)
       ? fromCatalogue(exercise.match.exercise.exerciseId, exercise.sets, exercise.targetReps, exercise.targetWeight)
-      : { exerciseId: `line-${exercise.line}`, exerciseSource: 'user', name: exercise.name.charAt(0).toUpperCase() + exercise.name.slice(1), sets: exercise.sets, reps: exercise.targetReps, weight: exercise.targetWeight, muscles: [] }))
+      : { exerciseId: `line-${dayIndex}-${index}`, exerciseSource: 'user', name: exercise.name.charAt(0).toUpperCase() + exercise.name.slice(1), sets: exercise.sets, reps: exercise.targetReps, weight: exercise.targetWeight, muscles: [] }))
     return exercises.length ? [{ name: day.name, exercises }] : []
   })
 }

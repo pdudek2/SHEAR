@@ -29,6 +29,8 @@ describe('landing day', () => {
       ['Push', [['Bench Press', 3, 'global'], ['My machine press', 3, 'user'], ['French press', 3, 'user']]],
       ['Pull', [['Pull-up', 4, 'global']]],
     ])
+    const [line] = landingDays(parsePlanText('My machine press 3x10, french press 3x12 30'))
+    expect(new Set(line!.exercises.map((exercise) => exercise.exerciseId)).size).toBe(2)
     const push = days[0]!
     expect(landingToday(push, null).estimateSec).toBeGreaterThan(landingToday({ ...push, exercises: push.exercises.slice(0, 1) }, null).estimateSec)
   })

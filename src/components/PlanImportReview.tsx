@@ -89,8 +89,7 @@ export function PlanReview({ days, selected, units, name, skipped, onBack, onDay
         <button className="review-row" key={exercise._id} disabled={saving}
           onClick={() => exercise.unmatched ? onMatch(selected, exercise) : setEdit(index)}>
           <span>{exercise.name}
-            {exercise.check && <small>{CHECK_HINT} · {exercise.check}</small>}
-            {exercise.detail && <small>{exercise.detail}</small>}
+            {exercise.check ? <small>{CHECK_HINT} · {exercise.check}</small> : exercise.detail && <small>{exercise.detail}</small>}
             {exercise.unmatched?.reason === 'duplicate' && <small>Already in this day</small>}
           </span>
           <span>{exercise.sets} × {exercise.targetReps}
