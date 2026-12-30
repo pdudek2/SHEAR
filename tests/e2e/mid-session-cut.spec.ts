@@ -59,10 +59,8 @@ async function openSession(page: Page, request: APIRequestContext, fromPlan = fa
 
 async function openSheet(page: Page, request: APIRequestContext) {
   const opened = await openSession(page, request)
-  const sliders = page.getByRole('button', { name: 'Shorten', exact: true }).locator('svg')
-  await expect(sliders).toBeVisible()
-  const icon = (await sliders.boundingBox())!
-  await page.mouse.click(icon.x + icon.width / 2, icon.y + icon.height / 2)
+  // The workout shows inert until its session is confirmed; a locator click waits for that, a mouse click does not.
+  await page.getByRole('button', { name: 'Shorten', exact: true }).locator('svg').click()
   const sheet = page.getByRole('dialog', { name: 'Adjust time' })
   await expect(sheet.getByText(/7 sets logged/)).toBeVisible()
   await expect(sheet.locator('.session-cut-total')).toContainText('12')

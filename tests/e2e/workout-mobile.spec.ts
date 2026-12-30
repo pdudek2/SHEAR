@@ -275,6 +275,8 @@ test.describe('Active workout shell reduction', () => {
     await expect(page.getByRole('heading', { name: 'Bench Press' })).toBeVisible()
     await expectOpenExerciseInView(page, 'Bench Press')
     await page.getByRole('button', { name: 'Back to Train' }).tap()
+    // Both screens have a row with this name.
+    await expect(page.getByRole('button', { name: 'Return to workout' })).toBeVisible()
     await page.getByRole('button', { name: /^Incline Dumbbell Press/ }).tap()
     await expect(currentSetPanel(page).getByRole('button', { name: 'Log set 3 for Incline Dumbbell Press' })).toBeVisible()
   })
